@@ -4,7 +4,7 @@
  */
 import type { SessionRequest } from '../../../meta/sessionBuilder';
 import { findLayout, listLayouts, raceFormatFor, resolveLaps, weekendSessions } from '../../../meta/options';
-import { standardRoster, driverName, identColor } from '../../../meta/roster';
+import { roundSeat, standardRoster, driverName, identColor } from '../../../meta/roster';
 import { loadProfile, loadSetup, saveProfile } from '../../../meta/save';
 import type { ProfileSave } from '../../../meta/prefs';
 import { assistsEditor, raceOptionsEditor, rulesEditor } from '../components/editors';
@@ -32,11 +32,12 @@ function trackStep(host: Host): TrackSelectScreen {
 
 function teamStep(host: Host): TeamSelectScreen {
   const gp = loadProfile().gp;
+  const roster = standardRoster(gp.layoutId);
   return new TeamSelectScreen(host, {
     title: '大獎賽',
     kicker: '大獎賽・步驟 2／3',
-    roster: standardRoster(),
-    initial: { teamId: gp.teamId, driverId: gp.driverId },
+    roster,
+    initial: roundSeat(roster, { teamId: gp.teamId, driverId: gp.driverId }),
     pickDriver: true,
     onChosen: (seat) => {
       const profile = loadProfile();
@@ -68,7 +69,8 @@ export class GrandPrixOptionsScreen extends Screen {
     this.profile = loadProfile();
     const gp = this.profile.gp;
     const layout = findLayout(gp.layoutId) ?? listLayouts()[0] ?? null;
-    const roster = standardRoster();
+    const roster = standardRoster(layout?.id);
+    Object.assign(gp, roundSeat(roster, gp));
     const driver = roster.drivers.find((d) => d.id === gp.driverId);
     const team = roster.teams.find((t) => t.id === gp.teamId);
     const persist = (): void => saveProfile(this.profile);
@@ -168,7 +170,7 @@ export class GrandPrixOptionsScreen extends Screen {
           startCompound: null,
         },
       ],
-      roster: standardRoster(),
+      roster: standardRoster(layout.id),
       aiCount: null,
       gridOrder: null,
       playerStartPosition: null,

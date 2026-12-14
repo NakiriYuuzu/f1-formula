@@ -8,6 +8,7 @@ import { sampleAt } from '../track/track';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
+import { pitWork } from './pitWork';
 
 /** Half the distance (m) over which the road grade under a car is measured (≈ half its wheelbase). */
 const GRADE_HALF_SPAN = 1.8;
@@ -34,10 +35,11 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   const grade = gradePitch(track, p.s);
   // (online host: a held / extra step of a remote player's car drawn spread out)
   const d = car.race.netDraw;
+  const suspension = p.internal.suspension;
   return {
     carId: car.id,
     x: fin(p.x + (d ? d.x : 0)),
-    y: fin(p.y + (d ? d.y : 0)),
+    y: fin(p.y + (d ? d.y : 0) + (suspension?.heave ?? 0)),
     z: fin(p.z + (d ? d.z : 0)),
     yaw: fin(p.yaw),
     pitch: fin(p.pitch) + grade,
@@ -46,6 +48,8 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
     wheelSpin: fin(p.wheelSpin),
+    ...(suspension ? { wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }) =>
+      ({ spin, compression, load, water, slip, spray })) } : {}),
     throttle: fin(p.throttle),
     brake: fin(p.brake),
     rpm: fin(p.rpm),
@@ -54,7 +58,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     compound: p.tire.compound,
     rainLight: w.rain > 0.12 || w.wetness > 0.25 || wet,
     limiter: p.limiter,
-    ...(car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold ? { pitService: pitService(car) } : {}),
+    ...(car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold ? { pitService: pitService(car), pitWork: pitWork(car) } : {}),
     damage: {
       frontWing: clamp01(fin(p.damage.frontWing)),
       rearWing: clamp01(fin(p.damage.rearWing)),

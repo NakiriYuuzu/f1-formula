@@ -19,6 +19,7 @@ export class StandingsScreen extends Screen {
     private readonly roster: Roster,
     private readonly highlightDrivers: readonly string[],
     private readonly highlightTeam: string,
+    completed = records.length,
   ) {
     super(host, { layout: 'panel', className: 'nvm-standings' });
     this.title = title;
@@ -35,7 +36,7 @@ export class StandingsScreen extends Screen {
       h(
         'div',
         { class: 'nvm-wide' },
-        heading('積分榜', `${title}・已完成 ${records.length} 站`),
+        heading('積分榜', `${title}・已完成 ${completed} 站${completed < records.length ? '・含本站衝刺賽積分' : ''}`),
         bar.el,
         this.body,
         h('div', { class: 'nvm-actions nvm-actions--bar' }, button({ label: '返回', back: true, onClick: () => this.host.pop() })),

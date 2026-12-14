@@ -74,8 +74,8 @@ const GLOVE = '#17181b';
 const BOOT = '#1c1d20';
 
 /** Geometry of every segment (bone along +Y from the joint, facing +Z). */
-export function buildRigGeometry(level: QualityLevel): Record<Segment, THREE.BufferGeometry> {
-  const radial = Math.max(5, qualityProfile(level).crewRadial);
+export function buildRigGeometry(level: QualityLevel, detailed = false): Record<Segment, THREE.BufferGeometry> {
+  const radial = Math.max(detailed ? 10 : 5, qualityProfile(level).crewRadial);
   const mk = (): PartBuilder => new PartBuilder(radial);
   const torso = mk();
   // origin at the pelvis: hips, belly / chest (wider than deep), shoulder caps, neck
@@ -83,9 +83,29 @@ export function buildRigGeometry(level: QualityLevel): Record<Segment, THREE.Buf
   torso.tube(0.135, 0.155, 0.1, 0.49, WHITE, 1, 1.3, 0.78, true);
   for (const side of [1, -1]) torso.ball(side * SHOULDER[0], SHOULDER[1], 0, 0.066, WHITE, 1);
   torso.tube(0.05, 0.05, 0.48, 0.6, '#26272b', 0);
-  const head = mk();
-  head.ball(0, 0, 0, 0.135, '#eceef0', 0, 1, 1.05, 1.08, true);
-  head.ball(0, 0.005, 0.085, 0.1, '#14161a', 0, 1, 0.5, 0.75);
+  const head = detailed ? new PartBuilder(16) : mk();
+  if (detailed) {
+    head.ball(0, 0, 0, .142, WHITE, .92, 1, 1.07, 1.12, true);
+    head.ball(0, .009, .068, .148, '#101825', 0, .98, .54, .83, true);
+    head.ball(0, -.063, .046, .135, '#303844', 0, 1.03, .51, 1.07, true);
+    head.tube(.128, .139, -.096, -.08, '#f8f9fd', 0, 1, 1.14);
+    head.box(0, .049, .174, .114, .008, .007, '#7090ab', 0);
+    torso.tube(.15, .146, .044, .12, '#171a21', 0, 1.23, .86);
+    torso.tube(.153, .156, .39, .479, '#292e36', 0, 1.33, .81);
+    torso.tube(.155, .155, .365, .38, '#eeece1', 0, 1.32, .79);
+    torso.tube(.089, .086, .48, .539, '#20232b', 0, 1.13, 1.1, true);
+    torso.box(0, .25, .121, .012, .27, .011, '#343740', 0);
+    torso.box(0, .315, -.118, .188, .059, .012, '#252c36', 0);
+    for (const side of [-1, 1]) {
+      head.ball(side * .135, -.004, 0, .05, '#1d222c', 0, .52, 1.15, .99);
+      head.box(side * .159, -.004, .004, .013, .055, .032, '#b8c1c9', 0);
+      torso.box(side * .085, .334, .103, .075, .036, .035, WHITE, 0);
+      torso.box(side * .049, .315, -.126, .063, .014, .008, WHITE, .2);
+    }
+  } else {
+    head.ball(0, 0, 0, 0.135, '#eceef0', 0, 1, 1.05, 1.08, true);
+    head.ball(0, 0.005, 0.085, 0.1, '#14161a', 0, 1, 0.5, 0.75);
+  }
   const upper = mk();
   upper.tube(0.052, 0.047, 0, BONE.upperArm, WHITE, 1);
   upper.ball(0, BONE.upperArm, 0, 0.05, WHITE, 1);
@@ -98,6 +118,18 @@ export function buildRigGeometry(level: QualityLevel): Record<Segment, THREE.Buf
   const shin = mk();
   shin.tube(0.065, 0.05, 0, BONE.shin, TROUSERS, 1);
   shin.box(0, BONE.shin + 0.04, 0.065, 0.1, 0.11, 0.27, BOOT, 0);
+  if (detailed) {
+    upper.tube(.063, .055, .04, .24, '#373a43', 0);
+    upper.tube(.063, .064, .078, .105, WHITE, .12);
+    fore.tube(.052, .044, .01, .16, WHITE, 1);
+    fore.tube(.05, .046, .16, .282, GLOVE, 0);
+    fore.tube(.051, .05, .175, .193, '#dadde0', 0);
+    thigh.tube(.092, .078, .045, .34, '#363942', .22);
+    thigh.ball(0, .406, .045, .073, GLOVE, 0, 1, 1.45, .74);
+    shin.tube(.068, .057, .037, .29, '#353940', .36);
+    shin.tube(.062, .068, .275, .44, BOOT, 0);
+    shin.box(0, .507, .064, .108, .022, .28, '#393d43', 0);
+  }
   return { torso: torso.build(), head: head.build(), upperArm: upper.build(), foreArm: fore.build(), thigh: thigh.build(), shin: shin.build() };
 }
 
@@ -111,8 +143,9 @@ export class CrewRig {
     people: number,
     disposer: Disposer,
     make: (g: THREE.BufferGeometry, mat: THREE.Material, count: number, name: string) => THREE.InstancedMesh,
+    detailed = false,
   ) {
-    const geo = buildRigGeometry(level);
+    const geo = buildRigGeometry(level, detailed);
     const mat = disposer.add(new THREE.MeshStandardMaterial({ name: 'crew-rig', vertexColors: true, roughness: 0.75, metalness: 0.03 }));
     patchTintMask(mat);
     const out = {} as Record<Segment, THREE.InstancedMesh>;

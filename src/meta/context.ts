@@ -5,20 +5,23 @@
 import type { WeekendStep } from './options';
 import type { SessionRequest } from './sessionBuilder';
 
-export type MenuHome = 'main' | 'grandPrix' | 'timeTrial' | 'career' | 'myTeam' | 'story' | 'splitScreen' | 'online';
+export type MenuHome = 'main' | 'championship' | 'grandPrix' | 'timeTrial' | 'career' | 'myTeam' | 'story' | 'splitScreen' | 'online';
 
 /** Everything needed to build the remaining sessions of a weekend. */
 export interface WeekendPlan {
   /** base request of the weekend (kind is replaced per session) */
   request: SessionRequest;
-  /** driverIds in qualifying order (set once qualifying is classified) */
+  /** Each order retains the eliminated drivers behind the field still in contention. */
   qualifyingOrder: string[] | null;
+  sprintQualifyingOrder?: string[] | null;
 }
 
 /** Carried through a session so results know where to go next. Plain data. */
 export interface SessionContext {
   returnTo: MenuHome;
-  /** sessions still to run in this race weekend after the current one, e.g. ['sprint', 'race'] after qualifying of a sprint weekend */
+  /** Current weekend step, more specific than the simulation's session kind. */
+  step?: WeekendStep;
+  /** Sessions still to run after the current one. */
   weekendQueue: WeekendStep[];
   /** career / My Team round index (0-based) */
   round: number | null;

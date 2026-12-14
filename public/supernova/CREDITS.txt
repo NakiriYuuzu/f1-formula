@@ -1,0 +1,34 @@
+Buildings, transportation and water (city/*.json and city/*.png)
+OpenFreeMap https://openfreemap.org/ • © OpenMapTiles https://www.openmaptiles.org/
+Data from OpenStreetMap © OpenStreetMap contributors https://www.openstreetmap.org/copyright
+Local coordinates, simplified exterior rings and surface masks derived from vector tiles.
+This derived database is available under Open Database License 1.0 (ODbL):
+https://opendatacommons.org/licenses/odbl/1-0/
+The JSON and PNG data used in game are distributed in full in the adjacent city/ directory.
+
+Satellite imagery (earth/*.jpg) and derived vegetation estimates
+Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016).
+https://cloudless.eox.at/ • WMS https://tiles.maps.eox.at/wms • s2cloudless_3857
+Creative Commons Attribution 4.0 International https://creativecommons.org/licenses/by/4.0/
+Cropped and resampled to local circuit bounds; colour and lighting modified in game.
+Woodland masks are estimates derived from this imagery, not a surveyed tree inventory.
+Circuit alignment uses OpenStreetMap contributors https://www.openstreetmap.org/copyright
+and Tomislav Bacinger's f1-circuits (see ../supernova-circuits-LICENSE.txt).
+
+Asphalt (asphalt.jpg)
+Aerial Asphalt 01, Poly Haven https://polyhaven.com/a/aerial_asphalt_01
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+1K diffuse map, tiled at two scales and colour-adjusted in game.
+
+Surface detail (surface.webp)
+Red/green: Aerial Asphalt 01 normal map, https://polyhaven.com/a/aerial_asphalt_01
+Blue: Concrete Wall 007 luminance, https://polyhaven.com/a/concrete_wall_007
+Poly Haven CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+
+Sky (sky.jpg)
+Kloofendal 48d Partly Cloudy (Pure Sky), Poly Haven
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Cropped upper hemisphere of the tone-mapped panorama, resampled to 4096 x 1024.
+
+Oak (oak.webp) generated locally by tools/supernova/vegetation.py.

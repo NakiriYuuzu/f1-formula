@@ -10,14 +10,17 @@ import '../tokens.css';
 import './menus.css';
 import type { SessionConfig, SessionResult, Settings, WorldState } from '../../core/types';
 import { GAME_TITLE, GAME_TITLE_ZH } from '../../core/defaults';
+import { isSupernova2025 } from '../../data/championship2025';
 import { getLayout } from '../../data/tracks';
 import { extractGhost, simulateLapTimes } from '../../race';
 import type { MenuHome, SessionContext } from '../../meta/context';
-import { applyProgress, type ProgressOutcome } from '../../meta/progression';
+import type { ProgressOutcome } from '../../meta/progression';
+import { applyWeekendProgress } from './flow';
 import { loadCareer, loadMyTeam, loadProfile, saveSettings, cloneSettings } from '../../meta/save';
 import { careerRoster } from '../../meta/career';
 import { myTeamDef } from '../../meta/myTeam';
-import { classifyQualifying, type QualifyingEntry } from '../../meta/sessionBuilder';
+import { isSegment } from '../../meta/options';
+import { afterQualifying, classifyQualifying, type QualifyingEntry } from '../../meta/sessionBuilder';
 import { achievementDef } from '../../meta/achievements';
 import { pickTip } from '../../meta/tips';
 import type { PadMenuInput } from '../../input/index';
@@ -113,7 +116,7 @@ export class MenuSystem implements Host {
   private readonly timers = new Set<number>();
   private settingsTimer = 0;
   private settingsDirty = false;
-  private lastResult: { key: string; outcome: ProgressOutcome; qualifying: QualifyingEntry[] | null } | null = null;
+  private lastResult: { key: string; ctx: SessionContext; outcome: ProgressOutcome; qualifying: QualifyingEntry[] | null } | null = null;
 
   constructor(root: HTMLElement, settings: Settings, cb: MenuCallbacks) {
     this.settings = cloneSettings(settings);
@@ -132,10 +135,11 @@ export class MenuSystem implements Host {
     this.stageEl = h('main', { class: 'nvm-stage' });
     this.loadingText = h('p', { class: 'nvm-loading__text' });
     this.loadingTip = h('p', { class: 'nvm-loading__tip', attrs: { hidden: true } });
+    const title = isSupernova2025() ? 'SUPERNOVA' : GAME_TITLE;
     this.loadingEl = h(
       'div',
       { class: 'nvm-loading', attrs: { hidden: true, role: 'status' } },
-      h('div', { class: 'nvm-loading__card' }, h('div', { class: 'nvm-loading__bar' }, h('i')), h('span', { class: 'nvm-loading__brand', text: GAME_TITLE }), this.loadingText, this.loadingTip),
+      h('div', { class: 'nvm-loading__card' }, h('div', { class: 'nvm-loading__bar' }, h('i')), h('span', { class: 'nvm-loading__brand', text: title }), this.loadingText, this.loadingTip),
     );
     this.container = h(
       'div',
@@ -144,7 +148,7 @@ export class MenuSystem implements Host {
       h(
         'header',
         { class: 'nvm-top' },
-        h('span', { class: 'nvm-brand' }, h('b', { class: 'nvm-brand__mark', text: 'N' }), h('span', { class: 'nvm-brand__name', text: GAME_TITLE }), h('span', { class: 'nvm-brand__zh', text: GAME_TITLE_ZH })),
+        h('span', { class: 'nvm-brand' }, h('b', { class: 'nvm-brand__mark', text: isSupernova2025() ? 'S' : 'N' }), h('span', { class: 'nvm-brand__name', text: title }), h('span', { class: 'nvm-brand__zh', text: isSupernova2025() ? '2025 賽季' : GAME_TITLE_ZH })),
         this.backEl,
         this.crumbEl,
       ),
@@ -214,12 +218,16 @@ export class MenuSystem implements Host {
   showResults(result: SessionResult, world: WorldState, ctx: SessionContext, onReplay: (() => void) | null): void {
     this.prepareShow();
     this.titleShown = true;
-    const key = `${result.mode}|${result.kind}|${result.layoutId}|${world.config.seed}|${world.tick}|${world.time}`;
+    const key = `${result.mode}|${ctx.step ?? result.kind}|${result.layoutId}|${world.config.seed}|${world.tick}|${world.time}`;
     let entry = this.lastResult && this.lastResult.key === key ? this.lastResult : null;
     let fresh = false;
     if (!entry) {
       const qualifying = result.kind === 'qualifying' ? this.classifyQualifying(result, world, ctx) : null;
-      entry = { key, outcome: this.applyProgress(result, world, ctx, qualifying), qualifying };
+      const nextCtx = qualifying ? afterQualifying(ctx, world.config, qualifying, (seed) =>
+        simulateLapTimes({ ...world.config, seed }, getLayout(world.config.layoutId))) : ctx;
+      const outcome = this.applyProgress(result, world, nextCtx, qualifying);
+      if (nextCtx.weekendQueue.length < ctx.weekendQueue.length) outcome.notes.push('未晉級，已模擬剩餘排位節次。');
+      entry = { key, ctx: nextCtx, outcome, qualifying };
       this.lastResult = entry;
       fresh = true;
     }
@@ -229,7 +237,7 @@ export class MenuSystem implements Host {
           safe(onReplay);
         }
       : null;
-    this.reset([new ResultsScreen(this, { result, world, ctx, onReplay: replay, outcome: entry.outcome, qualifying: entry.qualifying })]);
+    this.reset([new ResultsScreen(this, { result, world, ctx: entry.ctx, onReplay: replay, outcome: entry.outcome, qualifying: entry.qualifying })]);
     if (fresh) {
       for (const id of entry.outcome.newAchievements) this.toast(`成就解鎖：${achievementDef(id).title}`, 'good');
     }
@@ -704,7 +712,7 @@ export class MenuSystem implements Host {
       } catch (err) {
         console.error('[menus] simulateLapTimes failed', err);
       }
-      return classifyQualifying(result, simulated, roster);
+      return classifyQualifying(result, simulated, roster, isSegment(ctx.step) ? world.config.grid : undefined);
     } catch (err) {
       console.error('[menus]', err);
       return null;
@@ -722,13 +730,13 @@ export class MenuSystem implements Host {
       }
     }
     try {
-      return applyProgress({
+      return applyWeekendProgress({
         result,
         config: world.config,
         ctx,
         trackLimitWarnings: player ? player.penalties.trackLimitWarnings : 0,
         ghost,
-        qualifyingOrder: qualifying ? qualifying.map((q) => q.driverId) : null,
+        qualifyingOrder: qualifying ? ctx.plan?.qualifyingOrder ?? null : null,
         date: new Date().toISOString(),
       });
     } catch (err) {

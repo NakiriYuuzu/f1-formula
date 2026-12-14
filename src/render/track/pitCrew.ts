@@ -27,6 +27,7 @@ import {
   CREW_STOPPED_SPEED,
   crewLift,
   crewTarget,
+  workTarget,
   gunWobble,
   nextBoxPhase,
   serviceClock,
@@ -266,6 +267,7 @@ interface Box {
   stoppedCar: number;
   /** its pitService (CarRenderState; undefined = not given) */
   stoppedService: number | undefined;
+  work?: CarRenderState['pitWork'];
   approaching: boolean;
 }
 
@@ -295,7 +297,7 @@ export class PitCrew {
   /** the shown set changed: the rig's per-instance team colours follow the draw order, so they are written again */
   private recolor = false;
 
-  constructor(ctx: SceneryContext, dims: CarDims, carBox: Map<number, number>) {
+  constructor(ctx: SceneryContext, dims: CarDims, carBox: Map<number, number>, private readonly timedStopsOnly = false) {
     this.ctx = ctx;
     this.carBox = carBox;
     this.cheers = CROWD_MOTION[ctx.quality.level] === 'cheer';
@@ -384,7 +386,7 @@ export class PitCrew {
     };
     const toolMat = disposer.add(new THREE.MeshStandardMaterial({ name: 'crew-tools', vertexColors: true, roughness: 0.55, metalness: 0.35 }));
     if (ctx.quality.crewRig) {
-      this.rig = new CrewRig(ctx.quality.level, people, disposer, mesh);
+      this.rig = new CrewRig(ctx.quality.level, people, disposer, mesh, timedStopsOnly);
       this.boxes.forEach((box, bi) => box.members.forEach((_, i) => this.rig?.setColor(bi * CREW_SLOTS.length + i, box.color)));
       this.rig.setCount(this.boxes.length * CREW_SLOTS.length);
     } else {
@@ -398,7 +400,7 @@ export class PitCrew {
     }
     const tools = buildTools();
     this.tyres = mesh(buildTyre(), toolMat, Math.max(1, this.boxes.length * 8), 'crewTyres');
-    this.guns = mesh(tools.gun, toolMat, Math.max(1, this.boxes.length * 4), 'crewGuns');
+    this.guns = mesh(tools.gun, toolMat, Math.max(1, this.boxes.length * 6), 'crewGuns');
     this.jacks = mesh(tools.jack, toolMat, Math.max(1, this.boxes.length * 2), 'crewJacks');
     this.buildSpareStacks(mesh);
     this.rebuild();
@@ -450,6 +452,11 @@ export class PitCrew {
   /** Drop all motion (flashback / replay seek): every crew snaps to where its box phase puts it. */
   reset(): void {
     this.lastTime = Number.NaN;
+    for (const box of this.boxes) {
+      box.phase = 'idle';
+      box.carId = -99;
+      box.t = 0;
+    }
   }
 
   /**
@@ -474,7 +481,7 @@ export class PitCrew {
     for (const box of this.boxes) {
       const departing = this.departing(box, cars);
       const service = box.stoppedService;
-      const held = service !== undefined && service < 0;
+      const held = box.work ? box.work.kind === 'penalty' : service !== undefined && service < 0;
       const next = nextBoxPhase(box.phase, { stopped: box.stoppedCar !== -99, approaching: box.approaching, departing, held });
       if (next !== box.phase) {
         box.phase = next;
@@ -482,13 +489,15 @@ export class PitCrew {
         this.dirty = true;
       } else box.t += dt;
       // the stop's own clock where the car says it: the jacks come down as the stop ends
-      if (next === 'service' && service !== undefined) box.t = serviceClock(service);
+      if (next === 'service' && service !== undefined) box.t = Math.max(serviceClock(service), Math.min(.34, box.work?.activeSeconds ?? 0));
       if (next === 'service') box.carId = box.stoppedCar;
       const lift = box.phase === 'service' ? crewLift(box.phase, box.t) : 0;
       if (lift > 0) this.lifts.set(box.carId, lift);
       for (let i = 0; i < box.members.length; i++) {
         const m = box.members[i];
-        m.target = crewTarget(i, box.phase, box.t, this.shape, box.garageR, box.garageSide);
+        m.target = box.work && service !== undefined && service < 0
+          ? workTarget(i, box.work, this.shape, box.garageR, box.garageSide)
+          : crewTarget(i, box.phase, box.t, this.shape, box.garageR, box.garageSide);
         if (jump) {
           m.f = m.target.f;
           m.r = m.target.r;
@@ -534,6 +543,7 @@ export class PitCrew {
     for (const box of this.boxes) {
       box.stoppedCar = -99;
       box.stoppedService = undefined;
+      box.work = undefined;
       box.approaching = false;
     }
     const reach = (PIT_BOX_COUNT * PIT_BOX_SPACING) / 2 + CREW_CALL_DISTANCE + 60;
@@ -548,9 +558,10 @@ export class PitCrew {
         const dz = c.z - box.z;
         const along = dx * box.fx + dz * box.fz;
         const across = dx * box.rx + dz * box.rz;
-        if (speed < CREW_STOPPED_SPEED && Math.abs(along) < CREW_BOX_ALONG && Math.abs(across) < CREW_BOX_ACROSS) {
+        if ((this.timedStopsOnly ? c.pitService !== undefined : speed < CREW_STOPPED_SPEED) && Math.abs(along) < CREW_BOX_ALONG && Math.abs(across) < CREW_BOX_ACROSS) {
           box.stoppedCar = c.carId;
           box.stoppedService = c.pitService;
+          box.work = c.pitWork;
         }
       }
       // a team car in the pit lane short of its box calls its crew out
@@ -653,6 +664,14 @@ export class PitCrew {
         const item = m.target.item;
         const table = item === 'tyre' ? RIG_TYRE_HOLD : item === 'gun' ? RIG_GUN_HOLD : RIG_JACK_HOLD;
         blendHold(table, m.state, _hold);
+        if (box.work && item === 'gun' && !m.moving && box.phase === 'service') {
+          const task = box.work.kind;
+          const angle = box.work.activeSeconds * 15 + m.seed * 6;
+          const high = task === 'rearWing' || task === 'fuel';
+          const low = task === 'frontWing' || task === 'floor';
+          _hold[1] += (high ? .12 : low ? -.46 : -.31) * (m.state.kneel + m.state.crouch) + Math.sin(angle) * .024;
+          _hold[2] += Math.cos(angle) * .043;
+        }
         const st = m.state;
         const sw = Math.max(0, 1 - st.kneel - st.crouch);
         const pitch = RIG_JACK_PITCH.stand * sw + RIG_JACK_PITCH.kneel * st.kneel + RIG_JACK_PITCH.crouch * st.crouch;

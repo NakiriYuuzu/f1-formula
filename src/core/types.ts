@@ -14,7 +14,7 @@
  */
 
 import type { AIState } from '../ai/types';
-import type { CarSpec, PhysicsInternal } from '../physics/types';
+import type { CarSpec, PhysicsInternal, WheelRoad } from '../physics/types';
 import type { CarRaceInternal, WorldRaceInternal } from '../race/types';
 
 export type { AIState } from '../ai/types';
@@ -182,7 +182,7 @@ export interface TrackDef {
   /** lap fractions (0..1) in driving direction; may wrap through 0 */
   drsZones: { detection: number; activation: number; end: number }[];
   /** pit lane along the main straight; lap fractions, entry before the line (e.g. 0.95), exit after it (e.g. 0.05) */
-  pit: { side: 'left' | 'right'; entry: number; exit: number; box: number };
+  pit: { side: 'left' | 'right'; entry: number; exit: number; box: number; speedLimitKmh?: number };
   /** short zh-TW blurb for menus */
   description: string;
   /** Real-world circuit metadata. Absent on the original fictional circuits. */
@@ -587,6 +587,9 @@ export interface AeroWake {
 
 export interface PhysicsEnv {
   surface: SurfaceKind;
+  pitSpeedLimit?: number; // m/s
+  /** Per-corner road samples for the native 2025 game. */
+  wheelRoad?: WheelRoad;
   /** water on track 0..1 */
   wetness: number;
   /** track rubber-in 0..1 (slight grip gain) */
@@ -612,6 +615,15 @@ export interface PhysicsEnv {
 export type CarStatus = 'grid' | 'running' | 'pitting' | 'finished' | 'retired';
 
 export type PitPhase = 'none' | 'entry' | 'lane' | 'stopped' | 'exit';
+
+export interface PitWork {
+  kind: 'penalty' | keyof DamageState | 'fuel' | 'tyres';
+  activeSeconds: number;
+  progress: number;
+  left: number;
+  corner: number;
+  compound: TireCompound;
+}
 
 export interface PitState {
   /** box at the next pit entry */
@@ -1006,6 +1018,8 @@ export interface CarRenderState {
   speed: number;
   steerAngle: number;
   wheelSpin: number;
+  /** FL, FR, RL, RR. Radians, metres, newtons, metres, signed slip ratio and spray intensity. */
+  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number }[];
   throttle: number;
   brake: number;
   rpm: number;
@@ -1019,6 +1033,7 @@ export interface CarRenderState {
   /** standing in its pit box (absent otherwise): the tyre change's progress 0 → 1 (the stop ends at 1); below 0 while the
    * car is held before it (an unserved time penalty, then its repairs) */
   pitService?: number;
+  pitWork?: PitWork;
   /** 0..1 per part (DamageState); floor / suspension optional (absent = intact): the renderer shows them as scuffs and a
    * splayed wheel at `corner`, the wings bending to its side (CarPhysicsState.damageCorner, absent = 0) */
   damage: { frontWing: number; rearWing: number; floor?: number; suspension?: number; corner?: number };
@@ -1108,6 +1123,8 @@ export interface ResultRow {
   penaltyServedSec?: number;
   /** disqualified (black flag, tyre rule): classified last, no points; undefined = false */
   disqualified?: boolean;
+  /** Full-length 2025 classification by laps completed, independently of taking the flag. */
+  classified?: boolean;
   /** elimination race: out by the countdown (status 'retired', yet classified at its place); undefined = false */
   eliminated?: boolean;
   points: number;

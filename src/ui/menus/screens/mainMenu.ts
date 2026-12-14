@@ -3,6 +3,7 @@
  * race first, plus the player's record at the top right.
  */
 import { ACHIEVEMENTS } from '../../../meta/achievements';
+import { isSupernova2025 } from '../../../data/championship2025';
 import type { MenuHome } from '../../../meta/context';
 import { quickRacePlan } from '../../../meta/quickRace';
 import { standardRoster } from '../../../meta/roster';
@@ -55,12 +56,14 @@ export class MainMenuScreen extends Screen {
     const make = (list: TileOptions[]): HTMLButtonElement[] => list.map((o, i) => tile({ ...o, index: i }));
 
     this.quickMap = h('span', { class: 'nvm-tile__art nvm-tile__art--map', attrs: { 'aria-hidden': 'true' } });
+    const nova = isSupernova2025();
     const race = make([
-      { label: '快速比賽', sub: '', onClick: () => this.quickRace(), color: 'var(--nv-c-pink)', size: 'hero', art: this.quickMap, tag: '一鍵開賽', go: '開始比賽 ▶' },
+      { label: '快速比賽', sub: '', onClick: () => this.quickRace(), color: 'var(--nv-c-pink)', size: nova ? 'wide' : 'hero', art: this.quickMap, tag: '一鍵開賽', go: nova ? undefined : '開始比賽 ▶' },
       { label: '大獎賽', sub: '自訂單場週末：賽道、車隊、天氣與規則', onClick: go('grandPrix'), color: 'var(--nv-c-orange)', size: 'wide', art: art('flag') },
       { label: '計時賽', sub: '挑戰個人最佳圈速與幽靈車', onClick: go('timeTrial'), color: 'var(--nv-c-cyan)', size: 'wide', art: art('watch') },
     ]);
     this.quickTile = race[0] as HTMLButtonElement;
+    if (nova) race.unshift(tile({ label: '2025 錦標賽', sub: '24 站大獎賽・6 場衝刺賽', onClick: go('championship'), color: 'var(--nv-c-red)', size: 'wide', art: art('trophy') }));
     const career = make([
       { label: '車手生涯', sub: '打造自己的車手，征戰完整賽季', onClick: go('career'), color: 'var(--nv-c-purple)', size: 'hero', art: art('helmet'), go: '進入生涯 ▶' },
       { label: '我的車隊', sub: '建立自己的車隊，經營研發與資金', onClick: go('myTeam'), color: 'var(--nv-c-teal)', size: 'wide', art: art('shield') },
@@ -71,11 +74,14 @@ export class MainMenuScreen extends Screen {
       { label: '線上多人', sub: '2–4 名玩家連線對戰（點對點）', onClick: go('online'), color: 'var(--nv-c-green)', size: 'hero', art: art('globe') },
     ]);
     const me = make([
-      { label: '成就', sub: '', onClick: () => this.host.push(new AchievementsScreen(this.host)), color: 'var(--nv-c-orange)', size: 'hero', art: art('trophy') },
+      { label: '成就', sub: '', onClick: () => this.host.push(new AchievementsScreen(this.host)), color: 'var(--nv-c-orange)', size: nova ? 'wide' : 'hero', art: art('trophy') },
       { label: '設定', sub: '畫面、音效、操控與按鍵', onClick: () => this.host.push(new SettingsScreen(this.host, null)), color: 'var(--nv-c-slate)', size: 'wide', art: art('gear') },
       { label: '製作名單', sub: '關於本作', onClick: () => this.host.push(new CreditsScreen(this.host)), color: 'var(--nv-c-purple)', size: 'wide', art: art('film') },
     ]);
     this.trophyTile = me[0] as HTMLButtonElement;
+    if (nova) {
+      me.push(tile({ label: '自由試駕', sub: '2026 陣容・40 個場地與海岸測試場', color: 'var(--nv-c-teal)', size: 'wide', art: art('helmet'), onClick: () => location.assign('?practice=1') }));
+    }
 
     const groups: [TabId, string, HTMLButtonElement[]][] = [
       ['race', '比賽', race],
@@ -101,12 +107,12 @@ export class MainMenuScreen extends Screen {
   }
 
   override initialFocus(): HTMLElement {
-    return this.quickTile;
+    return this.mosaics.get('race')?.querySelector<HTMLElement>('.nvm-tile') ?? this.quickTile;
   }
 
   /** One press: a race-only Grand Prix with the last Grand Prix choices, straight to the loading card. */
   private quickRace(): void {
-    const plan = quickRacePlan(loadProfile(), standardRoster(), loadSetup, Date.now());
+    const plan = quickRacePlan(loadProfile(), standardRoster, loadSetup, Date.now());
     const fail = (text: string): void => {
       this.host.sound('error');
       this.host.toast(text, 'bad');
@@ -133,7 +139,7 @@ export class MainMenuScreen extends Screen {
 
   override onEnter(): void {
     const profile = loadProfile();
-    const plan = quickRacePlan(profile, standardRoster(), loadSetup, 0);
+    const plan = quickRacePlan(profile, standardRoster, loadSetup, 0);
     const sub = this.quickTile.querySelector<HTMLElement>('.nvm-tile__sub');
     const format = plan?.request.raceFormat;
     const length =

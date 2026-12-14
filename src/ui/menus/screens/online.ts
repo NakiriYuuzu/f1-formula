@@ -9,6 +9,7 @@
  */
 import type { Assists, Regulation, SessionRules } from '../../../core/types';
 import { DEFAULT_RULES } from '../../../core/defaults';
+import { CALENDAR_2025, isSupernova2025 } from '../../../data/championship2025';
 import { FORMAT_LABEL, RACE_FORMAT_LABEL, SAFETY_CAR_LABEL, WEATHER_LABEL, difficultyLabel, eliminationLabel, enduranceLabel, lapsLabel } from '../labels';
 import {
   DEFAULT_ELIMINATION_INTERVAL,
@@ -30,9 +31,10 @@ import {
 } from '../../../meta/options';
 import { loadCareer, loadMyTeam, loadOnlineSetup, loadProfile, saveProfile } from '../../../meta/save';
 import { standardRoster } from '../../../meta/roster';
+import { uses2025Grid } from '../../../meta/rosterPack';
 import { applyOnlineEntries, onlineEntryOptions, type OnlineEntryOption, type OnlineEntrySource } from '../../../meta/onlineEntry';
 import { MAX_SPLIT_AI, type PlayerChoice, type SessionRequest } from '../../../meta/sessionBuilder';
-import { listedEntry, sameListing, seatFree } from '../../../net/lobby';
+import { listedEntry, lobbyRoster, sameListing, seatFree, type HostLobby } from '../../../net/lobby';
 import type { LobbyPlayer, LobbyRules, LobbySettings, LobbyState } from '../../../net/protocol';
 import type { OnlineRoom } from '../../../net/room';
 import { aeroWakeRow, assistPresetCycler, raceControlRows, REGULATION_OPTIONS } from '../components/editors';
@@ -204,6 +206,26 @@ export class OnlineScreen extends Screen {
   }
 }
 
+/** Update the host's seat list before setSettings broadcasts the track to guests. */
+export function setLobbyLayout(lobby: HostLobby, layoutId: string, laps: number): void {
+  if (uses2025Grid()) {
+    const { players, roster } = lobby.state;
+    const next = lobbyRoster(standardRoster(layoutId));
+    // The team and seat order is stable. Custom entries keep their seat; roster drivers follow transfers when free.
+    const custom = players.filter((p) => p.entry);
+    const sameSeat = (p: LobbyPlayer) => next.drivers[roster.drivers.findIndex((d) => d.id === p.driverId)];
+    for (const p of custom) p.driverId = sameSeat(p)?.id ?? p.driverId;
+    for (const p of players) {
+      if (p.entry) continue;
+      const driver = next.drivers.find((d) => d.id === p.driverId);
+      if (driver && seatFree(custom, p.playerIndex, driver.teamId, driver.id, false)) p.teamId = driver.teamId;
+      else p.driverId = sameSeat(p)?.id ?? p.driverId;
+    }
+    lobby.state.roster = next;
+  }
+  lobby.setSettings({ layoutId, laps });
+}
+
 export class LobbyScreen extends Screen {
   readonly title = '線上大廳';
   private readonly playersEl: HTMLElement;
@@ -319,6 +341,7 @@ export class LobbyScreen extends Screen {
     const lobby = this.room?.hostLobby;
     if (!lobby) return;
     const s = lobby.state.settings;
+    if (uses2025Grid()) setLobbyLayout(lobby, s.layoutId, s.laps);
     const layouts = listLayouts();
     const set = (patch: Partial<LobbySettings>): void => lobby.setSettings(patch);
     const lapsOptions = (): { value: LapsChoice; label: string }[] => {
@@ -339,8 +362,8 @@ export class LobbyScreen extends Screen {
       options: layouts.map((l) => ({ value: l.id, label: l.displayName })),
       value: s.layoutId,
       onChange: (id) => {
+        setLobbyLayout(lobby, id, resolveLaps(this.lapsChoice, findLayout(id)?.fullLaps ?? 50));
         laps.setOptions(lapsOptions());
-        set({ layoutId: id, laps: resolveLaps(this.lapsChoice, findLayout(id)?.fullLaps ?? 50) });
       },
     });
     // how the race is decided, and its option; the laps only for a standard race
@@ -687,7 +710,7 @@ export class LobbyScreen extends Screen {
     const profile = loadProfile();
     // every player's own driver / My Team takes its seat's place in the roster
     const field = applyOnlineEntries(
-      standardRoster(),
+      standardRoster(layout.id),
       lobby.state.players
         .filter((p) => p.connected && p.driverId)
         .map((p) => ({ playerIndex: p.playerIndex, teamId: p.teamId, driverId: p.driverId, entry: lobby.entryOf(p.playerIndex) })),
@@ -726,7 +749,8 @@ export class LobbyScreen extends Screen {
 
 /** Default lobby settings for a new room. */
 export function defaultLobbySettings(): LobbySettings {
-  const layout = listLayouts()[0];
+  const opening = isSupernova2025() ? findLayout(CALENDAR_2025[0].id) : null;
+  const layout = opening ?? listLayouts()[0];
   return {
     layoutId: layout?.id ?? 'monza',
     laps: resolveLaps('l5', layout?.fullLaps ?? 50),

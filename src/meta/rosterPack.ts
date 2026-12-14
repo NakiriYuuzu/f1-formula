@@ -6,6 +6,8 @@
  * meta/roster.ts.
  */
 import type { DriverDef, LiveryFinish, LiveryParts, TeamDef } from '../core/types';
+import { isSupernova2025 } from '../data/championship2025';
+import { grid2025 } from '../data/grid2025';
 import { REAL_GRID } from '../data/realGrid';
 import { asRecord, isHexColor, isRecord, LIVERY_PATTERNS, num, oneOf, sanitizeDriver, str } from './guards';
 import type { PowerUnitOption } from './myTeam';
@@ -273,13 +275,18 @@ export function rosterSource(): RosterSource {
 }
 
 /** The pack in use (imported, else the default one unless the fictional roster was chosen), or null for fictional. */
-export function activeRosterPack(): RosterPack | null {
-  return storedPack() ?? (chosenBuiltin() ? null : defaultRosterPack());
+export function activeRosterPack(layoutId?: string): RosterPack | null {
+  return storedPack() ?? (chosenBuiltin() ? null : defaultRosterPack(layoutId));
 }
 
-/** The player's public/rosters/default.json when present, else the built-in 2026 F1 grid. */
-export function defaultRosterPack(): RosterPack {
-  return localDefault ?? REAL_GRID;
+/** Only the built-in Supernova grid changes entries between rounds. */
+export function uses2025Grid(): boolean {
+  return isSupernova2025() && !localDefault && rosterSource() === 'default';
+}
+
+/** A local default takes precedence over either edition's real grid. */
+export function defaultRosterPack(layoutId = ''): RosterPack {
+  return localDefault ?? (isSupernova2025() ? grid2025(layoutId) : REAL_GRID);
 }
 
 /** Whether the default pack is the player's own public/rosters/default.json. */
@@ -324,5 +331,6 @@ export function resetRosterPackCache(): void {
 
 /** Save-slot suffix: careers / My Team seasons of a roster pack are kept apart from the built-in ones. */
 export function rosterSaveSuffix(): string {
+  if (uses2025Grid()) return '@2025';
   return activeRosterPack() ? '@custom' : '';
 }

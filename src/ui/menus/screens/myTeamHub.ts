@@ -14,12 +14,12 @@ import {
 import { isSeasonComplete } from '../../../meta/career';
 import { findLayout, listLayouts } from '../../../meta/options';
 import { driverName, identColor, MY_TEAM_ID, PLAYER_DRIVER_ID } from '../../../meta/roster';
-import { createCalendar, seasonWeekend, standingPosition, teamStandings } from '../../../meta/season';
+import { createCalendar, seasonWeekend, standingsRecords, standingPosition, teamStandings } from '../../../meta/season';
 import { loadMyTeam, loadProfile, loadSetup, saveMyTeam, saveProfile } from '../../../meta/save';
 import { h, setChildren } from '../dom';
 import { focusElement } from '../nav';
 import { launchWeekend } from '../flow';
-import { FORMAT_LABEL, money, weatherLabel } from '../labels';
+import { seasonRoundLabel, money, weatherLabel } from '../labels';
 import { minimapCanvas } from '../minimap';
 import { developmentNote, idleSlotsNote, seasonRuleNote } from '../components/rndRows';
 import { seasonSummaryCard } from '../components/seasonTables';
@@ -77,7 +77,8 @@ export class MyTeamHubScreen extends Screen {
     }
     const roster = myTeamRoster(save);
     const team = myTeamDef(save);
-    const teams = teamStandings(save.results, roster.teams.map((t) => t.id));
+    const records = standingsRecords(save);
+    const teams = teamStandings(records, roster.teams.map((t) => t.id));
     const mine = teams.find((s) => s.id === MY_TEAM_ID);
     const complete = isSeasonComplete(save);
     const round = complete ? null : (save.calendar[save.results.length] ?? null);
@@ -98,11 +99,11 @@ export class MyTeamHubScreen extends Screen {
             'div',
             null,
             h('b', { text: layout ? layout.displayName : round.layoutId }),
-            h('small', { text: `預報：${weatherLabel(round.weather)}・${FORMAT_LABEL[save.settings.format]}・贊助目標：前 ${sponsorTarget(save)} 名` }),
+            h('small', { text: `預報：${weatherLabel(round.weather)}・${seasonRoundLabel(save)}・贊助目標：前 ${sponsorTarget(save)} 名` }),
           ),
         ),
       );
-      this.primary = button({ label: '開始週末', variant: 'primary', onClick: () => this.startRound() });
+      this.primary = button({ label: records.length > save.results.length ? '繼續週末' : '開始週末', variant: 'primary', onClick: () => this.startRound() });
     } else {
       roundCard = panel(null, h('p', { class: 'nvm-empty', text: '賽道資料尚未載入，無法開始比賽。' }));
       this.primary = null;
@@ -123,7 +124,7 @@ export class MyTeamHubScreen extends Screen {
         'div',
         { class: 'nvm-hub__stats' },
         h('span', null, h('b', { text: money(save.budget) }), h('small', { text: '資金' })),
-        h('span', null, h('b', { text: save.results.length > 0 ? `P${standingPosition(teams, MY_TEAM_ID)}` : '—' }), h('small', { text: '車隊榜' })),
+        h('span', null, h('b', { text: records.length > 0 ? `P${standingPosition(teams, MY_TEAM_ID)}` : '—' }), h('small', { text: '車隊榜' })),
         h('span', null, h('b', { text: String(mine ? mine.points : 0) }), h('small', { text: '積分' })),
       ),
       income,
@@ -142,7 +143,7 @@ export class MyTeamHubScreen extends Screen {
         button({ label: '車手市場', onClick: () => this.host.push(new DriverMarketScreen(this.host)) }),
         button({ label: '塗裝編輯', onClick: () => this.host.push(new LiveryEditorScreen(this.host)) }),
         button({ label: '賽季賽程', onClick: () => this.host.push(new CalendarScreen(this.host, `第 ${save.season} 季`, save.calendar, save.results, PLAYER_DRIVER_ID, save.settings)) }),
-        button({ label: '積分榜', onClick: () => this.host.push(new StandingsScreen(this.host, `第 ${save.season} 季`, save.results, roster, [PLAYER_DRIVER_ID, save.teammateId], MY_TEAM_ID)) }),
+        button({ label: '積分榜', onClick: () => this.host.push(new StandingsScreen(this.host, `第 ${save.season} 季`, records, roster, [PLAYER_DRIVER_ID, save.teammateId], MY_TEAM_ID, save.results.length)) }),
         button({
           label: '賽季設定',
           onClick: () =>
@@ -182,7 +183,7 @@ export class MyTeamHubScreen extends Screen {
     const profile = loadProfile();
     const req = myTeamRequest(save, 'race', layout.fullLaps, { assists: profile.assists, setup: loadSetup(layout.id), startCompound: null }, null);
     if (!req) return;
-    launchWeekend(this.host, req, seasonWeekend(save.settings, save.results.length, save.calendar), { returnTo: 'myTeam', round: save.results.length, storyId: null });
+    launchWeekend(this.host, req, seasonWeekend(save.settings, save.results.length, save.calendar, save.pendingSprint), { returnTo: 'myTeam', round: save.results.length, storyId: null });
   }
 
   private nextSeason(): void {

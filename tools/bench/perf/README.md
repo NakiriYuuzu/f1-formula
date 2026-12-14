@@ -90,3 +90,16 @@ frustum decide what is submitted from the bench's chase camera. For the low tier
 it does to a frame time: confirm a counter cut with the page (`tune=`, `ab=1`) before shipping it. `tune=` overrides tier-table fields
 like the page's own `tune=`.
 
+## Supernova native WebGPU
+
+Run from the repository root on a machine with a hardware WebGPU adapter. Node loads Dawn; Bun builds the TypeScript. The two check-only packages stay in a temporary directory.
+
+```sh
+d=$(mktemp -d)
+(cd "$d" && printf '{}\n' > package.json && bun add webgpu@0.6.2 pngjs@7.0.0)
+bun build tools/bench/perf/supernova-gpu.ts --target=node --external webgpu --external pngjs --outfile "$d/check.mjs"
+node "$d/check.mjs" "$d/shots"
+```
+
+The script submits the app's actual meshes, pose buffers and WGSL to a 1280 × 720 offscreen texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled versus enabled, and a frozen wet scene before and after clearing the spray buffer. A pixel counts as different if its sum of absolute RGB channel differences exceeds 15. This is **not** a frame-time benchmark, a browser test or a visual approval of the liveries.
+

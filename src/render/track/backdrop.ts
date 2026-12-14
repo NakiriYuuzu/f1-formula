@@ -278,8 +278,8 @@ export function buildBackdrop(ctx: SceneryContext, frame: BackdropFrame): THREE.
   if (towerGeo) {
     disposer.add(towerGeo);
     const glow = SKYLINE_GLOW[ctx.timeOfDay] ?? 0;
-    const mat = disposer.add(new THREE.MeshLambertMaterial({ name: 'backdrop-towers', vertexColors: true, map: disposer.add(skylineTexture(false)) }));
-    if (glow > 0) {
+    const mat = disposer.add(new THREE.MeshLambertMaterial({ name: 'backdrop-towers', vertexColors: true, map: ctx.geometryOnly ? null : disposer.add(skylineTexture(false)) }));
+    if (!ctx.geometryOnly && glow > 0) {
       mat.emissiveMap = disposer.add(skylineTexture(true));
       mat.emissive.setRGB(1, 1, 1);
       mat.emissiveIntensity = glow;

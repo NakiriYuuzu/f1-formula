@@ -10,7 +10,7 @@ import { updateClassification } from './classification';
 import { isRacing } from './events';
 import { isBroken } from '../physics/index';
 import { BROKEN_REASON } from './damageRules';
-import { chequer, finishCar, mandatoryStopOpen, requestEnd, retire } from './session';
+import { chequer, finishCar, mandatoryStopsDue, requestEnd, retire } from './session';
 import { concludeElimination } from './elimination';
 
 /** Time (s) a projected car that still owes the mandatory stop loses to it. */
@@ -38,7 +38,7 @@ export function concludeRace(world: WorldState, track: BuiltTrack): void {
   }
   const runs = world.cars
     .filter(isRacing)
-    .map((car) => ({ car, pace: car.timing.progress / elapsed, loss: mandatoryStopOpen(world, car) ? PROJECTED_STOP_LOSS : 0 }))
+    .map((car) => ({ car, pace: car.timing.progress / elapsed, loss: mandatoryStopsDue(world, car) * PROJECTED_STOP_LOSS }))
     .filter((r) => Number.isFinite(r.pace) && r.pace >= MIN_PACE);
   type Run = (typeof runs)[number];
   const reachAt = (r: Run, distance: number): number => now + r.loss + Math.max(0, distance - r.car.timing.progress) / r.pace;

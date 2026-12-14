@@ -2,6 +2,7 @@
  * Season tables shared by Driver Career and My Team: driver / constructor standings and the season calendar.
  */
 import { findLayout } from '../../../meta/options';
+import { CALENDAR_2025, isSupernova2025 } from '../../../data/championship2025';
 import { driverName, identColor, rosterDrivers, type Roster } from '../../../meta/roster';
 import type { SeasonSummary } from '../../../meta/career';
 import { driverStandings, isSprintRound, teamStandings, type CalendarRound, type RoundRecord, type SeasonSettings } from '../../../meta/season';
@@ -95,13 +96,14 @@ export function calendarList(
     calendar.map((round, i) => {
       const layout = findLayout(round.layoutId);
       const rec = results[i];
-      const mine = rec?.classification.find((e) => e.driverId === playerId);
+      const event = isSupernova2025() && calendar.length === CALENDAR_2025.length && CALENDAR_2025[i]?.id === round.layoutId ? CALENDAR_2025[i] : undefined;
+      const mine = rec?.classification.find((e) => e.driverId === playerId || (event && playerId === 'colapinto' && e.driverId === 'doohan'));
       const status = rec
         ? mine
           ? mine.disqualified === true
             ? '取消資格'
-            : mine.status === 'retired'
-              ? '退賽'
+            : mine.classified === false || (mine.status === 'retired' && !mine.classified)
+              ? mine.status === 'retired' ? '退賽' : '未達分級距離'
               : `P${mine.position}・${mine.points} 分`
           : '已完成'
         : i === results.length
@@ -116,7 +118,7 @@ export function calendarList(
           'span',
           { class: 'nvm-calendar__name' },
           h('b', { text: layout ? layout.displayName : round.layoutId }, settings && isSprintRound(settings, i, calendar) ? h('span', { class: 'nvm-calendar__tag', text: '衝刺' }) : null),
-          h('small', { text: `${layout ? layout.location : ''}・預報：${weatherLabel(round.weather)}` }),
+          h('small', { text: `${event ? `${event.date}・${event.laps} 圈` : layout?.location ?? ''}・預報：${weatherLabel(round.weather)}` }),
         ),
         h('span', { class: 'nvm-calendar__status', text: status }),
       );

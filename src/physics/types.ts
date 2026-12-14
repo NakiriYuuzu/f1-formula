@@ -2,7 +2,23 @@
  * Physics-owned types (owner: physics agent). Fields listed here are relied on by other modules —
  * they may be ADDED to but never removed/renamed. Plain data only (CarSpec and PhysicsInternal live in WorldState).
  */
-import type { Regulation } from '../core/types';
+import type { Regulation, SurfaceKind } from '../core/types';
+import type { Four, Wheel } from '../supernova/contract';
+
+export interface WheelRoad {
+  grade: number;
+  crossGrade: number;
+  spring: number;
+  patches: Four<{ surface: SurfaceKind; height: number; water: number }>;
+}
+
+export interface Suspension {
+  heave: number;
+  heaveRate: number;
+  pitchRate: number;
+  rollRate: number;
+  wheels: Four<Wheel>;
+}
 
 /** Static per-car parameters, produced by createCarSpec(). */
 export interface CarSpec {
@@ -96,6 +112,8 @@ export interface CarSpec {
 
 /** Physics-private per-car integration state (plain data). Other modules: read-only, except via the exported helpers. */
 export interface PhysicsInternal {
+  /** Body motion relative to the local road plane, and wheel state for deterministic rewind. */
+  suspension?: Suspension;
   /** runtime hold (grid before lights out / pit stop): car is pinned in place, engine may rev */
   held: boolean;
   /** remaining gear-change time (s); drive torque is cut while > 0 */

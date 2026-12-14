@@ -29,7 +29,11 @@ import type {
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
 import { TAU, wrapAngle } from '../core/math';
 
-export const PROTOCOL_VERSION = 9;
+import { isSupernova2025 } from '../data/championship2025';
+import type { Wheel } from '../supernova/contract';
+
+// Don't match different circuits or prediction solvers across the two game entries.
+export const PROTOCOL_VERSION = isSupernova2025() ? 10 : 9;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 
@@ -448,6 +452,19 @@ const OWN_FLAG_BYTES = Math.ceil(OWN_FLAGS.length / 8);
 /** type, flags, seq, ack, car id, time, present leaves */
 const OWN_HEADER = 1 + 1 + 2 + 2 + 2 + 8 + OWN_MASK_BYTES;
 const OWN_FLAG_ACK = 1;
+const OWN_FLAG_WHEELS = 2;
+const BODY_FIELDS = ['heave', 'heaveRate', 'pitchRate', 'rollRate'] as const;
+const WHEEL_FIELDS = ['compression', 'load', 'spin', 'omega', 'slip', 'water', 'height', 'spray'] as const;
+const SUSPENSION_BYTES = (BODY_FIELDS.length + 4 * WHEEL_FIELDS.length) * 8;
+
+function ownLeaves(phys: CarPhysicsState) {
+  const leaves = stateLeaves(phys as unknown as Record<string, unknown>);
+  if (phys.internal?.suspension) {
+    leaves.delete('internal.suspension.wheels');
+    for (const name of BODY_FIELDS) leaves.delete(`internal.suspension.${name}`);
+  }
+  return leaves;
+}
 /** numbers without which it is no car state */
 const OWN_REQUIRED = ['x', 'y', 'z', 'yaw', 'vx', 'vz', 'speed', 'gear', 'rpm', 'fuelKg'];
 const OWN_PARTS = ['tire', 'ers', 'drs', 'damage', 'internal'];
@@ -467,7 +484,7 @@ export function stateLeaves(obj: Record<string, unknown>, prefix = '', out = new
 
 /** Leaves of an own state that do not travel in binary (JSON behind it): none for the states the physics makes. */
 export function ownStateExtras(phys: CarPhysicsState): string[] {
-  const leaves = stateLeaves(phys as unknown as Record<string, unknown>);
+  const leaves = ownLeaves(phys);
   for (const [path, kind] of OWN_LEAVES) if (binaryLeaf(leaves.get(path), kind)) leaves.delete(path);
   return [...leaves].filter(([, val]) => val !== undefined).map(([path]) => path);
 }
@@ -497,7 +514,8 @@ function setPath(obj: Record<string, unknown>, path: string, val: unknown): bool
 }
 
 export function encodeOwnState(s: OwnState): ArrayBuffer {
-  const leaves = stateLeaves(s.phys as unknown as Record<string, unknown>);
+  const leaves = ownLeaves(s.phys);
+  const suspension = s.phys.internal?.suspension;
   const mask = new Uint8Array(OWN_MASK_BYTES);
   const numbers: number[] = [];
   const flagBits = new Uint8Array(OWN_FLAG_BYTES);
@@ -518,12 +536,12 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
   for (const [path, val] of leaves) if (val !== undefined) rest[path] = val;
   const extra = Object.keys(rest).length > 0 ? utf8.encode(JSON.stringify(rest)) : new Uint8Array(0);
   const size = OWN_HEADER + numbers.length * 8 + OWN_FLAG_BYTES + texts.reduce((n, t) => n + 1 + t.length, 0) + 2 + extra.length;
-  const buf = new ArrayBuffer(size);
+  const buf = new ArrayBuffer(size + (suspension ? SUSPENSION_BYTES : 0));
   const v = new DataView(buf);
   const bytes = new Uint8Array(buf);
   let o = 0;
   v.setUint8(o++, OWN_TYPE);
-  v.setUint8(o++, s.ack !== null ? OWN_FLAG_ACK : 0);
+  v.setUint8(o++, (s.ack !== null ? OWN_FLAG_ACK : 0) | (suspension ? OWN_FLAG_WHEELS : 0));
   v.setUint16(o, s.seq & 0xffff);
   o += 2;
   v.setUint16(o, (s.ack ?? 0) & 0xffff);
@@ -544,6 +562,12 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
     v.setUint8(o++, t.length);
     bytes.set(t, o);
     o += t.length;
+  }
+  if (suspension) {
+    for (const name of BODY_FIELDS) { v.setFloat64(o, suspension[name]); o += 8; }
+    for (const wheel of suspension.wheels) {
+      for (const name of WHEEL_FIELDS) { v.setFloat64(o, wheel[name]); o += 8; }
+    }
   }
   v.setUint16(o, extra.length);
   o += 2;
@@ -590,6 +614,18 @@ export function decodeOwnState(data: unknown): OwnState | null {
     if (o + n > end) return null;
     setPath(phys, path, fromUtf8.decode(new Uint8Array(data, o, n)));
     o += n;
+  }
+  if (flags & OWN_FLAG_WHEELS) {
+    if (o + SUSPENSION_BYTES > end) return null;
+    const suspension: Record<string, unknown> = {};
+    for (const name of BODY_FIELDS) { suspension[name] = v.getFloat64(o); o += 8; }
+    const wheels: Wheel[] = [];
+    for (let i = 0; i < 4; i++) {
+      const wheel = {} as Wheel;
+      for (const name of WHEEL_FIELDS) { wheel[name] = v.getFloat64(o); o += 8; }
+      wheels.push(wheel);
+    }
+    setPath(phys, 'internal.suspension', { ...suspension, wheels });
   }
   if (o + 2 > end) return null;
   const extraLength = v.getUint16(o);

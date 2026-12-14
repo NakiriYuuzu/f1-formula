@@ -78,6 +78,7 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   r.prevZ = p.z;
   r.prevYaw = p.yaw;
   if (r.collisionCooldown > 0) r.collisionCooldown = Math.max(0, r.collisionCooldown - dt);
+  if (world.race.sporting && world.session.control.mode === 'red' && car.pit.phase !== 'none') return;
   if (car.status === 'retired' || inGarage(world, car)) {
     if (!isCarHeld(p)) setCarHeld(p, true);
     return;
@@ -85,10 +86,12 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   // autopilot visits (and the box manoeuvre of a manual one) are kinematic; a manual visit is driven below
   const manualPit = car.pit.phase !== 'none' && r.pitManual && !r.pitAuto;
   if (car.pit.phase !== 'none' && !manualPit) {
+    if (p.internal.suspension) delete p.internal.suspension;
     stepPitLane(world, track, car, dt);
     return;
   }
   if (r.parking) {
+    if (p.internal.suspension) delete p.internal.suspension;
     stepParking(track, car, dt);
     return;
   }
@@ -183,6 +186,7 @@ function resetCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   p.internal.accelLat = 0;
   p.internal.shiftTimer = 0;
   p.internal.held = false;
+  if (p.internal.suspension) delete p.internal.suspension;
   car.ai.mode = 'race';
   car.ai.stuckTimer = 0;
   car.ai.recoverTimer = 0;

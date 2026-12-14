@@ -5,6 +5,7 @@
 import type { Assists, CarSetup, Regulation, SessionRules } from '../core/types';
 import { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { emptyStats, sanitizeStats, type ProfileStats } from './achievements';
+import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
 import { asRecord, bool, int, oneOf, sanitizeAssists, sanitizeRules, sanitizeSetup, str } from './guards';
 import {
   AI_DIFFICULTY_MAX,
@@ -86,12 +87,13 @@ export interface ProfileSave {
 const REGULATIONS = ['2025', '2026'] as const;
 
 export function defaultProfile(): ProfileSave {
+  const layoutId = isSupernova2025() ? CALENDAR_2025[0].id : '';
   return {
     assists: { ...DEFAULT_ASSISTS },
     onboarded: false,
     stats: emptyStats(),
     gp: {
-      layoutId: '',
+      layoutId,
       teamId: DEFAULT_PLAYER_TEAM,
       driverId: DEFAULT_PLAYER_DRIVER,
       laps: 'l5',
@@ -106,9 +108,9 @@ export function defaultProfile(): ProfileSave {
       eliminationInterval: DEFAULT_ELIMINATION_INTERVAL,
       enduranceDuration: DEFAULT_ENDURANCE_DURATION,
     },
-    tt: { layoutId: '', regulation: '2025', ghost: true, teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_PLAYER_DRIVER },
+    tt: { layoutId, regulation: '2025', ghost: true, teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_PLAYER_DRIVER },
     split: {
-      layoutId: '',
+      layoutId,
       laps: 'l3',
       weather: 'clear',
       regulation: '2025',

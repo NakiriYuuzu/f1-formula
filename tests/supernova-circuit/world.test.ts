@@ -1,0 +1,159 @@
+import { expect, test } from 'bun:test';
+import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { REAL_TRACK_DEFS } from '../../src/data/tracks';
+import { TrackFrame } from '../../src/render/track/trackFrame';
+import { signedDeltaS } from '../../src/track/loop';
+import { poseAt, projectToTrack } from '../../src/track/project';
+import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
+import { contact } from '../../src/supernova/circuit/route';
+import { buildWorld } from '../../src/supernova/circuit/world';
+import { Simulation } from '../../src/supernova/simulation';
+import { SceneData } from '../../src/supernova/pose';
+
+const neutral = { steer: 0, throttle: 0, brake: 0 };
+
+test('the extra layouts include the current and previous calendars, without altering the legacy registry', () => {
+  const ids = new Set(circuits.map(c => c.id));
+  expect(circuits).toHaveLength(40);
+  expect(ids.size).toBe(40);
+  expect(circuits.filter(c => !c.classic)).toHaveLength(25);
+  expect(circuits.find(c => c.id === 'sepang')?.classic).toBe(true);
+  expect(REAL_TRACK_DEFS).toHaveLength(13);
+  for (const id of [...REAL_TRACK_DEFS.map(t => t.id), 'melbourne', 'jeddah', 'miami', 'montreal', 'imola',
+    'barcelona', 'spielberg', 'hungaroring', 'zandvoort', 'madrid', 'baku', 'mexico-city', 'lusail']) {
+    expect(ids.has(id)).toBe(true);
+    if (id !== 'sepang') expect(circuits.find(c => c.id === id)?.classic).toBe(false);
+  }
+  expect(() => buildLayout('missing')).toThrow('未知賽道');
+});
+
+test('practice scenery keeps the park lakes, marina and both Madrid footbridges distinct from the original Suzuka wheel', () => {
+  const parts = (id: string) => buildWorld(buildLayout(id)).map(p => p.name);
+  expect(parts('melbourne').filter(n => n.endsWith('-lake:water'))).toHaveLength(2);
+  expect(parts('miami').some(n => n.endsWith('-marina:water'))).toBe(true);
+  expect(parts('madrid').filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
+  expect(parts('suzuka').some(n => n.endsWith('-ferris-wheel'))).toBe(true);
+});
+
+for (const { id } of circuits) {
+  test(`${id}: closed course, elevation and an unassisted dry and wet lap`, () => {
+    const track = buildLayout(id);
+    expect(track.length).toBeGreaterThan(3200);
+    expect(track.length).toBeLessThan(7100);
+    expect(poseAt(track, track.length, 0)).toEqual(poseAt(track, 0, 0));
+    expect(Math.max(...track.py) - Math.min(...track.py)).toBeGreaterThan(.5);
+    const sim = new Simulation(track);
+    const route = sim.route!;
+    expect(route.project(sim.cars[0]).s).toBe(0);
+    for (const s of [.01, track.length - .01]) expect(route.project(route.spawn(s, 0, 0)).s).toBeCloseTo(s, 6);
+    sim.assisted = false;
+    for (const wet of [false, true]) {
+      sim.reset();
+      sim.wet = wet;
+      let distance = 0, previous = 0, minGap = Infinity, maxHeightError = 0;
+      for (let step = 0; step < 1600 && distance < track.length; step++) {
+        sim.advance(.25, neutral);
+        const car = sim.cars[0];
+        const p = projectToTrack(track, car.x, car.z, undefined, car.y);
+        const delta = signedDeltaS(track, previous, p.s);
+        if (!(delta > 0 && delta < 24)) throw Error(`Discontinuous progress at ${p.s}: ${delta}`);
+        distance += delta;
+        previous = p.s;
+        minGap = Math.min(minGap, p.halfWidth - Math.abs(p.lateral));
+        maxHeightError = Math.max(maxHeightError, Math.abs(car.y - p.height));
+      }
+      expect(distance).toBeGreaterThanOrEqual(track.length);
+      expect(minGap).toBeGreaterThan(1);
+      expect(maxHeightError).toBeLessThan(.08);
+    }
+  });
+}
+
+test('Baku concrete walls stay outside both roadways along the shared boulevard', () => {
+  const t = buildLayout('baku');
+  const walls = buildWorld(t).find(p => p.name === 'Concrete barriers')!;
+  const pos = walls.geometry.attributes.position;
+  let clearance = Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const p = projectToTrack(t, pos.getX(i), pos.getZ(i));
+    clearance = Math.min(clearance, Math.abs(p.lateral) - p.halfWidth);
+  }
+  expect(clearance).toBeGreaterThan(.5);
+});
+
+test('no lighting mast on the lower road pierces the Suzuka bridge', () => {
+  const t = buildLayout('suzuka');
+  const frame = new TrackFrame(t);
+  const masts = buildWorld(t).filter(p => p.assembly?.startsWith('Mast-'));
+  expect(masts.length).toBeGreaterThan(0);
+  for (const mast of masts) {
+    const pos = mast.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) >= frame.deckUnderside(pos.getX(i), pos.getZ(i), .55, 0)) throw Error(mast.name);
+    }
+  }
+});
+
+test('Suzuka contact stays on the correct level on both sides of the crossover', () => {
+  const t = buildLayout('suzuka');
+  const upper = Math.round((t.deck.indexOf(1) + t.deck.lastIndexOf(1)) / 2);
+  const x = t.px[upper], z = t.pz[upper];
+  const lower = projectToTrack(t, x, z);
+  const top = contact(t, x, z, true, upper);
+  const bottom = contact(t, x, z, true, lower.index);
+  expect(top.kind).toBe('asphalt');
+  expect(bottom.kind).toBe('asphalt');
+  expect(top.height - bottom.height).toBeGreaterThan(5);
+  expect(top.height).toBeCloseTo(t.py[upper], 5);
+  expect(bottom.height).toBeCloseTo(lower.height, 5);
+});
+
+test('the Spa road, kerb, mirror plane and starting suspension agree with the elevation profile', () => {
+  const t = buildLayout('spa');
+  const parts = buildWorld(t);
+  const road = parts.filter(p => p.finish === 'asphalt' || p.finish === 'kerb').map(p => new Mesh(p.geometry, new MeshBasicMaterial()));
+  for (const mesh of road) {
+    const n = mesh.geometry.attributes.normal;
+    for (let i = 0; i < n.count; i++) {
+      if (!(n.getX(i) ** 2 + n.getY(i) ** 2 + n.getZ(i) ** 2 > .99)) throw Error('Degenerate road or kerb taper');
+    }
+  }
+  const sim = new Simulation(t);
+  const data = new SceneData(new Float32Array(), t);
+  const down = new Vector3(0, -1, 0);
+  expect(Math.max(...t.py) - Math.min(...t.py)).toBeGreaterThan(100);
+  let kerbs = 0;
+  for (let k = 0; k < t.count; k += 31) {
+    const s = t.s[k];
+    const w = t.kerbRight[k];
+    const lateral = w > .2 ? t.halfWidth[k] + w * .35 : 0;
+    const { x, y, z } = poseAt(t, s, lateral);
+    const hit = new Raycaster(new Vector3(x, y + 1, z), down).intersectObjects(road)[0];
+    const surface = contact(t, x, z, true, k);
+    expect(hit.point.y).toBeCloseTo(surface.height, 3);
+    if (w > .2) {
+      expect(surface.kind).toBe('kerb');
+      expect(surface.water).toBeCloseTo(.0008, 6);
+      kerbs++;
+    }
+    const car = sim.route!.spawn(s, 0, 15);
+    data.update([car], { camera: 'chase', team: 0, wet: true, night: false, time: 0, dt: 0 }, 1280, 720);
+    expect(data.ground.distanceToPoint(new Vector3(car.x, y, car.z))).toBeCloseTo(0, 4);
+    expect(data.frame.every(Number.isFinite)).toBe(true);
+  }
+  expect(kerbs).toBeGreaterThan(5);
+});
+
+test('the wet Spa pack brakes before the first hairpin rather than bunching into the leader', () => {
+  const track = buildLayout('spa');
+  const sim = new Simulation(track);
+  sim.reset(22);
+  sim.wet = true;
+  let gap = Infinity;
+  for (let k = 0; k < 170; k++) {
+    sim.advance(.1, neutral);
+    const positions = sim.cars.map(car => sim.route!.project(car).s);
+    for (let i = 1; i < positions.length; i++) gap = Math.min(gap, signedDeltaS(track, positions[i - 1], positions[i]));
+  }
+  expect(gap).toBeGreaterThan(6);
+});

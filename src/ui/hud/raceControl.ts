@@ -8,6 +8,7 @@
 import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, WorldState } from '../../core/types';
 import { AttrSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
 import { fin, formatSeconds } from './labels';
+import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../../data/championship2025';
 
 /** How long the green flag stays up after a neutralisation ends (s). */
 export const GREEN_FLAG_SECONDS = 3;
@@ -305,6 +306,10 @@ export class FlagStack {
 
     const mandatory = active && flags.mandatoryStop === true;
     this.mandatory.show.set(mandatory);
-    if (mandatory) this.mandatory.text.set(MANDATORY_STOP_TEXT);
+    if (mandatory) {
+      if (qatarSetDue(world, car)) this.mandatory.text.set('卡達站：本套胎第 25 圈，本圈必須進站');
+      else if (monacoTyreRule(world.config) && tyreSetsUsed(car) < 3) this.mandatory.text.set(`摩納哥站：已使用 ${tyreSetsUsed(car)} / 3 套輪胎`);
+      else this.mandatory.text.set(MANDATORY_STOP_TEXT);
+    }
   }
 }

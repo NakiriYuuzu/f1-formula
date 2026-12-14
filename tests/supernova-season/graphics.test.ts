@@ -1,0 +1,164 @@
+import { expect, test } from 'bun:test';
+import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
+import type { CarRenderState, PitWork } from '../../src/core/types';
+import { carDims } from '../../src/render/car/dims';
+import { PitCrew } from '../../src/render/track/pitCrew';
+import { crewInstances } from '../../src/supernova/crew';
+import { makeContext } from '../renderHarness';
+import { REAL_GRID } from '../../src/data/realGrid';
+import { axleGeometry, createCarSpec } from '../../src/physics/spec';
+import { DEFAULT_SETUP } from '../../src/core/defaults';
+import { poseAt } from '../../src/track/project';
+import { buildLayout } from '../../src/supernova/circuit/catalog';
+import { raceCars, viewportRect } from '../../src/supernova/racing';
+import { RACE_CAPACITY, SAFETY_CAR, SceneData, type DrawCar, type RaceView } from '../../src/supernova/pose';
+import { JOINTS, VERTEX_FLOATS } from '../../src/supernova/mesh';
+import { smoothFrame } from '../../src/supernova/motion';
+import { SIM_DT } from '../../src/core/defaults';
+
+const track = buildLayout('spa');
+function state(carId: number, s: number): CarRenderState {
+  return {
+    ...poseAt(track, s, 0), carId, pitch: .03, groundPitch: .01, roll: 0, speed: 50, steerAngle: 0,
+    wheelSpin: Math.PI / 2, throttle: .9, brake: 0, rpm: 11000, gear: 6, drsOpen: true, compound: 'inter',
+    rainLight: true, limiter: false, damage: { frontWing: .5, rearWing: .25 }, slip: 0, lockup: 0, impact: 0,
+    surface: 'asphalt', boost: false, visible: true, ghost: carId === -1,
+  };
+}
+
+test('WebGPU pit box: 16 mechanics wait, service the right car, pause, and clear the box after release', () => {
+  const { ctx, disposer } = makeContext(track);
+  ctx.teamColors = ['#f04c04'];
+  const crew = new PitCrew(ctx, carDims(), new Map([[3, 0], [4, 0]]), true);
+  const data = crewInstances(crew);
+  const box = crew.boxInfo(0)!;
+  const c = { ...state(3, 0), ...box, speed: 0 };
+  const other = { ...c, carId: 4, z: c.z + 22 };
+  function capture(kind?: PitWork['kind'], service = -.5, time = 1) {
+    const work = kind && { kind, progress: .5, activeSeconds: kind === 'penalty' ? 0 : 1, left: 1, corner: 2, compound: c.compound };
+    crew.update([{ ...c, pitService: kind ? service : undefined, pitWork: work }, other], time, []);
+    const count = data.update();
+    expect(count).toBeLessThanOrEqual(data.poses.length / 20);
+    expect(data.poses.every(Number.isFinite)).toBe(true);
+    expect(crew.liftFor(4)).toBe(0);
+    return data.poses.slice(0, count * 20);
+  }
+  capture();
+  expect(crew.liftFor(3)).toBe(0);
+  expect(data.batches.find(b => b.source.name === 'crewRig-torso')?.source.count).toBe(16);
+  crew.reset(); capture('penalty');
+  expect(crew.boxInfo(0)?.phase).toBe('ready');
+  expect(crew.liftFor(3)).toBe(0);
+  const poses = new Set<string>();
+  for (const job of ['frontWing', 'rearWing', 'floor', 'suspension', 'fuel'] as const) {
+    crew.reset();
+    const pose = capture(job);
+    expect(crew.liftFor(3)).toBeGreaterThan(.05);
+    expect(capture(job)).toEqual(pose);
+    poses.add(pose.join(','));
+    expect(capture(job, -.4, 1.05)).not.toEqual(pose);
+  }
+  expect(poses.size).toBe(5);
+  crew.reset(); capture('tyres', .45);
+  expect(data.batches.find(b => b.source.name === 'crewTyres')?.source.count).toBe(8);
+  capture('tyres', .92, 1.3);
+  expect(data.batches.find(b => b.source.name === 'crewTyres')?.source.count).toBe(4);
+  capture(undefined, 0, 1.38);
+  expect(crew.liftFor(3)).toBe(0);
+  expect(crew.boxInfo(0)?.phase).toBe('release');
+  crew.reset(); capture();
+  expect(crew.boxInfo(0)?.phase).not.toBe('service');
+  disposer.dispose();
+});
+
+test('live GP motion samples both split views between ticks and never blends a replacement driver', () => {
+  const frame = (time: number) => ({
+    time, cars: [state(0, 50), state(1, 43), state(2, 46)], startLights: { lit: 0, out: true },
+    weather: { kind: 'clear' as const, rain: 0, wetness: 0 },
+  });
+  const previous = frame(10), next = frame(10 + SIM_DT);
+  for (const car of next.cars) car.x += .6;
+  next.cars[2].carId = 3;
+  smoothFrame(previous, next, .25);
+  expect(next.time).toBeCloseTo(10 + SIM_DT / 4, 8);
+  expect(next.cars[0].x - previous.cars[0].x).toBeCloseTo(.15, 6);
+  expect(next.cars[1].x - previous.cars[1].x).toBeCloseTo(.15, 6);
+  expect(next.cars[2].x - previous.cars[2].x).toBeCloseTo(.6, 6);
+});
+
+test('scene meshes follow id, custom livery, driver number and helmet rather than adjacent teammates', () => {
+  const [a, b] = REAL_GRID.teams;
+  const entry = (carId: number, team: typeof a, number: number) => ({
+    carId, teamId: team.id, teamShort: team.shortName, number, livery: team.livery, helmet: team.livery,
+  });
+  const cars = raceCars({ ghost: true, cars: [entry(45, a, 1), entry(3, b, 22), entry(20, a, 88),
+    { ...entry(90, a, 1), livery: { ...a.livery, primary: '#04ed7c' } }, { ...entry(87, a, 1), helmet: b.livery }] });
+  expect(cars.get(45)!.car).toBe(cars.get(20)!.car);
+  expect(cars.get(45)!.decals!.indices.length).not.toBe(cars.get(20)!.decals!.indices.length);
+  expect(cars.get(45)!.decals!.vertices).not.toEqual(cars.get(87)!.decals!.vertices);
+  expect(cars.get(45)!.car.vertices.some((v, i) => i % VERTEX_FLOATS === 6 && v !== cars.get(90)!.car.vertices[i])).toBe(true);
+  for (const id of [3, -1, SAFETY_CAR]) {
+    const mesh = cars.get(id)!.car;
+    expect(mesh.indices.length).toBeGreaterThan(3000);
+    expect(mesh.vertices.every(Number.isFinite)).toBe(true);
+  }
+});
+
+test('odd-sized split views share a pixel edge, with a top-left origin', () => {
+  const left = viewportRect({ x: 0, y: .5, w: .5, h: .5 }, 1201, 675);
+  const right = viewportRect({ x: .5, y: .5, w: .5, h: .5 }, 1201, 675);
+  expect(left.x + left.w).toBe(right.x);
+  expect(right.x + right.w).toBe(1201);
+  expect(left.y).toBe(338);
+  expect(left.y + left.h).toBe(675);
+});
+
+test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallback; reflection plane follows the viewed car', () => {
+  const target = state(301, 920);
+  const camera = new PerspectiveCamera(60, 1, .1, 1200);
+  camera.coordinateSystem = WebGPUCoordinateSystem;
+  camera.updateProjectionMatrix();
+  const focus = new Vector3(target.x, target.y + .6, target.z);
+  camera.position.copy(focus).add(new Vector3(0, 2, -7));
+  camera.lookAt(focus);
+  camera.updateMatrixWorld();
+  const view: RaceView = { target, camera, time: .25, dt: .016, night: 1, wet: .6, rain: .8, line: 'full', lit: 3,
+    first: false, last: true, seek: false, rect: { x: 600, y: 0, w: 600, h: 600 } };
+  const cars: DrawCar[] = Array.from({ length: 23 }, (_, id) => state(id, -8 * id));
+  cars.push({ ...target, wheels: [{ compression: .04, spin: 0, load: 2300, water: .0012, slip: .31, spray: .77 }] });
+  cars.push(state(-1, 932));
+  cars.push({ ...poseAt(track, 950, 0), carId: SAFETY_CAR, speed: 20, pitch: 0, roll: 0, steerAngle: 0, wheelSpin: .4, lightsOn: true });
+  const scene = new SceneData(new Float32Array(), track, RACE_CAPACITY);
+  scene.update(cars, view, 600, 600);
+  expect(scene.frame.every(Number.isFinite)).toBe(true);
+  expect(scene.poses.every(Number.isFinite)).toBe(true);
+  expect(scene.frame[60]).toBe(26);
+  const probe = new Vector3().fromArray(scene.frame, scene.frame.length - 8);
+  expect(probe.distanceTo(new Vector3(target.x, target.y + .84, target.z))).toBeLessThan(.001);
+  expect(scene.frame[58]).toBeCloseTo(.6);
+  expect(scene.ground.distanceToPoint(new Vector3(target.x, target.y, target.z))).toBeCloseTo(0, 4);
+  const projected = focus.applyMatrix4(new Matrix4().fromArray(scene.frame));
+  expect(projected.x).toBeCloseTo(0, 4);
+  expect(projected.z).toBeGreaterThan(0);
+  expect(projected.z).toBeLessThan(1);
+  const value = (car: number, joint: number, field: number) => scene.poses[(1 + car * JOINTS + joint) * 20 + field];
+  expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 + .03 * 1.7 + .04, 4);
+  expect(value(23, 1, 16)).toBeCloseTo(.77);
+  expect(value(23, 1, 19)).toBe(2300);
+  expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 + .01 * 1.7, 4);
+  expect(value(23, 2, 5)).toBeCloseTo(0);
+  expect(value(24, 1, 16)).toBe(0);
+  expect(value(25, 4, 13)).toBeCloseTo(cars[25].y + .34, 4);
+  expect(value(25, 5, 18)).toBe(2);
+  scene.update(cars, { ...view, time: 0 }, 600, 600);
+  expect(value(25, 5, 18)).toBe(1);
+  for (const regulation of ['2025', '2026'] as const) {
+    const spec = createCarSpec(REAL_GRID.teams[0], DEFAULT_SETUP, regulation);
+    const level = { ...target, yaw: 0, x: 0, z: 0, pitch: 0 };
+    scene.update([level], { ...view, axles: axleGeometry(regulation) }, 600, 600);
+    expect(value(0, 1, 12)).toBeCloseTo(spec.trackWidth / 2);
+    expect(value(0, 1, 14)).toBeCloseTo(spec.cgToFront);
+    expect(value(0, 3, 14)).toBeCloseTo(-spec.cgToRear);
+    expect(value(0, 0, 10) * 3.4).toBeCloseTo(spec.wheelbase);
+  }
+});

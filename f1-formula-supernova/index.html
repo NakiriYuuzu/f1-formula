@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1016">
+    <title>F1 Formula Supernova ｜ 2025 賽季</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23fc512b' d='M9 3H31L24 10H12L10 13H27L19 29H1L7 22H16L18 19H1Z'/%3E%3C/svg%3E">
+    <style>html,body{margin:0;background:#0b1016;color:#fff}#loading{text-align:center;padding-top:35vh;font:600 1rem system-ui}#loading a{color:#ffbba6}</style>
+    <style>
+      #map-source{display:none;position:fixed;bottom:env(safe-area-inset-bottom,0);left:50%;transform:translateX(-50%);z-index:2;white-space:nowrap;font:10px/1.5 system-ui;padding:0 5px;background:#101921a6;color:white}
+      body:has(.nova-race, #circuit option:checked:not([value="coast"])) #map-source{display:block}
+    </style>
+  </head>
+  <body>
+    <canvas id="track" aria-label="Supernova 海岸測試場，使用方向鍵或 WASD 駕駛"></canvas>
+    <div id="loading" role="status"><strong>SUPERNOVA</strong><p id="message">正在載入賽車與賽道…</p><a href="../">回到原版遊戲</a></div>
+    <a id="map-source" href="../supernova/CREDITS.txt" target="_blank" rel="noopener">© OpenMapTiles · Data from OpenStreetMap · EOX</a>
+    <main hidden>
+      <header>
+        <div class="brand"><a href="./" aria-label="回到 Supernova 主選單">‹ <span>SUPERNOVA</span></a>
+          <select id="team" aria-label="2026 車隊"></select>
+          <select id="circuit" aria-label="選擇賽道">
+            <option value="coast">海岸測試場</option>
+            <optgroup label="2025／2026 賽曆" id="calendar"></optgroup>
+            <optgroup label="其他歷屆場地" id="classic"></optgroup>
+          </select>
+        </div>
+        <nav aria-label="試車控制">
+          <button id="assist" aria-pressed="true"><kbd>H</kbd>輔助</button>
+          <button id="wet" aria-pressed="false"><kbd>T</kbd>濕地</button>
+          <button id="night" aria-pressed="false"><kbd>N</kbd>夜間</button>
+          <button id="pack" aria-label="切換單車、22 車或 20 車"><kbd>G</kbd><span>單車</span></button>
+          <button id="camera" aria-label="切換鏡頭"><kbd>C</kbd><span>追焦</span></button>
+          <button id="pause"><kbd>P</kbd><span>暫停</span></button>
+        </nav>
+      </header>
+      <aside id="map" aria-label="賽道路線與目前位置">
+        <svg viewBox="0 0 180 116" aria-hidden="true"><path/><circle r="5"/></svg>
+        <div><span id="distance"></span><span id="progress"></span></div>
+      </aside>
+      <section id="telemetry" aria-label="輪胎負載，千牛頓">
+        <div class="legend">輪胎負載 <small>kN</small></div>
+        <div id="loads"></div>
+      </section>
+      <div id="drive">
+        <button id="auto" aria-pressed="true"><kbd>V</kbd><span>自動試駕</span></button>
+        <span class="keys">WASD 或方向鍵接手</span><button id="reset"><kbd>R</kbd>重置</button>
+      </div>
+      <div id="speed"><output id="velocity">0</output><span>KM/H</span></div>
+      <div id="touch" aria-label="觸控駕駛">
+        <div><button data-control="ArrowLeft" aria-label="左轉">◀</button><button data-control="ArrowRight" aria-label="右轉">▶</button></div>
+        <div><button data-control="ArrowDown">煞車</button><button data-control="ArrowUp">油門</button></div>
+      </div>
+    </main>
+    <noscript>請啟用 JavaScript 以使用 Supernova。</noscript>
+    <script type="module" src="../src/supernova/entry.ts"></script>
+  </body>
+</html>

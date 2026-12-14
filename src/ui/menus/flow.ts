@@ -3,10 +3,24 @@
  * briefing of its first session; the remaining kinds travel in SessionContext.weekendQueue.
  */
 import type { SessionContext } from '../../meta/context';
-import type { WeekendStep } from '../../meta/options';
-import { requestForKind, type SessionRequest } from '../../meta/sessionBuilder';
+import { recordChampionship } from '../../meta/championship';
+import { expandQualifying, isSegment, isSprintQualifying, type WeekendStep } from '../../meta/options';
+import { applyProgress, type ProgressInput, type ProgressOutcome } from '../../meta/progression';
+import { weekendRequest, type SessionRequest } from '../../meta/sessionBuilder';
 import type { Host } from './screen';
 import { BriefingScreen } from './screens/briefing';
+
+/** Only completed GP qualifying can earn a pole or update the teammate comparison. */
+export function applyWeekendProgress(input: ProgressInput): ProgressOutcome {
+  const { result, ctx } = input;
+  const note = ctx.returnTo === 'championship' ? recordChampionship(input) : null;
+  const partial = result.kind === 'qualifying' && (isSprintQualifying(ctx.step) || isSegment(ctx.weekendQueue[0]));
+  const outcome: ProgressOutcome = partial
+    ? { notes: [], newAchievements: [], personalBest: false, leaderboardRank: null, objectiveMet: null, seasonSummary: null }
+    : applyProgress(input);
+  if (note) outcome.notes.push(note);
+  return outcome;
+}
 
 export interface WeekendStart {
   returnTo: SessionContext['returnTo'];
@@ -16,14 +30,15 @@ export interface WeekendStart {
 
 /** Push the briefing of the weekend's first session. */
 export function launchWeekend(host: Host, base: SessionRequest, sessions: readonly WeekendStep[], start: WeekendStart): void {
-  const kinds: WeekendStep[] = sessions.length > 0 ? [...sessions] : [base.kind];
-  const [first, ...rest] = kinds as [WeekendStep, ...WeekendStep[]];
+  const [first = base.kind, ...rest] = expandQualifying(sessions, base.qualifying);
+  const plan = { request: base, qualifyingOrder: null };
   const ctx: SessionContext = {
     returnTo: start.returnTo,
+    step: first,
     weekendQueue: rest,
     round: start.round,
     storyId: start.storyId,
-    plan: { request: base, qualifyingOrder: null },
+    plan,
   };
-  host.push(new BriefingScreen(host, requestForKind(base, first, null), ctx, false));
+  host.push(new BriefingScreen(host, weekendRequest(plan, first), ctx, false));
 }

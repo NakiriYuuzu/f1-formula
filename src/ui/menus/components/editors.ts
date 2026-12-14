@@ -5,6 +5,7 @@
  */
 import type { Assists, Regulation, SafetyCarSetting, SessionRules } from '../../../core/types';
 import { ASSIST_PRESETS } from '../../../core/defaults';
+import { isSupernova2025 } from '../../../data/championship2025';
 import {
   DEFAULT_ELIMINATION_INTERVAL,
   DEFAULT_ENDURANCE_DURATION,
@@ -249,7 +250,7 @@ export function raceOptionsEditor(
         },
         description: formats.includes('sprint') ? SPRINT_WEEKEND_DESCRIPTION : undefined,
       }).el,
-    qualifying: () => cycler<QualifyingType>({ label: '排位形式', options: opts(QUALIFYING_TYPES, QUALI_LABEL), value: value.qualifying, onChange: set('qualifying'), description: '單圈排位只計 1 個計時圈；短排位最多 3 個計時圈' }).el,
+    qualifying: () => cycler<QualifyingType>({ label: '排位形式', options: opts(QUALIFYING_TYPES, QUALI_LABEL), value: value.qualifying, onChange: set('qualifying'), description: isSupernova2025() ? '三階段排位每節重新計時，前 15 名、前 10 名依序晉級；未晉級時自動模擬剩餘節次。' : '單圈排位只計 1 個計時圈；短排位最多 3 個計時圈' }).el,
     raceFormat: () =>
       cycler<RaceFormatChoice>({
         label: '比賽形式',
@@ -312,12 +313,14 @@ export function seasonSettingsEditor(initial: SeasonSettings, onChange: (s: Seas
   const sprint = toggle('衝刺賽週末', value.sprintWeekends, (v) => {
     value = { ...value, sprintWeekends: v };
     onChange({ ...value });
-  }, '開啟後，真實賽曆的上海、斯帕、奧斯汀、英特拉格斯站（原創與隨機賽曆為第 3、6、9 站）為衝刺賽週末：排位 → 衝刺賽 → 正賽，衝刺賽積分計入積分榜');
+  }, isSupernova2025()
+    ? '2025 年共 6 站：上海、邁阿密、斯帕、奧斯汀、英特拉格斯、盧賽爾。衝刺排位賽 → 衝刺賽 → 排位賽 → 正賽，兩場分別排位與計分。原創與隨機賽曆為第 3、6、9 站。'
+    : '開啟後，真實賽曆的上海、斯帕、奧斯汀、英特拉格斯站（原創與隨機賽曆為第 3、6、9 站）為衝刺賽週末：排位 → 衝刺賽 → 正賽，衝刺賽積分計入積分榜');
   const calendar = cycler<CalendarKind>({
     label: '賽曆',
     options: [
       { value: 'random', label: '隨機賽曆（12 站）' },
-      { value: 'real', label: '真實賽曆（12 站）' },
+      { value: 'real', label: isSupernova2025() ? '2025 真實賽曆（24 站）' : '真實賽曆（12 站）' },
       { value: 'original', label: '原創賽道（10 站）' },
     ],
     value: value.calendar,

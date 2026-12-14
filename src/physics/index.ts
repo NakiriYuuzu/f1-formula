@@ -114,6 +114,7 @@ export function createCarPhysics(
 export function setCarHeld(car: CarPhysicsState, held: boolean): void {
   car.internal.held = held;
   if (held) {
+    if (car.internal.suspension) delete car.internal.suspension;
     car.vx = 0;
     car.vz = 0;
     car.yawRate = 0;

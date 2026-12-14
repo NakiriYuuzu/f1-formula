@@ -5,6 +5,7 @@
  * Nothing in this module throws.
  */
 import { STORAGE_PREFIX } from '../core/defaults';
+import { isSupernova2025 } from '../data/championship2025';
 import { isRecord } from './guards';
 
 export const SCHEMA_VERSION = 1;
@@ -60,7 +61,8 @@ export function setStore(next: KeyValueStore | null): void {
 }
 
 export function storageKey(name: string): string {
-  return `${STORAGE_PREFIX}v${SCHEMA_VERSION}:${name}`;
+  const scope = isSupernova2025() ? 'supernova-2025:' : '';
+  return `${STORAGE_PREFIX}${scope}v${SCHEMA_VERSION}:${name}`;
 }
 
 function readRaw(key: string): string | null {

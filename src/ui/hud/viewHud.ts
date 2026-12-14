@@ -19,6 +19,7 @@ import { FlagStack } from './raceControl';
 import { TelemetryPanel, type FuelEstimator } from './telemetry';
 import { TimingPanel } from './timing';
 import { pitGuide, type PitGuide } from './pitGuide';
+import { pitWork } from '../../race/pitWork';
 import { drivesOwnPitVisit } from '../../race/index';
 import { forwardDistance } from '../../track/loop';
 import { pitRampLength } from '../../track/pit';
@@ -207,6 +208,7 @@ export class ViewHud {
       stopTotal: fin(car.race.pitStopTotal),
       hold: fin(car.race.pitHold),
       repair: car.race.pitRepair === true,
+      work: pitWork(car),
       fuel: fin(car.race.pitFuel),
       compound: car.pit.nextCompound,
     });

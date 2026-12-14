@@ -96,6 +96,13 @@ const REGULATIONS: Record<Regulation, RegulationBase> = {
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
+/** Axles relative to the centre of gravity. Shared by the contact patches and native wheel pivots. */
+export function axleGeometry(regulation: Regulation) {
+  const { wheelbase, trackWidth, width } = REGULATIONS[regulation] ?? REGULATIONS['2025'];
+  const cgToRear = 0.45 * wheelbase;
+  return { wheelbase, trackWidth, width, cgToRear, cgToFront: wheelbase - cgToRear };
+}
+
 /**
  * Build static car parameters from team ratings, setup and regulation. `parts` = season-mode part development
  * (meta/development.ts, each gain 0..5); no / zero gains leave the spec exactly as the ratings + setup produce it.
@@ -136,9 +143,7 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, regulation: Regula
   const dragArea =
     base.dragArea * (0.84 + 0.0016 * fw + 0.0048 * rw) * (1 - 0.004 * dRide) * (1 + 0.3 * (1 - aero)) * (1 - 0.008 * g('rearWing'));
 
-  const wheelbase = base.wheelbase;
-  const cgToRear = 0.45 * wheelbase; // 45 % static weight on the front axle
-  const cgToFront = wheelbase - cgToRear;
+  const { wheelbase, cgToRear, cgToFront } = axleGeometry(regulation);
   const mass = base.mass - 2 * g('weight');
   const nominalMass = mass + NOMINAL_FUEL_KG;
 

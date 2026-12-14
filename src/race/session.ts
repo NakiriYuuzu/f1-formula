@@ -5,7 +5,10 @@
  */
 import type { CarEntry, WorldState } from '../core/types';
 import { setCarHeld } from '../physics/index';
+import { monacoTyreRule, tyreSetsUsed, uses2025Rules } from '../data/championship2025';
+import { clockLeft, runClock } from './raceClock';
 import { finishPosition } from './classification';
+import { applyTimePenalty, ILLEGAL_PASS_PENALTY } from './legality';
 import { emit, isRacing } from './events';
 import { radioAll, radioDisqualified, radioFinish } from './radio';
 
@@ -23,6 +26,15 @@ export function stepSessionClock(world: WorldState): void {
   const s = world.session;
   const r = world.race;
   if (s.kind === 'race') {
+    const limit = r.sporting;
+    if (limit && s.phase === 'running') {
+      const mode = s.control.mode;
+      runClock(limit.clock, world.time, mode !== 'red');
+      if (mode === 'sc' || mode === 'scEnding' || mode === 'vsc' || mode === 'vscEnding') limit.neutralisedLap = s.leaderLap;
+      if (world.time + 1e-9 >= limit.deadline || clockLeft(limit.clock, world.time) <= 1e-9) {
+        s.totalLaps = Math.min(s.totalLaps, s.leaderLap + 1);
+      }
+    }
     if (s.phase !== 'pre' && s.phase !== 'lights') return;
     const t = world.time - r.lightsStart;
     if (t < 0) return;
@@ -82,6 +94,7 @@ function restartLightsOut(world: WorldState): void {
     car.race.parked = false;
     const t = car.timing;
     t.lap = t.lapsCompleted + 1;
+    car.race.drsAfterLap = t.lap;
     t.lapStart = world.time;
     t.currentLapTime = 0;
     t.sector = 0;
@@ -97,7 +110,7 @@ function restartLightsOut(world: WorldState): void {
   c.mode = 'green';
   c.since = world.time;
   c.reason = '';
-  c.drsLockUntilLap = s.leaderLap + 2;
+  c.drsLockUntilLap = s.leaderLap + (uses2025Rules(world.config) ? 1 : 2);
   world.race.greenAt = world.time;
   emit(world, { type: 'lightsOut' });
   emit(world, { type: 'raceControl', mode: 'green', previous, reason: '' });
@@ -114,6 +127,14 @@ function lightsOut(world: WorldState): void {
   s.phase = 'running';
   s.startTime = world.time;
   s.leaderLap = 1;
+  if (uses2025Rules(world.config) && !world.config.raceFormat) {
+    const duration = world.config.sprint ? 3600 : 7200;
+    world.race.sporting = {
+      clock: { dueAt: world.time + duration, held: null },
+      deadline: world.time + 1.5 * duration,
+      neutralisedLap: 0, greenLaps: 0,
+    };
+  }
   // drsEnabled is left to updateDrs (same step), so the 2026 straight-mode opening emits its event + radio call
   for (const car of world.cars) {
     if (car.status === 'retired') continue;
@@ -151,6 +172,13 @@ export function finishCar(world: WorldState, car: CarEntry, time: number): void 
   car.pit.requested = false;
   if (!s.finishOrder.includes(car.id)) s.finishOrder.push(car.id);
   if (s.kind === 'race') {
+    if (uses2025Rules(world.config) && car.flags.giveBack) {
+      const other = world.cars[car.flags.giveBack.carId];
+      if (other?.status === 'running' && other.pit.phase === 'none' && car.timing.progress > other.timing.progress) {
+        applyTimePenalty(world, car, ILLEGAL_PASS_PENALTY, '安全車／黃旗期間超車，未在終點前讓回位置');
+      }
+      car.flags.giveBack = null;
+    }
     applyMandatoryStopRule(world, car);
     car.timing.position = finishPosition(world, car);
   }
@@ -164,11 +192,10 @@ export function finishCar(world: WorldState, car: CarEntry, time: number): void 
  */
 function applyMandatoryStopRule(world: WorldState, car: CarEntry): void {
   const r = car.race;
-  if (!world.config.rules.mandatoryPitStop || world.config.sprint === true || r.mandatoryPenaltyApplied) return;
-  if (world.race.maxWetness > 0.35 || r.usedWetTyre) return;
-  if (r.usedCompounds.length >= 2) return;
+  if (r.mandatoryPenaltyApplied || !mandatoryStopOpen(world, car)) return;
   r.mandatoryPenaltyApplied = true;
-  disqualify(world, car, '未使用兩種乾地配方');
+  const sets = monacoTyreRule(world.config) && tyreSetsUsed(car) < 3;
+  disqualify(world, car, sets ? '摩納哥站未使用至少三套輪胎' : '未使用兩種乾地配方');
 }
 
 /**
@@ -185,11 +212,17 @@ export function disqualify(world: WorldState, car: CarEntry, reason: string): vo
   if (isRacing(car)) retire(world, car, `取消資格：${reason}`);
 }
 
-/** Whether the mandatory-stop rule is still open for this car (used by AI strategy / radio). */
+/** 2025 Sporting Regulations 30.5(m): a wet tyre waives the dry compounds, not Monaco's three sets. */
+export function mandatoryStopsDue(world: WorldState, car: CarEntry): number {
+  const cfg = world.config;
+  if (cfg.kind !== 'race' || !cfg.rules.mandatoryPitStop || cfg.sprint) return 0;
+  const wet = car.race.usedWetTyre || (!uses2025Rules(cfg) && world.race.maxWetness > 0.35);
+  const compounds = !wet && car.race.usedCompounds.length < 2 ? 1 : 0;
+  return monacoTyreRule(cfg) ? Math.max(compounds, 3 - tyreSetsUsed(car)) : compounds;
+}
+
 export function mandatoryStopOpen(world: WorldState, car: CarEntry): boolean {
-  if (world.config.kind !== 'race' || !world.config.rules.mandatoryPitStop || world.config.sprint === true) return false;
-  if (world.race.maxWetness > 0.35 || car.race.usedWetTyre) return false;
-  return car.race.usedCompounds.length < 2;
+  return mandatoryStopsDue(world, car) > 0;
 }
 
 function finishSession(world: WorldState): void {

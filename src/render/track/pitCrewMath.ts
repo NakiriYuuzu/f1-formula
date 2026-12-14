@@ -8,6 +8,7 @@
  * origin = the painted box centre (= the stopped car's centre). yaw 0 faces +f; yaw = atan2(-dr, df) faces (df, dr).
  */
 import { smoothstep } from '../../core/math';
+import type { PitWork } from '../../core/types';
 
 export type CrewRole = 'gun' | 'off' | 'on' | 'frontJack' | 'rearJack' | 'stabiliser';
 export type CrewPose = 'stand' | 'kneel' | 'crouch';
@@ -165,6 +166,29 @@ export function crewTarget(index: number, phase: BoxPhase, t: number, car: CrewC
   const toCar = faceYaw(0, -s);
   if (service) return { f: 0.3, r: s * (car.halfWidth + 0.5), yaw: toCar, pose: 'crouch', item: 'none' };
   return { f: 0.2, r: s * (car.halfWidth + (release ? 1.8 : 1.4)), yaw: toCar, pose: 'stand', item: 'none' };
+}
+
+/** During repairs the wheel carriers wait with the new set. Only the affected stations move in. */
+export function workTarget(index: number, work: PitWork, car: CrewCarShape, garageR: number, side: number): CrewTarget {
+  const slot = CREW_SLOTS[index];
+  const wait = crewTarget(index, 'ready', 0, car, garageR, side);
+  if (work.kind === 'penalty') return wait;
+  if (slot.role === 'frontJack' || slot.role === 'rearJack') return crewTarget(index, 'service', .4, car, garageR, side);
+  const s = slot.side;
+  const reach = Math.sin(work.progress * Math.PI * 6) * .075;
+  const workAt = (f: number, r: number, pose: CrewPose): CrewTarget =>
+    ({ f: f + reach, r: s * r, pose, yaw: faceYaw(0, -s), item: 'gun' });
+  if (slot.role === 'gun') {
+    if (work.kind === 'frontWing' && slot.wheel < 2) return workAt(car.nose - .23, 1.46, 'kneel');
+    if (work.kind === 'rearWing' && slot.wheel >= 2) return workAt(car.tail + .15, 1.16, 'crouch');
+    if (work.kind === 'suspension' && slot.wheel === work.corner) return workAt(slot.wheel < 2 ? car.frontAxle : car.rearAxle, 1.52, 'kneel');
+  }
+  if (slot.role === 'stabiliser') {
+    if (work.kind === 'floor') return workAt(-.24, car.halfWidth + .59, 'kneel');
+    if (work.kind === 'fuel' && s === side) return workAt(-.6, car.halfWidth + .56, 'crouch');
+    return crewTarget(index, 'service', .4, car, garageR, side);
+  }
+  return wait;
 }
 
 /** Step `cur` toward `target` at CREW_SPEED / CREW_TURN for `dt` s; returns true while still walking. */

@@ -2,6 +2,7 @@
  * Title screen: game logo over the showroom car, "press any key" to enter the main menu.
  */
 import { GAME_TITLE_ZH } from '../../../core/defaults';
+import { isSupernova2025 } from '../../../data/championship2025';
 import { needsOnboarding } from '../../../meta/prefs';
 import { loadProfile } from '../../../meta/save';
 import { h } from '../dom';
@@ -28,8 +29,8 @@ export class TitleScreen extends Screen {
       h(
         'div',
         { class: 'nvm-title__block' },
-        h('h1', { class: 'nvm-title__logo' }, h('span', { text: 'FORMULA' }), h('span', { class: 'nvm-title__nova', text: 'NOVA' }), h('span', { class: 'nvm-title__year', text: '25' })),
-        h('div', { class: 'nvm-title__zh', text: GAME_TITLE_ZH }),
+        h('h1', { class: 'nvm-title__logo' }, h('span', { text: isSupernova2025() ? 'SUPER' : 'FORMULA' }), h('span', { class: 'nvm-title__nova', text: 'NOVA' }), h('span', { class: 'nvm-title__year', text: '25' })),
+        h('div', { class: 'nvm-title__zh', text: isSupernova2025() ? '2025 賽季・24 站大獎賽' : GAME_TITLE_ZH }),
         press,
       ),
       h('p', { class: 'nvm-title__note', text: '原創同人作品・與任何真實賽事、車隊或發行商無關' }),

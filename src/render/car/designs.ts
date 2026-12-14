@@ -6,6 +6,7 @@
  * data/teams.ts, the real 2026 teams of data/realGrid.ts); team codes are not unique across rosters. Unknown ids
  * (My Team, roster packs) get BASE_DESIGN. Geometry is cached per design id (carGeometry.acquireCarGeometry).
  */
+import { isSupernova2025 } from '../../data/championship2025';
 import { carDims, type CarDims } from './dims';
 
 export type NoseTip = 'main' | 'middle';
@@ -322,9 +323,21 @@ export const REAL_TEAM_DESIGNS: Readonly<Record<string, CarDesign>> = {
   }),
 };
 
+const SAUBER_C45 = design('sauber', {
+  nose: { tip: 'main', width: 0.92, lift: 0.01 },
+  pod: { inlet: 'letterbox', inletTop: 0.66, inletShift: 0.03, downwash: 0.8, undercut: 1.2, width: 1 },
+  cover: { saddle: 0.02, serrated: false },
+  louvres: 2,
+  airbox: 1.1,
+  frontEndplate: 'plain',
+  rearEndplate: 'round',
+  rimSpokes: 10,
+});
+
 /** Body concept of a team (by TeamDef.id; BASE_DESIGN for My Team and unknown teams). */
 export function designForTeam(teamId: string | undefined): CarDesign {
   if (!teamId) return BASE_DESIGN;
+  if (teamId === 'sauber' && isSupernova2025()) return SAUBER_C45;
   if (Object.hasOwn(TEAM_DESIGNS, teamId)) return TEAM_DESIGNS[teamId];
   if (Object.hasOwn(REAL_TEAM_DESIGNS, teamId)) return REAL_TEAM_DESIGNS[teamId];
   return BASE_DESIGN;

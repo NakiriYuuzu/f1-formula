@@ -33,25 +33,36 @@ const realRank = (def: TrackDef): number => {
   return i < 0 ? REAL_ORDER.length : i;
 };
 
-/** Real-world circuits recreated from their real layouts. */
-export const REAL_TRACK_DEFS: TrackDef[] = [...EU_CIRCUITS, ...ASIA_CIRCUITS, ...MEAM_CIRCUITS].sort(
-  (a, b) => realRank(a) - realRank(b),
-);
+/** All circuits: originals first, then real circuits, each with forward and reverse layouts. */
+export const REAL_TRACK_DEFS: TrackDef[] = [];
+export const TRACK_DEFS: TrackDef[] = [];
+export const LAYOUTS: LayoutInfo[] = [];
 
-/** All circuits: originals first, then the real circuits. */
-export const TRACK_DEFS: TrackDef[] = [...ORIGINAL_TRACK_DEFS, ...REAL_TRACK_DEFS];
-
-const REVERSE_SUFFIX = '-rev';
-
-/** Every layout: each def forward + reverse (`${id}-rev`), interleaved in TRACK_DEFS order. */
-export const LAYOUTS: LayoutInfo[] = TRACK_DEFS.flatMap((def) => [
-  { id: def.id, defId: def.id, reverse: false, displayName: def.name },
-  { id: `${def.id}${REVERSE_SUFFIX}`, defId: def.id, reverse: true, displayName: `${def.name}（反向）` },
-]);
-
-const layoutById = new Map<string, LayoutInfo>(LAYOUTS.map((l) => [l.id, l]));
-const defById = new Map<string, TrackDef>(TRACK_DEFS.map((d) => [d.id, d]));
+const layoutById = new Map<string, LayoutInfo>();
+const defById = new Map<string, TrackDef>();
 const builtCache = new Map<string, BuiltTrack>();
+const frameCache = new Map<string, OutlineFrame>();
+
+/** Install an ordered real-circuit pack at boot, keeping the exported collection references stable. */
+export function setRealTrackDefs(real: readonly TrackDef[]): void {
+  REAL_TRACK_DEFS.splice(0, REAL_TRACK_DEFS.length, ...real);
+  TRACK_DEFS.splice(0, TRACK_DEFS.length, ...ORIGINAL_TRACK_DEFS, ...real);
+  LAYOUTS.length = 0;
+  layoutById.clear();
+  defById.clear();
+  builtCache.clear();
+  frameCache.clear();
+  for (const def of TRACK_DEFS) {
+    defById.set(def.id, def);
+    LAYOUTS.push(
+      { id: def.id, defId: def.id, reverse: false, displayName: def.name },
+      { id: `${def.id}-rev`, defId: def.id, reverse: true, displayName: `${def.name}（反向）` },
+    );
+  }
+  for (const layout of LAYOUTS) layoutById.set(layout.id, layout);
+}
+
+setRealTrackDefs([...EU_CIRCUITS, ...ASIA_CIRCUITS, ...MEAM_CIRCUITS].sort((a, b) => realRank(a) - realRank(b)));
 
 /** True if `layoutId` names a registered layout (any circuit, forward or reverse). */
 export function hasLayout(layoutId: string): boolean {
@@ -87,8 +98,6 @@ interface OutlineFrame {
   /** world metres per normalised unit (the larger of the X / Z extents) */
   scale: number;
 }
-
-const frameCache = new Map<string, OutlineFrame>();
 
 function outlineFrame(layoutId: string): OutlineFrame {
   const cached = frameCache.get(layoutId);

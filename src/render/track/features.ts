@@ -54,8 +54,7 @@ export interface LayoutFeature {
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** Feature list of a built track mapped to its layout direction (forward or reverse). */
-export function layoutFeatures(track: Pick<BuiltTrack, 'def' | 'reverse' | 'length'>): LayoutFeature[] {
-  const list = track.def?.real?.features;
+export function layoutFeatures(track: Pick<BuiltTrack, 'def' | 'reverse' | 'length'>, list = track.def?.real?.features): LayoutFeature[] {
   if (!Array.isArray(list) || !(track.length > 0)) return [];
   const out: LayoutFeature[] = [];
   const L = track.length;

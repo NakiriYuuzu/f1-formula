@@ -229,10 +229,64 @@ export function decodeFrame(time: number, a: Float32Array, b: Float32Array | nul
   };
 }
 
+// The network also uses encodeFrame. Keep its layout and old clips intact by storing local telemetry separately.
+interface ReplayDetail {
+  wheels: Float32Array;
+  safetyCar: RenderFrame['safetyCar'];
+  work?: Record<number, CarRenderState['pitWork']>;
+}
+
+function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
+  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar) return;
+  const wheels = new Float32Array(frame.cars.length * 24);
+  let work: ReplayDetail['work'];
+  frame.cars.forEach((car, i) => {
+    if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
+    if (!car.wheels) { wheels[i * 24] = NaN; return; }
+    let j = i * 24;
+    for (const w of car.wheels) {
+      wheels[j++] = w.spin; wheels[j++] = w.compression; wheels[j++] = w.load;
+      wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
+    }
+  });
+  return { wheels, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work };
+}
+
+function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): RenderFrame {
+  const frame = decodeFrame(time, clip.frames[a], a === b ? null : clip.frames[b], f);
+  const first = clip.details?.[a], last = clip.details?.[b];
+  const near = f < .5 ? first : last;
+  if (!near) return frame;
+  const sc = first?.safetyCar, next = last?.safetyCar;
+  if (sc && next) frame.safetyCar = {
+    x: lerp(sc.x, next.x, f), y: lerp(sc.y, next.y, f), z: lerp(sc.z, next.z, f),
+    yaw: wrapAngle(sc.yaw + angleDiff(sc.yaw, next.yaw) * f), pitch: lerp(sc.pitch ?? 0, next.pitch ?? 0, f),
+    speed: lerp(sc.speed, next.speed, f), wheelSpin: lerp(sc.wheelSpin, next.wheelSpin, f), lightsOn: (f < .5 ? sc : next).lightsOn,
+  };
+  else if (near.safetyCar) frame.safetyCar = { ...near.safetyCar };
+  frame.cars.forEach((car, i) => {
+    const work = near.work?.[car.carId];
+    if (work) car.pitWork = { ...work };
+    let j = i * 24;
+    if (!Number.isFinite(near.wheels[j])) return;
+    const o = HEADER + i * CAR_FIELDS;
+    const from = clip.frames[a], to = clip.frames[b];
+    const blend = first && last && Number.isFinite(first.wheels[j]) && Number.isFinite(last.wheels[j]) &&
+      from[o + F_ID] === to[o + F_ID] && Math.hypot(from[o + F_X] - to[o + F_X], from[o + F_Z] - to[o + F_Z]) < TELEPORT_DISTANCE;
+    const read = () => {
+      const field = j++;
+      return blend ? lerp(first.wheels[field], last.wheels[field], f) : near.wheels[field];
+    };
+    car.wheels = Array.from({ length: 4 }, () => ({ spin: read(), compression: read(), load: read(), water: read(), slip: read(), spray: read() }));
+  });
+  return frame;
+}
+
 /** Immutable recorded replay: frames[i] was captured at times[i] (ascending simulation time). */
 export interface ReplayClip {
   readonly times: readonly number[];
   readonly frames: readonly Float32Array[];
+  readonly details?: readonly (ReplayDetail | undefined)[];
 }
 
 export function clipStart(clip: ReplayClip): number {
@@ -251,8 +305,8 @@ export function sampleClip(clip: ReplayClip, t: number): RenderFrame | null {
   const first = clip.times[0] as number;
   const last = clip.times[n - 1] as number;
   const time = clamp(fin(t, first), first, last);
-  if (n === 1 || time <= first) return decodeFrame(first, clip.frames[0] as Float32Array, null, 0);
-  if (time >= last) return decodeFrame(last, clip.frames[n - 1] as Float32Array, null, 0);
+  if (n === 1 || time <= first) return replayAt(clip, first, 0);
+  if (time >= last) return replayAt(clip, last, n - 1);
   // binary search: times[lo] <= time < times[hi]
   let lo = 0;
   let hi = n - 1;
@@ -264,7 +318,7 @@ export function sampleClip(clip: ReplayClip, t: number): RenderFrame | null {
   const t0 = clip.times[lo] as number;
   const t1 = clip.times[hi] as number;
   const f = t1 > t0 ? (time - t0) / (t1 - t0) : 0;
-  return decodeFrame(time, clip.frames[lo] as Float32Array, clip.frames[hi] as Float32Array, f);
+  return replayAt(clip, time, lo, hi, f);
 }
 
 /** Bounded ring of packed frames captured at a fixed rate of simulation time. */
@@ -273,6 +327,7 @@ export class ReplayRecorder {
   private readonly interval: number;
   private frames: (Float32Array | undefined)[];
   private times: Float64Array;
+  private readonly details: (ReplayDetail | undefined)[] = [];
   private head = 0;
   private count = 0;
   private nextAt = Number.NEGATIVE_INFINITY;
@@ -290,7 +345,9 @@ export class ReplayRecorder {
     if (!Number.isFinite(time) || time + 1e-9 < this.nextAt) return false;
     const last = this.lastTime;
     if (last !== null && time <= last) return false;
-    this.push(time, encodeFrame(build()));
+    const frame = build();
+    this.details[(this.head + this.count) % this.capacity] = captureDetail(frame);
+    this.push(time, encodeFrame(frame));
     // steady cadence; after a gap (or the first frame) restart from now instead of bursting to catch up
     this.nextAt += this.interval;
     if (!(this.nextAt > time)) this.nextAt = time + this.interval;
@@ -303,6 +360,7 @@ export class ReplayRecorder {
       const lastIdx = (this.head + this.count - 1) % this.capacity;
       if ((this.times[lastIdx] as number) <= time + 1e-9) break;
       this.frames[lastIdx] = undefined;
+      this.details[lastIdx] = undefined;
       this.count--;
     }
     const last = this.lastTime;
@@ -310,6 +368,7 @@ export class ReplayRecorder {
   }
 
   clear(): void {
+    this.details.length = 0;
     this.frames = new Array<Float32Array | undefined>(this.capacity);
     this.head = 0;
     this.count = 0;
@@ -328,14 +387,16 @@ export class ReplayRecorder {
   toClip(): ReplayClip {
     const times: number[] = [];
     const frames: Float32Array[] = [];
+    const details: (ReplayDetail | undefined)[] = [];
     for (let i = 0; i < this.count; i++) {
       const idx = (this.head + i) % this.capacity;
       const f = this.frames[idx];
       if (!f) continue;
       times.push(this.times[idx] as number);
       frames.push(f);
+      details.push(this.details[idx]);
     }
-    return { times, frames };
+    return details.some(Boolean) ? { times, frames, details } : { times, frames };
   }
 
   private push(time: number, data: Float32Array): void {

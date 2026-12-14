@@ -44,6 +44,7 @@ import {
   rosterDrivers,
   rosterTeams,
   rosterWithExtraTeam,
+  standardRoster,
   type PlayerIdentity,
   type Roster,
 } from './roster';
@@ -276,7 +277,8 @@ export function myTeamRoster(save: MyTeamSave): Roster {
   const mate = rosterDrivers().find((d) => d.id === save.teammateId);
   const drivers: DriverDef[] = [{ ...cloneDriver(save.driver), id: PLAYER_DRIVER_ID, teamId: MY_TEAM_ID }];
   if (mate) drivers.push({ ...cloneDriver(mate), teamId: MY_TEAM_ID });
-  return rosterWithExtraTeam(myTeamDef(save), drivers);
+  const layoutId = (save.calendar[save.results.length] ?? save.calendar.at(-1))?.layoutId;
+  return rosterWithExtraTeam(myTeamDef(save), drivers, standardRoster(layoutId));
 }
 
 /** Start the next level's project of a part, paid from the budget (PART_COST_MONEY); null when unaffordable / not startable. */

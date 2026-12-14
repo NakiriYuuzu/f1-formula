@@ -22,6 +22,7 @@ import type {
 } from '../core/types';
 import { clamp, damp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
 import { isBroken, isCarHeld } from '../physics/index';
+import { qatarSetDue, uses2025Rules } from '../data/championship2025';
 import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { emit, isHuman } from './events';
 import { parkOnSlot, regroupOnGrid, startParking, wantsToPark } from './gridPark';
@@ -338,7 +339,7 @@ function decideResponse(world: WorldState, track: BuiltTrack, inc: Incident): vo
       if (nextRandom(rng) < RED_CHANCE[settingOf(world)]) resp = 'red';
     }
   }
-  if (!inc.forced) {
+  if (!inc.forced && !uses2025Rules(world.config)) {
     if (s.leaderLap >= s.totalLaps) resp = 'yellow';
     else if (resp === 'sc' && lapsLeft < 2) resp = 'vsc';
   }
@@ -625,6 +626,8 @@ function updateSectorFlags(world: WorldState, track: BuiltTrack): void {
 // ───────────────────────────── neutralisations ─────────────────────────────
 
 function stepVscDeltas(world: WorldState, track: BuiltTrack, dt: number): void {
+  const c = world.session.control;
+  const atGreen = c.mode === 'vscEnding' && world.time - c.since >= world.race.vscEndingSeconds && uses2025Rules(world.config);
   for (const car of world.cars) {
     const r = car.race;
     const p = car.phys;
@@ -641,13 +644,13 @@ function stepVscDeltas(world: WorldState, track: BuiltTrack, dt: number): void {
       continue;
     }
     f.delta = clamp(f.delta + dt - ds / vscRefSpeed(track, p.s), -10, VSC_MAX_DELTA);
-    if (!isHuman(car)) continue;
+    if (!isHuman(car) && !atGreen) continue;
     r.warnCooldown = Math.max(0, r.warnCooldown - dt);
     if (f.delta < 0 && r.warnCooldown <= 0) {
       r.warnCooldown = WARN_COOLDOWN;
       emit(world, { type: 'controlWarning', carId: car.id, reason: '超過虛擬安全車限速' });
     }
-    if (f.delta < VSC_PENALTY_DELTA && !r.vscPenalised) {
+    if (f.delta < (atGreen ? 0 : VSC_PENALTY_DELTA) && !r.vscPenalised) {
       r.vscPenalised = true;
       applyTimePenalty(world, car, VSC_PENALTY, '虛擬安全車期間超速');
     }
@@ -792,8 +795,13 @@ function stepSafetyCarPass(world: WorldState, track: BuiltTrack, dt: number): vo
 
 function goGreen(world: WorldState): void {
   const s = world.session;
-  s.control.drsLockUntilLap = s.leaderLap + 2;
-  for (const car of world.cars) car.flags.delta = null;
+  const leader = raceLeader(world);
+  s.control.drsLockUntilLap = s.leaderLap + (uses2025Rules(world.config) ? 1 : 2);
+  for (const car of world.cars) {
+    car.flags.delta = null;
+    // The leader just crossed the restart line. Followers still have to reach it before their first green lap.
+    car.race.drsAfterLap = car.timing.lapsCompleted + (car === leader ? 1 : 2);
+  }
   setMode(world, 'green', '');
   radioAll(world, '綠旗、綠旗！');
 }
@@ -810,13 +818,14 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
     case 'vsc':
       stepVscDeltas(world, track, dt);
       if (!blocking && now - c.since >= VSC_MIN_SEC) {
+        r.vscEndingSeconds = uses2025Rules(world.config) ? randRange(world.rng, 10, 15) : VSC_ENDING_SEC;
         setMode(world, 'vscEnding', c.reason);
         radioAll(world, '虛擬安全車即將結束，準備加速。');
       }
       break;
     case 'vscEnding':
       stepVscDeltas(world, track, dt);
-      if (now - c.since >= VSC_ENDING_SEC) {
+      if (now - c.since >= r.vscEndingSeconds) {
         for (const car of world.cars) car.flags.delta = null;
         setMode(world, 'green', '');
         radioAll(world, '綠旗、綠旗！');
@@ -844,12 +853,14 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
           r.scGoneLaps = leader.timing.lapsCompleted;
         }
         c.safetyCar.lightsOn = false;
-        setMode(world, 'scEnding', c.reason);
-        radioAll(world, '安全車本圈進站，準備重新起跑。');
+        const finish = uses2025Rules(world.config) && s.leaderLap >= s.totalLaps;
+        setMode(world, 'scEnding', finish ? '最後一圈，維持順位至方格旗，不得超車。' : c.reason);
+        radioAll(world, finish ? '安全車本圈進站，保持順位通過終點，不得超車。' : '安全車本圈進站，準備重新起跑。');
       }
       break;
     }
     case 'scEnding': {
+      if (uses2025Rules(world.config) && s.phase === 'chequered') break;
       const leader = raceLeader(world);
       const inPits = !c.safetyCar.onTrack || r.scPitDist >= 0;
       if (inPits && r.scGoneLaps >= 0 && (!leader || leader.timing.lapsCompleted > r.scGoneLaps)) goGreen(world);
@@ -977,7 +988,7 @@ function updateCarFlags(world: WorldState, track: BuiltTrack): void {
   for (const car of world.cars) {
     const f = car.flags;
     f.queuing = car.status !== 'retired' && (formation || c.mode === 'sc' || c.mode === 'scEnding');
-    f.mandatoryStop = (car.status === 'running' || car.status === 'pitting') && mandatoryStopOpen(world, car);
+    f.mandatoryStop = (car.status === 'running' || car.status === 'pitting') && (mandatoryStopOpen(world, car) || qatarSetDue(world, car));
     if (c.mode !== 'vsc' && c.mode !== 'vscEnding') f.delta = null;
     let shown: CarFlag = 'none';
     if (car.status === 'retired' || car.status === 'finished' || formation) shown = 'none';

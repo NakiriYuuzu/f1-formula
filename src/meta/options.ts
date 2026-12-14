@@ -14,6 +14,7 @@ import type {
   WeatherKind,
 } from '../core/types';
 import { ASSIST_PRESETS } from '../core/defaults';
+import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
 import { LAYOUTS, TRACK_DEFS } from '../data/tracks';
 import { eliminationFormat, enduranceFormat } from '../race/index';
 
@@ -78,8 +79,30 @@ export function lobbyRaceFormat(s: { raceFormat?: string; eliminationInterval?: 
 export type WeekendFormat = 'raceOnly' | 'qualiRace' | 'full' | 'sprint';
 export const WEEKEND_FORMATS: readonly WeekendFormat[] = ['raceOnly', 'qualiRace', 'full', 'sprint'];
 
-/** One step of a weekend queue: a session kind, or the sprint race (SessionKind 'race' with config.sprint). */
-export type WeekendStep = SessionKind | 'sprint';
+/** The grid cut for each segment applies at its start. All drivers enter Q1 / SQ1. */
+export const QUALIFYING_SEGMENTS = {
+  q1: { minutes: 18, field: Infinity }, q2: { minutes: 15, field: 15 }, q3: { minutes: 12, field: 10 },
+  sq1: { minutes: 12, field: Infinity }, sq2: { minutes: 10, field: 15 }, sq3: { minutes: 8, field: 10 },
+};
+export type QualifyingSegment = keyof typeof QUALIFYING_SEGMENTS;
+export type WeekendStep = SessionKind | 'sprint' | 'fp1' | 'fp2' | 'fp3' | 'sprintQualifying' | QualifyingSegment;
+
+export function isSegment(step: WeekendStep | undefined): step is QualifyingSegment {
+  return step !== undefined && Object.hasOwn(QUALIFYING_SEGMENTS, step);
+}
+
+export function isSprintQualifying(step: WeekendStep | undefined): boolean {
+  return step === 'sprintQualifying' || (isSegment(step) && step.startsWith('sq'));
+}
+
+export function expandQualifying(steps: readonly WeekendStep[], type: QualifyingType): WeekendStep[] {
+  if (!isSupernova2025() || type !== 'knockout') return [...steps];
+  return steps.flatMap<WeekendStep>((step) => {
+    if (step === 'qualifying') return ['q1', 'q2', 'q3'];
+    if (step === 'sprintQualifying') return ['sq1', 'sq2', 'sq3'];
+    return [step];
+  });
+}
 
 /** Ordered sessions of a race weekend. */
 export function weekendSessions(format: WeekendFormat): WeekendStep[] {
@@ -89,33 +112,44 @@ export function weekendSessions(format: WeekendFormat): WeekendStep[] {
     case 'qualiRace':
       return ['qualifying', 'race'];
     case 'full':
-      return ['practice', 'qualifying', 'race'];
+      return isSupernova2025() ? ['fp1', 'fp2', 'fp3', 'qualifying', 'race'] : ['practice', 'qualifying', 'race'];
     case 'sprint':
-      return ['qualifying', 'sprint', 'race'];
+      return isSupernova2025() ? ['fp1', 'sprintQualifying', 'sprint', 'qualifying', 'race'] : ['qualifying', 'sprint', 'race'];
   }
 }
 
 /** The same weekend with a sprint race inserted before the race (no-op when it already has one). */
 export function withSprint(steps: readonly WeekendStep[]): WeekendStep[] {
   if (steps.includes('sprint')) return [...steps];
+  if (isSupernova2025() && steps.includes('qualifying') && steps.includes('race')) {
+    const weekend = steps.filter((step) => step !== 'fp2' && step !== 'fp3');
+    weekend.splice(weekend.indexOf('qualifying'), 0, 'sprintQualifying', 'sprint');
+    return weekend;
+  }
   const i = steps.indexOf('race');
   return i < 0 ? [...steps] : [...steps.slice(0, i), 'sprint', ...steps.slice(i)];
 }
 
-/** Sprint distance: a third of the chosen race distance, at least 2 laps. */
-export function sprintLaps(raceLaps: number): number {
+/** Scheduled distance at 100%; shorter and custom races use the original scaling. */
+export function sprintLaps(raceLaps: number, layoutId?: string): number {
+  const event = isSupernova2025() && CALENDAR_2025.find((r) => r.id === layoutId);
+  if (event && event.sprintLaps && raceLaps === event.laps) return event.sprintLaps;
   const n = Number.isFinite(raceLaps) ? raceLaps : 3;
   return Math.max(2, Math.round(n / 3));
 }
 
-export type QualifyingType = 'oneShot' | 'short';
-export const QUALIFYING_TYPES: readonly QualifyingType[] = ['oneShot', 'short'];
+export type QualifyingType = 'oneShot' | 'short' | 'knockout';
+export const QUALIFYING_TYPES: readonly QualifyingType[] = isSupernova2025() ? ['oneShot', 'short', 'knockout'] : ['oneShot', 'short'];
 
 /** Practice length (s). */
 export const PRACTICE_TIME_LIMIT = 15 * 60;
 
 /** Qualifying time limit (s) and maximum timed laps. */
-export function qualifyingFormat(type: QualifyingType): { timeLimit: number; timedLaps: number } {
+export function qualifyingFormat(type: QualifyingType, step?: WeekendStep): { timeLimit: number; timedLaps: number } {
+  if (isSegment(step)) {
+    const { minutes } = QUALIFYING_SEGMENTS[step];
+    return { timeLimit: minutes * 60, timedLaps: minutes };
+  }
   return type === 'oneShot' ? { timeLimit: 5 * 60, timedLaps: 1 } : { timeLimit: 10 * 60, timedLaps: 3 };
 }
 

@@ -5,8 +5,10 @@
  * All functions return fresh deep copies so persisted / static data is never aliased.
  */
 import type { DriverDef, Livery, TeamDef } from '../core/types';
+import { CALENDAR_2025 } from '../data/championship2025';
 import { DRIVERS, TEAMS } from '../data/teams';
-import { activeRosterPack } from './rosterPack';
+import type { SeatChoice } from './prefs';
+import { activeRosterPack, uses2025Grid } from './rosterPack';
 
 export const PLAYER_DRIVER_ID = 'player';
 export const MY_TEAM_ID = 'myteam';
@@ -14,6 +16,8 @@ export const MY_TEAM_ID = 'myteam';
 export interface Roster {
   teams: TeamDef[];
   drivers: DriverDef[];
+  /** The main menu requests a field before quick race resolves its track. */
+  season?: 2025;
 }
 
 /** Custom driver identity chosen in the career / My Team wizards. */
@@ -64,13 +68,13 @@ export function cloneRoster(r: Roster): Roster {
 }
 
 /** Teams of the active roster (roster pack, else the fictional teams). Read-only: clone before changing. */
-export function rosterTeams(): readonly TeamDef[] {
-  return activeRosterPack()?.teams ?? TEAMS;
+export function rosterTeams(layoutId?: string): readonly TeamDef[] {
+  return activeRosterPack(layoutId)?.teams ?? TEAMS;
 }
 
 /** Drivers (race drivers + reserves) of the active roster. Read-only: clone before changing. */
-export function rosterDrivers(): readonly DriverDef[] {
-  return activeRosterPack()?.drivers ?? DRIVERS;
+export function rosterDrivers(layoutId?: string): readonly DriverDef[] {
+  return activeRosterPack(layoutId)?.drivers ?? DRIVERS;
 }
 
 /** Reserve / free-agent drivers (career & My Team driver market). */
@@ -91,8 +95,35 @@ function buildRoster(sourceTeams: readonly TeamDef[], sourceDrivers: readonly Dr
 }
 
 /** The active roster's teams with their race drivers. */
-export function standardRoster(): Roster {
-  return buildRoster(rosterTeams(), rosterDrivers());
+export function standardRoster(layoutId?: string): Roster {
+  const pack = activeRosterPack(layoutId);
+  if (!pack) return builtinRoster();
+  const roster = buildRoster(pack.teams, pack.drivers);
+  if (uses2025Grid()) roster.season = 2025;
+  return roster;
+}
+
+/** Follow a selected driver through transfers, or the same Alpine seat if its driver left the grid. */
+export function roundSeat(roster: Roster, seat: SeatChoice, exclude?: string): SeatChoice {
+  if (roster.season !== 2025) return seat;
+  const available = roster.drivers.filter((d) => d.id !== exclude);
+  const driver = available.find((d) => d.id === seat.driverId)
+    ?? available.find((d) => d.teamId === seat.teamId && (d.id === 'doohan' || d.id === 'colapinto'))
+    ?? available.find((d) => d.teamId === seat.teamId)
+    ?? available[0];
+  return driver ? { teamId: driver.teamId, driverId: driver.id } : seat;
+}
+
+/** The opening and final lineups cover every 2025 entrant, including both sides of the seat swaps. */
+export function seasonNumbers(replacingAt?: string): Set<number> {
+  const taken = new Set<number>();
+  const layouts = uses2025Grid() ? [CALENDAR_2025[0].id, CALENDAR_2025.at(-1)?.id] : [undefined];
+  for (const layoutId of layouts) {
+    const roster = standardRoster(layoutId);
+    const replaced = roster.teams.find((team) => team.id === replacingAt)?.driverIds[1];
+    for (const number of usedNumbers(roster, replaced ? [replaced] : [])) taken.add(number);
+  }
+  return taken;
 }
 
 /** The 10 fictional teams with their 20 race drivers, whatever pack is active (story mode). */
@@ -154,8 +185,7 @@ export function rosterWithReplacement(
 }
 
 /** Standard roster plus an extra team (My Team) with its two drivers. */
-export function rosterWithExtraTeam(team: TeamDef, teamDrivers: DriverDef[]): Roster {
-  const base = standardRoster();
+export function rosterWithExtraTeam(team: TeamDef, teamDrivers: DriverDef[], base: Roster = standardRoster()): Roster {
   const extraIds = new Set(teamDrivers.map((d) => d.id));
   // a signed reserve is never part of the standard field, but guard anyway against duplicate ids
   const drivers = base.drivers.filter((d) => !extraIds.has(d.id));

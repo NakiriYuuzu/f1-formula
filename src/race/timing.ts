@@ -13,7 +13,8 @@ import { angleDiff, clamp01 } from '../core/math';
 import { forwardDistance } from '../track/track';
 import { crossingTime, emit, isHuman, mod } from './events';
 import { radioFinalLap, radioLap } from './radio';
-import { chequer, finishCar } from './session';
+import { chequer, disqualify, finishCar } from './session';
+import { qatarSetDue } from '../data/championship2025';
 import { clockLeft } from './raceClock';
 
 /** Ghost sample interval (s). */
@@ -150,6 +151,10 @@ function completeLap(world: WorldState, car: CarEntry, time: number): boolean {
   radioLap(world, car, lapTime, valid, overallBest);
 
   if (s.kind === 'race') {
+    const limit = world.race.sporting;
+    if (limit && s.phase === 'running' && t.lapsCompleted === s.leaderLap && limit.neutralisedLap !== s.leaderLap) {
+      limit.greenLaps++;
+    }
     // (an endurance race's laps are a projection until its clock has run out at the crossing: endurance.ts)
     if (s.phase === 'running' && t.lapsCompleted >= s.totalLaps && !(s.endurance && clockLeft(s.endurance, time) > 0)) {
       chequer(world);
@@ -158,6 +163,11 @@ function completeLap(world: WorldState, car: CarEntry, time: number): boolean {
     }
     if (s.phase === 'chequered') {
       finishCar(world, car, time);
+      return true;
+    }
+    // A box past the timing line must still be allowed to service an on-time arrival.
+    if (qatarSetDue(world, car) && car.pit.phase === 'none') {
+      disqualify(world, car, '卡達站單套輪胎超過 25 圈');
       return true;
     }
     // (an endurance race calls its final lap when the time is up: endurance.ts)
@@ -188,6 +198,7 @@ export function updateCarTiming(world: WorldState, track: BuiltTrack, car: CarEn
   r.lastS = Number.isFinite(p.s) ? p.s : prevS;
   if (car.status === 'retired' || car.status === 'finished' || s.phase === 'finished') return;
   if (s.kind === 'race' && (s.phase === 'pre' || s.phase === 'formation' || s.phase === 'lights')) return;
+  if (world.race.sporting && s.control.mode === 'red') return;
 
   const prev = t.progress;
   const next = prev + ds;

@@ -7,7 +7,7 @@ import { DEFAULT_RULES } from '../../../core/defaults';
 import { filterLayouts, TRACK_FILTERS, TRACK_FILTER_LABEL, type TrackFilter } from '../../../meta/circuits';
 import { findLayout, LAPS_CHOICES, listLayouts, resolveLaps, WEATHER_CHOICES, type LapsChoice, type WeatherChoice } from '../../../meta/options';
 import type { ProfileSave, SeatChoice } from '../../../meta/prefs';
-import { driverName, standardRoster } from '../../../meta/roster';
+import { driverName, roundSeat, standardRoster, type Roster } from '../../../meta/roster';
 import { loadProfile, loadSetup, saveProfile } from '../../../meta/save';
 import { MAX_SPLIT_AI, type SessionRequest } from '../../../meta/sessionBuilder';
 import { aeroWakeRow, assistPresetCycler, raceControlRows, REGULATION_OPTIONS } from '../components/editors';
@@ -55,6 +55,7 @@ export class SplitScreenSetupScreen extends Screen {
       value: sp.layoutId,
       onChange: (id) => {
         sp.layoutId = id;
+        this.renderSeats();
         persist();
         this.renderMap();
         this.lapsCtl.setOptions(this.lapsOptions());
@@ -70,6 +71,7 @@ export class SplitScreenSetupScreen extends Screen {
         const id = layoutCtl.get();
         if (id && id !== sp.layoutId) {
           sp.layoutId = id;
+          this.renderSeats();
           persist();
           this.renderMap();
           this.lapsCtl.setOptions(this.lapsOptions());
@@ -190,8 +192,7 @@ export class SplitScreenSetupScreen extends Screen {
     this.mapBox.replaceChildren(minimapCanvas(this.profile.split.layoutId, 300, 170, { lineWidth: 3 }));
   }
 
-  private seatLabel(seat: SeatChoice): string {
-    const roster = standardRoster();
+  private seatLabel(roster: Roster, seat: SeatChoice): string {
     const d = roster.drivers.find((x) => x.id === seat.driverId);
     const t = roster.teams.find((x) => x.id === seat.teamId);
     return d && t ? `${driverName(d)}・${t.shortName}` : '選擇車手';
@@ -202,8 +203,12 @@ export class SplitScreenSetupScreen extends Screen {
       const label = btn.querySelector('.nvm-btn__label');
       if (label) label.textContent = text;
     };
-    set(this.p1Btn, this.seatLabel(this.profile.split.p1));
-    set(this.p2Btn, this.seatLabel(this.profile.split.p2));
+    const sp = this.profile.split;
+    const roster = standardRoster(sp.layoutId);
+    sp.p1 = roundSeat(roster, sp.p1, sp.p2.driverId);
+    sp.p2 = roundSeat(roster, sp.p2, sp.p1.driverId);
+    set(this.p1Btn, this.seatLabel(roster, sp.p1));
+    set(this.p2Btn, this.seatLabel(roster, sp.p2));
   }
 
   private renderKeys(): void {
@@ -234,7 +239,7 @@ export class SplitScreenSetupScreen extends Screen {
       new TeamSelectScreen(this.host, {
         title: '雙人分割畫面',
         kicker: `P${index + 1} 選擇車手`,
-        roster: standardRoster(),
+        roster: standardRoster(sp.layoutId),
         initial: mine,
         pickDriver: true,
         excludeDriverId: other.driverId,
@@ -279,7 +284,7 @@ export class SplitScreenSetupScreen extends Screen {
         { playerIndex: 0, driverId: sp.p1.driverId, teamId: sp.p1.teamId, setup: { ...setup }, assists: { ...this.profile.assists }, startCompound: null },
         { playerIndex: 1, driverId: sp.p2.driverId, teamId: sp.p2.teamId, setup: setupP2, assists: { ...sp.p2Assists }, startCompound: null },
       ],
-      roster: standardRoster(),
+      roster: standardRoster(layout.id),
       aiCount: sp.aiCount,
       gridOrder: null,
       playerStartPosition: null,

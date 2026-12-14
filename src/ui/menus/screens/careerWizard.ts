@@ -3,6 +3,7 @@
  * team's second seat), 3) season settings & assists → creates the career save and opens the hub.
  */
 import type { Assists, TeamDef } from '../../../core/types';
+import { isSupernova2025 } from '../../../data/championship2025';
 import { careerTakenNumbers, createCareer } from '../../../meta/career';
 import { listLayouts } from '../../../meta/options';
 import { driverName, identColor, rosterTeams, standardRoster, type PlayerIdentity } from '../../../meta/roster';
@@ -37,8 +38,7 @@ export class CareerWizardScreen extends Screen {
     helmet: { primary: '#ff5a1f', secondary: '#f4f1e8', accent: '#111214', pattern: 'classic' },
   };
   private teamId = defaultCareerTeam();
-  // new careers draw a random calendar so every save runs a different season
-  private settings: SeasonSettings = { ...DEFAULT_SEASON_SETTINGS, calendar: 'random', rules: { ...DEFAULT_SEASON_SETTINGS.rules } };
+  private settings: SeasonSettings = { ...DEFAULT_SEASON_SETTINGS, calendar: isSupernova2025() ? 'real' : 'random', rules: { ...DEFAULT_SEASON_SETTINGS.rules } };
   private assists: Assists;
   private readonly body: HTMLElement;
   private readonly kicker: HTMLElement;

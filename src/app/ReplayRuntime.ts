@@ -7,7 +7,7 @@ import type { CameraMode, Settings, ViewSpec, WorldState } from '../core/types';
 import type { AudioEngine } from '../audio/index';
 import type { HudInput, InputAction, PadMenuInput } from '../input/index';
 import { RaceScene } from '../render/RaceScene';
-import type { GameRenderer } from '../render/GameRenderer';
+import type { RaceView } from './sceneCars';
 import { HudLayer, type HudCallbacks } from '../ui/hud/index';
 import { clipDuration, clipStart, sampleClip } from './replay';
 import type { ReplayPackage } from './SessionRuntime';
@@ -16,7 +16,6 @@ import { nextCamera } from './views';
 const SPEEDS: readonly number[] = [0.25, 0.5, 1, 2, 4];
 
 export interface ReplayDeps {
-  readonly gr: GameRenderer;
   readonly uiRoot: HTMLElement;
   readonly audio: AudioEngine;
   settings(): Settings;
@@ -47,7 +46,7 @@ export class ReplayRuntime {
   private readonly pkg: ReplayPackage;
   private readonly world: WorldState;
   private readonly onExit: () => void;
-  private readonly scene: RaceScene;
+  private readonly scene: RaceView;
   private readonly hud: HudLayer;
   private readonly view: ViewSpec;
   private readonly cameraCycle: CameraMode[] = ['tv', ...RaceScene.CAMERA_CYCLE];
@@ -60,7 +59,7 @@ export class ReplayRuntime {
   private audioPaused = false;
   private disposed = false;
 
-  constructor(deps: ReplayDeps, pkg: ReplayPackage, finalWorld: WorldState, onExit: () => void) {
+  constructor(deps: ReplayDeps, pkg: ReplayPackage, finalWorld: WorldState, scene: RaceView, onExit: () => void) {
     this.deps = deps;
     this.pkg = pkg;
     this.world = finalWorld;
@@ -69,7 +68,7 @@ export class ReplayRuntime {
     this.duration = clipDuration(pkg.clip);
     const settings = deps.settings();
     this.view = { carId: pkg.focusCarId, camera: 'tv', lookBack: false, viewport: { x: 0, y: 0, w: 1, h: 1 } };
-    this.scene = new RaceScene(deps.gr, pkg.track, { ...pkg.scene, settings });
+    this.scene = scene;
     try {
       this.hud = new HudLayer(deps.uiRoot, pkg.track, [{ playerIndex: 0, carId: pkg.focusCarId, region: 'full' }], settings, INERT_HUD);
     } catch (err) {
@@ -134,7 +133,9 @@ export class ReplayRuntime {
   }
 
   applySettings(settings: Settings): void {
-    if (!this.disposed) this.hud.applySettings(settings);
+    if (this.disposed) return;
+    this.hud.applySettings(settings);
+    this.scene.applySettings?.(settings);
   }
 
   dispose(): void {

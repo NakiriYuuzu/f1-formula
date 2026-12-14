@@ -8,6 +8,7 @@
  * panel), first-sessions key hints, replay bar, FPS.
  */
 import './hud.css';
+import { uses2025Rules } from '../../data/championship2025';
 import type {
   BuiltTrack,
   CameraMode,
@@ -844,7 +845,8 @@ export class HudLayer {
       }
       case 'penaltyServed': {
         const v = this.viewByCar.get(ev.carId);
-        if (v) v.toast(`執行 ${Math.round(fin(ev.seconds))} 秒罰時`, '停站時原地等待，期間不得作業', 'warn', 3.6);
+        if (v && uses2025Rules(world.config)) v.toast(`已服完 ${Math.round(fin(ev.seconds))} 秒罰時`, '維修人員開始作業', 'info', 2.4);
+        else if (v) v.toast(`執行 ${Math.round(fin(ev.seconds))} 秒罰時`, '停站時原地等待，期間不得作業', 'warn', 3.6);
         break;
       }
       default:

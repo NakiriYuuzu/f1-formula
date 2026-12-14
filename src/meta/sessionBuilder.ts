@@ -28,13 +28,17 @@ import type {
 } from '../core/types';
 import { COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { clamp, nextRandom, type RngState } from '../core/math';
-import type { MenuHome, SessionContext } from './context';
+import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
+import type { MenuHome, SessionContext, WeekendPlan } from './context';
 import { SAFETY_CAR_SETTINGS, sanitizeAssists, sanitizeRules, sanitizeSetup } from './guards';
 import { developmentStrength } from './development';
 import {
   AI_DIFFICULTY_MAX,
   AI_DIFFICULTY_MIN,
   PRACTICE_TIME_LIMIT,
+  QUALIFYING_SEGMENTS,
+  isSegment,
+  isSprintQualifying,
   layoutOrDefault,
   qualifyingFormat,
   resolveWeather,
@@ -84,7 +88,9 @@ export interface SessionRequest {
   /** time trial ghost to race against */
   ghost: GhostData | null;
   objective: StoryObjective | null;
-  /** race kind only: this race is a sprint (raceLaps is the full race distance; the sprint runs a third of it) */
+  /** Distinguishes timed sessions that share a simulation kind. */
+  step?: WeekendStep;
+  /** Race kind only: raceLaps always holds the Grand Prix distance. */
   sprint?: boolean;
   /** season modes: achieved part development per team id (meta/development.ts developmentGains) */
   development?: Record<string, CarPartGains>;
@@ -242,6 +248,13 @@ export function autoCompound(weather: WeatherKind, kind: SessionKind): TireCompo
   return kind === 'race' ? 'medium' : 'soft';
 }
 
+/** 2025 dry sprint qualifying starts on medium, medium and soft respectively. */
+export function sprintQualifyingTyre(req: SessionRequest): TireCompound | null {
+  if (!isSupernova2025() || req.regulation !== '2025' || req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
+  if (req.step === 'sq1' || req.step === 'sq2') return 'medium';
+  return req.step === 'sq3' ? 'soft' : null;
+}
+
 // ───────────────────────────── main builder ─────────────────────────────
 
 /**
@@ -252,7 +265,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
   const seed = normalizeSeed(req.seed);
   const kind = req.kind;
   const choiceIds = req.players.map((p) => p.driverId);
-  const roster = normalizeRoster(req.roster.teams.length > 0 ? req.roster : standardRoster(), choiceIds);
+  const roster = normalizeRoster(req.roster.teams.length > 0 ? req.roster : isSupernova2025() ? standardRoster(layout.id) : standardRoster(), choiceIds);
   const players = resolvePlayers(req.players, roster);
   const playerIds = players.map((p) => p.driverId);
 
@@ -283,6 +296,10 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
   } else if (kind === 'practice' || kind === 'qualifying') {
     // the whole field runs on track; humans first (they take the flying-lap slots)
     fieldIds = [...playerIds, ...roster.drivers.map((d) => d.id).filter((id) => !playerIds.includes(id))];
+    if (isSegment(req.step) && req.gridOrder) {
+      const qualified = new Set(req.gridOrder.slice(0, QUALIFYING_SEGMENTS[req.step].field));
+      fieldIds = fieldIds.filter((id) => qualified.has(id));
+    }
   } else {
     fieldIds = [...playerIds];
   }
@@ -313,6 +330,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
   // ── grid entries
   const rng: RngState = { s: seed ^ 0x5bd1e995 };
   const grid: GridEntry[] = [];
+  const required = sprintQualifyingTyre(req);
   for (const id of order) {
     const driver = roster.drivers.find((d) => d.id === id);
     if (!driver) continue;
@@ -321,16 +339,16 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
       driverId: id,
       teamId: driver.teamId,
       playerIndex: player ? player.playerIndex : -1,
-      startCompound: player ? (player.startCompound ?? autoCompound(weather, kind)) : aiCompound(weather, kind, rng),
+      startCompound: required ?? (player ? (player.startCompound ?? autoCompound(weather, kind)) : aiCompound(weather, kind, rng)),
     });
   }
 
   // ── timing
   let timeLimit: number | null = null;
   let qualifyingLaps = 0;
-  if (kind === 'practice') timeLimit = PRACTICE_TIME_LIMIT;
+  if (kind === 'practice') timeLimit = req.step?.startsWith('fp') ? 60 * 60 : PRACTICE_TIME_LIMIT;
   if (kind === 'qualifying') {
-    const fmt = qualifyingFormat(req.qualifying);
+    const fmt = qualifyingFormat(req.qualifying, req.step);
     timeLimit = fmt.timeLimit;
     qualifyingLaps = fmt.timedLaps;
   }
@@ -352,7 +370,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     mode: req.mode,
     kind,
     layoutId: layout.id,
-    laps: kind === 'timeTrial' ? 1 : sprint ? sprintLaps(raceLaps) : raceLaps,
+    laps: kind === 'timeTrial' ? 1 : sprint ? sprintLaps(raceLaps, layout.id) : raceLaps,
     timeLimit,
     qualifyingLaps,
     weather,
@@ -427,28 +445,63 @@ export function validateSessionConfig(config: SessionConfig): string[] {
 
 // ───────────────────────────── weekend helpers ─────────────────────────────
 
-/**
- * Request for the next step of a weekend. Sprint and race both start in qualifying order when known; the
- * 'sprint' step is a race-kind request with `sprint` set (every other step clears it).
- */
+const STEP_SEED: Partial<Record<WeekendStep, number>> = {
+  fp1: 1, fp2: 2, fp3: 3, sprintQualifying: 4, sq1: 5, sq2: 6, sq3: 7, sprint: 8, q1: 9, q2: 10, q3: 11,
+};
+
+function stepSeed(seed: number, step: WeekendStep): number {
+  return (seed + (STEP_SEED[step] ?? 0) * 0x9e3779b9) >>> 0;
+}
+
+/** Map a weekend step to one of the engine's session kinds. */
 export function requestForKind(base: SessionRequest, step: WeekendStep, qualifyingOrder: string[] | null): SessionRequest {
-  const kind: SessionKind = step === 'sprint' ? 'race' : step;
+  const kind: SessionKind = step === 'sprint' ? 'race'
+    : step === 'fp1' || step === 'fp2' || step === 'fp3' ? 'practice'
+    : step === 'sprintQualifying' || isSegment(step) ? 'qualifying' : step;
   return {
     ...base,
     kind,
+    ...(isSupernova2025() ? { step, seed: stepSeed(base.seed, step) } : {}),
     sprint: step === 'sprint',
-    gridOrder: kind === 'race' ? (qualifyingOrder ?? base.gridOrder) : null,
+    gridOrder: kind === 'race' ? (qualifyingOrder ?? base.gridOrder) : isSegment(step) ? qualifyingOrder : null,
   };
+}
+
+export function weekendRequest(plan: WeekendPlan, step: WeekendStep): SessionRequest {
+  const sprint = isSupernova2025() && (step === 'sprint' || isSprintQualifying(step));
+  return requestForKind(plan.request, step, sprint ? plan.sprintQualifyingOrder ?? null : plan.qualifyingOrder);
+}
+
+/** Replace only the active field. If the human is out, simulate the remaining cuts before the race. */
+export function afterQualifying(
+  ctx: SessionContext, config: SessionConfig, entries: readonly QualifyingEntry[],
+  simulate: (seed: number) => Readonly<Record<string, number>>,
+): SessionContext {
+  const plan = ctx.plan ?? { request: requestFromConfig(config), qualifyingOrder: null };
+  const key = isSprintQualifying(ctx.step) ? 'sprintQualifyingOrder' : 'qualifyingOrder';
+  const order = [...entries.map((row) => row.driverId), ...(plan[key]?.slice(entries.length) ?? [])];
+  const queue = [...ctx.weekendQueue];
+  while (isSegment(queue[0])) {
+    const step = queue[0];
+    const field = order.slice(0, QUALIFYING_SEGMENTS[step].field);
+    if (config.players.some((p) => field.includes(p.driverId))) break;
+    const times = simulate(stepSeed(plan.request.seed, step));
+    field.sort((a, b) => (times[a] ?? Infinity) - (times[b] ?? Infinity));
+    order.splice(0, field.length, ...field);
+    queue.shift();
+  }
+  return { ...ctx, weekendQueue: queue, plan: { ...plan, [key]: order } };
 }
 
 /** Rebuild a request from an existing config (when no weekend plan was carried). */
 export function requestFromConfig(config: SessionConfig): SessionRequest {
+  const event = isSupernova2025() ? CALENDAR_2025.find((r) => r.id === config.layoutId) : undefined;
+  const raceLaps = config.sprint ? (event?.sprintLaps === config.laps ? event.laps : config.laps * 3) : config.laps;
   return {
     mode: config.mode,
     kind: config.kind,
     layoutId: config.layoutId,
-    // a sprint config carries a third of the distance: scale back so the rebuilt sprint has the same laps
-    raceLaps: Math.max(1, config.sprint ? config.laps * 3 : config.laps),
+    raceLaps: Math.max(1, raceLaps),
     weather: config.dynamicWeather ? 'dynamic' : config.weather,
     timeOfDay: config.timeOfDay,
     regulation: config.regulation,
@@ -496,11 +549,13 @@ export function classifyQualifying(
   result: SessionResult,
   simulated: Readonly<Record<string, number>>,
   roster: Roster,
+  segmentGrid?: readonly GridEntry[],
 ): QualifyingEntry[] {
   const valid = (t: number | null | undefined): number | null =>
     typeof t === 'number' && Number.isFinite(t) && t > 0 ? t : null;
   const entries: QualifyingEntry[] = [];
   for (const d of roster.drivers) {
+    if (segmentGrid && !segmentGrid.some((g) => g.driverId === d.id)) continue;
     const row = result.rows.find((r) => r.driverId === d.id);
     const ranTime = row ? (valid(row.time) ?? valid(row.bestLap)) : null;
     const out = row !== undefined && (row.status === 'retired' || row.disqualified === true);
@@ -575,7 +630,7 @@ function quickRules(params: QuickStartParams): SessionRules {
 /** Build a ready-to-start session for `?quick=...` URLs. Throws only when no layout is registered. */
 export function buildQuickStart(params: QuickStartParams): { config: SessionConfig; ctx: SessionContext } {
   const spec = QUICK[params.kind] ?? QUICK.race;
-  const layout = layoutOrDefault(params.layoutId ?? '');
+  const layout = layoutOrDefault(params.layoutId ?? (isSupernova2025() ? CALENDAR_2025[0].id : ''));
   const weather: WeatherChoice =
     typeof params.weather === 'string' && (WEATHER_CHOICES as readonly string[]).includes(params.weather)
       ? (params.weather as WeatherChoice)
@@ -608,7 +663,7 @@ export function buildQuickStart(params: QuickStartParams): { config: SessionConf
     rules: quickRules(params),
     seed: normalizeSeed(params.seed ?? Date.now()),
     players,
-    roster: standardRoster(),
+    roster: isSupernova2025() ? standardRoster(layout.id) : standardRoster(),
     aiCount: params.kind === 'split' ? 8 : null,
     gridOrder: null,
     playerStartPosition: null,

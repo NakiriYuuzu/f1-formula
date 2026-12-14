@@ -18,6 +18,7 @@ import { DRY_COMPOUNDS } from '../core/defaults';
 import { clamp, clamp01 } from '../core/math';
 import { COMPOUND_PARAMS, fuelPerKm, wearGrip, wetGrip } from '../physics/index';
 import { predictWetness } from '../race/weather';
+import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../data/championship2025';
 import { BURN_FACTOR, FILL_MARGIN, FILL_RESERVE_LAPS, fuelFor, fuelTank } from '../race/endurance';
 import { forwardDistance } from '../track/track';
 import { estimatedPace } from './traffic';
@@ -1025,6 +1026,13 @@ export function decidePitStop(
   const after = race ? lapsAfter(world, car) : 99;
   const ev: Evaluation =
     after >= 1 ? evaluate(world, car, track, ctx, want, after, toEntry) : { call: null, plan: null, rate: 0, wearEnd: p.tire.wear, overcut: false };
+  const setsDue = monacoTyreRule(world.config) ? 3 - tyreSetsUsed(car) : 0;
+  const needSet = ctx.mandatoryOpen && after <= Math.max(setsDue, world.session.totalLaps * setsDue / 3);
+  if (!ev.call && after >= 1 && (needSet || qatarSetDue(world, car))) {
+    const cur = p.tire.compound;
+    const compound = isDry(cur) ? chooseDryCompound(car, track, after, ctx.usedCompounds) : cur;
+    ev.call = { compound, reason: 'mandatory' };
+  }
   if (!ev.call && after >= 1) ev.call = fuelCall(world, car, track, ctx, ev, after, toEntry);
   if (race) {
     measureFuel(world, car);

@@ -19,6 +19,7 @@ export default defineConfig(({ mode }) => ({
       : { port: 5173, host: '127.0.0.1' },
   build: {
     target: 'es2022',
+    rolldownOptions: { input: ['index.html', 'f1-formula-supernova/index.html'] },
     chunkSizeWarningLimit: 2000,
   },
 }));

@@ -23,10 +23,10 @@ import {
 import {
   createPlayerDriver,
   PLAYER_DRIVER_ID,
-  rosterDrivers,
   rosterTeams,
   rosterWithReplacement,
-  usedNumbers,
+  seasonNumbers,
+  standardRoster,
   type PlayerIdentity,
   type Roster,
 } from './roster';
@@ -135,9 +135,7 @@ export function identityProblems(identity: PlayerIdentity, takenNumbers: Readonl
 
 /** Numbers unavailable to a career player joining `teamId` (the replaced driver's number becomes free). */
 export function careerTakenNumbers(teamId: string): Set<number> {
-  const team = rosterTeams().find((t) => t.id === teamId);
-  const roster: Roster = { teams: [], drivers: rosterDrivers().filter((d) => d.teamId !== '') };
-  return usedNumbers(roster, team ? [team.driverIds[1]] : []);
+  return seasonNumbers(teamId);
 }
 
 export function createCareer(
@@ -169,11 +167,12 @@ export function createCareer(
 /** Session roster: standard field with the player in the team's second seat. */
 export function careerRoster(save: CareerSave): { roster: Roster; replacedId: string } {
   const driver = { ...save.driver, skill: ratingToSkill(save.rating), teamId: save.teamId };
-  return rosterWithReplacement(save.teamId, driver);
+  const layoutId = (currentRound(save) ?? save.calendar.at(-1))?.layoutId;
+  return rosterWithReplacement(save.teamId, driver, standardRoster(layoutId));
 }
 
 export function careerTeammateId(save: CareerSave): string {
-  const team = rosterTeams().find((t) => t.id === save.teamId);
+  const team = rosterTeams((currentRound(save) ?? save.calendar.at(-1))?.layoutId).find((t) => t.id === save.teamId);
   return team ? team.driverIds[0] : '';
 }
 

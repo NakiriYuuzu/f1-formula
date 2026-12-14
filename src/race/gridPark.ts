@@ -8,7 +8,8 @@ import { fitTyres, setCarHeld } from '../physics/index';
 import { forwardDistance, indexAtS, poseAt, projectToTrack, wrapS } from '../track/track';
 import { chooseDryCompound, weatherCompound } from '../ai/index';
 import { applyProjection } from './events';
-import { moveAlong } from './pitlane';
+import { moveAlong, recordTyres } from './pitlane';
+import { uses2025Rules } from '../data/championship2025';
 
 /** Distance (m) of pole position behind the line, gap (m) between grid slots, lateral offset (m) of the columns. */
 export const GRID_FRONT = 8;
@@ -130,6 +131,12 @@ export function regroupOnGrid(world: WorldState, track: BuiltTrack): void {
     p.damage.floor = 0;
     p.damage.suspension = 0;
     fitTyres(p, restartCompound(world, track, car), true);
+    if (uses2025Rules(world.config)) {
+      r.restartSets++;
+      r.pitJobs = [];
+      r.setFirstLap = car.timing.lapsCompleted + 1;
+      recordTyres(car);
+    }
     parkOnSlot(track, car);
     const t = car.timing;
     t.progress = t.lapsCompleted * L + (slot.s - L);

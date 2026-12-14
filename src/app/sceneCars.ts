@@ -2,9 +2,24 @@
  * Maps the world's cars to the renderer's car list (pure): livery, number, team code and id, driver helmet and pit box,
  * resolved from the session's teams/drivers with the static data as fallback.
  */
-import type { Livery, WorldState } from '../core/types';
+import type { BuiltTrack, Livery, Settings, WorldState } from '../core/types';
 import { DRIVERS, TEAMS } from '../data/teams';
-import type { RaceSceneCar } from '../render/RaceScene';
+import type { RaceScene, RaceSceneCar, RaceSceneOptions } from '../render/RaceScene';
+
+export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
+  applySettings?(settings: Settings): void;
+};
+export type RaceViewFactory = (track: BuiltTrack, options: RaceSceneOptions) => Promise<RaceView>;
+
+export function sceneOptionsFor(world: WorldState): Omit<RaceSceneOptions, 'settings'> {
+  const { config } = world;
+  return {
+    cars: sceneCarsFor(world), timeOfDay: config.timeOfDay, weather: config.weather,
+    ghost: config.kind === 'timeTrial' && config.ghost?.layoutId === config.layoutId,
+    racingLine: config.players.find(p => p.playerIndex === 0)?.assists.racingLine ?? 'off',
+    regulation: config.regulation, teamColors: sceneTeamColors(world),
+  };
+}
 
 function copyLivery(l: Livery): Livery {
   return {

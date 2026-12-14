@@ -4,10 +4,11 @@
  */
 import type { SessionConfig } from '../../../core/types';
 import { COMPOUND_INFO } from '../../../core/defaults';
+import { monacoTyreRule } from '../../../data/championship2025';
 import { formatLapTime } from '../../../core/math';
 import type { SessionContext } from '../../../meta/context';
 import { detectAssistPreset, findLayout, type WeekendStep } from '../../../meta/options';
-import { buildSessionConfig, validateSessionConfig, type SessionRequest } from '../../../meta/sessionBuilder';
+import { buildSessionConfig, sprintQualifyingTyre, validateSessionConfig, type SessionRequest } from '../../../meta/sessionBuilder';
 import { h } from '../dom';
 import {
   difficultyLabel,
@@ -43,11 +44,12 @@ export class BriefingScreen extends Screen {
     super(host, { layout: 'panel', className: 'nvm-briefing' });
     this.request = structuredClone(request);
     // time trial: mode and session share one label (avoid '計時賽・計時賽')
-    const modeLabel = ctx.returnTo === 'online' ? '線上多人' : MODE_LABEL[request.mode];
-    this.title = modeLabel === KIND_LABEL[request.kind] ? modeLabel : `${modeLabel}・${kindLabel(request.kind, request.sprint)}`;
+    const modeLabel = ctx.returnTo === 'championship' ? '2025 錦標賽' : ctx.returnTo === 'online' ? '線上多人' : MODE_LABEL[request.mode];
+    const sessionLabel = kindLabel(request.kind, request.sprint, ctx.step);
+    this.title = modeLabel === KIND_LABEL[request.kind] ? modeLabel : `${modeLabel}・${sessionLabel}`;
     const layout = findLayout(request.layoutId);
     this.infoEl = h('div', { class: 'nvm-briefing__info' });
-    this.startBtn = button({ label: `開始${kindLabel(request.kind, request.sprint)}`, variant: 'primary', onClick: () => this.start() });
+    this.startBtn = button({ label: `開始${sessionLabel}`, variant: 'primary', onClick: () => this.start() });
     // online: the host sets up its own car only (the guests' setups come from their own computers)
     const online = ctx.returnTo === 'online';
     const editable = online ? this.request.players.filter((p) => p.playerIndex === 0) : this.request.players;
@@ -56,16 +58,16 @@ export class BriefingScreen extends Screen {
         label: editable.length > 1 ? `賽車設定（P${p.playerIndex + 1}）` : '賽車設定',
         onClick: () => {
           const weather = this.preview()?.weather ?? 'clear';
-          this.host.push(new CarSetupScreen(this.host, p, this.request.layoutId, this.request.kind, weather, editable.length > 1 ? `P${p.playerIndex + 1}` : '', { online }));
+          this.host.push(new CarSetupScreen(this.host, p, this.request.layoutId, this.request.kind, weather, editable.length > 1 ? `P${p.playerIndex + 1}` : '', { online, startCompound: !sprintQualifyingTyre(this.request) }));
         },
       }),
     );
-    const sessions = [request.sprint === true && request.kind === 'race' ? 'sprint' : request.kind, ...ctx.weekendQueue] as WeekendStep[];
+    const sessions: WeekendStep[] = [ctx.step ?? (request.sprint && request.kind === 'race' ? 'sprint' : request.kind), ...ctx.weekendQueue];
     this.el.append(
       h(
         'div',
         { class: 'nvm-wide' },
-        heading(layout ? layout.displayName : request.layoutId, `${MODE_LABEL[request.mode]}・節次簡報`),
+        heading(layout ? layout.displayName : request.layoutId, `${modeLabel}・節次簡報`),
         h(
           'div',
           { class: 'nvm-columns' },
@@ -87,7 +89,7 @@ export class BriefingScreen extends Screen {
           h(
             'div',
             { class: 'nvm-stack' },
-            panel(kindLabel(request.kind, request.sprint), this.infoEl),
+            panel(sessionLabel, this.infoEl),
             panel(null, h('div', { class: 'nvm-actions nvm-actions--column' }, this.startBtn, setupButtons, button({ label: '返回', back: true, onClick: () => this.leave() }))),
           ),
         ),
@@ -114,7 +116,7 @@ export class BriefingScreen extends Screen {
       this.host.pop();
       return;
     }
-    this.host.confirm('離開這個週末？', '尚未進行的節次將會取消，生涯進度不會推進。', () => this.host.goHome(this.ctx.returnTo), '離開');
+    this.host.confirm('離開這個週末？', this.ctx.returnTo === 'championship' ? '已儲存進度，下次可從這一節繼續。' : '尚未進行的節次將會取消，生涯進度不會推進。', () => this.host.goHome(this.ctx.returnTo), '離開');
   }
 
   private preview(): SessionConfig | null {
@@ -148,6 +150,8 @@ export class BriefingScreen extends Screen {
       lines.push(infoLine('AI 難度', `${config.aiDifficulty}（${difficultyLabel(config.aiDifficulty)}）`));
     }
     if (config.kind === 'race') lines.push(infoLine('參賽車輛', `${config.grid.length} 台`));
+    if (config.rules.mandatoryPitStop) lines.push(infoLine('用胎規定', monacoTyreRule(config)
+      ? '至少三套輪胎，乾地至少兩種配方' : '未用過半雨胎或全雨胎時，至少兩種乾地配方'));
     for (const p of config.players) {
       const slot = config.grid.findIndex((g) => g.driverId === p.driverId);
       const entry = config.grid[slot];
@@ -155,7 +159,7 @@ export class BriefingScreen extends Screen {
       const driver = config.drivers.find((d) => d.id === p.driverId);
       lines.push(infoLine(`${who}車手`, driver ? `${driver.firstName} ${driver.lastName}・#${driver.number}` : p.driverId));
       if (config.kind === 'race' && slot >= 0) lines.push(infoLine(`${who}發車位置`, `P${slot + 1}`));
-      if (entry) lines.push(infoLine(`${who}起步輪胎`, COMPOUND_INFO[entry.startCompound].label));
+      if (entry) lines.push(infoLine(`${who}${sprintQualifyingTyre(this.request) ? '指定起步輪胎' : '起步輪胎'}`, COMPOUND_INFO[entry.startCompound].label));
       lines.push(infoLine(`${who}駕駛輔助`, PRESET_LABEL[detectAssistPreset(p.assists)]));
     }
     if (config.kind === 'timeTrial') lines.push(infoLine('幽靈車', config.ghost ? `個人最佳 ${formatLapTime(config.ghost.lapTime)}` : '無'));

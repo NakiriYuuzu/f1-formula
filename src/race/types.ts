@@ -2,7 +2,7 @@
  * Race-runtime-owned internal types (owner: race/AI agent). Plain data only (lives inside WorldState).
  * Other modules must treat these as opaque.
  */
-import type { AeroWake, TireCompound } from '../core/types';
+import type { AeroWake, PitWork, RaceClock, TireCompound } from '../core/types';
 
 export interface CarRaceInternal {
   /** s (m) of the latest projection, used for progress / crossing detection */
@@ -23,6 +23,8 @@ export interface CarRaceInternal {
   drsDetTimes: number[];
   /** DRS zone index the car's eligibility applies to (-1 none) */
   drsZone: number;
+  /** Personal number of completed laps needed for DRS after a start or SC restart. */
+  drsAfterLap: number;
   /** last crossing time of the control line (2026 overtake rule) */
   lineTime: number;
   /** time beyond the track limits in a corner (s) and whether this excursion was already flagged */
@@ -40,6 +42,7 @@ export interface CarRaceInternal {
   /** this visit queued beside the fast lane (pitlane.ts QUEUE_LATERAL): crosses back to the box from there */
   pitQueued: boolean;
   pitStopTotal: number;
+  pitJobs: { kind: PitWork['kind']; seconds: number }[];
   /**
    * seconds of the current stop the car stands before its tyres are changed: an unserved time penalty, then repairs,
    * then the part of a fill longer than the tyre change
@@ -59,6 +62,8 @@ export interface CarRaceInternal {
   /** dry compounds used (mandatory-stop rule) and whether a wet-weather tyre was used */
   usedCompounds: TireCompound[];
   usedWetTyre: boolean;
+  restartSets: number;
+  setFirstLap: number;
   mandatoryPenaltyApplied: boolean;
   /** AI stuck watchdog: seconds without progress and the progress at the start of that window */
   stuckTime: number;
@@ -171,6 +176,9 @@ export interface Incident {
 }
 
 export interface WorldRaceInternal {
+  /** 2025 Articles 5 and 6. The scheduled distance stays in config.laps. */
+  sporting: { clock: RaceClock; deadline: number; neutralisedLap: number; greenLaps: number } | null;
+  vscEndingSeconds: number;
   /** world time the first start light comes on (race) */
   lightsStart: number;
   /** random hold after the fifth light (s) */

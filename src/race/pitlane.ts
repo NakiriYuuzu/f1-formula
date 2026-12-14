@@ -23,6 +23,7 @@
 import type { BuiltTrack, CarEntry, CarSpec, DamageState, RaceControlMode, WorldState } from '../core/types';
 import { G, clamp, damp, forwardX, forwardZ, lerp, moveToward, randRange, smoothstep, wrapAngle } from '../core/math';
 import { fitTyres, isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
+import { uses2025Rules } from '../data/championship2025';
 import {
   forwardDistance,
   isInPitZone,
@@ -261,6 +262,7 @@ export function engagePit(world: WorldState, track: BuiltTrack, car: CarEntry): 
   r.pitStopS = car.pit.boxS;
   r.pitQueued = false;
   r.pitStopTotal = 0;
+  r.pitJobs = [];
   r.pitRepair = false;
   r.pitManual = drivesOwnPitVisit(car);
   r.pitAuto = false;
@@ -435,6 +437,11 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
     case 'stopped': {
       nv = 0;
       pit.timer = Math.max(0, pit.timer - dt);
+      const first = r.pitJobs[0];
+      if (first?.kind === 'penalty') {
+        const elapsed = r.pitStopTotal - pit.timer;
+        if (elapsed >= first.seconds - 1e-9 && elapsed - dt < first.seconds - 1e-9) creditPenalty(world, car, first.seconds);
+      }
       if (pit.timer <= 0) serviceDone(world, track, car);
       break;
     }
@@ -540,7 +547,8 @@ export function stepManualPit(world: WorldState, track: BuiltTrack, car: CarEntr
   pit.phase = d < lineIn ? 'entry' : d < lineOut ? 'lane' : 'exit';
   if (pit.phase === 'exit') p.limiter = false;
 
-  if (pit.phase === 'lane' && !r.pitSpeeding && p.speed > tp.speedLimit + PIT_SPEED_TOLERANCE) {
+  const tolerance = uses2025Rules(world.config) ? .05 / 3.6 : PIT_SPEED_TOLERANCE;
+  if (pit.phase === 'lane' && !r.pitSpeeding && p.speed > tp.speedLimit + tolerance) {
     r.pitSpeeding = true;
     if (world.config.kind === 'race') applyTimePenalty(world, car, PIT_SPEEDING_PENALTY, '維修道超速');
     else radioPitSpeeding(world, car);
@@ -582,35 +590,49 @@ function releaseManual(world: WorldState, car: CarEntry): void {
   radioPitExit(world, car);
 }
 
+function creditPenalty(world: WorldState, car: CarEntry, seconds: number): void {
+  car.penalties.servedSec = fin(car.penalties.servedSec) + seconds;
+  emit(world, { type: 'penaltyServed', carId: car.id, seconds });
+}
+
 function startStop(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   const r = car.race;
   const pit = car.pit;
   pit.phase = 'stopped';
-  // every damaged part is repaired, a bent suspension partly
+  const jobs = r.pitJobs;
   const dmg = car.phys.damage;
-  let repair = 0;
   for (const part of ['frontWing', 'rearWing', 'floor'] as const) {
-    if (dmg[part] > 0) repair += REPAIR_TIME[part] * Math.min(1, dmg[part] / REPAIR_FULL);
+    if (dmg[part] > 0) jobs.push({ kind: part, seconds: REPAIR_TIME[part] * Math.min(1, dmg[part] / REPAIR_FULL) });
   }
   const bend = fin(dmg.suspension) - SUSPENSION_PIT_RESIDUAL;
-  if (bend > 0) repair += SUSPENSION_REPAIR_TIME * Math.min(1, bend / (1 - SUSPENSION_PIT_RESIDUAL));
+  if (bend > 0) jobs.push({ kind: 'suspension', seconds: SUSPENSION_REPAIR_TIME * Math.min(1, bend / (1 - SUSPENSION_PIT_RESIDUAL)) });
+  const repair = jobs.reduce((total, job) => total + job.seconds, 0);
   r.pitRepair = repair > 0;
-  // unserved time penalties first: the car stands for them before anyone may work on it (FIA B1.9.6 b)
   const pen = car.penalties;
   const serve = world.config.kind === 'race' ? Math.max(0, fin(pen.timeSec) - fin(pen.servedSec)) : 0;
   if (serve > 0) {
-    pen.servedSec = fin(pen.servedSec) + serve;
-    emit(world, { type: 'penaltyServed', carId: car.id, seconds: serve });
+    if (uses2025Rules(world.config)) jobs.unshift({ kind: 'penalty', seconds: serve });
+    else creditPenalty(world, car, serve);
   }
   // an endurance race refuels: the stop lasts the longer of the tyre change and the fill, which end together
   const tyres = randRange(world.rng, 2.0, 3.5);
   const fuel = stopFill(world, track, car);
+  if (fuel > 0) jobs.push({ kind: 'fuel', seconds: fuel });
+  jobs.push({ kind: 'tyres', seconds: tyres });
+  if (!uses2025Rules(world.config)) jobs.length = 0;
   const duration = serve + Math.max(tyres, fuel) + repair;
   pit.timer = duration;
   r.pitStopTotal = duration;
   r.pitHold = serve + repair + Math.max(0, fuel - tyres);
   r.pitFuel = fuel;
   setCarHeld(car.phys, true);
+}
+
+export function recordTyres(car: CarEntry): void {
+  const { race } = car;
+  const { compound } = car.phys.tire;
+  if (!isDry(compound)) race.usedWetTyre = true;
+  else if (!race.usedCompounds.includes(compound)) race.usedCompounds.push(compound);
 }
 
 function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void {
@@ -634,11 +656,9 @@ function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void 
     r.reportedDamage.fill(0, 0, 3);
     r.reportedDamage[3] = Math.min(r.reportedDamage[3] ?? 0, p.damage.suspension);
   }
-  if (isDry(compound)) {
-    if (!r.usedCompounds.includes(compound)) r.usedCompounds.push(compound);
-  } else {
-    r.usedWetTyre = true;
-  }
+  recordTyres(car);
+  r.setFirstLap = Math.round(car.timing.progress / track.length) + 1;
+  r.pitJobs = [];
   pit.stops += 1;
   pit.requested = false;
   pit.phase = 'lane';

@@ -1,16 +1,70 @@
 # FORMULA NOVA 25｜新星方程式 25
 
 在瀏覽器裡就能玩的開輪方程式賽車遊戲。玩法類型參考商業賽車遊戲常見的模式（單場大獎賽、計時賽、車手生涯、車隊經營、劇情、分割畫面）。
-車隊、車手、塗裝與劇情都是原創：10 支虛構車隊、26 位虛構車手、原創劇情。賽道共 18 條（每條都可反向，共 36 種佈局）：
+預設名單採用 2026 年的 11 支車隊與車手；原創劇情「新星之路」保留虛構名單。原版賽道共 18 條（每條都可反向，共 36 種佈局）：
 **13 條依真實 F1 賽道佈局重現**（2025 賽曆的上海、鈴鹿、巴林、摩納哥、銀石、斯帕、蒙札、新加坡、奧斯汀、英特拉格斯、拉斯維加斯、亞斯濱海，以及昔日分站馬來西亞雪邦，以地名命名），
 加上 5 條原創虛構賽道。賽車外形依 FIA 2025／2026 技術規則重現通用的現代 F1 賽車。3D 模型、貼圖與音效全部由程式即時生成，執行期沒有任何外部資產。
 
 > **聲明**：本作是非商業的同人作品，與任何真實賽車系列、賽事主辦單位、賽道、車隊、車手、贊助商或遊戲發行商都沒有關聯，
-> 也沒有取得授權或背書；不使用任何官方標誌、贊助商或品牌名稱，地標一律以泛稱的通用建築呈現。遊戲中的 DRS、ERS 等詞彙為一般賽車術語。
-> 真實賽道的中心線取自 © OpenStreetMap contributors（ODbL），高程取自 EU-DEM、USGS NED 與 SRTM（經 OpenTopoData）。
+> 也沒有取得授權或背書。真實車隊與車手名稱用於辨識名單，模型不含官方標誌或贊助商圖樣。遊戲中的 DRS、ERS 等詞彙為一般賽車術語。
+> 原版 13 條真實賽道的中心線取自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)（ODbL），高程取自 EU-DEM、USGS NED 與 SRTM（經 OpenTopoData）。Supernova 另外使用 Tomislav Bacinger 的 [f1-circuits](https://github.com/bacinger/f1-circuits)（[MIT](public/supernova-circuits-LICENSE.txt)）及 NASA SRTM。
 
 完整內容清單（與 F1 25 的功能對照、場景、玩法、模型、建模方法、賽道與車隊資料、測試結果、已知限制）請見
 [`docs/FEATURES.md`](docs/FEATURES.md)；實作規格見 [`docs/SPEC.md`](docs/SPEC.md)。
+
+## F1 Formula Supernova｜2025 賽季與試車場
+
+以支援 **WebGPU** 的瀏覽器開啟 [Supernova 主選單](https://github.yuuzu.net/f1-formula/f1-formula-supernova/)。[原版 WebGL 遊戲](https://github.yuuzu.net/f1-formula/)仍可遊玩，兩者不共用存檔。
+
+本機開發請執行 `bun run dev`，再開啟 `http://127.0.0.1:5173/f1-formula-supernova/`。WebGPU 需要本機回環位址或 HTTPS。
+
+選擇「2025 錦標賽」可從墨爾本一路跑到亞斯濱海。賽季依 2025 年賽曆安排 24 站大獎賽，其中上海、邁阿密、斯帕、奧斯汀、英特拉格斯與盧賽爾另有衝刺賽。每站有 10 隊、20 個席位，車手名單依分站調整。比賽採預定圈數，成績由遊戲決定。賽事與重播使用 WebGPU，展示間仍使用 WebGL。
+
+### 正賽進站和賽會指令
+
+[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?quick=race&layout=monza&laps=3&reg=2025)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘 2025 分站為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
+
+每支車隊有 16 人維修組。追車視角在停穩時切到維修格，離開時恢復。車組等罰秒服完才開始作業。HUD 會顯示正在處理的部位和剩餘時間。支援前翼、尾翼、底板、指定輪位的懸吊及換胎。損壞過重而退賽的車不能靠進站復活。2025 正賽不加油。
+
+安全車或虛擬安全車出動時，依旗號保持順位。VSC 結束預告後仍須保持非負差值，等綠旗再加速。安全車帶到最後一圈時，保持順位通過終點。摩納哥要求至少三套胎，紅旗期間換新胎也算一套。卡達每套胎最多跑 25 圈，安全車和 VSC 圈也計入。目前不計入前一節使用同一套胎的圈數。
+
+### 衛星地景與畫質
+
+Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖。畫面依賽道的東、南座標取樣，林帶由影像色彩估算。近處柏油使用實拍紋理，橡膠痕和濕地反光依賽車線分布。車漆反射結合天空全景和鏡頭所跟隨車輛周圍的建築、樹木與燈光。這是每個視角共享的近景取樣，不是每輛車的光線追蹤。影像隨遊戲提供，遊玩時不需要向地圖服務請求圖磚。
+
+場外道路、水岸與建築輪廓來自 [OpenFreeMap](https://openfreemap.org/) 提供的 [© OpenMapTiles](https://www.openmaptiles.org/) 圖磚，原始資料為 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。遊戲依圖資的渲染高度建立樓體，省略與道路、維修區或地標衝突的建築。窗戶、陽台和屋頂設備是依比例生成的外觀，不代表實際立面。圖資並非 2025 年賽事當天的紀錄。
+
+重建時先執行 `bun tools/supernova/import-satellite.ts` 產生地理座標，再執行 `uv run tools/supernova/import-city.py`。後者將處理過的建築外框和路網、水系遮罩寫入 `public/supernova/city/`，這份衍生資料庫以 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
+
+底圖為 EOX IT Services GmbH 的 [Sentinel-2 cloudless](https://cloudless.eox.at/)（含修改過的 2016 Copernicus Sentinel 資料，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。2016 年之後興建或改線的場地可能與影像不符。賽道、看台、樹木與建築仍是模擬模型，並非實地掃描。柏油和天空來自 Poly Haven，詳見[影像來源與授權](public/supernova/CREDITS.txt)。
+
+### 獨立試車場
+
+開啟 [海岸測試場](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?practice=1)，或直接試跑：[斯帕・Ferrari 22 車濕地夜場](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=spa&team=ferrari&cars=22&wet=1&night=1)｜[鈴鹿](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=suzuka)｜[馬德里](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=madrid)。
+
+左上角可切換 **40 條真實賽道** 與海岸測試場。切換後回到新賽道的起點，保留車隊、車數、鏡頭、天候、輔助、駕駛與暫停狀態。小地圖顯示位置、模擬圈長與圈內進度。網址可用 `?track=ID` 指定場地，省略或不認得時進入 `coast`。
+
+| 場地 | `track` ID |
+| --- | --- |
+| [2025](https://www.formula1.com/en/racing/2025) 與 [2026](https://www.formula1.com/en/racing/2026) 賽曆涵蓋的場地 | `melbourne`、`shanghai`、`suzuka`、`bahrain`、`jeddah`、`miami`、`montreal`、`monaco`、`barcelona`、`spielberg`、`silverstone`、`spa`、`hungaroring`、`zandvoort`、`monza`、`madrid`、`baku`、`singapore`、`cota`、`mexico-city`、`interlagos`、`las-vegas`、`lusail`、`yas-marina`、`imola` |
+| 其他歷屆場地 | `sepang`、`paul-ricard`、`hockenheim`、`sochi`、`nurburgring`、`portimao`、`mugello`、`istanbul`、`magny-cours`、`estoril`、`jacarepagua`、`indianapolis`、`buenos-aires`、`kyalami`、`watkins-glen` |
+
+每個場地提供一條正向練習路線，並非所有歷史場地和歷年改線。中心線平滑後的圈長可能與官方公布值不同。新增 27 條使用每圈 96 個高程樣本，路寬、緩衝區、維修區和地標為近似建模，沒有使用官方雷射掃描。遊玩時不會連線取得地圖。
+
+- 開場為自動試駕。按 **WASD／方向鍵** 或使用觸控按鈕接手，**V** 切回自動。**P** 暫停或繼續，**R** 重置位置。開啟「減少動態效果」時，請先按 **P**。
+- **C** 切換追焦、車載、後側、正面長焦、側面、空拍。可直接開啟[蒙札 Red Bull 正面特寫](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=monza&team=red-bull&camera=front)。**G** 在單車、22 車、20 車間切換並重置。20 車是比較負載用的十隊場景，22 車才包含全部 11 隊。
+- **T** 切換乾濕，**N** 切換日夜，**H** 開關循跡與煞車輔助。輔助只調整輸入，所有車都跑同一套 120 Hz 四輪模擬。輪胎負載以 kN 顯示，水霧取決於各輪接地、車速和水深。
+
+試車場使用專案內建的 2026 年車隊與車號。車鼻、側箱、進氣口、翼片、輪圈和分區漆面依各隊設計建立，並非原廠 CAD 或授權塗裝，不含官方標誌、贊助商圖樣或車手肖像。試車場用於試駕和觀察模型，車群不處理車與車碰撞。若要參加賽事、進入生涯或連線，請回到 [Supernova 主選單](https://github.yuuzu.net/f1-formula/f1-formula-supernova/)。
+
+```sh
+bun run tools/supernova/export.ts /tmp/supernova-models          # 11 個車隊 GLB + track.glb
+bun run tools/supernova/export.ts /tmp/supernova-ferrari ferrari --track=monaco # 單隊與指定賽道
+```
+
+在 Blender 以 glTF 2.0 匯入。車隊檔預設使用第一位車手的車號；`wheel_FR_pivot` 控制右前輪旋轉，`hub_FR_pivot` 為不隨車輪自轉的輪座。賽道中的燈架、看台、車庫等保留獨立群組。離屏 GPU 檢查見[驗證說明](tools/bench/perf/README.md#supernova-native-webgpu)。
+
+維護資料時才需要執行 `bun run tools/supernova/import-routes.ts /tmp/supernova-route-cache`。工具會核對固定版本的 GeoJSON，透過 [OpenTopoData](https://www.opentopodata.org/datasets/srtm/) 取得高程，並重建 `src/supernova/circuit/routes.json`。已有的下載會從快取讀取。
 
 ## 內容一覽
 

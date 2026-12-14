@@ -1,0 +1,242 @@
+{
+  "melbourne": {
+    "x": 151,
+    "z": -421,
+    "span": 4096,
+    "length": 5255.52
+  },
+  "shanghai": {
+    "x": 176,
+    "z": -53,
+    "span": 4096,
+    "length": 5455.16
+  },
+  "suzuka": {
+    "x": -46,
+    "z": 84,
+    "span": 4096,
+    "length": 5801.55
+  },
+  "bahrain": {
+    "x": 12,
+    "z": 64,
+    "span": 4096,
+    "length": 5415.14
+  },
+  "jeddah": {
+    "x": -142,
+    "z": -744,
+    "span": 4096,
+    "length": 6184.3
+  },
+  "miami": {
+    "x": 9,
+    "z": 132,
+    "span": 4096,
+    "length": 5396.22
+  },
+  "montreal": {
+    "x": -211,
+    "z": -429,
+    "span": 4096,
+    "length": 4345.41
+  },
+  "monaco": {
+    "x": 21,
+    "z": 55,
+    "span": 4096,
+    "length": 3319.41
+  },
+  "barcelona": {
+    "x": -276,
+    "z": 63,
+    "span": 4096,
+    "length": 4651.05
+  },
+  "spielberg": {
+    "x": -208,
+    "z": -313,
+    "span": 4096,
+    "length": 4292.49
+  },
+  "silverstone": {
+    "x": -52,
+    "z": 69,
+    "span": 4096,
+    "length": 5876.81
+  },
+  "spa": {
+    "x": -43,
+    "z": -266,
+    "span": 4096,
+    "length": 6989.55
+  },
+  "hungaroring": {
+    "x": 269,
+    "z": -307,
+    "span": 4096,
+    "length": 4356.66
+  },
+  "zandvoort": {
+    "x": 367,
+    "z": 36,
+    "span": 4096,
+    "length": 4240.65
+  },
+  "monza": {
+    "x": 130,
+    "z": 150,
+    "span": 4096,
+    "length": 5789.65
+  },
+  "madrid": {
+    "x": -151,
+    "z": -810,
+    "span": 4096,
+    "length": 5405.82
+  },
+  "baku": {
+    "x": -864,
+    "z": 372,
+    "span": 4096,
+    "length": 5963.49
+  },
+  "singapore": {
+    "x": -19,
+    "z": 12,
+    "span": 4096,
+    "length": 4932.54
+  },
+  "cota": {
+    "x": 98,
+    "z": 61,
+    "span": 4096,
+    "length": 5496.44
+  },
+  "mexico-city": {
+    "x": 458,
+    "z": 499,
+    "span": 4096,
+    "length": 4273.74
+  },
+  "interlagos": {
+    "x": 78,
+    "z": 115,
+    "span": 4096,
+    "length": 4305
+  },
+  "las-vegas": {
+    "x": -22,
+    "z": -46,
+    "span": 4096,
+    "length": 6188.1
+  },
+  "lusail": {
+    "x": 406,
+    "z": -155,
+    "span": 4096,
+    "length": 5411.01
+  },
+  "yas-marina": {
+    "x": -11,
+    "z": -138,
+    "span": 4096,
+    "length": 5291.28
+  },
+  "imola": {
+    "x": -247,
+    "z": 364,
+    "span": 4096,
+    "length": 4883.25
+  },
+  "sepang": {
+    "x": 74,
+    "z": -13,
+    "span": 4096,
+    "length": 5540.94
+  },
+  "paul-ricard": {
+    "x": -50,
+    "z": -91,
+    "span": 4096,
+    "length": 5796.08
+  },
+  "hockenheim": {
+    "x": 608,
+    "z": -216,
+    "span": 4096,
+    "length": 4535.79
+  },
+  "sochi": {
+    "x": -755,
+    "z": 250,
+    "span": 4096,
+    "length": 5813.97
+  },
+  "nurburgring": {
+    "x": -395,
+    "z": 523,
+    "span": 4096,
+    "length": 5113.25
+  },
+  "portimao": {
+    "x": 230,
+    "z": 93,
+    "span": 4096,
+    "length": 4633.38
+  },
+  "mugello": {
+    "x": 4,
+    "z": 21,
+    "span": 4096,
+    "length": 5233.32
+  },
+  "istanbul": {
+    "x": 216,
+    "z": -561,
+    "span": 4096,
+    "length": 5292.43
+  },
+  "magny-cours": {
+    "x": 73,
+    "z": 35,
+    "span": 4096,
+    "length": 4437.8
+  },
+  "estoril": {
+    "x": -62,
+    "z": -157,
+    "span": 4096,
+    "length": 4154.05
+  },
+  "jacarepagua": {
+    "x": 66,
+    "z": 257,
+    "span": 4096,
+    "length": 4954.96
+  },
+  "indianapolis": {
+    "x": 333,
+    "z": -169,
+    "span": 4096,
+    "length": 4071.21
+  },
+  "buenos-aires": {
+    "x": 56,
+    "z": 81,
+    "span": 4096,
+    "length": 4278.14
+  },
+  "kyalami": {
+    "x": -228,
+    "z": -209,
+    "span": 4096,
+    "length": 4510.11
+  },
+  "watkins-glen": {
+    "x": 337,
+    "z": 518,
+    "span": 4096,
+    "length": 5444.16
+  }
+}

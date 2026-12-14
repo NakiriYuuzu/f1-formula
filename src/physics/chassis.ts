@@ -7,6 +7,7 @@
  */
 import type { CarSpec, TractionControl } from '../core/types';
 import { AIR_DENSITY, G, clamp, lerp, moveToward, smoothstep } from '../core/math';
+import { axleForces, suspensionLoads, type RaceContacts } from '../supernova/dynamics/race';
 
 const KIN_BLEND_LO = 1.5;
 const KIN_BLEND_HI = 3;
@@ -24,6 +25,7 @@ export interface BodyState {
 
 /** Per-step constants shared by the sub-steps. */
 export interface ChassisParams {
+  contacts?: RaceContacts;
   mass: number;
   iz: number;
   /** wheel angle (rad, + right) */
@@ -124,8 +126,14 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   // tyre load sensitivity: an axle gaining load through longitudinal transfer gains proportionally less grip
   const nomF = (m * G * b) / L + dfF;
   const nomR = (m * G * a) / L + dfR;
-  const fmaxF = Math.max(1, p.muFront * fzF * loadSensitivity(fzF, nomF));
-  const fmaxR = Math.max(1, p.muRear * fzR * loadSensitivity(fzR, nomR));
+  const contacts = p.contacts;
+  const loads = contacts && suspensionLoads(contacts, spec, p, fzF, fzR, h);
+  const sensitivityF = loadSensitivity(fzF, nomF);
+  const sensitivityR = loadSensitivity(fzR, nomR);
+  const gripF = contacts ? contacts.limits[0] + contacts.limits[1] : fzF;
+  const gripR = contacts ? contacts.limits[2] + contacts.limits[3] : fzR;
+  const fmaxF = Math.max(1, p.muFront * gripF * sensitivityF);
+  const fmaxR = Math.max(1, p.muRear * gripR * sensitivityR);
   const fmaxRL = fmaxR * p.traction;
 
   // ── slip angles and full-capacity lateral demand ──
@@ -151,10 +159,10 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   let brakeF = p.brakeForce * spec.brakeBias;
   if (p.abs) brakeF = Math.min(brakeF, Math.max(0.4 * fmaxF, 0.95 * Math.sqrt(Math.max(0, fmaxF * fmaxF - demandF * demandF))) * bg);
   let lockF = 0;
-  if (brakeF > fbF && absU > 1) {
+  if (!contacts && brakeF > fbF && absU > 1) {
     lockF = clamp((brakeF / fbF - 1) * 3, 0, 1);
     brakeF = fbF * (1 - 0.15 * lockF);
-  } else brakeF = Math.min(brakeF, fbF);
+  } else if (!contacts) brakeF = Math.min(brakeF, fbF);
   if (dir === 0) lockF = 0;
 
   // ── rear axle: drive (TC / spin) and braking (ABS / lock) ──
@@ -168,15 +176,15 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   let spin = 0;
   let lockR = 0;
   let fxRDrive = drive;
-  if (Math.abs(drive) > fmaxRL) {
+  if (!contacts && Math.abs(drive) > fmaxRL) {
     spin = clamp((Math.abs(drive) / fmaxRL - 1) * 2.5, 0, 1);
     fxRDrive = Math.sign(drive) * fmaxRL * (1 - 0.12 * spin);
   }
   const fbR = fmaxR * bg;
-  if (brakeR > fbR && absU > 1) {
+  if (!contacts && brakeR > fbR && absU > 1) {
     lockR = clamp((brakeR / fbR - 1) * 3, 0, 1);
     brakeR = fbR * (1 - 0.15 * lockR);
-  } else brakeR = Math.min(brakeR, fbR);
+  } else if (!contacts) brakeR = Math.min(brakeR, fbR);
   if (dir === 0) lockR = 0;
   // braking uses the friction circle as a share of fmax × brakeGrip
   const fxRUsed = Math.min(fmaxR, Math.abs(fxRDrive) + (dir !== 0 ? brakeR / bg : 0));
@@ -187,18 +195,23 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   const capR = Math.sqrt(Math.max(0, fmaxR * fmaxR - fxRUsed * fxRUsed)) * (1 - 0.7 * Math.max(spin, lockR));
   const killF = (Math.abs(sF) / ((1 / m + (a * cosD) ** 2 / p.iz) * h)) * NO_OVERSHOOT;
   const killR = (Math.abs(vR) / ((1 / m + (b * b) / p.iz) * h)) * NO_OVERSHOOT;
-  const fyF = clamp(-capF * pacF, -killF, killF);
-  const fyR = clamp(-capR * pacR, -killR, killR);
+  const front = contacts && axleForces(contacts, spec, p, body, 0, p.muFront * sensitivityF, 0, brakeF, pacF, h);
+  const rear = contacts && axleForces(contacts, spec, p, body, 2, p.muRear * sensitivityR, drive, brakeR, pacR, h);
+  const fyF = clamp(front?.fy ?? -capF * pacF, -killF, killF);
+  const fyR = clamp(rear?.fy ?? -capR * pacR, -killR, killR);
 
   // ── integrate (semi-implicit Euler, resistive forces never reverse the motion) ──
-  const rolling = spec.rollingResistance * (fzF + fzR);
+  const rolling = spec.rollingResistance * (loads?.normal ?? (fzF + fzR));
   const drag = q * p.dragArea;
-  const resist = brakeF + brakeR + drag + (absU > 0.05 ? rolling + p.extraResist : 0);
-  const fxFree = fxRDrive - fyF * sinD;
-  const fyBody = fyF * cosD + fyR;
-  const mz = a * fyF * cosD - b * fyR;
+  const loose = loads ? m * loads.drag * clamp(absU / 20, 0.15, 1) : 0;
+  const resist = (contacts ? 0 : brakeF + brakeR) + drag + (absU > 0.05 ? rolling + p.extraResist + loose : 0);
+  const fxFree = (rear?.fx ?? fxRDrive) + (front?.fx ?? 0) * cosD - fyF * sinD - m * G * (contacts?.road.grade ?? 0);
+  const steerForce = (front?.fx ?? 0) * sinD;
+  const fyBody = fyF * cosD + fyR + steerForce - m * G * (contacts?.road.crossGrade ?? 0);
+  const mz = a * fyF * cosD - b * fyR + a * steerForce + (front?.yaw ?? 0) + (rear?.yaw ?? 0);
   let u1 = u + h * (fxFree / m + v * w);
   u1 = moveToward(u1, 0, (h * resist) / m);
+  if (contacts && p.brakeForce > 0 && !drive && u1 * u <= 0) u1 = 0;
   let v1 = v + h * (fyBody / m - u * w);
   let w1 = w + (h * mz) / p.iz;
 
@@ -214,16 +227,27 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   body.w = clamp(w1, -MAX_TURN_RATE, MAX_TURN_RATE);
 
   // ── outputs ──
+  out.fyFront = fyF;
+  out.fyRear = fyR;
+  out.alphaFront = alphaF;
+  out.alphaRear = alphaR;
+  out.kinematic = kin;
+  if (contacts && front && rear) {
+    const [, , rl, rr] = contacts.state.wheels;
+    out.slipRatio = clamp((rl.slip + rr.slip) / 2, -1, 1);
+    out.spin = rear.spin;
+    out.lockFront = front.lock;
+    out.lockRear = rear.lock;
+    out.slipPower = Math.abs(fyF * sF) + Math.abs(fyR * vR) + front.slipPower + rear.slipPower;
+    out.brakeApplied = Math.max(0, -dir * front.fx) + Math.max(0, -dir * rear.fx);
+    return;
+  }
   // unlocked braking slip grows with brake use as a share of fmax × brakeGrip, like the friction circle above
   const slipF = lockF > 0 ? -lockF : (0.08 * (dir !== 0 ? -brakeF / bg : 0)) / fmaxF;
   let slipR: number;
   if (spin > 0) slipR = Math.sign(fxRDrive) * (0.1 + 0.9 * spin);
   else if (lockR > 0) slipR = -(0.1 + 0.9 * lockR);
   else slipR = (0.08 * (fxRDrive - (dir * brakeR) / bg)) / fmaxR;
-  out.fyFront = fyF;
-  out.fyRear = fyR;
-  out.alphaFront = alphaF;
-  out.alphaRear = alphaR;
   out.slipRatio = clamp(slipR, -1, 1);
   out.spin = spin;
   out.lockFront = lockF;
@@ -231,5 +255,4 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   out.slipPower =
     Math.abs(fyF * sF) + Math.abs(fyR * vR) + absU * (Math.abs(fxRDrive * slipR) + Math.abs(brakeF * slipF) + Math.abs(brakeR * (lockR > 0 ? slipR : 0.02)));
   out.brakeApplied = dir !== 0 ? brakeF + brakeR : 0;
-  out.kinematic = kin;
 }

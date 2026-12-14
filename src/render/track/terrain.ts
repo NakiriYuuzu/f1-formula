@@ -253,11 +253,10 @@ export function buildTerrain(ctx: SceneryContext): TerrainParts {
     if (seaLevel !== null) ground[k * 3 + 2] = smoothstep(seaLevel + SHORE_HEIGHT, seaLevel + 0.3, ringed[k]);
   }
   const normals = gridNormals(pos, nx, nz);
-  const tex = disposer.add(groundTexture(ctx.biome, ctx.anisotropy));
-  const detail = disposer.add(groundDetailTexture(ctx.anisotropy));
+  const tex = ctx.geometryOnly ? null : disposer.add(groundTexture(ctx.biome, ctx.anisotropy));
   const mat = disposer.add(new THREE.MeshStandardMaterial({ name: 'terrain', color: ctx.track.def.look?.grass ?? '#ffffff', map: tex, vertexColors: true, roughness: 0.96, metalness: 0 }));
-  patchGroundMaterial(mat, {
-    detail,
+  if (!ctx.geometryOnly) patchGroundMaterial(mat, {
+    detail: disposer.add(groundDetailTexture(ctx.anisotropy)),
     terrain: true,
     shoreColor: new THREE.Color(SHORE_COLOR[ctx.biome]),
     dry: GROUND_DRY[ctx.biome],
@@ -297,8 +296,8 @@ export function buildTerrain(ctx: SceneryContext): TerrainParts {
   if (seaLevel !== null) {
     const seaGeo = disposer.add(new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE, 1, 1));
     seaGeo.rotateX(-Math.PI / 2);
-    const waves = disposer.add(seaNormalTexture(ctx.seed % 997));
-    waves.repeat.set(SEA_SIZE / SEA_TILE, SEA_SIZE / SEA_TILE);
+    const waves = ctx.geometryOnly ? null : disposer.add(seaNormalTexture(ctx.seed % 997));
+    waves?.repeat.set(SEA_SIZE / SEA_TILE, SEA_SIZE / SEA_TILE);
     const seaMat = disposer.add(
       new THREE.MeshStandardMaterial({
         name: 'sea',
@@ -309,13 +308,13 @@ export function buildTerrain(ctx: SceneryContext): TerrainParts {
         normalScale: new THREE.Vector2(SEA_NORMAL_SCALE, SEA_NORMAL_SCALE),
       }),
     );
-    if (ctx.quality.level !== 'low') patchSeaMaterial(seaMat, new THREE.Color(ctx.biome === 'city' ? '#1d6068' : '#1a8a8c'));
+    if (waves && ctx.quality.level !== 'low') patchSeaMaterial(seaMat, new THREE.Color(ctx.biome === 'city' ? '#1d6068' : '#1a8a8c'));
     const sea = new THREE.Mesh(seaGeo, seaMat);
     sea.position.set(cx, seaLevel, cz);
     sea.name = 'sea';
     sea.receiveShadow = true;
     // purely visual swell drift (wall clock, keeps moving while paused)
-    sea.onBeforeRender = () => {
+    if (waves) sea.onBeforeRender = () => {
       const now = performance.now() / 1000;
       waves.offset.set((now * SEA_DRIFT[0]) % 1, (now * SEA_DRIFT[1]) % 1);
     };

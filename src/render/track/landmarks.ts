@@ -180,9 +180,8 @@ function outwardFrame(ctx: SceneryContext, k: number, side: 1 | -1, offset: numb
 const idxAt = (ctx: SceneryContext, s: number): number => wrapIndex(Math.round(s / Math.max(0.01, ctx.track.spacing)), ctx.track.count);
 
 /** Plan the layout's features: terrain edits, tunnel spans, bridges, banking, landmarks, named stands, pit variant, exclusions. */
-export function planLandmarks(ctx: SceneryContext): LandmarkPlan {
+export function planLandmarks(ctx: SceneryContext, features = layoutFeatures(ctx.track)): LandmarkPlan {
   const { track: t, frame: f } = ctx;
-  const features = layoutFeatures(t);
   ctx.tunnels.push(...tunnelRanges(features));
   const rect = terrainRect(t);
   const inside = (x: number, z: number): boolean => x > rect.minX + RECT_INSET && x < rect.maxX - RECT_INSET && z > rect.minZ + RECT_INSET && z < rect.maxZ - RECT_INSET;
@@ -409,8 +408,8 @@ interface Materials {
 function makeMaterials(ctx: SceneryContext): Materials {
   const d = ctx.disposer;
   const night = ctx.timeOfDay === 'night';
-  const win = d.add(new THREE.MeshStandardMaterial({ name: 'landmark-win', map: d.add(windowTexture(false)), vertexColors: true, roughness: 0.8 }));
-  if (ctx.timeOfDay !== 'day') {
+  const win = d.add(new THREE.MeshStandardMaterial({ name: 'landmark-win', map: ctx.geometryOnly ? null : d.add(windowTexture(false)), vertexColors: true, roughness: 0.8 }));
+  if (!ctx.geometryOnly && ctx.timeOfDay !== 'day') {
     win.emissiveMap = d.add(windowTexture(true));
     win.emissive.setRGB(1, 1, 1);
     win.emissiveIntensity = night ? 1.0 : 0.45;
@@ -427,8 +426,8 @@ function makeMaterials(ctx: SceneryContext): Materials {
     ),
     glow,
     water: d.add(new THREE.MeshStandardMaterial({ name: 'landmark-water', vertexColors: true, roughness: 0.06, metalness: 0.15 })),
-    tunnel: d.add(new THREE.MeshStandardMaterial({ name: 'tunnel', map: d.add(concreteTexture(ctx.anisotropy, '#8f9298')), vertexColors: true, roughness: 0.9 })),
-    tunnelInner: d.add(new THREE.MeshBasicMaterial({ name: 'tunnel-inner', map: d.add(concreteTexture(ctx.anisotropy, '#8f9298')), vertexColors: true, color: new THREE.Color(TUNNEL_INTERIOR_TINT) })),
+    tunnel: d.add(new THREE.MeshStandardMaterial({ name: 'tunnel', map: ctx.geometryOnly ? null : d.add(concreteTexture(ctx.anisotropy, '#8f9298')), vertexColors: true, roughness: 0.9 })),
+    tunnelInner: d.add(new THREE.MeshBasicMaterial({ name: 'tunnel-inner', map: ctx.geometryOnly ? null : d.add(concreteTexture(ctx.anisotropy, '#8f9298')), vertexColors: true, color: new THREE.Color(TUNNEL_INTERIOR_TINT) })),
     tunnelFloor: d.add(
       new THREE.MeshBasicMaterial({
         name: 'tunnel-floor',

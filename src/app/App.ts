@@ -19,6 +19,8 @@ import { loadSettings } from '../meta/save';
 import { buildQuickStart } from '../meta/sessionBuilder';
 import { readRecord, writeRecord } from '../meta/storage';
 import { GameRenderer } from '../render/GameRenderer';
+import { RaceScene } from '../render/RaceScene';
+import { sceneOptionsFor, type RaceView, type RaceViewFactory } from './sceneCars';
 import { autoRecordKey, bootQuality, canvasMsaaOutlivesStep, guessQuality, lowerQuality, parseAutoRecord, readGpuName } from '../render/core/autoQuality';
 import { resetQualityTuning, tuneQuality } from '../render/core/quality';
 import { ShowroomScene } from '../render/ShowroomScene';
@@ -34,7 +36,7 @@ import { fullscreenApi, type DeviceWatcher } from './device';
 import { reportError } from './errorOverlay';
 import { parseQuickStart } from './quickStart';
 import { ReplayRuntime, type ReplayDeps } from './ReplayRuntime';
-import { forceIncident } from '../race/index';
+import { createWorld, forceIncident } from '../race/index';
 import { SessionRuntime, type FrameTiming, type SessionDeps, type SessionNet, type SessionOutcome } from './SessionRuntime';
 import { OnlineController } from './online';
 import { setOnlineHooks } from '../ui/menus/onlineHooks';
@@ -85,6 +87,7 @@ function lockLandscape(): Promise<void> | undefined {
 export class App {
   private settings: Settings;
   private readonly gr: GameRenderer;
+  private readonly createRaceView: RaceViewFactory;
   private readonly menus: MenuSystem;
   private readonly audio: AudioEngine;
   private readonly input: InputManager;
@@ -133,8 +136,8 @@ export class App {
   private onlineFinal = true;
 
   /** Throws if WebGL 2 is unavailable (GameRenderer). */
-  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, device: DeviceWatcher) {
-    this.bench = parseBench(window.location.search);
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, device: DeviceWatcher, raceView?: RaceViewFactory) {
+    this.bench = raceView ? null : parseBench(window.location.search);
     this.device = device;
     this.gpu = readGpuName();
     this.bootForm = device.form;
@@ -149,6 +152,7 @@ export class App {
       this.settings = { ...this.settings, quality: this.autoLevel };
     }
     this.gr = new GameRenderer(canvas, this.settings);
+    this.createRaceView = raceView ?? (async (track, options) => new RaceScene(this.gr, track, options));
     // after the frame: the step re-applies the settings, which must not happen in the middle of a draw
     this.gr.onStarved = () => queueMicrotask(() => this.stepAutoQuality());
     this.audio = new AudioEngine(this.settings);
@@ -156,7 +160,6 @@ export class App {
     const getSettings = (): Settings => this.settings;
     const toggleFullscreen = (): void => this.toggleFullscreen();
     this.sessionDeps = {
-      gr: this.gr,
       uiRoot,
       audio: this.audio,
       input: this.input,
@@ -166,7 +169,7 @@ export class App {
       toggleFullscreen,
       fastForwardStarted: () => this.menus.showLoading(FAST_FORWARD_TEXT, false),
     };
-    this.replayDeps = { gr: this.gr, uiRoot, audio: this.audio, settings: getSettings, toggleFullscreen, hudInput: () => this.input.hudInput() };
+    this.replayDeps = { uiRoot, audio: this.audio, settings: getSettings, toggleFullscreen, hudInput: () => this.input.hudInput() };
     const callbacks: MenuCallbacks = {
       startSession: (config, ctx) => this.startSession(config, ctx),
       applySettings: (s) => this.applySettings(s),
@@ -480,7 +483,7 @@ export class App {
       room.hostLobby.startSession(session, config, this.onlineFinal);
       net = { role: 'host', session, players };
     }
-    this.beginLoad(config, ctx, () => net);
+    this.beginLoad(config, ctx, net);
   }
 
   /** Guest: the host started a session — leave whatever is shown (results, lobby) and join it. */
@@ -513,7 +516,7 @@ export class App {
     this.beginLoad(
       config,
       ctx,
-      () => ({ role: 'client', client }),
+      { role: 'client', client },
       (s) => {
         runtime = s;
       },
@@ -523,7 +526,7 @@ export class App {
   private beginLoad(
     config: SessionConfig,
     ctx: SessionContext,
-    net: (track: ReturnType<typeof getLayout>) => SessionNet | null,
+    net: SessionNet | null,
     created?: (s: SessionRuntime) => void,
   ): void {
     const token = ++this.loadToken;
@@ -538,28 +541,35 @@ export class App {
     config: SessionConfig,
     ctx: SessionContext,
     token: number,
-    makeNet: (track: ReturnType<typeof getLayout>) => SessionNet | null = () => null,
+    net: SessionNet | null,
     created?: (s: SessionRuntime) => void,
   ): Promise<void> {
     await afterPaint();
     if (token !== this.loadToken || this.destroyed) return;
     let session: SessionRuntime;
+    let scene: RaceView | undefined;
     try {
       const track = getLayout(config.layoutId);
-      session = new SessionRuntime(this.sessionDeps, config, ctx, track, makeNet(track));
+      const world = net?.role === 'client' ? net.client.world : createWorld(config, track);
+      scene = await this.createRaceView(track, { ...sceneOptionsFor(world), settings: this.settings });
+      if (token !== this.loadToken || this.destroyed) {
+        scene.dispose();
+        if (net?.role === 'client') net.client.dispose();
+        return;
+      }
+      session = new SessionRuntime(this.sessionDeps, world, ctx, track, scene, net);
       created?.(session);
       session.autopilot = this.bench !== null || new URLSearchParams(window.location.search).get('autopilot') === '1';
     } catch (err) {
+      scene?.dispose();
+      if (net?.role === 'client') net.client.dispose();
+      if (token !== this.loadToken || this.destroyed) return;
       reportError(err, '載入節次');
       // an online guest's link goes back to the lobby
       this.online.room()?.guestLobby?.attach();
       this.setState('menu');
       this.menus.showHome(ctx.returnTo);
       this.menus.toast('無法載入節次，已返回選單', 'bad');
-      return;
-    }
-    if (token !== this.loadToken || this.destroyed) {
-      session.dispose();
       return;
     }
     this.session = session;
@@ -652,15 +662,25 @@ export class App {
     });
   }
 
-  private startReplay(): void {
+  private async startReplay(): Promise<void> {
     const r = this.results;
     if (!r || !r.replay) {
       this.showResults();
       return;
     }
+    const token = ++this.loadToken;
+    this.setState('loading');
+    this.menus.showLoading('載入重播中…', false);
     try {
-      this.replay = new ReplayRuntime(this.replayDeps, r.replay, r.world, () => this.exitReplay());
+      const scene = await this.createRaceView(r.replay.track, { ...r.replay.scene, settings: this.settings });
+      if (token !== this.loadToken || this.destroyed) {
+        scene.dispose();
+        return;
+      }
+      this.replay = new ReplayRuntime(this.replayDeps, r.replay, r.world, scene, () => this.exitReplay());
+      this.menus.hide();
     } catch (err) {
+      if (token !== this.loadToken || this.destroyed) return;
       reportError(err, '重播');
       this.replay = null;
       this.setState('results');

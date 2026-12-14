@@ -53,6 +53,8 @@ export interface FeatureStand {
 }
 
 export interface SceneryContext {
+  /** Terrain and landmark meshes for the native renderer have no DOM or WebGL texture maps. */
+  geometryOnly?: boolean;
   track: BuiltTrack;
   frame: TrackFrame;
   biome: Biome;

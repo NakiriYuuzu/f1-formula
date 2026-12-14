@@ -11,14 +11,14 @@ import {
   startNextCareerSeason,
   type CareerSave,
 } from '../../../meta/career';
-import { createCalendar, seasonWeekend, driverStandings, standingPosition } from '../../../meta/season';
+import { createCalendar, seasonWeekend, driverStandings, standingsRecords, standingPosition } from '../../../meta/season';
 import { findLayout, listLayouts } from '../../../meta/options';
 import { driverName, identColor, PLAYER_DRIVER_ID } from '../../../meta/roster';
 import { loadCareer, loadProfile, loadSetup, saveCareer, saveProfile } from '../../../meta/save';
 import { h, setChildren } from '../dom';
 import { focusElement } from '../nav';
 import { launchWeekend } from '../flow';
-import { FORMAT_LABEL, weatherLabel } from '../labels';
+import { seasonRoundLabel, weatherLabel } from '../labels';
 import { minimapCanvas } from '../minimap';
 import { developmentNote, idleSlotsNote, seasonRuleNote, teamDevelopmentOf } from '../components/rndRows';
 import { seasonSummaryCard } from '../components/seasonTables';
@@ -76,7 +76,8 @@ export class CareerHubScreen extends Screen {
     }
     const { roster } = careerRoster(save);
     const team = roster.teams.find((t) => t.id === save.teamId);
-    const standings = driverStandings(save.results, roster.drivers.map((d) => d.id));
+    const records = standingsRecords(save);
+    const standings = driverStandings(records, roster.drivers.map((d) => d.id));
     const me = standings.find((s) => s.id === PLAYER_DRIVER_ID);
     const complete = isSeasonComplete(save);
     const round = currentRound(save);
@@ -91,7 +92,7 @@ export class CareerHubScreen extends Screen {
     const stats = h(
       'div',
       { class: 'nvm-hub__stats' },
-      h('span', null, h('b', { text: standingPosition(standings, PLAYER_DRIVER_ID) > 0 && save.results.length > 0 ? `P${standingPosition(standings, PLAYER_DRIVER_ID)}` : '—' }), h('small', { text: '積分榜' })),
+      h('span', null, h('b', { text: standingPosition(standings, PLAYER_DRIVER_ID) > 0 && records.length > 0 ? `P${standingPosition(standings, PLAYER_DRIVER_ID)}` : '—' }), h('small', { text: '積分榜' })),
       h('span', null, h('b', { text: String(me ? me.points : 0) }), h('small', { text: '積分' })),
       h('span', null, h('b', { text: `${save.results.length}/${save.calendar.length}` }), h('small', { text: '已完成' })),
     );
@@ -108,10 +109,10 @@ export class CareerHubScreen extends Screen {
           'div',
           { class: 'nvm-hub__round' },
           minimapCanvas(round.layoutId, 120, 80, { lineWidth: 2 }),
-          h('div', null, h('b', { text: layout ? layout.displayName : round.layoutId }), h('small', { text: `預報：${weatherLabel(round.weather)}・${FORMAT_LABEL[save.settings.format]}` })),
+          h('div', null, h('b', { text: layout ? layout.displayName : round.layoutId }), h('small', { text: `預報：${weatherLabel(round.weather)}・${seasonRoundLabel(save)}` })),
         ),
       );
-      this.primary = button({ label: '開始週末', variant: 'primary', onClick: () => this.startRound() });
+      this.primary = button({ label: records.length > save.results.length ? '繼續週末' : '開始週末', variant: 'primary', onClick: () => this.startRound() });
     } else {
       roundCard = panel(null, h('p', { class: 'nvm-empty', text: '賽道資料尚未載入，無法開始比賽。' }));
       this.primary = null;
@@ -137,7 +138,7 @@ export class CareerHubScreen extends Screen {
           onClick: () => this.host.push(new CareerRndScreen(this.host)),
         }),
         button({ label: '賽季賽程', onClick: () => this.host.push(new CalendarScreen(this.host, `第 ${save.season} 季`, save.calendar, save.results, PLAYER_DRIVER_ID, save.settings)) }),
-        button({ label: '積分榜', onClick: () => this.host.push(new StandingsScreen(this.host, `第 ${save.season} 季`, save.results, roster, [PLAYER_DRIVER_ID], save.teamId)) }),
+        button({ label: '積分榜', onClick: () => this.host.push(new StandingsScreen(this.host, `第 ${save.season} 季`, records, roster, [PLAYER_DRIVER_ID], save.teamId, save.results.length)) }),
         button({ label: '車手資料與隊友對比', onClick: () => this.host.push(new DriverProfileScreen(this.host, save)) }),
         button({
           label: '賽季設定',
@@ -178,7 +179,7 @@ export class CareerHubScreen extends Screen {
     const profile = loadProfile();
     const req = careerRequest(save, 'race', layout.fullLaps, { assists: profile.assists, setup: loadSetup(layout.id), startCompound: null }, null);
     if (!req) return;
-    launchWeekend(this.host, req, seasonWeekend(save.settings, save.results.length, save.calendar), { returnTo: 'career', round: save.results.length, storyId: null });
+    launchWeekend(this.host, req, seasonWeekend(save.settings, save.results.length, save.calendar, save.pendingSprint), { returnTo: 'career', round: save.results.length, storyId: null });
   }
 
   private nextSeason(): void {

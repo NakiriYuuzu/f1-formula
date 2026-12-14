@@ -166,7 +166,7 @@ export function buildTrack(def: TrackDef, opts?: BuildOptions): BuiltTrack {
       box: toS(frac.pit.box),
       laneOffset,
       wallOffset,
-      speedLimit: REFERENCE_CAR.pitSpeed,
+      speedLimit: def.pit.speedLimitKmh ? def.pit.speedLimitKmh / 3.6 : REFERENCE_CAR.pitSpeed,
       laneLength: 0,
     },
     corners: cornerInfo.map((c) => c.corner),

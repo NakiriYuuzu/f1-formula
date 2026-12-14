@@ -4,7 +4,7 @@
  * against the limit (warned over it), and a missed entry is called out; a stop reads as held (an unserved penalty,
  * repairs), then refuelling (an endurance race) and the tyre change, which end together when the fill is the longer.
  */
-import type { PitPhase, SpeedUnit, TireCompound } from '../../core/types';
+import type { PitPhase, PitWork, SpeedUnit, TireCompound } from '../../core/types';
 import { COMPOUND_INFO } from '../../core/defaults';
 import { displaySpeed, fin, unitLabel } from './labels';
 
@@ -42,6 +42,7 @@ export interface PitGuideInput {
   stopTotal: number;
   hold: number;
   repair: boolean;
+  work?: PitWork;
   /** seconds of refuelling in the stop, from the end of the penalty and repairs (0: none) */
   fuel: number;
   compound: TireCompound;
@@ -60,7 +61,7 @@ export type PitGuide =
   /** between the lines: the speed against the limit while the driver drives (over: warned), the limit otherwise */
   | { kind: 'lane'; speed: number; limit: number; driven: boolean; over: boolean }
   /** standing in the box, held before the tyre change: seconds left of the hold */
-  | { kind: 'hold'; left: number; repair: boolean }
+  | { kind: 'hold'; left: number; repair: boolean; task?: string }
   /** refuelling: seconds left of the fill */
   | { kind: 'fuel'; left: number }
   /** the tyre change: seconds left */
@@ -84,6 +85,14 @@ export function pitGuide(g: PitGuideInput): PitGuide {
       return { kind: 'lane', speed, limit: g.limit, driven, over: driven && speed > g.limit + PIT_OVER_WARN };
     }
     case 'stopped': {
+      if (g.work) {
+        const { kind, left, corner } = g.work;
+        if (kind === 'tyres') return { kind: 'service', left };
+        if (kind === 'fuel') return { kind: 'fuel', left };
+        const task = { penalty: '執行罰時・車組待命', frontWing: '更換前翼', rearWing: '維修尾翼', floor: '維修底板',
+          suspension: `校正${['左前', '右前', '左後', '右後'][corner]}懸吊` }[kind];
+        return { kind: 'hold', repair: kind !== 'penalty', left, task };
+      }
       const elapsed = g.stopTotal - g.timer;
       // the penalty and repairs, then the fill (hold includes the part of it longer than the tyre change)
       const fuel = Math.max(0, fin(g.fuel));
@@ -134,7 +143,7 @@ export function pitGuideLabel(g: PitGuide, units: SpeedUnit): { text: string; st
       if (!g.driven) return { text: `維修道限速 ${speedText(g.limit)} ${unit}`, state: 'lane' };
       return { text: `${g.over ? '超速 ' : ''}${speedText(g.speed)}/${speedText(g.limit)} ${unit}`, state: g.over ? 'warn' : 'lane' };
     case 'hold':
-      return { text: `${g.repair ? '維修中' : '執行罰時'} ${g.left.toFixed(1)} 秒`, state: 'hold' };
+      return { text: `${g.task ?? (g.repair ? '維修中' : '執行罰時')} ${g.left.toFixed(1)} 秒`, state: 'hold' };
     case 'fuel':
       return { text: `加油中 ${g.left.toFixed(1)} 秒`, state: 'stop' };
     case 'service':

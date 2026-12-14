@@ -6,6 +6,7 @@ import type { MenuHome } from '../../meta/context';
 import { loadCareer, loadMyTeam } from '../../meta/save';
 import type { Host, Screen } from './screen';
 import { CareerHubScreen } from './screens/careerHub';
+import { ChampionshipScreen } from './screens/championship';
 import { CareerWizardScreen } from './screens/careerWizard';
 import { grandPrixEntry, grandPrixStack } from './screens/grandPrix';
 import { MyTeamHubScreen } from './screens/myTeamHub';
@@ -19,6 +20,8 @@ import { TimeTrialScreen } from './screens/timeTrial';
 /** First screen of a mode (main-menu entry). `main` falls back to the Grand Prix entry. */
 export function entryScreen(host: Host, home: MenuHome): Screen {
   switch (home) {
+    case 'championship':
+      return new ChampionshipScreen(host);
     case 'timeTrial':
       return new TimeTrialScreen(host);
     case 'career':
