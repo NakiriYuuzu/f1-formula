@@ -33,8 +33,8 @@
   存在瀏覽器 localStorage），在「設定 → 音效」選擇本機音樂檔（存在 IndexedDB）或加入 YouTube 連結（存在設定）。這些是玩家自己的內容，
   **不屬於遊戲內容**，不得打包進 `src/` 或公開的 `dist/`。劇情「新星之路」固定使用原創名單。
   玩家自己的檔案可放在 `public/` 下兩個已列入 `.gitignore` 的資料夾，從同源讀取：
-  `public/rosters/default.json` 是**個人預設名單**（開機時由 `src/app/defaultRoster.ts` 讀取，取代內建的 2026 陣容成為預設名單；
-  沒有匯入名單、也沒有選擇原創名單時生效），`public/music/` + `bundled.json` 是**本機播放清單**（`src/audio/bundledMusic.ts`；
+  `public/rosters/default.json` 是**本機名單**（開機時由 `src/app/localRoster.ts` 讀取，列在「設定 → 名單」；
+  不會自動取代賽季名單，玩家選了「改用本機名單」才生效，選擇會記住），`public/music/` + `bundled.json` 是**本機播放清單**（`src/audio/bundledMusic.ts`；
   單曲 `{ title, file }` 或 `{ tracks: [{ title, file, scenes? }] }`，`scenes` 為 `menu`／`race`／`results`；`musicSource` 預設 `bundled`，
   沒有檔案時安靜地改播原創曲）。`bun run build` 會把它們複製進 `dist/`，含有版權音樂的 `dist/` 不得公開散佈（CI 部署不含這兩個資料夾）。
 - 賽車外形依 FIA 2025／2026 技術規則的公開尺寸重現通用的現代 F1 賽車（不仿製任何車隊的特定車款）。
@@ -292,11 +292,13 @@
   `InputManager` 是 `devicemotion` 監聽與權限狀態（`TiltStatus`）的唯一擁有者，只在選了體感時監聽；常數與狀態見 6.9。
 
 ### 6.8 integration（app）
-- `App` 狀態機：boot → menu → loading → session（running/paused）→ results/replay → menu；單一 canvas + `#ui-root`。
+- 入口（2026-12-23 使用者決定：只有一個遊戲）：`index.html` → `src/main.ts`，`?practice=1` 開試車場（`src/supernova/main.ts`），其餘開遊戲（`src/app/boot.ts`）。`f1-formula-supernova/index.html` 只轉址並保留參數。
+- 繪圖引擎（`src/supernova/raceView.ts`）：有 WebGPU 裝置時賽事與重播用 WebGPU，每場一張自己的 canvas；沒有裝置、載入失敗或載入途中斷線時改用 WebGL。規則、賽季、賽道與存檔不分引擎。`?renderer=webgl` 強制 WebGL，`?bench=1` 固定用 WebGL。選單、展示間與頒獎台固定用 WebGL。
+- `App` 狀態機：boot → menu → loading → session（running/paused）→ results/replay → menu；`#game` canvas + `#ui-root`。
 - 固定步長累加器（SIM_DT，每幀最多 8 步），one-shot 輸入只送進第一步；事件每幀 drain 給 HUD / audio。
 - 回溯：每 0.5 s 存快照、保留 20 s，倒帶 5 s；重播：30 Hz 錄 RenderFrame，賽後播放（電視鏡頭、拖曳、倍速）。
 - 分割畫面、鏡頭切換、暫停、全螢幕（F）、HUD 切換（H）、錯誤覆蓋層（未捕捉錯誤顯示在畫面上）。
-- 裝置（`src/app/device.ts`）：`DeviceWatcher` 在 `main.ts` 裡比 App 先建立，第一次繪製前就寫好根屬性（6.9）；手機轉成直向時 App 自動暫停（和失焦同一條路徑，線上比賽不暫停）。
+- 裝置（`src/app/device.ts`）：`DeviceWatcher` 在 `boot.ts` 裡比 App 先建立，第一次繪製前就寫好根屬性（6.9）；手機轉成直向時 App 自動暫停（和失焦同一條路徑，線上比賽不暫停）。
   全螢幕用 `fullscreenApi`：標準 API → webkit 前綴（iPad Safari）→ 沒有（iPhone Safari）；手機進入全螢幕後嘗試鎖定橫向（瀏覽器支援時）。
   `public/manifest.webmanifest`（`display: fullscreen`、`orientation: any`）與 `index.html` 的 apple／mobile web-app meta 讓 iPhone 從主畫面開啟時沒有瀏覽器介面；沒有 service worker。
 - 測試掛鉤：`window.render_game_to_text()`（JSON：模式、節次、玩家車位置/速度/檔位/名次/圈數、前後車、燈號、天氣；註明座標系）、

@@ -12,17 +12,17 @@
 完整內容清單（與 F1 25 的功能對照、場景、玩法、模型、建模方法、賽道與車隊資料、測試結果、已知限制）請見
 [`docs/FEATURES.md`](docs/FEATURES.md)；實作規格見 [`docs/SPEC.md`](docs/SPEC.md)。
 
-## F1 Formula Supernova｜2025 賽季與試車場
+## 繪圖引擎、賽季與試車場
 
-以支援 **WebGPU** 的瀏覽器開啟 [Supernova 主選單](https://github.yuuzu.net/f1-formula/f1-formula-supernova/)。[原版 WebGL 遊戲](https://github.yuuzu.net/f1-formula/)仍可遊玩，兩者不共用存檔。
+只有一個遊戲入口：[https://github.yuuzu.net/f1-formula/](https://github.yuuzu.net/f1-formula/)。瀏覽器支援 **WebGPU** 時，賽事與重播用 WebGPU 繪製；不支援、無法建立裝置或載入途中斷線時改用 WebGL。兩者的規則、賽季、賽道與存檔相同。網址加上 `?renderer=webgl` 可強制使用 WebGL。WebGPU 需要本機回環位址或 HTTPS。舊網址 `f1-formula-supernova/` 會帶著原本的參數轉到這裡。
 
-本機開發請執行 `bun run dev`，再開啟 `http://127.0.0.1:5173/f1-formula-supernova/`。WebGPU 需要本機回環位址或 HTTPS。
+生涯、我的車隊、錦標賽、計時賽紀錄與幽靈車從頭開始，不讀取舊版存檔，也不刪除它們。設定、個人檔案、調校與成就會沿用。
 
-選擇「2025 錦標賽」可從墨爾本一路跑到亞斯濱海。賽季依 2025 年賽曆安排 24 站大獎賽，其中上海、邁阿密、斯帕、奧斯汀、英特拉格斯與盧賽爾另有衝刺賽。每站有 10 隊、20 個席位，車手名單依分站調整。比賽採預定圈數，成績由遊戲決定。賽事與重播使用 WebGPU，展示間仍使用 WebGL。
+選擇「2025 錦標賽」可從墨爾本一路跑到亞斯濱海。賽季依 2025 年賽曆安排 24 站大獎賽，其中上海、邁阿密、斯帕、奧斯汀、英特拉格斯與盧賽爾另有衝刺賽。每站有 10 隊、20 個席位，車手名單依分站調整。比賽採預定圈數，成績由遊戲決定。展示間與頒獎台固定使用 WebGL。
 
 ### 正賽進站和賽會指令
 
-[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?quick=race&layout=monza&laps=3)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘 2025 分站為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
+[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/?quick=race&layout=monza&laps=3)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘 2025 分站為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
 
 每支車隊有 16 人維修組。追車視角在停穩時切到維修格，離開時恢復。車組等罰秒服完才開始作業。HUD 會顯示正在處理的部位和剩餘時間。支援前翼、尾翼、底板、指定輪位的懸吊及換胎。損壞過重而退賽的車不能靠進站復活。2025 正賽不加油。
 
@@ -40,7 +40,7 @@ Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖�
 
 ### 獨立試車場
 
-開啟 [海岸測試場](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?practice=1)，或直接試跑：[斯帕・Ferrari 22 車濕地夜場](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=spa&team=ferrari&cars=22&wet=1&night=1)｜[鈴鹿](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=suzuka)｜[馬德里](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=madrid)。
+開啟 [海岸測試場](https://github.yuuzu.net/f1-formula/?practice=1)，或直接試跑：[斯帕・Ferrari 22 車濕地夜場](https://github.yuuzu.net/f1-formula/?track=spa&team=ferrari&cars=22&wet=1&night=1)｜[鈴鹿](https://github.yuuzu.net/f1-formula/?track=suzuka)｜[馬德里](https://github.yuuzu.net/f1-formula/?track=madrid)。
 
 左上角可切換 **40 條真實賽道** 與海岸測試場。切換後回到新賽道的起點，保留車隊、車數、鏡頭、天候、輔助、駕駛與暫停狀態。小地圖顯示位置、模擬圈長與圈內進度。網址可用 `?track=ID` 指定場地，省略或不認得時進入 `coast`。
 
@@ -52,10 +52,10 @@ Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖�
 每個場地提供一條正向練習路線，並非所有歷史場地和歷年改線。中心線平滑後的圈長可能與官方公布值不同。新增 27 條使用每圈 96 個高程樣本，路寬、緩衝區、維修區和地標為近似建模，沒有使用官方雷射掃描。遊玩時不會連線取得地圖。
 
 - 開場為自動試駕。按 **WASD／方向鍵** 或使用觸控按鈕接手，**V** 切回自動。**P** 暫停或繼續，**R** 重置位置。開啟「減少動態效果」時，請先按 **P**。
-- **C** 切換追焦、車載、後側、正面長焦、側面、空拍。可直接開啟[蒙札 Red Bull 正面特寫](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?track=monza&team=red-bull&camera=front)。**G** 在單車、22 車、20 車間切換並重置。20 車是比較負載用的十隊場景，22 車才包含全部 11 隊。
+- **C** 切換追焦、車載、後側、正面長焦、側面、空拍。可直接開啟[蒙札 Red Bull 正面特寫](https://github.yuuzu.net/f1-formula/?track=monza&team=red-bull&camera=front)。**G** 在單車、22 車、20 車間切換並重置。20 車是比較負載用的十隊場景，22 車才包含全部 11 隊。
 - **T** 切換乾濕，**N** 切換日夜，**H** 開關循跡與煞車輔助。輔助只調整輸入，所有車都跑同一套 120 Hz 四輪模擬。輪胎負載以 kN 顯示，水霧取決於各輪接地、車速和水深。
 
-試車場使用專案內建的 2026 年車隊與車號。車鼻、側箱、進氣口、翼片、輪圈和分區漆面依各隊設計建立，並非原廠 CAD 或授權塗裝，不含官方標誌、贊助商圖樣或車手肖像。試車場用於試駕和觀察模型，車群不處理車與車碰撞。若要參加賽事、進入生涯或連線，請回到 [Supernova 主選單](https://github.yuuzu.net/f1-formula/f1-formula-supernova/)。
+試車場使用專案內建的 2026 年車隊與車號。車鼻、側箱、進氣口、翼片、輪圈和分區漆面依各隊設計建立，並非原廠 CAD 或授權塗裝，不含官方標誌、贊助商圖樣或車手肖像。試車場用於試駕和觀察模型，車群不處理車與車碰撞。若要參加賽事、進入生涯或連線，請回到[主選單](https://github.yuuzu.net/f1-formula/)。
 
 ```sh
 bun run tools/supernova/export.ts /tmp/supernova-models          # 11 個車隊 GLB + track.glb
@@ -75,7 +75,7 @@ bun run tools/supernova/export.ts /tmp/supernova-ferrari ferrari --track=monaco 
 - **背景音樂**：一首即時合成的原創曲；也可在「設定 → 音效」改用自己的本機音樂檔，或把自己的音樂檔放進 `public/music/`
   並寫一個 `bundled.json`（`{ "title": "曲名", "file": "檔名.mp3" }`），它就是預設的背景音樂（沒有這個檔案時播原創曲）。
 - **本機名單檔**：「設定 → 名單」可匯入自備的 JSON 名單檔（最多 11 隊）取代內建車隊與車手（劇情模式除外），格式見 [`docs/FEATURES.md`](docs/FEATURES.md) 第 7.1 節；
-  放在 `public/rosters/default.json` 的名單檔是預設名單，開機就套用。
+  放在 `public/rosters/default.json` 的名單檔會列在「設定 → 名單」，選了「改用本機名單」才套用。
   名單檔與音樂檔都是玩家自己的檔案，不屬於遊戲內容；`public/rosters/`、`public/music/` 不納入版本控制，包含它們的 `dist/` 請勿公開。
 
 ## 快速開始
@@ -171,6 +171,7 @@ http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&a
 | `sprint` | `1`：以衝刺賽進行（只限 `race`、`split`；圈數為 `laps` 的三分之一、至少 2 圈，給衝刺賽積分） | 不帶此參數就是一般正賽 |
 | `wake` | `1`：正賽空氣動力尾流擬真（吸尾流、髒空氣）、`0`：關閉 | `1` |
 | `autopilot` | `1`：玩家車由 AI 控制器駕駛（自動化測試／觀戰用；分割畫面兩位玩家的車都會自動駕駛） | 不帶此參數就由玩家操作 |
+| `renderer` | `webgl`：賽事不使用 WebGPU（不需搭配 `quick`） | 有 WebGPU 就用 WebGPU |
 
 無效的值會被忽略並使用預設值。快速開始時 P1 駕駛 Nordlys Racing 的 Hsu（分割畫面 P2 為同隊的 Dahl），輔助為「進階」預設。
 
@@ -181,7 +182,7 @@ http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&a
 ```text
 index.html             單一 <canvas id="game"> + <div id="ui-root">
 src/
-  main.ts              開機：WebGL 2 檢查、錯誤覆蓋層、啟動 App
+  main.ts              網頁入口：`?practice=1` 開試車場，其餘開遊戲（app/boot.ts：WebGL 2 檢查、選擇繪圖引擎、啟動 App）
   core/                共用型別、數學與座標慣例、預設值（設定、輔助、按鍵、賽車設定範圍）
   data/                虛構車隊與車手（teams.ts）、5 條原創賽道控制點（tracks/）、13 條真實賽道（tracks/real/）
   track/               樣條取樣、行車線、參考速度、彎道、路緣石／緩衝區／護欄、維修道、投影查詢、立體交叉、真實賽道驗證（validate.ts）
