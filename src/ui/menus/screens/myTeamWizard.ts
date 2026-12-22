@@ -13,7 +13,7 @@ import {
   type MyTeamDraft,
 } from '../../../meta/myTeam';
 import { listLayouts } from '../../../meta/options';
-import { driverName, reserveDrivers, rosterTeams, standardRoster, usedNumbers } from '../../../meta/roster';
+import { driverName, freeNumber, reserveDrivers, rosterTeams, standardRoster, usedNumbers } from '../../../meta/roster';
 import { loadProfile, saveMyTeam, saveProfile } from '../../../meta/save';
 import { DEFAULT_SEASON_SETTINGS } from '../../../meta/season';
 import { identityForm, lettersOnly, liveryFields } from '../components/forms';
@@ -62,7 +62,7 @@ export class MyTeamWizardScreen extends Screen {
         firstName: '',
         lastName: '',
         abbr: '',
-        number: 2,
+        number: freeNumber(),
         nationality: 'TWN',
         helmet: { primary: '#ff5a1f', secondary: '#f4f1e8', accent: '#111214', pattern: 'classic' },
       },

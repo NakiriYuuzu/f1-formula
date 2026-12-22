@@ -5,7 +5,7 @@
 import type { Assists, TeamDef } from '../../../core/types';
 import { careerTakenNumbers, createCareer } from '../../../meta/career';
 import { listLayouts } from '../../../meta/options';
-import { driverName, identColor, rosterTeams, standardRoster, type PlayerIdentity } from '../../../meta/roster';
+import { driverName, freeNumber, identColor, rosterTeams, standardRoster, type PlayerIdentity } from '../../../meta/roster';
 import { loadProfile, saveCareer, saveProfile } from '../../../meta/save';
 import { DEFAULT_SEASON_SETTINGS, type SeasonSettings } from '../../../meta/season';
 import { identityForm } from '../components/forms';
@@ -32,7 +32,7 @@ export class CareerWizardScreen extends Screen {
     firstName: '',
     lastName: '',
     abbr: '',
-    number: 2,
+    number: freeNumber(),
     nationality: 'TWN',
     helmet: { primary: '#ff5a1f', secondary: '#f4f1e8', accent: '#111214', pattern: 'classic' },
   };

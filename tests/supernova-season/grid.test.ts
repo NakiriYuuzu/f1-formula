@@ -4,7 +4,7 @@ import { CALENDAR_2023, FILM_ROUNDS } from '../../src/data/filmSeason';
 
 const { DEFAULT_ASSISTS, DEFAULT_SETUP } = await import('../../src/core/defaults');
 const { activeRosterPack, parseRosterPack, resetRosterPackCache, ROSTER_PACK_FORMAT, setLocalRosterPack, setRosterPack, useDefaultRosterPack, useLocalRosterPack } = await import('../../src/meta/rosterPack');
-const { builtinRoster, resolveSeat, standardRoster, reserveDrivers, teamStrength, usedNumbers } = await import('../../src/meta/roster');
+const { builtinRoster, freeNumber, resolveSeat, standardRoster, reserveDrivers, teamStrength, usedNumbers } = await import('../../src/meta/roster');
 const { careerRequest, careerRoster, careerTakenNumbers, createCareer } = await import('../../src/meta/career');
 const { createMyTeam, myTeamRequest, myTeamRoster, powerUnitOptions } = await import('../../src/meta/myTeam');
 const { DEFAULT_SEASON_SETTINGS } = await import('../../src/meta/season');
@@ -91,6 +91,9 @@ test('career at APXGP keeps 22 cars; My Team is the twelfth team of 24', () => {
   expect(usedNumbers(standardRoster()).size).toBe(22);
   expect(careerTakenNumbers('apxgp').has(9)).toBe(false);
   expect(careerTakenNumbers('apxgp').has(7)).toBe(true);
+  // the number both wizards start with is free in every seat and beside every signing
+  for (const { id } of standardRoster().teams) expect(careerTakenNumbers(id).has(freeNumber())).toBe(false);
+  expect([...usedNumbers(standardRoster()), ...reserveDrivers().map((d) => d.number)]).not.toContain(freeNumber());
   const calendar = [{ layoutId: 'monza', weather: 'clear' as const }];
   const careerSave = { ...career, calendar }, teamSave = { ...team, calendar };
   const { roster, replacedId } = careerRoster(careerSave);
@@ -113,7 +116,11 @@ test('quick race, split screen and time trial seat APXGP; split screen keeps the
   const plan = quickRacePlan(profile, standardRoster(), () => DEFAULT_SETUP, 7)!;
   expect(plan).toMatchObject({ driverId: 'hayes', teamId: 'apxgp' });
   const { roster } = plan.request;
-  expect(resolveSeat(roster, { teamId: 'nordlys', driverId: 'hsu' })).toEqual({ teamId: 'red-bull', driverId: 'verstappen' });
+  // the seats the earlier games saved: neither the team nor the driver is on this grid
+  for (const seat of [{ teamId: 'nordlys', driverId: 'hsu' }, { teamId: 'racing-bulls', driverId: 'hadjar' }]) {
+    expect(resolveSeat(roster, seat)).toEqual({ teamId: 'apxgp', driverId: 'hayes' });
+    expect(resolveSeat(roster, seat, 'hayes')).toEqual({ teamId: 'apxgp', driverId: 'pearce' });
+  }
   expect(resolveSeat(roster, { teamId: 'apxgp', driverId: 'gone' }, 'hayes')).toEqual({ teamId: 'apxgp', driverId: 'pearce' });
   const seats = [profile.split.p1, profile.split.p2, { teamId: 'haas', driverId: 'hulkenberg' }, { teamId: 'williams', driverId: 'sargeant' }];
   const players = seats.map((seat, i) => ({ ...player, ...seat, playerIndex: i as 0 | 1 | 2 | 3 }));

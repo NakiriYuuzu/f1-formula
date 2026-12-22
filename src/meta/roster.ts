@@ -8,6 +8,7 @@ import type { DriverDef, Livery, TeamDef } from '../core/types';
 import { DRIVERS, TEAMS } from '../data/teams';
 import type { SeatChoice } from './prefs';
 import { activeRosterPack } from './rosterPack';
+import { DEFAULT_PLAYER_TEAM } from './sessionBuilder';
 
 export const PLAYER_DRIVER_ID = 'player';
 export const MY_TEAM_ID = 'myteam';
@@ -96,10 +97,11 @@ export function standardRoster(): Roster {
   return buildRoster(rosterTeams(), rosterDrivers());
 }
 
-/** A saved seat in this roster: its driver, else the other one of its team, else the first free driver. */
+/** A saved seat in this roster: its driver, else the other one of its team, else the default team's, else the first free driver. */
 export function resolveSeat(roster: Roster, seat: SeatChoice, exclude?: string): SeatChoice {
   const available = roster.drivers.filter((d) => d.id !== exclude);
-  const driver = available.find((d) => d.id === seat.driverId) ?? available.find((d) => d.teamId === seat.teamId) ?? available[0];
+  const ofTeam = (id: string): DriverDef | undefined => available.find((d) => d.teamId === id);
+  const driver = available.find((d) => d.id === seat.driverId) ?? ofTeam(seat.teamId) ?? ofTeam(DEFAULT_PLAYER_TEAM) ?? available[0];
   return driver ? { teamId: driver.teamId, driverId: driver.id } : seat;
 }
 
@@ -175,6 +177,14 @@ export function usedNumbers(roster: Roster, ignoreIds: readonly string[] = []): 
   const out = new Set<number>();
   for (const d of roster.drivers) if (!ignoreIds.includes(d.id)) out.add(d.number);
   return out;
+}
+
+/** Lowest car number (2 up: 1 is the champion's) neither a race driver nor a reserve of the active roster carries. */
+export function freeNumber(): number {
+  const taken = usedNumbers({ teams: [], drivers: [...standardRoster().drivers, ...reserveDrivers()] });
+  let n = 2;
+  while (n < 99 && taken.has(n)) n++;
+  return n;
 }
 
 /**
