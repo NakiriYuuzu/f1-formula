@@ -34,14 +34,16 @@ import { kerbData, lineData } from '../ai/profile';
  * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (solo AI qualifying laps on
  * several layouts, teams, difficulties and weather; residual ≈ ±0.6 %). Phase 2 refit (with
  * ERS_SHARE / POWER_SHARE / TRACTION_SHARE): best of 2 timed laps, 1920 runs — 20 layouts × 8 drivers (4 teams each
- * set) × difficulty 0–110 × dry / light rain / heavy rain × 2025 / 2026: residual rms 0.58 % (90 % within ±1 %,
- * extremes −2.0 / +1.9 %); fitted on 12 layouts / 4 drivers, the other 8 layouts / 4 drivers hold out at 0.57 % rms.
+ * set) × difficulty 0–110 × dry / light rain / heavy rain, with the two rule sets of that time: residual rms
+ * 0.58 % (90 % within ±1 %, extremes −2.0 / +1.9 %); fitted on 12 layouts / 4 drivers, the other 8 layouts / 4 drivers
+ * hold out at 0.57 % rms. The per-wheel contact and the road's grade slowed the driven laps by 1.0 % (12 layouts, 2-3
+ * drivers, difficulty 20-100 dry and 90 in the rain, 150 runs: 0.5-1.5 % per set), which the level includes.
  * Above difficulty 90 an AI car in clean air gives up part of its high-speed margin (pace.ts limitShare), which the
  * point-mass lap does not model: LIMIT_CAL × limitShare off (solo laps at 110 on 4–6 layouts: Verstappen −0.48 %, Sainz
  * −0.46 %).
  */
 export function qualiCalibration(difficulty: number): number {
-  return (0.989 + 0.034 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
+  return (0.999 + 0.034 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
 }
 const LIMIT_CAL = 0.0047;
 /** Seeded per-driver noise amplitude (fraction of the lap time). */

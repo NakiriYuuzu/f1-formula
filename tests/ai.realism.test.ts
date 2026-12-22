@@ -8,6 +8,7 @@ import {
   KERB_REACH,
   PACE_MODE_FACTOR,
   TRAIL_MAX,
+  aiCarTeam,
   brakingDecel,
   capability,
   createAIState,
@@ -25,7 +26,7 @@ import {
   wetTechnique,
 } from '../src/ai/index';
 import { PATH_EDGE_MARGIN } from '../src/ai/profile';
-import { createWorld, isSessionOver, stepWorld } from '../src/race/index';
+import { createWorld, isSessionOver, predictLapTime, qualiCalibration, stepWorld } from '../src/race/index';
 import { createCarSpec } from '../src/physics/index';
 import { RACING_LINE_MARGIN, sampleAt } from '../src/track/track';
 import { DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
@@ -332,6 +333,26 @@ describe('A3 pace modes', () => {
       expect(standard.overtakeTime).toBe(0);
     },
     60_000,
+  );
+});
+
+describe('simulated qualifying', () => {
+  test(
+    'its laps are the laps the same car drives, to 1 % over four circuits',
+    () => {
+      // (the fit from before the per-wheel contact and the road's grade was 1 % too fast)
+      const share = ['monaco', 'suzuka', 'spa', 'koyo-hills'].map((id) => {
+        const track = getLayout(id);
+        const world = createWorld(soloConfig(id, 'reyes', 'qualifying', 0, 'soft'), track);
+        while (!isSessionOver(world) && world.time < 600) stepWorld(world, track, [], SIM_DT);
+        const d = driver('reyes');
+        const team = aiCarTeam(TEAMS.find((t) => t.id === d.teamId)!);
+        return (predictLapTime(track, team, d, 90, 0) * qualiCalibration(90)) / world.cars[0]!.timing.bestLap!;
+      });
+      for (const x of share) expect(Math.abs(x - 1)).toBeLessThan(0.015);
+      expect(Math.abs(share.reduce((a, b) => a + b, 0) / share.length - 1)).toBeLessThan(0.01);
+    },
+    30_000,
   );
 });
 
