@@ -77,10 +77,10 @@ export function heavens([lat, lon, utc, , , , month, day]: Site, hour: number): 
   // Not the moon of that date: always a gibbous one, nine and a half hours behind the sun, up whenever it is dark.
   return { sun: direction(lat * RAD, declination, hourAngle), moon: direction(lat * RAD, -declination, hourAngle - 142 * RAD) };
 }
-/** Degrees above the horizon as seen through the air, which lifts a setting sun by half a degree. */
+/** Degrees above the horizon as seen through the air, which lifts a setting sun by half a degree (Saemundsson; NOAA below the horizon). */
 export function elevation([, y]: Vec3) {
   const e = Math.asin(clamp(y, -1)) / RAD;
-  return e + (e > -2 ? .0167 / Math.tan((Math.max(e, -.6) + 7.31 / (Math.max(e, -.6) + 4.4)) * RAD) : 0);
+  return e + (e > -.575 ? .017 / Math.tan((e + 10.3 / (e + 5.11)) * RAD) : -.00577 / Math.tan(e * RAD));
 }
 
 const DUSK = 5, DARK = -14;

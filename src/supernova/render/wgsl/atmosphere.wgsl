@@ -30,20 +30,22 @@ fn stars(ray: vec3f) -> vec3f {
   let place = cell + .3 + .4 * vec3f(hash(cell.yz + 3.1), hash(cell.zx + 7.7), hash(cell.xy + 1.9));
   let off = length(p - normalize(place) * 170);
   let magnitude = pow(hash(cell.zy + 11.3), 7) + .06;
-  return mix(vec3f(1, .82, .62), vec3f(.7, .83, 1), hash(cell.xz + 5)) * magnitude * smoothstep(.16, .03, off) * 2.6 * a.lunar;
+  return mix(vec3f(1, .82, .62), vec3f(.7, .83, 1), hash(cell.xz + 5)) * magnitude * smoothstep(.16, .03, off) * 2.6 * a.lunar
+    * saturate(1.15 - 14 * a.glow.r); // city light drowns them
 }
 
+fn behindAll(ray: vec3f, beyond: vec3f) -> vec3f {
+  if (ray.y > 0) { return heavens(ray, seenBeams(), beyond); }
+  // Where the scenery ends, plain ground runs on to the horizon.
+  let height = max(.002, dot(f.roadPlane, vec4f(f.eye, 1)) / 1000);
+  let air = airTo(ray, height / max(-ray.y, 1e-5));
+  return air.rgb + skylight.below.rgb * air.a;
+}
 @fragment fn firmament(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let ray = viewRay(pos.xy);
-  if (ray.y <= 0) {
-    // Where the scenery ends, plain ground runs on to the horizon.
-    let height = max(.002, dot(f.roadPlane, vec4f(f.eye, 1)) / 1000);
-    let air = airTo(ray, height / max(-ray.y, 1e-5));
-    return vec4f(air.rgb + skylight.below.rgb * air.a, 1);
-  }
   var beyond = sunDisc(ray);
   if (a.lunar > 0) { beyond += (moonDisc(ray) + stars(ray)) * lightThrough(EYE, ray.y); }
-  return vec4f(heavens(ray, seenBeams(), beyond), 1);
+  return vec4f(behindAll(ray, beyond), 1);
 }
 
 // Light of the nearest floodlights caught by the air between the eye and a surface: the integral of 1 / distance^2 along
@@ -53,10 +55,17 @@ fn floodlit(ray: vec3f, distance: f32) -> vec3f {
   for (var i = 0u; i < LIGHTS; i++) {
     let to = f.lamps[i].xyz - f.eye;
     let along = dot(to, ray);
-    let off = sqrt(max(.16, dot(to, to) - along * along));
-    // Haze and drops throw light on in the direction it travels, so lamps in front of the eye glow most.
-    let ahead = .35 + 1.9 * pow(saturate(along / length(to)), 24);
-    sum += f.lamps[i].w * ahead * (atan((distance - along) / off) + atan(along / off)) / off;
+    let square = dot(to, to);
+    let off2 = max(.16, square - along * along);
+    let off = inverseSqrt(off2);
+    // Haze and drops throw light on in the direction it travels, so lamps in front of the eye glow most: cosine^24.
+    let c2 = select(0, along * along / square, along > 0);
+    let c8 = c2 * c2 * c2 * c2;
+    // The angle the stretch of ray fills, seen from the lamp, by its cosine.
+    let rest = distance - along;
+    let cosine = (off2 - along * rest) * inverseSqrt((off2 + along * along) * (off2 + rest * rest));
+    let half = (1.5707963 - .156583 * abs(cosine)) * sqrt(max(0, 1 - abs(cosine)));
+    sum += f.lamps[i].w * (.35 + 1.9 * c8 * c2 * c2 * c2 * c2) * select(half, PI - half, cosine < 0) * off;
   }
   let droplets = mediumAt(0).droplets / 1000;
   return sum * 485 / (4 * PI) * droplets * vec3f(1, .97, .9);
@@ -85,7 +94,7 @@ fn floodlit(ray: vec3f, distance: f32) -> vec3f {
     let covered = f32(SAMPLES) - open;
     veil = vec4f(veil.rgb / f32(SAMPLES), veil.a / covered);
     // The picture is already averaged. Dimming it for the surface has dimmed the sky beside it too: give that back.
-    if (open > 0 && ray.y > 0) { veil += vec4f(heavens(ray, seenBeams(), vec3f(0)) * (1 - veil.a) * open / f32(SAMPLES), 0); }
+    if (open > 0) { veil += vec4f(behindAll(ray, vec3f(0)) * (1 - veil.a) * open / f32(SAMPLES), 0); }
   }
   if (f.night > .12) { veil += vec4f(floodlit(ray, min(nearest, 400)), 0); }
   return vec4f(veil.rgb, 1 - veil.a);

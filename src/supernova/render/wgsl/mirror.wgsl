@@ -1,4 +1,4 @@
-// The haze layer only sees the road the mirror lies in, so the mirrored distance takes its haze here.
+// The atmosphere layer only sees the road the mirror lies in, so the mirrored distance takes its haze here.
 @fragment fn reflected(in: Fragment) -> @location(0) vec4f {
   if (dot(f.roadPlane, vec4f(in.p, 1)) < .025 || in.material.w > 0) { discard; }
   if (in.kind == LEAVES && textureSampleLevel(oak, linearSampler, in.material.xy, 2).a < .45) { discard; }

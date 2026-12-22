@@ -11,9 +11,9 @@ const FIELDS = {
   lightClip: 'mat4x4f', // world to the sun's shadow map
   unproject: 'mat4x4f', // inverse of clip
   eye: 'vec3f', time: 'f32', // metres, race seconds
-  sun: 'vec3f', night: 'f32', // unit vector towards the light; 0 day, 0.55 dusk, 1 night
+  sun: 'vec3f', night: 'f32', // towards the sun, at night the moon; share of the floodlights in the light, 0..1
   size: 'vec2f', wet: 'f32', dt: 'f32', // pixels of this view; standing water 0..1; seconds, 0 while paused
-  cars: 'f32', depthOffset: 'f32', depthScale: 'f32', // reversed depth = depthScale + depthOffset / w
+  cars: 'f32', near: 'f32', // depth = near / w: 1 at the near plane, 0 infinitely far
   lamps: `array<vec4f, ${LIGHTS}>`, // nearest floodlights at night: position, strength
   roadPlane: 'vec4f', // plane of the wet-road mirror, under the followed car
   slot: 'f32', cut: 'f32', // which view of a split screen 0..3; 1 when the camera or the clock jumped

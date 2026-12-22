@@ -1,7 +1,7 @@
 /**
  * The seam between the frame graph (../renderer.ts) and what is drawn.
  *
- * A SceneLayer is one subject: the meshes of circuit and cars, the sky, the spray, the haze. It owns its shaders,
+ * A SceneLayer is one subject: the meshes of circuit and cars, the spray, the sky with its haze. It owns its shaders,
  * pipelines and buffers, and the graph only calls it. To add one:
  *   1. write layers/<name>.ts exporting a LayerFactory, with its WGSL in wgsl/<name>.wgsl,
  *   2. add one line to layers/index.ts. Layers draw in that order within a stage.
@@ -21,7 +21,7 @@
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0)
  *
  * Then post.ts makes the glow, the exposure and the canvas. Every colour before that is linear light, unbounded: 1 is
- * white paper in the sun, lamps are 5 to 10. Do not tone-map, do not add fog: the haze layer does it once for all.
+ * white paper in the sun, lamps are 5 to 10. Do not tone-map, do not add fog: the atmosphere layer does it once for all.
  * Blending is premultiplied: colour * alpha, alpha.
  *
  * Bind groups. The graph sets 0 and 1 for every stage, a layer sets 2 and 3 and must leave 0 and 1 alone:
@@ -34,7 +34,15 @@
  * module names must be among them. To light a surface like the rest of the scene, give it gpu.lighting.wgsl and LIGHTING
  * (shaders.ts), fill a Surface and return vec4f(shade(s), 1). Position vertices with projectWorld(), which keeps
  * millimetres apart kilometres from the origin and reverses depth (near 1, far 0). In the air stage, gpu.air.wgsl and AIR
- * give distanceAt(). Time a new shader (tools/bench/render): a branch in the wrong place has cost 40% of the main pass.
+ * give distanceAt().
+ *
+ * Light comes from ../daylight.ts: one Sky per frame, from place, date, hour and weather, with the camera's exposure for that
+ * hour in it. layers/atmosphere.ts turns it into the uniform `skylight` (skylight.ts, group 0) and the texture `dome`. Do not
+ * invent sky colours. A shader that does its own lighting takes the sun's from skylight.sun.rgb, diffuse sky light from
+ * ambient(n), what a surface mirrors from sky(ray, roughness) (reflect.wgsl, in LIGHTING), and for blended things
+ * hazeOver(distance) with skylight.horizon. `f.night` is the share of the floodlights, for lamps and windows only.
+ *
+ * Time a new shader (tools/bench/render): a branch in the wrong place has cost 40% of the main pass.
  *
  * Rules
  *   - A layer lives for one race at one quality tier. Changed graphics settings build a new renderer.

@@ -5,5 +5,5 @@ fn distanceAt(pixel: vec2f, ray: vec3f, sample: i32) -> f32 {
   let depth = textureLoad(sceneDepth, vec2i(pixel), sample);
   if (depth <= 0) { return 1e9; }
   let forward = vec3f(f.clip[0].w, f.clip[1].w, f.clip[2].w);
-  return f.depthOffset / (depth - f.depthScale) / dot(ray, forward);
+  return f.near / depth / dot(ray, forward);
 }

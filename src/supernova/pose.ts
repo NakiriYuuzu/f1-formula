@@ -180,8 +180,9 @@ export class SceneData {
       const h = near * Math.tan(fov * Math.PI / 360), w = h * width / height;
       clip.makePerspective(-w, w, h, -h, near, 1550, WebGPUCoordinateSystem);
     }
-    // Keep the normal projection for CPU culling and unprojection. Reverse depth only for rasterisation.
-    const depthOffset = -clip.elements[14], depthScale = 1 + clip.elements[10];
+    // Keep the normal projection for CPU culling and unprojection. Depth is drawn as near / distance: reversed and without a
+    // far end, so that mountains beyond the camera's own far plane still show.
+    const near = clip.elements[14] / clip.elements[10];
     clip.multiply('target' in view ? view.camera.matrixWorldInverse : transform.lookAt(eye, aim, up).setPosition(eye).invert());
     clip.toArray(frame, FRAME.clip);
     clip.invert().toArray(frame, FRAME.unproject);
@@ -198,7 +199,7 @@ export class SceneData {
     const race = 'target' in view ? view : undefined;
     setFrame(frame, { // the renderer sets what depends on the split screen and the quality tier
       eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: sky.night,
-      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, depthOffset, depthScale,
+      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near,
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],

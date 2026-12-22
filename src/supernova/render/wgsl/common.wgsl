@@ -3,7 +3,7 @@
 // Keep millimetre gaps between paint, wings and road markings even kilometres from the origin.
 fn projectWorld(world: vec3f) -> vec4f {
   let p = f.clip * vec4f(world - f.eye, 0);
-  return vec4f(p.xy, f.depthOffset + f.depthScale * p.w, p.w);
+  return vec4f(p.xy, f.near, p.w);
 }
 fn hash(p: vec2f) -> f32 {
   var a = fract(p.xyx * vec3f(.1031, .1030, .0973));
@@ -26,5 +26,5 @@ fn viewRay(pixel: vec2f) -> vec3f {
   return normalize(w.xyz / w.w - f.eye);
 }
 // How much of the view the air near the ground hides over a distance in metres, and what it shows instead: for things that
-// the haze layer cannot see the distance of.
+// the atmosphere layer cannot see the distance of.
 fn hazeOver(distance: f32) -> f32 { return 1 - exp(-distance * skylight.sun.a); }

@@ -132,7 +132,7 @@ fn tyre(s: ptr<function, Surface>, local: vec3f) {
   let wear = noise(vec2f(local.x * 185., 0.)) - .5;
   let band = smoothstep(.32, .341, length(local.yz));
   (*s).base *= .78 + shoulder * (.43 + wear * .54) + .16 * band;
-  (*s).rough = mix(.69, .48 + .15 * wear - .14 * f.wet, shoulder);
+  (*s).rough = mix(.69, .63 + .15 * wear - .29 * f.wet, shoulder);
 }
 fn solid(in: Fragment) -> vec3f {
   var s = surfaceOf(in);

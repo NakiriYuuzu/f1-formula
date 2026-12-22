@@ -104,8 +104,9 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
   const ground = GROUND[models.layout?.def.biome ?? 'temperate'];
   let ready = false, sinceDome = 0;
   function describe({ sun, moon, light, night, solar, lunar, glow, deck, overcast, altitude, haze, mist }: Sky) {
-    // Fine haze scatters blue more than red, rain all colours alike.
-    AIR_AT.set(values, { sun, solar, moon, lunar, light, night, glow, deck, haze: [.79 * haze, haze, 1.29 * haze], mist, ground, altitude: altitude / 1000, overcast });
+    // Fine haze scatters blue more than red, rain and the wet haze under a closed deck all colours alike.
+    const blue = 1 - .8 * overcast;
+    AIR_AT.set(values, { sun, solar, moon, lunar, light, night, glow, deck, haze: [.79 ** blue * haze, haze, 1.29 ** blue * haze], mist, ground, altitude: altitude / 1000, overcast });
   }
   return {
     before(encoder, { first, view, sky: now }) {
@@ -114,8 +115,10 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
       const { fresh, turnover, blown } = clouds.update(encoder, now, view.time, view.dt);
       AIR_AT.set(values, { turnover, blown });
       device.queue.writeBuffer(uniform, 0, values);
-      const changed = !ready || tabled.some((old, i) => Math.abs(old - values[i]) > .0005 * (Math.abs(old) + Math.abs(values[i])) + 1e-6);
+      const moved = (limit: number) => tabled.some((old, i) => Math.abs(old - values[i]) > limit * (Math.abs(old) + Math.abs(values[i]) + .1));
       sinceDome++;
+      // Drifting light can wait a few frames, a cut cannot.
+      const changed = !ready || moved(.03) || (sinceDome >= DOME_PAUSE && moved(.0005));
       const cloudsMoved = fresh || (turnover % 1 > 0 && sinceDome >= DOME_PAUSE);
       if (!changed && !cloudsMoved) return;
       ready = true;
