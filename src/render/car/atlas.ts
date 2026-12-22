@@ -10,14 +10,13 @@
  *   swatch u 0..0.5625, v 0.1875..0.25 (9 base swatches)    fin panel u 0.5625..1, v 0.125..0.25
  *          u 0..0.375, v 0.125..0.1875 (6 part swatches: halo, wings, rear flap; glass, rain-light lens)
  *   helmet u 0..1,   v 0..0.125
- * 2026-style layouts leave bare-carbon zones on the body (carbonZones), baked into that layout's surface map.
+ * Some layouts leave bare-carbon zones on the body (carbonZones), baked into that layout's surface map.
  */
 import * as THREE from 'three';
 import type { Livery, LiveryParts, LiveryPattern } from '../../core/types';
 import { canvasTexture, createCanvas, fitFont, luminance, mixHex, safeHex, UI_FONT, type Canvas2D } from '../core/canvas';
 import { CAR_SURFACE, VISOR_TINT } from './carQuality';
 import type { CarDims } from './dims';
-import { AD_BRANDS } from '../track/boards';
 
 export const SWATCHES = [
   'primary',
@@ -81,11 +80,11 @@ export function wrapUV(d: CarDims, x: number, y: number, z: number, centreY: num
   return [U, BODY_V0 + clamp01(V) * (1 - BODY_V0)];
 }
 
-/** Side-projected fin panel; `rightFace` mirrors u so text reads correctly from both sides. */
-export function finUV(d: CarDims, y: number, z: number, rightFace: boolean): [number, number] {
+/** Side-projected fin panel stretched between the fin's lower and upper edge; `rightFace` mirrors u so text reads correctly from both sides. */
+export function finUV(d: CarDims, [y0, y1]: [number, number], y: number, z: number, rightFace: boolean): [number, number] {
   const t = clamp01((z - d.finZ0) / (d.finZ1 - d.finZ0));
   const pu = rightFace ? t : 1 - t;
-  const pv = clamp01((y - d.finY0) / (d.finY1 - d.finY0));
+  const pv = clamp01((y - y0) / (y1 - y0));
   return [FIN_U0 + pu * (1 - FIN_U0), SWATCH_V0 + pv * (SWATCH_V1 - SWATCH_V0)];
 }
 
@@ -141,7 +140,7 @@ function fillUV(ctx: CanvasRenderingContext2D, color: string, poly: UVPoly, W: n
 }
 
 /**
- * Bare-carbon areas of the 2026-style layouts (left-side polygons, mirrored): the lower flanks and undercut, per layout
+ * Bare-carbon areas of the layouts that have them (left-side polygons, mirrored): the lower flanks and undercut, per layout
  * also the lower nose or the tail end. Painted in carbon on the livery and baked as carbon into the layout's surface
  * map, so they get the carbon weave; the rest (≥ 55 % of the body) stays painted. Older layouts: none.
  */
@@ -338,7 +337,7 @@ export function paintLiveryCanvas(size: number, d: CarDims, p: LiveryPaint): Can
     }
     case 'solid': {
       // one colour (parts add the rest); an accent pinline along the edge of the bare carbon (painted over below it)
-      fillUV(ctx, accent, [[uOf(-2.3), 0.785], [uOf(0.85), 0.785], [uOf(2.2), 0.885], [uOf(2.2), 1], [uOf(-2.3), 1]], W, bh);
+      fillUV(ctx, accent, [[uOf(-2.3), 0.788], [uOf(0.85), 0.788], [uOf(0.85), 0.83], [uOf(2.2), 0.892], [uOf(2.2), 1], [uOf(-2.3), 1]], W, bh);
       break;
     }
     case 'blend': {
@@ -388,13 +387,13 @@ export function paintLiveryCanvas(size: number, d: CarDims, p: LiveryPaint): Can
   }
   const nose = partColor(parts, 'nose');
   if (nose) {
-    const u = zoneU(d.cockpitZ1, d.wrapZMax);
+    const u = zoneU(d.bulkheadZ, d.wrapZMax);
     ctx.fillStyle = nose;
     ctx.fillRect(u[0], 0, u[1] - u[0], bh);
   }
   const lower = partColor(parts, 'lower');
   if (lower) sides(lower, zoneU(d.wrapZMin, d.wrapZMax), 0.04, 0.2);
-  // 2026 layouts: bare carbon (matches the layout's surface map)
+  // bare carbon (matches the layout's surface map)
   for (const poly of carbonZones(d, pattern)) fillUV(ctx, CARBON, poly, W, bh);
 
   // underside / seam band in carbon
@@ -406,35 +405,7 @@ export function paintLiveryCanvas(size: number, d: CarDims, p: LiveryPaint): Can
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   const seam = Math.max(1, W / 512);
   for (const v of [0.635, 0.365]) ctx.fillRect(bx(uOf(-2.2)), by(v), bx(uOf(d.cockpitZ1)) - bx(uOf(-2.2)), seam);
-  for (const z of [-2.2, d.cockpitZ0 - 0.05, d.cockpitZ1 + 0.45]) ctx.fillRect(bx(uOf(z)), 0, seam, bh);
-
-  // sponsor marks (the circuits' fictional brands, picked by the team code) on the engine cover and nose sides
-  {
-    const hash = [...code].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
-    const marks = [0, 1].map((k) => (AD_BRANDS[(hash + k * 5) % AD_BRANDS.length] ?? AD_BRANDS[0]!).name);
-    // [text, z (m), V of the left side, glyph height (share of V), longest run (m)]
-    const spots: [string, number, number, number, number][] = [
-      [marks[0]!, -1.15, 0.69, 0.05, 0.85],
-      [marks[1]!, d.cockpitZ1 + 0.85, 0.6, 0.03, 0.5],
-    ];
-    for (const [text, z, v, height, length] of spots) {
-      const glyphH = height * bh;
-      const run = (length / (d.wrapZMax - d.wrapZMin)) * W;
-      for (const [vv, turn] of [[v, Math.PI], [1 - v, 0]] as const) {
-        const px = ctx.getImageData(Math.round(bx(uOf(z))), Math.round(by(vv)), 1, 1).data;
-        const bright = (0.2126 * (px[0] ?? 0) + 0.7152 * (px[1] ?? 0) + 0.0722 * (px[2] ?? 0)) / 255 > 0.5;
-        ctx.save();
-        ctx.translate(bx(uOf(z)), by(vv));
-        ctx.rotate(turn);
-        fitFont(ctx, text, 'italic 800', glyphH * 1.25, run);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = bright ? 'rgba(18,18,20,0.9)' : 'rgba(246,246,246,0.92)';
-        ctx.fillText(text, 0, 0);
-        ctx.restore();
-      }
-    }
-  }
+  for (const z of [-2.2, d.cockpitZ0 - 0.05, d.bulkheadZ]) ctx.fillRect(bx(uOf(z)), 0, seam, bh);
 
   // nose number: readable from in front of the car (glyph up = towards the rear)
   {
@@ -484,10 +455,12 @@ export function paintLiveryCanvas(size: number, d: CarDims, p: LiveryPaint): Can
     const finBg = cover ?? primary;
     ctx.fillStyle = finBg;
     ctx.fillRect(fx, sy, fw, sh);
+    // spine along the top edge: the accent alone on one-colour cars, else the secondary with an accent line under it
+    const band = pattern === 'solid' ? 0 : 0.22;
     ctx.fillStyle = secondary;
-    ctx.fillRect(fx, sy, fw, sh * 0.22);
+    ctx.fillRect(fx, sy, fw, sh * band);
     ctx.fillStyle = accent;
-    ctx.fillRect(fx, sy + sh * 0.22, fw, sh * 0.05);
+    ctx.fillRect(fx, sy + sh * band, fw, sh * (band ? 0.05 : 0.12));
     ctx.save();
     ctx.translate(fx + fw * 0.5, sy + sh * 0.62);
     drawLabel(ctx, num, sh * 0.62, fw * 0.4, finBg, accent);
@@ -503,6 +476,28 @@ export function paintLiveryCanvas(size: number, d: CarDims, p: LiveryPaint): Can
     const ha = safeHex(p.helmet.accent, '#d02020');
     ctx.fillStyle = hp;
     ctx.fillRect(0, hy, W, hh);
+    if (p.helmet.pattern === 'stripe') {
+      // centre stripe from the brow over the crown to the nape, a row of dots on each side; `half` (radii from the
+      // centre plane) spans more of the wrap towards the pole
+      const du = (lat: number, half: number): number => Math.asin(Math.min(1, half / Math.cos(lat))) / (Math.PI * 2);
+      const rows = 32;
+      ctx.fillStyle = hs;
+      for (let r = 0; r < rows; r++) {
+        const w = du((0.5 - (r + 0.5) / rows) * Math.PI, 0.17) * W;
+        for (const u of [0, 0.5, 1]) ctx.fillRect(u * W - w, hy + (hh * r) / rows, 2 * w, hh / rows + 1);
+      }
+      ctx.fillStyle = ha;
+      for (const lat of [0.95, 0.72, 0.49, 0.26]) {
+        for (const u of [0, 0.5, 1]) {
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.ellipse((u + side * du(lat, 0.3)) * W, hy + hh * (0.5 - lat / Math.PI), du(lat, 0.05) * W, (0.05 / Math.PI) * hh, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      return c;
+    }
     // band around the head (latitude ~0.55..0.7)
     ctx.fillStyle = hs;
     ctx.fillRect(0, hy + hh * 0.3, W, hh * 0.16);
@@ -548,7 +543,7 @@ export function liveryTexture(size: number, d: CarDims, p: LiveryPaint, anisotro
 
 /**
  * Surface map with the atlas layout (R = clear coat, G = roughness, B = metalness), shared by every car with the same
- * livery layout: a 2026 layout's bare-carbon zones are baked as carbon. Caller owns disposal.
+ * livery layout: the layout's bare-carbon zones are baked as carbon. Caller owns disposal.
  */
 export function surfaceMapTexture(d: CarDims, pattern: LiveryPattern = 'classic'): THREE.CanvasTexture {
   const c = createCanvas(512, 512);

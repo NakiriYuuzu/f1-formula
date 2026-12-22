@@ -168,13 +168,12 @@ export const CAR_FINISH: Record<LiveryFinish, { roughness: number; clearcoat: nu
 export const CAR_WET = { gloss: 0.55, darken: 0.2 } as const;
 
 /** Tyre atlas rows: [roughness, metalness]. Rubber stays matte. */
-export const TYRE_SURFACE: Record<'rubber' | 'band' | 'chequer' | 'rim' | 'nut' | 'disc', readonly [number, number]> = {
+export const TYRE_SURFACE: Record<'rubber' | 'band' | 'rim' | 'nut' | 'slot', readonly [number, number]> = {
   rubber: [0.95, 0],
   band: [0.7, 0],
-  chequer: [0.75, 0],
-  rim: [0.42, 0.75],
+  rim: [0.42, 0.3],
   nut: [0.3, 0.9],
-  disc: [0.6, 0.35],
+  slot: [0.9, 0],
 };
 
 // ───────────────────────────── surface detail ─────────────────────────────

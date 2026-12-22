@@ -1,13 +1,14 @@
 /**
  * Livery parts and finish (roster packs): part swatch colours with their defaults, the per-zone body paint
  * (recorded fillRect calls of a fake 2D canvas), the finish on the car material, clones and pack validation; the
- * 2026 layouts (bare-carbon zones, ≥ 55 % painted, per-layout surface maps, editor / sanitiser coverage).
+ * layouts with bare carbon (zones, ≥ 55 % painted, per-layout surface maps, editor / sanitiser coverage).
  */
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import type { Livery } from '../src/core/types';
 import { cloneLivery, identColor } from '../src/meta/roster';
 import { parseRosterPack, ROSTER_PACK_FORMAT } from '../src/meta/rosterPack';
+import { LIVERIES_2023 } from '../src/data/liveries2023';
 import { REAL_GRID } from '../src/data/realGrid';
 import { TEAMS } from '../src/data/teams';
 import { LIVERY_PATTERNS, sanitizeLivery } from '../src/meta/guards';
@@ -43,8 +44,8 @@ interface Rect {
   h: number;
 }
 
-/** paintLiveryCanvas with a 2D context that records every fillRect and the fill style it used. */
-function paintRecorded(size: number, livery: Livery): Rect[] {
+/** paintLiveryCanvas with a 2D context that records every fillRect and the fill style it used (and the lettering in `texts`). */
+function paintRecorded(size: number, livery: Livery, texts: string[] = []): Rect[] {
   const rects: Rect[] = [];
   let fillStyle = '';
   const ctx = new Proxy(
@@ -53,6 +54,7 @@ function paintRecorded(size: number, livery: Livery): Rect[] {
       get: (_t, prop) => {
         if (prop === 'fillStyle') return fillStyle;
         if (prop === 'fillRect') return (x: number, y: number, w: number, h: number) => rects.push({ style: fillStyle, x, y, w, h });
+        if (prop === 'fillText') return (text: string) => texts.push(text);
         if (prop === 'measureText') return () => ({ width: 10 });
         if (prop === 'getImageData') return () => ({ data: new Uint8ClampedArray(4) });
         if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
@@ -105,7 +107,7 @@ describe('body zones', () => {
     const of = (style: string): Rect[] => rects.filter((r) => r.style === style);
     const nose = of(PARTS.nose);
     expect(nose.length).toBe(1);
-    expect(nose[0]!.x).toBeCloseTo(uOf(d.cockpitZ1), 3);
+    expect(nose[0]!.x).toBeCloseTo(uOf(d.bulkheadZ), 3);
     expect(nose[0]!.x + nose[0]!.w).toBeCloseTo(size, 3);
     // engine cover: body top behind the cockpit + the fin panel background
     const cover = of(PARTS.engineCover);
@@ -119,6 +121,27 @@ describe('body zones', () => {
     expect(of(PARTS.lower).length).toBe(2);
     // part swatches
     for (const k of ['halo', 'frontWing', 'rearWing', 'rearFlap'] as const) expect(of(PARTS[k]).length).toBe(1);
+  });
+});
+
+describe('APXGP', () => {
+  const { apxgp } = LIVERIES_2023;
+  const size = 512;
+  const d = carDims();
+  test('black body, gold from the front bulkhead to the nose tip, a gold spine along the fin', () => {
+    const rects = paintRecorded(size, apxgp);
+    expect(rects[0]!.style).toBe('#0b0b0d');
+    const gold = rects.filter((r) => r.style === apxgp.parts.nose);
+    const nose = gold.find((r) => r.x + r.w > size - 1 && r.y === 0)!;
+    expect(nose.x).toBeCloseTo(((d.bulkheadZ - d.wrapZMin) / (d.wrapZMax - d.wrapZMin)) * size, 3);
+    const spine = gold.find((r) => Math.abs(r.x - FIN_U0 * size) < 1e-6)!;
+    expect(spine.y).toBeCloseTo(size * 0.75, 6);
+    expect(spine.h).toBeLessThan(size * 0.125 * 0.2);
+  });
+  test('the only lettering on a car is its number and the team code', () => {
+    const texts: string[] = [];
+    paintRecorded(size, apxgp, texts);
+    expect(new Set(texts)).toEqual(new Set(['7', 'TST']));
   });
 });
 

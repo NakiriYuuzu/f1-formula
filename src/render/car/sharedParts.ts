@@ -74,7 +74,8 @@ export function carBodyStations(d: CarDims, design: CarDesign = BASE_DESIGN): Bo
       // raised nose that drops onto the front wing pylons (blunt tip, like the 2022+ noses)
       ns(Math.min(fz + 0.35, d.noseTipZ - 0.24), 0.135, 0.2, 0.4, 2.4),
       ns(d.noseTipZ - 0.12, 0.095, 0.17, 0.31, 2.3),
-      ns(d.noseTipZ, 0.065, 0.16, 0.26, 2.2),
+      ns(d.noseTipZ - 0.025, 0.075, 0.162, 0.268, 2.2),
+      ns(d.noseTipZ, 0.045, 0.175, 0.238, 2.2),
     ],
     cover: [
       // slim tail between the rear wheels, then the coke-bottle spine widening towards the cockpit; a saddle cooler
@@ -135,11 +136,9 @@ export function bodyWrap(d: CarDims, st: BodyStations): UVMap {
   return { kind: 'wrap', axisY: wrapAxis([...st.cover, ...st.mono.filter((s) => s.z > d.cockpitZ0)]) };
 }
 
-/** Flap rotation.x when closed / open (rad). */
+/** DRS flap rotation.x when closed / open (rad). */
 export const REAR_FLAP_CLOSED = 0.62;
 export const REAR_FLAP_OPEN = 0.12;
-export const FRONT_FLAP_CLOSED = 0.35;
-export const FRONT_FLAP_OPEN = 0.08;
 
 /** Front wing element half span and the leading z of its main plane. */
 export function frontWingSpan(d: CarDims): { fs: number; fwz: number } {
@@ -147,32 +146,20 @@ export function frontWingSpan(d: CarDims): { fs: number; fwz: number } {
   return { fs: d.frontWingHalfSpan - 0.05, fwz: d.frontWingZ1 - 0.02 };
 }
 
-/** Pivot of the rear DRS / active flap (flap geometry is pivot-local, chord towards -Z). */
+/** Pivot of the DRS flap (flap geometry is pivot-local, chord towards -Z). */
 export function rearFlapPivotOf(d: CarDims): THREE.Vector3 {
   return new THREE.Vector3(0, 0.88, d.rearWingZ1 - 0.2);
 }
 
-/** Pivot of the active-aero front flaps. */
-export function frontFlapPivotOf(d: CarDims): THREE.Vector3 {
-  return new THREE.Vector3(0, 0.115, frontWingSpan(d).fwz - 0.22);
-}
-
 /**
- * Wheel atlas rows (top to bottom) of the per-compound wheel texture: rubber, solid compound band, the 2026 sidewall
- * chequer (compound colour / black squares, tiled around the tyre), rim, nut / lip, brake disc.
+ * Wheel atlas rows (top to bottom) of the per-compound wheel texture: rubber, compound band, wheel cover, nut, the
+ * cooling slots of the cover.
  */
-export const WHEEL_KEYS = ['rubber', 'band', 'chequer', 'rim', 'nut', 'disc'] as const;
+export const WHEEL_KEYS = ['rubber', 'band', 'rim', 'nut', 'slot'] as const;
 export const WHEEL_ROWS = 8;
-/** v range of an atlas row (inset half a texel row so filtering stays inside it) */
-export function wheelRowV(row: number): [number, number] {
-  const inset = 0.5 / (WHEEL_ROWS * 16);
-  return [1 - (row + 1) / WHEEL_ROWS + inset, 1 - row / WHEEL_ROWS - inset];
-}
 export const WHEEL_UV: Record<string, [number, number]> = Object.fromEntries(
   WHEEL_KEYS.map((k, i) => [k, [0.5, 1 - (i + 0.5) / WHEEL_ROWS] as [number, number]]),
 );
-/** Sidewall chequer: two rows of squares, the atlas tile (WHEEL_CHEQUER.columns squares) repeated around the tyre. */
-export const WHEEL_CHEQUER = { columns: 16, repeats: 8 } as const;
 
 const v3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const CARBON: UVMap = { kind: 'swatch', name: 'carbon' };
@@ -336,8 +323,8 @@ export function addDesignDetails(list: PartList, st: BodyStations, design: CarDe
 }
 
 /**
- * Floor plate, edge fence and diffuser: the flatter, narrower 2026 floor with a plain low edge fence and a smaller
- * diffuser. `fine` adds the small parts (side walls, strakes, exit cavity).
+ * Floor plate, edge fence and the tall diffuser of the ground-effect floor. `fine` adds the small parts (side walls,
+ * strakes, exit cavity, edge wing).
  */
 export function addFloor(list: PartList, d: CarDims, fine: boolean): void {
   const fz = d.frontAxleZ;
@@ -364,9 +351,11 @@ export function addFloor(list: PartList, d: CarDims, fine: boolean): void {
   // cavity and a lighter trailing-edge slab, so the rear reads as a tunnelled diffuser instead of one black box
   const dz0 = rz + 0.2;
   const dz1 = rz - 0.4;
-  const top = 0.24;
+  const top = 0.29;
   list.add(plateZY([[dz0, 0.035], [dz1, top], [dz1, top + 0.03], [dz0, 0.065]], -0.5 * kx, 1.0 * kx), SATIN);
   if (!fine) return;
+  // edge wing: a strip above the fence, kicked up ahead of the rear tyre
+  list.add(plateZY([[0.25, 0.096], [-0.8, 0.104], [-1.1, 0.16], [-1.1, 0.153], [-0.8, 0.097], [0.25, 0.089]], ex - 0.045, 0.07), CARBON, true);
   const lip = 0.07;
   list.add(plateZY([[dz0, 0.035], [dz1, top + 0.03], [dz1 - lip, top + 0.03], [dz1 - lip, 0.03]], 0.5 * kx - 0.022, 0.022), SATIN, true);
   for (const x of [0.16, 0.32]) {
@@ -396,10 +385,10 @@ export function addRearEnd(list: PartList, d: CarDims, fine: boolean): void {
 }
 
 /**
- * Suspension (mirrored): aero-faired wishbones, then (when `full`) push / pull rods and track rods, then
+ * Suspension (mirrored): aero-faired wishbones, then (when `full`) the design's push / pull rods and track rods, then
  * driveshafts. Outboard ends sit on the brake drum behind each wheel. `radial` = section segments.
  */
-export function addSuspension(list: PartList, d: CarDims, full: boolean, radial: number): void {
+export function addSuspension(list: PartList, d: CarDims, design: CarDesign, full: boolean, radial: number): void {
   const fz = d.frontAxleZ;
   const rz = d.rearAxleZ;
   const r = 0.014;
@@ -413,8 +402,9 @@ export function addSuspension(list: PartList, d: CarDims, full: boolean, radial:
   ];
   for (const [a, b] of links) arm(a, b);
   if (full) {
-    // push rod and track rod
-    list.add(rod(v3(hx - 0.01, 0.22, fz), v3(0.18, 0.47, fz - 0.08), r, radial), CARBON, true);
+    // push (low at the wheel) or pull rod (high at the wheel), and the track rod
+    const [out, inb] = design.suspension.front === 'push' ? [0.22, 0.47] : [0.46, 0.24];
+    list.add(rod(v3(hx - 0.01, out, fz), v3(0.18, inb, fz - 0.08), r, radial), CARBON, true);
     arm(v3(0.15, 0.32, fz + 0.12), v3(hx, 0.34, fz + 0.12));
   }
   const rx = d.rearHalfTrack - d.rearTyreWidth / 2 - 0.09;
@@ -425,32 +415,27 @@ export function addSuspension(list: PartList, d: CarDims, full: boolean, radial:
     [v3(0.14, 0.2, rz - 0.25), v3(rx, 0.18, rz)],
   ];
   for (const [a, b] of rear) arm(a, b);
-  if (full) list.add(rod(v3(rx - 0.01, 0.48, rz), v3(0.14, 0.24, rz + 0.1), r, radial), CARBON, true);
+  if (full) {
+    const [out, inb] = design.suspension.rear === 'push' ? [0.2, 0.47] : [0.48, 0.24];
+    list.add(rod(v3(rx - 0.01, out, rz), v3(0.14, inb, rz + 0.1), r, radial), CARBON, true);
+  }
   list.add(rod(v3(0.1, d.rearWheelRadius, rz), v3(rx, d.rearWheelRadius, rz), 0.024, radial), { kind: 'swatch', name: 'metal' }, true);
 }
 
-/** In-wash boards ahead of the sidepods: element count, toe-in (rad), length (m), element height / pitch (m). */
-const INWASH = { elements: 3, toe: (15 * Math.PI) / 180, length: 0.36, height: 0.04, pitch: 0.065, lead: 1.18 } as const;
-
 /**
- * Wheel aero (LOD0): the prescribed 2026 front wheel bodywork (fairing behind the tyre) and the in-wash boards on the
- * floor ahead of each sidepod: three slotted horizontal elements on a leading strut, toed in 15° to turn the front
- * wheel wake inboard.
+ * Wheel aero (LOD0): the fairing inside each front wheel with its two winglets over the tyre's inner shoulder, and the
+ * fences standing on the front edge of the floor.
  */
 export function addWheelAero(list: PartList, d: CarDims): void {
   const fz = d.frontAxleZ;
-  const kx = d.width / 2.0;
+  const R = d.frontWheelRadius;
   const inner = d.frontHalfTrack - d.frontTyreWidth / 2;
-  list.add(plateZY([[fz + 0.3, 0.12], [fz + 0.2, 0.48], [fz - 0.26, 0.48], [fz - 0.4, 0.12]], inner - 0.026, 0.014), CARBON, true);
-  const W = INWASH;
-  const x = 0.5 * kx;
-  const place = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY(W.toe).translate(x, 0, W.lead);
-  const top = 0.07 + (W.elements - 1) * W.pitch + W.height;
-  list.add(place(plateZY([[0, 0.035], [0, top], [-0.035, top], [-0.035, 0.035]], -0.005, 0.01)), SATIN, true);
-  for (let k = 0; k < W.elements; k++) {
-    const y = 0.07 + k * W.pitch;
-    const rise = 0.012 + k * 0.006;
-    list.add(place(plateZY([[0, y], [0, y + W.height], [-W.length, y + W.height + rise], [-W.length, y + rise]], -0.004, 0.008)), CARBON, true);
+  list.add(plateZY([[fz + 0.2, 0.2], [fz + 0.05, 0.5], [fz + 0.04, 0.745], [fz - 0.06, 0.745], [fz - 0.16, 0.5], [fz - 0.22, 0.2]], inner - 0.03, 0.014), CARBON, true);
+  const arch = (from: number, to: number, r: number, n: number): [number, number][] => [...arcPoints(fz, R, R + r + 0.01, from, to, n), ...arcPoints(fz, R, R + r, to, from, n)];
+  list.add(plateZY(arch(0.95, 2.5, 0.02, 8), inner - 0.016, 0.12), CARBON, true);
+  list.add(plateZY(arch(2.56, 3.05, 0.016, 3), inner - 0.016, 0.07), CARBON, true);
+  for (const [x, lead] of [[0.33, 1.2], [0.46, 1.12], [0.59, 1.0]]) {
+    list.add(plateZY([[lead, 0.05], [lead - 0.03, 0.21], [lead - 0.14, 0.2], [0.62, 0.09], [0.62, 0.05]], x, 0.008), CARBON, true);
   }
 }
 
@@ -472,19 +457,23 @@ export function addHalo(list: PartList, hoopSegments: number, pillarSegments: nu
   list.add(new THREE.TubeGeometry(pillar, pillarSegments, 0.03, radial, false), HALO);
 }
 
-/** Small shark fin (livery panel): rises out of the airbox and tapers into the cover; no T-wing (banned since 2022). */
-export function addFin(list: PartList, d: CarDims, st: BodyStations): void {
+/** Shark fin (livery panel) of the design's height: rises out of the airbox and runs along the cover to the tail. */
+export function addFin(list: PartList, d: CarDims, st: BodyStations, design: CarDesign): void {
   const z0 = d.finZ0;
   const z1 = d.finZ1;
   const rz = d.rearAxleZ;
   const bottom = (z: number): number => coverTop(st.cover, z) - 0.03;
+  // top edge: falls towards the tail, its height above the cover scaled by the design
+  const ridge = [[z1, 0.94], [-1.3, 0.91], [-1.75, 0.87], [z0 + 0.06, 0.81]].map(([z, y]): [number, number] => [z, bottom(z) + Math.max(0.05, (y - bottom(z)) * design.cover.fin)]);
+  const top = (z: number): number => {
+    const i = Math.max(1, ridge.findIndex(([at]) => at <= z));
+    const [p, q] = [ridge[i - 1], ridge[i]];
+    return p[1] + ((q[1] - p[1]) * (z - p[0])) / (q[0] - p[0]);
+  };
   list.add(
     plateZY(
       [
-        [z1, d.finY1 - 0.04],
-        [-1.3, d.finY1 - 0.12],
-        [-1.7, d.finY1 - 0.34],
-        [z0 + 0.1, bottom(z0) + 0.1],
+        ...ridge,
         [z0, bottom(z0) + 0.02],
         [rz - 0.05, bottom(rz - 0.05)],
         [-1.45, bottom(-1.45)],
@@ -494,23 +483,51 @@ export function addFin(list: PartList, d: CarDims, st: BodyStations): void {
       -0.006,
       0.012,
     ),
-    { kind: 'fin' },
+    { kind: 'fin', span: (z) => [bottom(z), top(z)] },
   );
 }
 
-/** Rounded rear-wing endplate outline (z, y): integrated swept shape instead of a square plate. */
+/** Rear-wing endplate outline (z, y): rounded at the top, where the flap tips roll into it, and drawn in below the beam wing. */
 function rearEndplate(d: CarDims, fine: boolean): [number, number][] {
   const z1 = d.rearWingZ1;
   const z0 = d.rearWingZ0;
-  const bottom = 0.52;
-  const top = 1.045;
+  const bottom = 0.4;
+  const top = 0.95;
   const na = fine ? 4 : 2;
   return [
-    [z1, bottom],
-    ...arcPoints(z1 - 0.08, top - 0.08, 0.08, 0, Math.PI / 2, na),
-    ...arcPoints(z0 + 0.1, top - 0.1, 0.1, Math.PI / 2, Math.PI, na),
-    ...quadCurve([z0, 0.66], [z0 + 0.12, bottom], [z1 - 0.18, bottom], fine ? 4 : 2),
+    [z1 - 0.06, bottom],
+    [z1, 0.6],
+    ...arcPoints(z1 - 0.12, top - 0.12, 0.12, 0, Math.PI / 2, na),
+    [z0, top],
+    ...quadCurve([z0, 0.72], [z0 + 0.05, bottom], [z1 - 0.26, bottom], fine ? 4 : 2),
   ];
+}
+
+/** Half width (m) taken by the rolled tip at each end of the rear flap. */
+const REAR_TIP = 0.06;
+
+/** Rolled wing tip (left side): the flap's section turning down into the endplate, seen from both sides. */
+function rearTip(d: CarDims): THREE.BufferGeometry {
+  const p = rearFlapPivotOf(d);
+  const x0 = d.rearWingHalfSpan - REAR_TIP;
+  const base = 0.86;
+  const pos: number[] = [];
+  const point = (i: number, j: number): [number, number, number] => {
+    const t = i / 3;
+    const a = (j / 5) * (Math.PI / 2);
+    const lead = p.y + 0.125 * t;
+    return [x0 + (REAR_TIP + 0.012) * Math.sin(a), base + (lead - base) * Math.cos(a), p.z - 0.175 * t];
+  };
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 5; j++) {
+      const [a, b, c, e] = [point(i, j), point(i, j + 1), point(i + 1, j + 1), point(i + 1, j)];
+      pos.push(...a, ...b, ...c, ...a, ...c, ...e, ...a, ...c, ...b, ...a, ...e, ...c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Rear endplate louvres (LOD0): count, spacing (m), slat chord (m), drop towards the trailing edge (rad). */
@@ -520,16 +537,22 @@ const REAR_LOUVRES = { count: 4, pitch: 0.034, chord: 0.15, drop: 0.12 } as cons
 const REAR_PYLON = { x: 0.055, thickness: 0.016 } as const;
 
 /**
- * Rear wing (no beam wing under 2026 rules): rounded endplates, mainplane, twin swan-neck pylons; LOD0 adds louvre
- * slats at the top of the endplates, a trailing-edge strip and, on 'swage' designs, the steep upwash crease on the
- * outer face of each endplate. The two flaps (Corner / Straight mode) are the separate rear-flap part.
+ * Rear wing: rounded endplates, mainplane, beam wing, twin swan-neck pylons; LOD0 adds the rolled flap tips, louvre slats
+ * on the endplates, a trailing-edge strip and, on 'swage' designs, the steep upwash crease on the outer face of each
+ * endplate. The DRS flap is the separate rear-flap part.
  */
 export function addRearWing(list: PartList, d: CarDims, design: CarDesign, foil: number, fine: boolean): void {
   const rs = d.rearWingHalfSpan;
   const z1 = d.rearWingZ1;
   const z0 = d.rearWingZ0;
   list.add(plateZY(rearEndplate(d, fine), rs, 0.02), REAR_WING, true);
-  list.add(airfoil(-rs, rs, 0.8, z1 - 0.04, 0.3, 0.1, 0.22, 0.06, foil), CARBON);
+  list.add(airfoil(-rs, rs, 0.76, z1 - 0.02, 0.3, 0.1, 0.22, 0.06, foil), CARBON);
+  // beam wing: two elements between the feet of the endplates (LOD1: one)
+  list.add(airfoil(-rs, rs, 0.415, z1 - 0.07, 0.17, 0.09, 0.3, 0.06, foil), CARBON);
+  if (fine) {
+    list.add(airfoil(-rs, rs, 0.475, z1 - 0.2, 0.11, 0.09, 0.55, 0.05, foil), CARBON);
+    list.add(rearTip(d), REAR_WING, true);
+  }
   // swan-neck pylons: lean forward from the crash structure, then curve back over the mainplane
   const n = fine ? 5 : 2;
   const spine = quadCurve([z1 + 0.04, 0.38], [z1 + 0.04, 0.78], [z1 - 0.14, 0.79], n);
@@ -544,13 +567,13 @@ export function addRearWing(list: PartList, d: CarDims, design: CarDesign, foil:
     const L = REAR_LOUVRES;
     const x = rs + 0.02 + 0.003;
     for (let i = 0; i < L.count; i++) {
-      const y = 0.975 - i * L.pitch;
+      const y = 0.88 - i * L.pitch;
       list.add(new THREE.BoxGeometry(0.006, 0.008, L.chord).rotateX(-L.drop).translate(x, y, z1 - 0.05 - L.chord / 2), CARBON, true);
     }
-    list.add(new THREE.BoxGeometry(0.008, 0.3, 0.012).translate(rs + 0.02 + 0.004, 0.8, z0 + 0.012), CARBON, true);
+    list.add(new THREE.BoxGeometry(0.008, 0.2, 0.012).translate(rs + 0.02 + 0.004, 0.83, z0 + 0.012), CARBON, true);
     if (design.rearEndplate === 'swage') {
       // crease rising steeply towards the trailing edge, from the foot of the plate to under the louvres
-      const [za, ya, zb, yb] = [z1 - 0.06, 0.56, z0 + 0.1, 0.9];
+      const [za, ya, zb, yb] = [z1 - 0.08, 0.5, z0 + 0.1, 0.74];
       const len = Math.hypot(zb - za, yb - ya);
       list.add(
         new THREE.BoxGeometry(0.008, 0.014, len).rotateX(Math.atan2(yb - ya, za - zb)).translate(x + 0.001, (ya + yb) / 2, (za + zb) / 2),
@@ -562,41 +585,32 @@ export function addRearWing(list: PartList, d: CarDims, design: CarDesign, foil:
 }
 
 /**
- * Rear active flaps: two elements (Corner mode stacked steep behind the mainplane, Straight mode laid flat) on one
- * pivot, with the actuator pod on the top flap; pivot-local. `closedInPlace` (LOD1): one element of the pair's
- * chord, rotated closed and moved to its pivot.
+ * DRS flap with the actuator pod on its centre; pivot-local. `closedInPlace` (LOD1): the whole span without the rolled
+ * tips, rotated closed and moved to its pivot.
  */
 export function addRearFlap(list: PartList, d: CarDims, foil: number, closedInPlace: boolean): void {
-  const rs = d.rearWingHalfSpan;
+  const half = d.rearWingHalfSpan - (closedInPlace ? 0.005 : REAR_TIP);
+  const flap = airfoil(-half, half, 0, 0, 0.215, 0.08, 0, 0.06, foil);
   if (closedInPlace) {
     const p = rearFlapPivotOf(d);
-    list.add(airfoil(-rs + 0.005, rs - 0.005, 0, 0, 0.24, 0.09, 0.1, 0.06, foil).rotateX(REAR_FLAP_CLOSED).translate(p.x, p.y, p.z), REAR_FLAP);
+    list.add(flap.rotateX(REAR_FLAP_CLOSED).translate(p.x, p.y, p.z), REAR_FLAP);
     return;
   }
-  list.add(airfoil(-rs + 0.005, rs - 0.005, 0, 0, 0.14, 0.09, 0, 0.05, foil), REAR_FLAP);
-  list.add(airfoil(-rs + 0.005, rs - 0.005, 0.015, -0.125, 0.11, 0.09, 0.2, 0.05, foil), REAR_FLAP);
-  // actuator pod: a slim bullet fairing on the top flap's centre
-  list.add(new THREE.CapsuleGeometry(0.018, 0.08, 3, 8).rotateX(Math.PI / 2 + 0.2).translate(0, 0.042, -0.169), CARBON);
+  list.add(flap, REAR_FLAP);
+  // actuator pod: a slim bullet fairing ahead of the leading edge
+  list.add(new THREE.CapsuleGeometry(0.018, 0.09, 3, 8).rotateX(Math.PI / 2).translate(0, -0.03, 0.05), CARBON);
 }
 
-/** Wing element split into spanwise pieces whose height and pitch rise towards the endplates (curved look). */
-function curvedElement(
-  list: PartList,
-  x0: number,
-  x1: number,
-  breaks: readonly number[],
-  y: number,
-  zLead: number,
-  chord: number,
-  pitch: number,
-  map: UVMap,
-  foil: number,
-): void {
-  const cuts = [x0, ...breaks.filter((b) => b > x0 + 0.02 && b < x1 - 0.02), x1].sort((a, b) => a - b);
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const e = smooth((Math.abs(cuts[i] + cuts[i + 1]) / 2 - 0.35) / 0.55);
-    list.add(airfoil(cuts[i], cuts[i + 1], y + 0.03 * e, zLead, chord, 0.1, pitch + 0.1 * e, 0.04, foil), map);
+/** Wing element in `steps` pieces along the span, whose height and pitch rise towards the endplates. */
+function curvedElement(list: PartList, x0: number, x1: number, steps: number, y: number, zLead: number, chord: number, pitch: number, map: UVMap, foil: number): void {
+  const g = airfoil(x0, x1, 0, 0, chord, 0.1, pitch, 0.04, foil, steps);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const e = smooth((Math.abs(p.getX(i)) - 0.35) / 0.55);
+    p.setY(i, p.getY(i) + y + (0.03 - 0.1 * p.getZ(i)) * e);
   }
+  g.computeVertexNormals();
+  list.add(g.translate(0, 0, zLead), map);
 }
 
 /**
@@ -644,52 +658,37 @@ function frontEndplateParts(d: CarDims, fs: number, style: FrontEndplate, fine: 
   return parts;
 }
 
+/** The elements behind the mainplane: height, distance behind its leading edge, chord, pitch, inner end of the span. */
+const FRONT_FLAPS: { y: number; dz: number; chord: number; pitch: number; x: number; map: UVMap }[] = [
+  { y: 0.116, dz: 0.2, chord: 0.17, pitch: 0.28, x: 0, map: CARBON },
+  { y: 0.166, dz: 0.325, chord: 0.15, pitch: 0.42, x: 0.07, map: FRONT_WING },
+  { y: 0.225, dz: 0.435, chord: 0.135, pitch: 0.55, x: 0.09, map: FRONT_WING },
+];
+
 /**
- * Front wing: mainplane, the two flap elements fixed in place (when `includeFlaps`: the damaged wing, which drops its
- * active flaps), nose pylons and the design's endplates with footplates; damaged = the +X half missing. A short nose
- * rests on a fixed centre piece of the middle element. Without `fine` (LOD1) every element is one piece.
+ * Front wing: four elements whose upper ones run into the nose, the nose pylons and the design's endplates with
+ * footplates; damaged = the +X half missing. Without `fine` (LOD1) the lower two elements are one and all of them are straight.
  */
-export function addFrontWing(list: PartList, d: CarDims, design: CarDesign, damaged: boolean, includeFlaps: boolean, foil: number, fine = true): void {
+export function addFrontWing(list: PartList, d: CarDims, design: CarDesign, damaged: boolean, foil: number, fine = true): void {
   const { fs, fwz } = frontWingSpan(d);
-  const mainX1 = damaged ? 0.3 : fs;
-  const mainBreaks = fine ? [-0.4, 0.4] : [];
-  curvedElement(list, -fs, mainX1, mainBreaks, 0.075, fwz, 0.3, 0.08, CARBON, foil);
-  if (includeFlaps) {
-    const elements: { y: number; dz: number; chord: number; pitch: number; map: UVMap }[] = [
-      { y: 0.115, dz: 0.22, chord: 0.2, pitch: 0.32, map: CARBON },
-      { y: 0.165, dz: 0.36, chord: 0.17, pitch: 0.55, map: FRONT_WING },
-    ];
-    const sides: [number, number][] = damaged ? [[-fs, -0.22], [0.22, 0.4]] : [[-fs, -0.22], [0.22, fs]];
-    const breaks = fine ? [-0.62, 0.62] : [];
-    sides.forEach(([x0, x1], i) => {
-      elements.forEach((el, k) => {
-        if (damaged && i === 1 && k > 0) return;
-        curvedElement(list, x0, x1, breaks, el.y, fwz - el.dz, el.chord, el.pitch, el.map, foil);
-      });
-    });
+  curvedElement(list, -fs, damaged ? 0.3 : fs, fine ? 8 : 2, 0.075, fwz, fine ? 0.26 : 0.37, fine ? 0.08 : 0.15, CARBON, foil);
+  for (const [k, el] of FRONT_FLAPS.entries()) {
+    if (!fine && k === 0) continue;
+    const spans: [number, number][] = el.x ? [[-fs, -el.x], [el.x, fs]] : [[-fs, fs]];
+    for (const [x0, x1] of spans) {
+      if (damaged && x0 > 0 && k > 1) continue;
+      curvedElement(list, x0, damaged ? Math.min(x1, 0.36) : x1, fine ? (el.x ? 4 : 8) : 1, el.y, fwz - el.dz, el.chord, el.pitch, el.map, foil);
+    }
   }
-  // nose pylons: from the nose down to the mainplane, or (short nose) onto the fixed middle-element centre piece
+  // nose pylons: from the nose down to the mainplane, or (short nose) onto the second element
   const tip = d.noseTipZ;
   const top = 0.19 + design.nose.lift;
   const px = 0.05 * Math.min(1, design.nose.width);
   if (design.nose.tip === 'middle') {
-    curvedElement(list, -0.22, 0.22, [], 0.115, fwz - 0.22, 0.2, 0.32, CARBON, foil);
-    // (LOD1: the nose simply rests on the centre piece)
-    if (fine) list.add(plateZY([[tip + 0.01, top], [tip + 0.01, 0.15], [tip - 0.12, 0.17], [tip - 0.18, top]], px, 0.02), CARBON, true);
+    // (LOD1: the nose simply rests on the element)
+    if (fine) list.add(plateZY([[tip + 0.01, top], [tip + 0.01, 0.13], [tip - 0.12, 0.17], [tip - 0.18, top]], px, 0.02), CARBON, true);
   } else {
-    list.add(plateZY([[tip + 0.01, top], [tip - 0.04, 0.075], [tip - 0.22, 0.075], [tip - 0.26, top]], px, 0.02), CARBON, true);
+    list.add(plateZY([[tip + 0.01, top], [tip - 0.02, 0.08], [tip - 0.16, 0.1], [tip - 0.26, top]], px, 0.02), CARBON, true);
   }
   for (const [build, map] of frontEndplateParts(d, fs, design.frontEndplate, fine)) addSides(list, build, map, !damaged, true);
-}
-
-/** Active-aero front flaps: pivot-local, or (`closedInPlace`) rotated closed and moved to their pivot. */
-export function addFrontFlaps(list: PartList, d: CarDims, foil: number, closedInPlace: boolean): void {
-  const { fs } = frontWingSpan(d);
-  const p = frontFlapPivotOf(d);
-  const place = (g: THREE.BufferGeometry): THREE.BufferGeometry => (closedInPlace ? g.rotateX(FRONT_FLAP_CLOSED).translate(p.x, p.y, p.z) : g);
-  for (const [x0, x1] of [[-fs, -0.22], [0.22, fs]] as [number, number][]) {
-    // flaps in pivot-local space (leading edge of the first flap at the origin)
-    list.add(place(airfoil(x0, x1, 0, 0, 0.2, 0.1, 0, 0.04, foil)), CARBON);
-    list.add(place(airfoil(x0, x1, 0.05, -0.14, 0.17, 0.1, 0.23, 0.04, foil)), FRONT_WING);
-  }
 }

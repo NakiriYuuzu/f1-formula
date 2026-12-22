@@ -1,9 +1,7 @@
 /**
- * Car model instance: root group + movable nodes (front-wheel steering pivots, wheel spinners, DRS /
- * active-aero flaps, steering wheel) driven by CarRenderState via apply(). Every car is drawn as a 2026 car in its
- * team's body design (designs.ts); geometry is shared per design, only the livery material (canvas atlas) and the
- * brake-glow material are per car. The regulation only picks the flap behaviour: under 2025 rules DRS opens the rear
- * flap alone, under 2026 rules Straight mode opens the front flaps too.
+ * Car model instance: root group + movable nodes (front-wheel steering pivots, wheel spinners, DRS flap, steering
+ * wheel) driven by CarRenderState via apply(). Every car is drawn in its team's body design (designs.ts); geometry is
+ * shared per design, only the livery material (canvas atlas) and the brake-glow material are per car.
  *
  * Levels of detail (THREE.LOD inside the root, picked per camera at render time, so every split-screen view
  * chooses its own): LOD0 = the full model, LOD1 = simplified merged body + front wing + low-segment wheels that
@@ -59,7 +57,7 @@ export interface CarModelOptions {
   number: number;
   teamShort: string;
   helmet: Livery;
-  /** flap behaviour (2025: rear DRS only, 2026: front and rear active aero) */
+  /** the session's rules (the car looks the same under all of them) */
   regulation: Regulation;
   /** team (TeamDef.id) whose body design the car gets (designForTeam) */
   teamId?: string;
@@ -93,7 +91,6 @@ export interface CarNodes {
   body: THREE.Mesh;
   frontWing: THREE.Mesh;
   frontWingDamaged: THREE.Mesh;
-  frontFlapPivot: THREE.Group | null;
   rearFlapPivot: THREE.Group;
   steeringGroup: THREE.Group;
   steeringWheel: THREE.Mesh;
@@ -470,13 +467,6 @@ export function createCarModel(opts: CarModelOptions): CarModel {
   frontWingDamaged.visible = false;
   level0.add(body, frontWing, frontWingDamaged);
 
-  let frontFlapPivot: THREE.Group | null = null;
-  if (geo.frontFlap) {
-    frontFlapPivot = new THREE.Group();
-    frontFlapPivot.position.copy(geo.frontFlapPivot);
-    frontFlapPivot.add(mk(geo.frontFlap, bodyMat, 'frontFlap'));
-    level0.add(frontFlapPivot);
-  }
   const rearFlapPivot = new THREE.Group();
   rearFlapPivot.position.copy(geo.rearFlapPivot);
   rearFlapPivot.add(mk(geo.rearFlap, bodyMat, 'rearFlap'));
@@ -572,7 +562,6 @@ export function createCarModel(opts: CarModelOptions): CarModel {
     body,
     frontWing,
     frontWingDamaged,
-    frontFlapPivot,
     rearFlapPivot,
     steeringGroup,
     steeringWheel,
@@ -584,11 +573,9 @@ export function createCarModel(opts: CarModelOptions): CarModel {
     lod,
   };
 
-  const frontActive = opts.regulation === '2026';
   const setFlap = (open: number, droop: number, twist: number): void => {
     rearFlapPivot.rotation.x = geo.rearFlapClosed + (geo.rearFlapOpen - geo.rearFlapClosed) * open - droop;
     rearFlapPivot.rotation.z = twist;
-    if (frontFlapPivot) frontFlapPivot.rotation.x = geo.frontFlapClosed + (geo.frontFlapOpen - geo.frontFlapClosed) * (frontActive ? open : 0);
   };
   setFlap(0, 0, 0);
 
@@ -596,7 +583,6 @@ export function createCarModel(opts: CarModelOptions): CarModel {
   const look = createDamageLook();
   let impactScuff = 0;
   let prevImpact = 0;
-  const frontFlapBaseY = frontFlapPivot ? frontFlapPivot.position.y : 0;
   /** Splay the damaged corner's wheel (camber / toe / pushed out); the other three keep their base pose. */
   const deformWheels = (set: WheelSet): void => {
     for (let i = 0; i < set.pivots.length; i++) {
@@ -660,7 +646,7 @@ export function createCarModel(opts: CarModelOptions): CarModel {
         if (w1) for (const w of w1.wheels) w.material = wheelMat(compound, 1);
       }
 
-      // DRS / active aero flaps
+      // DRS flap
       flap = damp(flap, state.drsOpen ? 1 : 0, 14, dt);
       setFlap(flap, look.rearFlapDroop, look.rearFlapTwist);
 
@@ -671,13 +657,8 @@ export function createCarModel(opts: CarModelOptions): CarModel {
         w.rotation.z = look.frontWingRoll;
         w.position.y = -look.frontWingDrop;
       }
-      if (frontFlapPivot) {
-        frontFlapPivot.rotation.z = look.frontWingRoll;
-        frontFlapPivot.position.y = frontFlapBaseY - look.frontWingDrop;
-      }
       frontWing.visible = !broken;
       frontWingDamaged.visible = broken;
-      if (frontFlapPivot) frontFlapPivot.visible = !broken;
       if (frontWing1) frontWing1.visible = !broken;
       if (frontWingDamaged1) frontWingDamaged1.visible = broken;
 

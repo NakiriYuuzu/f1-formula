@@ -1,8 +1,8 @@
 /**
- * Procedural 2026 open-wheel race car geometry (shared by every car of one body design, designs.ts). Builds the merged
+ * Procedural geometry of a ground-effect open-wheel race car (2022-2025 rules) (shared by every car of one body design, designs.ts). Builds the merged
  * static body (monocoque + nose, engine cover, airbox, sidepods with undercut, floor + edges, diffuser,
  * faired suspension, wheel aero, halo, driver, mirrors, rear wing, fin, crash structure), the front wing (intact + damaged),
- * movable flaps, wheels, steering wheel, brake-glow rings and the rain light, plus the simplified LOD1 / LOD2
+ * DRS flap, wheels, steering wheel, brake-glow rings and the rain light, plus the simplified LOD1 / LOD2
  * sets (carLodGeometry; shared numbers live in sharedParts). Geometry is cached per design with reference
  * counting (acquireCarGeometry / releaseCarGeometry).
  */
@@ -18,7 +18,6 @@ import {
   addWheelAero,
   addFin,
   addFloor,
-  addFrontFlaps,
   addFrontWing,
   addHalo,
   addRearEnd,
@@ -28,17 +27,11 @@ import {
   airboxIntake,
   bodyWrap,
   carBodyStations,
-  frontFlapPivotOf,
   podLoft,
   rearFlapPivotOf,
-  FRONT_FLAP_CLOSED,
-  FRONT_FLAP_OPEN,
   REAR_FLAP_CLOSED,
   REAR_FLAP_OPEN,
-  WHEEL_CHEQUER,
-  WHEEL_KEYS,
   WHEEL_UV,
-  wheelRowV,
 } from './sharedParts';
 
 export { WHEEL_KEYS, WHEEL_UV } from './sharedParts';
@@ -49,16 +42,11 @@ export interface CarGeometrySet {
   body: THREE.BufferGeometry;
   frontWing: THREE.BufferGeometry;
   frontWingDamaged: THREE.BufferGeometry;
-  /** active-aero front flaps (pivot at frontFlapPivot) */
-  frontFlap: THREE.BufferGeometry;
-  frontFlapPivot: THREE.Vector3;
   rearFlap: THREE.BufferGeometry;
   rearFlapPivot: THREE.Vector3;
   /** flap rotation.x when closed / open (rad) */
   rearFlapClosed: number;
   rearFlapOpen: number;
-  frontFlapClosed: number;
-  frontFlapOpen: number;
   wheelFront: THREE.BufferGeometry;
   wheelRear: THREE.BufferGeometry;
   glowFront: THREE.BufferGeometry;
@@ -94,7 +82,7 @@ export function releaseCarGeometry(design: CarDesign = BASE_DESIGN): void {
   cache.delete(design.id);
   const s = hit.set;
   const l1 = s.lod1;
-  for (const g of [s.body, s.frontWing, s.frontWingDamaged, s.frontFlap, s.rearFlap, s.wheelFront, s.wheelRear, s.glowFront, s.glowRear, s.steeringWheel, s.rainLight]) {
+  for (const g of [s.body, s.frontWing, s.frontWingDamaged, s.rearFlap, s.wheelFront, s.wheelRear, s.glowFront, s.glowRear, s.steeringWheel, s.rainLight]) {
     g?.dispose();
   }
   for (const g of [l1.body, l1.frontWing, l1.frontWingDamaged, l1.wheelFront, l1.wheelRear, s.lod2]) g.dispose();
@@ -139,7 +127,7 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
   body.add(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 10).rotateX(Math.PI / 2).translate(0, 0.47, rz - 0.42), { kind: 'swatch', name: 'black' });
 
   // ── suspension: wishbones, push / pull rods, track rods, driveshafts ──
-  addSuspension(body, d, true, 6);
+  addSuspension(body, d, design, true, 6);
   addWheelAero(body, d);
 
   // ── halo + centre pillar, pitot on the halo apex ──
@@ -182,26 +170,22 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
     body.add(rod(v3(0.34, 0.64, 0.7), v3(0.5 * kx, 0.745, 0.62), 0.008, 5), { kind: 'swatch', name: 'carbon' }, true);
   }
 
-  // ── shark fin + T-wing ──
-  addFin(body, d, st);
+  // ── shark fin ──
+  addFin(body, d, st, design);
 
-  // ── rear wing: rounded endplates, mainplane, swan-neck pylon ──
+  // ── rear wing: rounded endplates, mainplane, beam wing, swan-neck pylons ──
   addRearWing(body, d, design, 10, true);
 
-  // ── front wing (intact / damaged) + active flaps ──
-  const frontFlapPivot = frontFlapPivotOf(d);
-  const buildFrontWing = (damaged: boolean, includeFlaps: boolean): THREE.BufferGeometry => {
+  // ── front wing (intact / damaged) ──
+  const buildFrontWing = (damaged: boolean): THREE.BufferGeometry => {
     const w = new PartList(d);
-    addFrontWing(w, d, design, damaged, includeFlaps, 8);
+    addFrontWing(w, d, design, damaged, 8);
     return w.build();
   };
-  const frontWing = buildFrontWing(false, false);
-  const frontWingDamaged = buildFrontWing(true, true);
-  const ff = new PartList(d);
-  addFrontFlaps(ff, d, 8, false);
-  const frontFlap = ff.build();
+  const frontWing = buildFrontWing(false);
+  const frontWingDamaged = buildFrontWing(true);
 
-  // ── rear DRS / active flap (pivot-local, chord towards -Z) ──
+  // ── DRS flap (pivot-local, chord towards -Z) ──
   const rearFlapPivot = rearFlapPivotOf(d);
   const rf = new PartList(d);
   addRearFlap(rf, d, 10, false);
@@ -241,8 +225,8 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
   const steeringWheel = sw.build();
 
   // ── wheels & glow rings ──
-  const wheelFront = buildWheel(d, d.frontTyreWidth, d.frontWheelRadius, 10);
-  const wheelRear = buildWheel(d, d.rearTyreWidth, d.rearWheelRadius, 10);
+  const wheelFront = buildWheel(d, d.frontTyreWidth, d.frontWheelRadius);
+  const wheelRear = buildWheel(d, d.rearTyreWidth, d.rearWheelRadius);
   const glowFront = buildGlow(d.frontTyreWidth);
   const glowRear = buildGlow(d.rearTyreWidth);
 
@@ -261,14 +245,10 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
     body: body.build(),
     frontWing,
     frontWingDamaged,
-    frontFlap,
-    frontFlapPivot,
     rearFlap,
     rearFlapPivot,
     rearFlapClosed: REAR_FLAP_CLOSED,
     rearFlapOpen: REAR_FLAP_OPEN,
-    frontFlapClosed: FRONT_FLAP_CLOSED,
-    frontFlapOpen: FRONT_FLAP_OPEN,
     wheelFront,
     wheelRear,
     glowFront,
@@ -282,23 +262,30 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
   };
 }
 
-/** Open rim (no wheel covers since 2026): spoke dish (m, hub further inboard), hub nut, brake disc. */
-const RIM = { dish: 0.045, spokeOut: 0.02, hubR: 0.06, nutR: 0.032, discIn: 0.105, discOut: 0.17, discInset: 0.115 } as const;
+/** Closed wheel: rim radius (18"), depth of the dished cover at the hub, nut radius, cooling slots around the cover. */
+const RIM = { r: 0.2286, dish: 0.022, nutR: 0.032, slots: 12, slotIn: 0.176, slotOut: 0.204 } as const;
+
+/** Cooling slots around the wheel cover, `lift` metres off it: what shows the wheel turning, and the hot disc behind it. */
+function coverSlots(hw: number, lift: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < RIM.slots; i++) {
+    const g = new THREE.PlaneGeometry(0.016, RIM.slotOut - RIM.slotIn).rotateY(Math.PI / 2);
+    parts.push(g.translate(hw - 0.003 + lift, (RIM.slotIn + RIM.slotOut) / 2, 0).rotateX((i / RIM.slots) * Math.PI * 2));
+  }
+  return mergeNonIndexed(parts);
+}
 
 /**
- * 18" tyre (low-profile sidewall with the compound band and the 2026 chequered marking) + an open spoked rim (design
- * spoke count) showing the brake disc behind it, the inner face closed by a brake-duct drum, built around the local
- * X axle; the outer face points +X. UVs index the per-compound wheel atlas rows (WHEEL_KEYS; the chequer row tiles
- * around the tyre). The disc and drum are axisymmetric, so they can live in the spinning wheel mesh.
+ * 18" tyre (low-profile sidewall with the compound band) on a rim closed by a dished cover, the inner face closed by a
+ * brake-duct drum, built around the local X axle; the outer face points +X. UVs index the per-compound wheel atlas rows
+ * (WHEEL_KEYS). The drum is axisymmetric, so it can live in the spinning wheel mesh.
  */
-function buildWheel(d: CarDims, width: number, R: number, spokes: number): THREE.BufferGeometry {
+function buildWheel(d: CarDims, width: number, R: number): THREE.BufferGeometry {
   const hw = width / 2;
   const sh = 0.03;
-  const rimR = 0.2286;
-  const bandOut = R - 0.045;
-  const chequerOut = R - 0.05;
-  const chequerIn = R - 0.075;
-  const bandIn = R - 0.08;
+  const rimR = RIM.r;
+  const bandOut = R - 0.05;
+  const bandIn = R - 0.068;
   const strips: RevolveStrip[] = [];
   const pt = (r: number, a: number, nr: number, na: number): { r: number; a: number; nr: number; na: number } => ({ r, a, nr, na });
   // tread
@@ -313,77 +300,38 @@ function buildWheel(d: CarDims, width: number, R: number, spokes: number): THREE
     if (side < 0) pts.reverse();
     strips.push({ key: 'rubber', points: pts });
   }
-  // sidewalls: rubber / thin compound line / chequer / compound line / rubber down to the rim, both faces
+  // sidewalls: rubber / compound band / rubber down to the rim, both faces
   for (const side of [1, -1]) {
     const a = side * hw;
-    const at = (r: number): number => a + side * (0.006 + (0.002 * (bandOut - r)) / (bandOut - bandIn));
-    strips.push({ key: 'rubber', points: [pt(R - sh, a, 0, side), pt(bandOut, at(bandOut), 0.15, side)] });
-    strips.push({ key: 'band', points: [pt(bandOut, at(bandOut), 0.1, side), pt(chequerOut, at(chequerOut), 0.05, side)] });
-    strips.push({ key: 'chequer', points: [pt(chequerOut, at(chequerOut), 0.05, side), pt(chequerIn, at(chequerIn), 0, side)] });
-    strips.push({ key: 'band', points: [pt(chequerIn, at(chequerIn), 0, side), pt(bandIn, at(bandIn), 0, side)] });
-    strips.push({ key: 'rubber', points: [pt(bandIn, at(bandIn), 0, side), pt(rimR + 0.01, a, -0.15, side)] });
+    strips.push({ key: 'rubber', points: [pt(R - sh, a, 0, side), pt(bandOut, a + side * 0.006, 0.15, side)] });
+    strips.push({ key: 'band', points: [pt(bandOut, a + side * 0.006, 0.1, side), pt(bandIn, a + side * 0.008, 0, side)] });
+    strips.push({ key: 'rubber', points: [pt(bandIn, a + side * 0.008, 0, side), pt(rimR + 0.01, a, -0.15, side)] });
   }
-  // outer face: bright rim lip, the barrel seen through the spokes, hub face + nut, brake disc behind
-  const cover = hw - 0.06;
-  const hubX = hw - RIM.spokeOut - RIM.dish;
-  strips.push({ key: 'nut', points: [pt(rimR + 0.01, hw + 0.002, 0, 1), pt(rimR - 0.006, hw + 0.002, 0, 1)] });
-  strips.push({ key: 'rim', points: [pt(rimR - 0.006, hw + 0.002, -1, 0), pt(rimR - 0.006, -hw - 0.002, -1, 0)] });
-  strips.push({ key: 'rim', points: [pt(RIM.hubR + 0.012, hubX, 0, 1), pt(RIM.nutR, hubX, 0, 1)] });
-  strips.push({ key: 'nut', points: [pt(RIM.nutR, hubX, 1, 0), pt(RIM.nutR, hubX + 0.03, 1, 0)] });
-  strips.push({ key: 'nut', points: [pt(RIM.nutR, hubX + 0.03, 0, 1), pt(0.001, hubX + 0.03, 0, 1)] });
-  strips.push({ key: 'disc', points: [pt(RIM.discOut, hw - RIM.discInset, 0, 1), pt(RIM.discIn, hw - RIM.discInset, 0, 1)] });
+  // outer face: rim lip, the cover dished in to the hub, wheel nut
+  const hubX = hw - RIM.dish;
+  strips.push({ key: 'rim', points: [pt(rimR + 0.01, hw + 0.002, 0, 1), pt(rimR - 0.006, hw + 0.002, 0.2, 1), pt(0.212, hw - 0.004, 0.15, 1), pt(0.06, hubX, 0.12, 1), pt(RIM.nutR, hubX, 0, 1)] });
+  strips.push({ key: 'nut', points: [pt(RIM.nutR, hubX, 1, 0), pt(RIM.nutR, hubX + 0.018, 1, 0)] });
+  strips.push({ key: 'nut', points: [pt(RIM.nutR, hubX + 0.018, 0, 1), pt(0.001, hubX + 0.018, 0, 1)] });
   // inner face: lip, closure disc, then the brake-duct drum (dark, with a closed end)
-  strips.push({ key: 'rim', points: [pt(rimR + 0.01, -hw - 0.002, 0, -1), pt(rimR - 0.006, -hw - 0.002, 0, -1)] });
-  strips.push({ key: 'rim', points: [pt(rimR - 0.006, -cover, 0, 1), pt(0.15, -cover, 0, 1)] });
-  strips.push({ key: 'rim', points: [pt(rimR - 0.006, -cover, 0, -1), pt(0.15, -cover, 0, -1)] });
+  const inner = -hw + 0.06;
   const drumEnd = -hw - 0.11;
-  strips.push({ key: 'rim', points: [pt(0.15, -cover, 1, 0), pt(0.15, drumEnd, 1, 0)] });
+  strips.push({ key: 'rim', points: [pt(rimR + 0.01, -hw - 0.002, 0, -1), pt(rimR - 0.006, -hw - 0.002, 0, -1)] });
+  strips.push({ key: 'rim', points: [pt(rimR - 0.006, -hw - 0.002, -1, 0), pt(rimR - 0.006, inner, -1, 0)] });
+  strips.push({ key: 'rim', points: [pt(rimR - 0.006, inner, 0, -1), pt(0.15, inner, 0, -1)] });
+  strips.push({ key: 'rim', points: [pt(0.15, inner, 1, 0), pt(0.15, drumEnd, 1, 0)] });
   strips.push({ key: 'rim', points: [pt(0.15, drumEnd, 0, -1), pt(0.001, drumEnd, 0, -1)] });
   const { geometry, keys } = revolve(strips, 32);
   const list = new PartList(d);
-  const around = { key: 'chequer', repeats: WHEEL_CHEQUER.repeats, r: [chequerIn, chequerOut] as [number, number], v: wheelRowV(WHEEL_KEYS.indexOf('chequer')) };
-  list.add(geometry, { kind: 'keyed', keys, uv: WHEEL_UV, around });
-  // tapered spokes, dished from the rim lip in to the hub (spin is visible through them at low speed)
-  const rr = rimR - 0.012;
-  const len = Math.hypot(rr - RIM.hubR, RIM.dish);
-  const dishAngle = Math.atan2(RIM.dish, rr - RIM.hubR);
-  for (let i = 0; i < spokes; i++) {
-    const g = new THREE.CylinderGeometry(0.008, 0.013, len, 4, 1, true);
-    g.rotateY(Math.PI / 4).scale(1.5, 1, 1);
-    g.rotateZ(-dishAngle);
-    g.translate(hubX + RIM.dish / 2, (rr + RIM.hubR) / 2, 0);
-    g.rotateX((i / spokes) * Math.PI * 2);
-    g.setAttribute('key', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(0), 1));
-    list.add(g, { kind: 'keyed', keys: ['rim'], uv: WHEEL_UV });
-  }
+  list.add(geometry, { kind: 'keyed', keys, uv: WHEEL_UV });
+  list.add(coverSlots(hw, 0), { kind: 'keyed', keys: ['slot'], uv: WHEEL_UV });
   return list.build();
 }
 
-/** Brake-glow ring pair (outer + inner face), rendered additively when the discs are hot. */
+/** Brake glow, rendered additively when the discs are hot: through the slots of the cover, and a ring around the drum. */
 function buildGlow(width: number): THREE.BufferGeometry {
   const hw = width / 2;
-  // outer ring on the brake disc behind the open rim, inner ring on the drum side
-  const a = new THREE.RingGeometry(RIM.discIn, RIM.discOut, 28);
-  a.rotateY(Math.PI / 2);
-  a.translate(hw - RIM.discInset + 0.004, 0, 0);
-  const b = new THREE.RingGeometry(0.075, 0.2, 28);
-  b.rotateY(-Math.PI / 2);
-  b.translate(-hw + 0.054, 0, 0);
-  const g = new THREE.BufferGeometry();
-  const ap = a.toNonIndexed();
-  const bp = b.toNonIndexed();
-  const merge = (name: string, size: number): THREE.BufferAttribute => {
-    const x = ap.getAttribute(name).array as Float32Array;
-    const y = bp.getAttribute(name).array as Float32Array;
-    const out = new Float32Array(x.length + y.length);
-    out.set(x, 0);
-    out.set(y, x.length);
-    return new THREE.BufferAttribute(out, size);
-  };
-  g.setAttribute('position', merge('position', 3));
-  g.setAttribute('normal', merge('normal', 3));
-  g.setAttribute('uv', merge('uv', 2));
-  for (const x of [a, b, ap, bp]) x.dispose();
+  const ring = new THREE.RingGeometry(0.15, 0.2, 28).rotateY(-Math.PI / 2).translate(-hw + 0.054, 0, 0);
+  const g = mergeNonIndexed([coverSlots(hw, 0.002), ring]);
   g.computeBoundingSphere();
   return g;
 }

@@ -249,9 +249,9 @@ export function fixWindingToNormals(g: THREE.BufferGeometry): void {
 /**
  * Airfoil element spanning X in [x0, x1] at (y, z = leading edge). Chord runs towards -Z.
  * `pitch` (rad) raises the trailing edge. `camber` > 0 bulges downwards (inverted wing). `segments` = outline
- * points per surface (fewer for the simplified levels of detail).
+ * points per surface (fewer for the simplified levels of detail), `steps` = pieces along the span.
  */
-export function airfoil(x0: number, x1: number, y: number, zLead: number, chord: number, thickness: number, pitch: number, camber = 0.04, segments = 10): THREE.BufferGeometry {
+export function airfoil(x0: number, x1: number, y: number, zLead: number, chord: number, thickness: number, pitch: number, camber = 0.04, segments = 10, steps = 1): THREE.BufferGeometry {
   const span = Math.max(0.005, Math.abs(x1 - x0));
   const shape = new THREE.Shape();
   const N = Math.max(2, Math.floor(segments));
@@ -268,7 +268,7 @@ export function airfoil(x0: number, x1: number, y: number, zLead: number, chord:
   for (let i = 1; i <= N; i++) shape.lineTo(up[i][0], up[i][1]);
   for (let i = N - 1; i >= 1; i--) shape.lineTo(lo[i][0], lo[i][1]);
   shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: false, steps: 1, curveSegments: 1 });
+  const g = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: false, steps, curveSegments: 1 });
   // shape (x = chord, y = thickness, z = span) -> car (z = -chord, y, x = span)
   g.translate(0, 0, -span / 2);
   g.rotateY(Math.PI / 2);

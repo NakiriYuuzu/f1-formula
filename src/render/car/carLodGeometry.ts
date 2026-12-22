@@ -16,7 +16,6 @@ import {
   addPodInlet,
   addFin,
   addFloor,
-  addFrontFlaps,
   addFrontWing,
   addHalo,
   addRearEnd,
@@ -34,7 +33,6 @@ import {
 export interface CarLodGeometry {
   /** merged body incl. rear wing (flap closed), fin, floor, main suspension links, halo and driver */
   body: THREE.BufferGeometry;
-  /** front wing incl. its flaps (active flaps merged closed) */
   frontWing: THREE.BufferGeometry;
   frontWingDamaged: THREE.BufferGeometry;
   /** wheels around the local X axle, outer face +X (same convention as LOD0) */
@@ -53,7 +51,7 @@ export const LOD1_DETAIL = {
   foil: 4,
   rod: 3,
   haloHoop: 16,
-  haloPillar: 4,
+  haloPillar: 2,
   tube: 4,
   helmetW: 8,
   helmetH: 6,
@@ -74,7 +72,8 @@ export function buildCarLod1(d: CarDims, st: BodyStations, design: CarDesign): C
   const wrap = bodyWrap(d, st);
   const body = new PartList(d);
 
-  body.add(loft(st.mono, { segments: D.mono, cutHalfWidth: 0.25, cutSegments: D.monoCut, capStart: true, capEnd: true }), wrap);
+  // (the blunt end of the nose is one ring at this distance)
+  body.add(loft(st.mono.toSpliced(-2, 1), { segments: D.mono, cutHalfWidth: 0.25, cutSegments: D.monoCut, capStart: true, capEnd: true }), wrap);
   body.add(loft(st.cover, { segments: D.cover, capStart: true, capEnd: true }), wrap);
   body.add(loft(st.airbox, { segments: D.airbox, capStart: true, capEnd: false }), wrap);
   const ai = airboxIntake(st);
@@ -85,7 +84,7 @@ export function buildCarLod1(d: CarDims, st: BodyStations, design: CarDesign): C
   addFloor(body, d, false);
   body.add(new THREE.BoxGeometry(0.22, 0.22, 0.7).translate(0, 0.3, rz - 0.1), CARBON);
   addRearEnd(body, d, false);
-  addSuspension(body, d, false, D.rod);
+  addSuspension(body, d, design, false, D.rod);
   addHalo(body, D.haloHoop, D.haloPillar, D.tube);
 
   // driver: helmet, shoulders, headrest
@@ -96,15 +95,13 @@ export function buildCarLod1(d: CarDims, st: BodyStations, design: CarDesign): C
   // mirror housings
   body.add(new THREE.BoxGeometry(0.17, 0.065, 0.05).translate(0.52 * kx, 0.76, 0.6), PRIMARY, true);
 
-  addFin(body, d, st);
+  addFin(body, d, st, design);
   addRearWing(body, d, design, D.foil, false);
   addRearFlap(body, d, D.foil, true);
 
   const wing = (damaged: boolean): THREE.BufferGeometry => {
     const w = new PartList(d);
-    // same element set as LOD0: the intact wing gets its active flaps (closed), the damaged one fixed flaps
-    addFrontWing(w, d, design, damaged, damaged, D.foil, false);
-    if (!damaged) addFrontFlaps(w, d, D.foil, true);
+    addFrontWing(w, d, design, damaged, D.foil, false);
     return w.build();
   };
 
@@ -159,7 +156,7 @@ export function buildCarLod2(d: CarDims, st: BodyStations): THREE.BufferGeometry
   const rs = d.rearWingHalfSpan;
 
   // engine cover + monocoque + nose as one closed loft, sidepods (mirrored), airbox, helmet, floor
-  list.add(loft([...pick(st.cover, [0, 2, 4]), ...pick(st.mono, [2, 6, 8, 11])], { segments: D.body, capStart: true, capEnd: true }), wrap);
+  list.add(loft([...pick(st.cover, [0, 2, 4]), ...pick(st.mono, [2, 6, 8, 12])], { segments: D.body, capStart: true, capEnd: true }), wrap);
   list.add(loft(pick(st.pod, [2, 4, 6]), { segments: D.pod, capStart: true, capEnd: true }), wrap, true);
   list.add(new THREE.BoxGeometry(0.24, 0.3, 0.85).translate(0, 0.85, -0.825), wrap);
   const hc = new THREE.Vector3(0, d.helmetY, d.helmetZ);
@@ -168,10 +165,10 @@ export function buildCarLod2(d: CarDims, st: BodyStations): THREE.BufferGeometry
 
   // front wing (endplate to endplate), rear wing block + endplates
   list.add(new THREE.BoxGeometry(2 * fs + 0.04, 0.05, 0.55).translate(0, 0.1, fwz - 0.27), CARBON);
-  list.add(new THREE.BoxGeometry(2 * rs, 0.12, 0.42).translate(0, 0.86, d.rearWingZ1 - 0.22), CARBON);
-  const epH = 1.045 - 0.3;
+  list.add(new THREE.BoxGeometry(2 * rs, 0.2, 0.4).translate(0, 0.89, d.rearWingZ1 - 0.22), CARBON);
+  const epH = 0.95 - 0.4;
   const epL = d.rearWingZ1 - d.rearWingZ0;
-  list.add(new THREE.BoxGeometry(0.02, epH, epL).translate(rs + 0.01, 0.3 + epH / 2, (d.rearWingZ0 + d.rearWingZ1) / 2), { kind: 'swatch', name: 'rearWing' }, true);
+  list.add(new THREE.BoxGeometry(0.02, epH, epL).translate(rs + 0.01, 0.4 + epH / 2, (d.rearWingZ0 + d.rearWingZ1) / 2), { kind: 'swatch', name: 'rearWing' }, true);
 
   // wheels (static: at this distance spin / steer are invisible)
   const corners: [number, number, number, number][] = [

@@ -1,7 +1,6 @@
 /**
- * Materials shared by every car of a scene: per-compound wheel materials (tyre sidewall band and the 2026 chequered
- * sidewall marking in the COMPOUND_INFO colour, open rims, brake discs; on high / ultra physical rubber with sheen and
- * graining, see TYRE_RUBBER), the livery-atlas surface
+ * Materials shared by every car of a scene: per-compound wheel materials (tyre sidewall band in the COMPOUND_INFO colour,
+ * wheel covers; on high / ultra physical rubber with sheen and graining, see TYRE_RUBBER), the livery-atlas surface
  * map (clear coat / roughness / metalness), the damage scuff map over the livery UVs, ghost wheel material and the
  * rain-light lamp.
  * Per-car materials (livery body, brake glow) are created by carModel.ts. Cars that cross-fade their LOD levels
@@ -14,7 +13,7 @@ import { canvasTexture, createCanvas, Rng } from '../core/canvas';
 import { carbonZones, surfaceMapTexture } from './atlas';
 import { carSurfaceDetail, lodFadeWindow, CAR_LOD_REFERENCE_FOV, TYRE_RUBBER, TYRE_SURFACE } from './carQuality';
 import { carDims } from './dims';
-import { WHEEL_CHEQUER, WHEEL_KEYS, WHEEL_ROWS } from './sharedParts';
+import { WHEEL_KEYS, WHEEL_ROWS } from './sharedParts';
 
 /**
  * LOD cross-fade (usesLodCrossFade) on a car material: the vertex shader takes the mesh's FOV-scaled camera distance
@@ -73,7 +72,7 @@ export class CarSharedResources {
   private readonly rubber: boolean;
   /** cross-faded wheel sets per switch distances and level (fadedWheelMaterials) */
   private readonly fadedWheels = new Map<string, Record<TireCompound, THREE.MeshStandardMaterial>>();
-  /** per 2026 livery layout: its bare-carbon zones baked in (created on first use) */
+  /** per livery layout with bare carbon: its bare-carbon zones baked in (created on first use) */
   private readonly layoutMaps = new Map<LiveryPattern, THREE.CanvasTexture>();
 
   /** `quality` picks the tyre material (physical rubber on high / ultra); default high */
@@ -214,32 +213,22 @@ float tyreGrain = 0.5;
   return mat;
 }
 
-/** Atlas row height (px); the atlas is 256 px wide (u repeats, for the chequer tiled around the tyre). */
+/** Atlas row height (px); every row is one colour. */
 const WHEEL_ROW_PX = 16;
 
 /** Row of each wheel key, filled by `paint` (rows past the keys stay rubber). */
 function wheelAtlas(paint: (key: (typeof WHEEL_KEYS)[number], ctx: CanvasRenderingContext2D, y: number, w: number) => void, srgb: boolean): THREE.CanvasTexture {
-  const c = createCanvas(256, WHEEL_ROWS * WHEEL_ROW_PX);
+  const c = createCanvas(16, WHEEL_ROWS * WHEEL_ROW_PX);
   for (let r = 0; r < WHEEL_ROWS; r++) paint(WHEEL_KEYS[r] ?? 'rubber', c.ctx, r * WHEEL_ROW_PX, c.w);
-  const tex = canvasTexture(c, { srgb });
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
+  return canvasTexture(c, { srgb });
 }
 
-/**
- * Wheel atlas rows: rubber / solid compound band / sidewall chequer (two rows of compound-colour and black squares) /
- * rim (dark graphite) / nut and rim lip / brake disc.
- */
+/** Wheel atlas rows: rubber / compound band / wheel cover (carbon) / wheel nut / cooling slots. */
 function wheelTexture(band: string): THREE.CanvasTexture {
-  const fills: Record<(typeof WHEEL_KEYS)[number], string> = { rubber: '#161618', band, chequer: band, rim: '#1f2125', nut: '#c9ccd2', disc: '#3b3735' };
+  const fills: Record<(typeof WHEEL_KEYS)[number], string> = { rubber: '#161618', band, rim: '#1f2125', nut: '#c9ccd2', slot: '#060607' };
   return wheelAtlas((key, ctx, y, w) => {
-    ctx.fillStyle = key === 'chequer' ? '#161618' : fills[key];
+    ctx.fillStyle = fills[key];
     ctx.fillRect(0, y, w, WHEEL_ROW_PX);
-    if (key !== 'chequer') return;
-    const sq = w / WHEEL_CHEQUER.columns;
-    const h = WHEEL_ROW_PX / 2;
-    ctx.fillStyle = band;
-    for (let i = 0; i < WHEEL_CHEQUER.columns; i++) ctx.fillRect(i * sq, y + (i % 2) * h, sq, h);
   }, true);
 }
 

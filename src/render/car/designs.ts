@@ -104,7 +104,7 @@ export const TEAM_DESIGNS: Readonly<Record<string, CarDesign>> = {
 };
 
 /** Nose tip z of a short nose resting on the second front-wing element (the long nose ends over the mainplane). */
-const SHORT_NOSE_TIP_Z = 2.4;
+const SHORT_NOSE_TIP_Z = 2.54;
 
 /** Car dimensions with the design's nose length. */
 export function designDims(design: CarDesign): CarDims {
