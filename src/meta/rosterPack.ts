@@ -1,7 +1,7 @@
 /**
  * Roster packs: teams / drivers that replace the built-in fictional roster for every mode except the story (新星之路
- * keeps the fictional roster). The default pack is the built-in 2025 F1 grid (data/grid2025.ts), or the player's own
- * public/rosters/default.json when present; the player can also import a JSON file or choose the fictional roster.
+ * keeps the fictional roster). The default pack is the season's grid (data/grid2025.ts); the player can also import a
+ * JSON file, choose the local pack (their own public/rosters/default.json, when present) or the fictional roster.
  * Strict validation with zh-TW messages, persistence (record 'rosterPack') and the active-pack switch read by
  * meta/roster.ts.
  */
@@ -239,13 +239,14 @@ export function parseRosterPackText(text: string): RosterPackResult {
 // ───────────────────────────── active pack ─────────────────────────────
 
 const RECORD = 'rosterPack';
-/** 'builtin' once the player chose the fictional roster (wins over the default pack) */
+/** what the player chose instead of the default pack: the fictional roster or the local pack */
 const CHOICE_RECORD = 'rosterChoice';
+type Choice = 'builtin' | 'local' | null;
 /** undefined = not read from storage yet */
 let stored: RosterPack | null | undefined;
-let builtinChosen: boolean | undefined;
-/** the player's own default pack (app/defaultRoster.ts loads public/rosters/default.json at boot); never persisted */
-let localDefault: RosterPack | null = null;
+let chosen: Choice | undefined;
+/** the player's own pack (app/localRoster.ts loads public/rosters/default.json at boot); never persisted */
+let localPack: RosterPack | null = null;
 
 function loadStoredPack(): RosterPack | null {
   const raw = readRecord(RECORD);
@@ -259,42 +260,49 @@ function storedPack(): RosterPack | null {
   return stored;
 }
 
-function chosenBuiltin(): boolean {
-  if (builtinChosen === undefined) builtinChosen = readRecord(CHOICE_RECORD) === 'builtin';
-  return builtinChosen;
+function storedChoice(): Choice {
+  if (chosen === undefined) {
+    const raw = readRecord(CHOICE_RECORD);
+    chosen = raw === 'builtin' || raw === 'local' ? raw : null;
+  }
+  return chosen;
 }
 
-/** Where the active roster comes from: an imported pack, the default pack, or the built-in fictional roster. */
-export type RosterSource = 'imported' | 'default' | 'builtin';
+/** Where the active roster comes from: an imported pack, the local pack, the default pack, or the fictional roster. */
+export type RosterSource = 'imported' | 'local' | 'default' | 'builtin';
 
 export function rosterSource(): RosterSource {
   if (storedPack()) return 'imported';
-  return chosenBuiltin() ? 'builtin' : 'default';
+  const choice = storedChoice();
+  // the local file can be gone since it was chosen
+  return choice === 'local' && !localPack ? 'default' : (choice ?? 'default');
 }
 
-/** The pack in use (imported, else the default one unless the fictional roster was chosen), or null for fictional. */
+/** The pack in use, or null for the fictional roster. */
 export function activeRosterPack(layoutId?: string): RosterPack | null {
-  return storedPack() ?? (chosenBuiltin() ? null : defaultRosterPack(layoutId));
+  const source = rosterSource();
+  if (source === 'default') return defaultRosterPack(layoutId);
+  return source === 'imported' ? storedPack() : source === 'local' ? localPack : null;
 }
 
 /** Only the built-in grid changes entries between rounds. */
 export function uses2025Grid(): boolean {
-  return !localDefault && rosterSource() === 'default';
+  return rosterSource() === 'default';
 }
 
-/** A local default takes precedence over the built-in grid. */
+/** The season's grid. */
 export function defaultRosterPack(layoutId = ''): RosterPack {
-  return localDefault ?? grid2025(layoutId);
+  return grid2025(layoutId);
 }
 
-/** Whether the default pack is the player's own public/rosters/default.json. */
-export function defaultRosterIsLocal(): boolean {
-  return localDefault !== null;
+/** The player's own public/rosters/default.json, or null without one. It applies only once chosen. */
+export function localRosterPack(): RosterPack | null {
+  return localPack;
 }
 
-/** Install the player's own default pack (boot), or null = the built-in 2025 F1 grid. */
-export function setDefaultRosterPack(pack: RosterPack | null): void {
-  localDefault = pack;
+/** Install the player's own pack (boot). */
+export function setLocalRosterPack(pack: RosterPack | null): void {
+  localPack = pack;
 }
 
 /**
@@ -305,26 +313,34 @@ export function setRosterPack(pack: RosterPack | null): boolean {
   stored = pack;
   if (pack === null) {
     removeRecord(RECORD);
-    builtinChosen = true;
+    chosen = 'builtin';
     return writeRecord(CHOICE_RECORD, 'builtin');
   }
-  builtinChosen = false;
+  chosen = null;
   removeRecord(CHOICE_RECORD);
   return writeRecord(RECORD, { format: ROSTER_PACK_FORMAT, ...pack });
 }
 
-/** Drop the imported pack and the fictional choice: back to the default pack. */
+/** Drop the imported pack and the player's choice: back to the default pack. */
 export function useDefaultRosterPack(): void {
   stored = null;
-  builtinChosen = false;
+  chosen = null;
   removeRecord(RECORD);
   removeRecord(CHOICE_RECORD);
+}
+
+/** Choose the local pack (remembered), dropping an imported one. */
+export function useLocalRosterPack(): void {
+  stored = null;
+  chosen = 'local';
+  removeRecord(RECORD);
+  writeRecord(CHOICE_RECORD, 'local');
 }
 
 /** Forget the cached state so the next read goes to storage again (tests swap the store). */
 export function resetRosterPackCache(): void {
   stored = undefined;
-  builtinChosen = undefined;
+  chosen = undefined;
 }
 
 /** Save-slot suffix: careers / My Team seasons of a roster pack are kept apart from the built-in ones. */

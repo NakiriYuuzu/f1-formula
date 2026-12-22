@@ -1,17 +1,18 @@
 /**
- * Settings → 名單 tab: shows the active roster (imported pack, default pack — the built-in F1 grid unless the
- * player has public/rosters/default.json — or the fictional roster), imports a pack, switches back to the default
- * pack or to the fictional roster (meta/rosterPack.ts). Hidden while a session is paused (the running session keeps
- * the roster it was built with).
+ * Settings → 名單 tab: shows the active roster (imported pack, the player's local public/rosters/default.json, the
+ * season's grid or the fictional roster), imports a pack, switches to one of the others (meta/rosterPack.ts). Hidden
+ * while a session is paused (the running session keeps the roster it was built with).
  */
 import {
   activeRosterPack,
-  defaultRosterIsLocal,
   defaultRosterPack,
+  localRosterPack,
   parseRosterPackText,
   rosterSource,
   setRosterPack,
   useDefaultRosterPack,
+  useLocalRosterPack,
+  type RosterSource,
 } from '../../../meta/rosterPack';
 import { rosterDrivers, rosterTeams } from '../../../meta/roster';
 import { h } from '../dom';
@@ -22,13 +23,18 @@ import { button, infoLine, panel } from '../widgets';
 const MAX_PACK_BYTES = 1024 * 1024;
 
 const FICTIONAL = '原創名單（虛構車隊）';
+const SOURCE_LABEL: Record<RosterSource, string> = {
+  imported: '匯入的名單',
+  local: '本機名單（public/rosters/default.json）',
+  default: '內建真實名單',
+  builtin: FICTIONAL,
+};
 
 export function rosterTab(host: Host, rerender: () => void): HTMLElement {
   const pack = activeRosterPack();
   const source = rosterSource();
   const fallback = defaultRosterPack();
-  const sourceLabel =
-    source === 'imported' ? '匯入的名單' : source === 'builtin' ? FICTIONAL : defaultRosterIsLocal() ? '你的預設名單（public/rosters/default.json）' : '內建真實名單';
+  const local = localRosterPack();
   const teams = rosterTeams();
   const drivers = rosterDrivers();
   const reserves = drivers.filter((d) => d.teamId === '').length;
@@ -74,7 +80,7 @@ export function rosterTab(host: Host, rerender: () => void): HTMLElement {
     panel(
       '目前名單',
       infoLine('名單', pack ? pack.name : FICTIONAL),
-      infoLine('來源', sourceLabel),
+      infoLine('來源', SOURCE_LABEL[source]),
       infoLine('車隊', `${teams.length} 支`),
       infoLine('車手', `${drivers.length - reserves} 位正選・${reserves} 位候補`),
       h('p', { class: 'nvm-note', text: teams.map((t) => t.shortName).join('・') }),
@@ -98,6 +104,16 @@ export function rosterTab(host: Host, rerender: () => void): HTMLElement {
               onClick: () => {
                 useDefaultRosterPack();
                 host.toast(`已改用預設名單：${fallback.name}`, 'good');
+                rerender();
+              },
+            })
+          : null,
+        local && source !== 'local'
+          ? button({
+              label: `改用本機名單「${local.name}」`,
+              onClick: () => {
+                useLocalRosterPack();
+                host.toast(`已改用本機名單：${local.name}`, 'good');
                 rerender();
               },
             })

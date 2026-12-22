@@ -1,8 +1,8 @@
 /**
  * Roster packs (meta/rosterPack.ts): validation, the built-in F1 grid as the default pack, the active-roster switch
  * for every mode except the story, persistence, separate career / My Team save slots, and an 11-team pack + My Team =
- * 12 teams / 24 cars with 12 distinct pit boxes. The personal default pack (public/rosters/default.json, git-ignored) is
- * checked when present.
+ * 12 teams / 24 cars with 12 distinct pit boxes. The personal pack (public/rosters/default.json, git-ignored) is checked
+ * when present.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,15 +17,18 @@ import { createMyTeam, myTeamRequest, powerUnitOption, powerUnitOptions, sanitiz
 import { builtinRoster, MY_TEAM_ID, reserveDrivers, rosterTeams, standardRoster, type PlayerIdentity } from '../src/meta/roster';
 import {
   activeRosterPack,
+  localRosterPack,
   MAX_PACK_TEAMS,
   parseRosterPack,
   parseRosterPackText,
   resetRosterPackCache,
   ROSTER_PACK_FORMAT,
   rosterSource,
-  setDefaultRosterPack,
+  setLocalRosterPack,
   setRosterPack,
   useDefaultRosterPack,
+  useLocalRosterPack,
+  uses2025Grid,
   type RosterPack,
 } from '../src/meta/rosterPack';
 import { loadCareer, loadMyTeam, saveCareer, saveMyTeam } from '../src/meta/save';
@@ -108,7 +111,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setRosterPack(null);
-  setDefaultRosterPack(null);
+  setLocalRosterPack(null);
   resetRosterPackCache();
 });
 
@@ -191,11 +194,36 @@ describe('active roster', () => {
     expect(powerUnitOption('').id).toBe('Orion');
   });
 
-  test('default pack: active until a pack is imported or the built-in roster is chosen (remembered)', () => {
-    const fallback = okPack(11);
-    setDefaultRosterPack(fallback);
+  test('local pack: never replaces the season grid by itself; chosen, it is remembered and has the packs\' save slot', () => {
+    const local = okPack(11);
+    setLocalRosterPack(local);
+    expect(localRosterPack()).toBe(local);
     expect(rosterSource()).toBe('default');
-    expect(standardRoster().teams.length).toBe(11);
+    expect(activeRosterPack('monza')).toEqual(grid2025('monza'));
+    expect(uses2025Grid()).toBe(true);
+    useLocalRosterPack();
+    expect(rosterSource()).toBe('local');
+    expect(activeRosterPack('monza')).toBe(local);
+    expect(uses2025Grid()).toBe(false);
+    saveCareer(createCareer(IDENTITY, 'team-4', DEFAULT_SEASON_SETTINGS, 4, LAYOUTS));
+    // the next boot: chosen still, unless the file is gone
+    resetRosterPackCache();
+    expect(rosterSource()).toBe('local');
+    expect(loadCareer()?.teamId).toBe('team-4');
+    setLocalRosterPack(null);
+    expect(rosterSource()).toBe('default');
+    expect(loadCareer()).toBeNull();
+    setLocalRosterPack(local);
+    setRosterPack(okPack(3));
+    expect(rosterSource()).toBe('imported');
+    useLocalRosterPack();
+    resetRosterPackCache();
+    expect(rosterSource()).toBe('local');
+    useDefaultRosterPack();
+    expect(activeRosterPack()).toEqual(grid2025(''));
+  });
+
+  test('default pack: active until a pack is imported or the built-in roster is chosen (remembered)', () => {
     const imported = okPack(3);
     setRosterPack(imported);
     expect(rosterSource()).toBe('imported');
@@ -209,12 +237,6 @@ describe('active roster', () => {
     useDefaultRosterPack();
     expect(rosterSource()).toBe('default');
     resetRosterPackCache();
-    expect(activeRosterPack()).toBe(fallback);
-    // a default pack shares the roster-pack save slot
-    saveCareer(createCareer(IDENTITY, 'team-4', DEFAULT_SEASON_SETTINGS, 4, LAYOUTS));
-    expect(loadCareer()?.teamId).toBe('team-4');
-    // without the player's own file the default is the built-in grid again
-    setDefaultRosterPack(null);
     expect(activeRosterPack()).toEqual(grid2025(''));
   });
 

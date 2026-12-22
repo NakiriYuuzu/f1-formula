@@ -1,14 +1,14 @@
 /**
  * Bootstrap: global styles, the error overlay (uncaught errors / unhandled rejections), the device watcher (the html
- * device attributes before the first paint), a WebGL 2 capability check, the season's circuits, the optional default
- * roster pack, then the App (menus, sessions, replays) on the #game canvas with #ui-root for DOM layers.
+ * device attributes before the first paint), a WebGL 2 capability check, the season's circuits, the player's own
+ * roster file, then the App (menus, sessions, replays) on the #game canvas with #ui-root for DOM layers.
  */
 import './ui/tokens.css';
 import './ui/app.css';
 import { App } from './app/App';
-import { loadDefaultRoster } from './app/defaultRoster';
 import { DeviceWatcher } from './app/device';
 import { installErrorOverlay, reportError, showFatal } from './app/errorOverlay';
+import { loadLocalRoster } from './app/localRoster';
 import { installSeasonTracks } from './supernova/seasonTracks';
 
 /** True when this browser can create a WebGL 2 context (probe canvas, released right away). */
@@ -38,7 +38,7 @@ async function boot(): Promise<void> {
     return;
   }
   installSeasonTracks();
-  await loadDefaultRoster();
+  await loadLocalRoster();
   try {
     new App(canvas, uiRoot, device).start();
   } catch (err) {

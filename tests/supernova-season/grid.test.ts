@@ -4,7 +4,7 @@ import { CALENDAR_2025 } from '../../src/data/championship2025';
 const { grid2025 } = await import('../../src/data/grid2025');
 const { REAL_GRID } = await import('../../src/data/realGrid');
 const { DEFAULT_ASSISTS, DEFAULT_SETUP } = await import('../../src/core/defaults');
-const { activeRosterPack, defaultRosterPack, parseRosterPack, resetRosterPackCache, ROSTER_PACK_FORMAT, setDefaultRosterPack, setRosterPack, useDefaultRosterPack } = await import('../../src/meta/rosterPack');
+const { activeRosterPack, parseRosterPack, resetRosterPackCache, ROSTER_PACK_FORMAT, setLocalRosterPack, setRosterPack, useDefaultRosterPack, useLocalRosterPack } = await import('../../src/meta/rosterPack');
 const { builtinRoster, roundSeat, seasonNumbers, standardRoster, reserveDrivers } = await import('../../src/meta/roster');
 const { careerRequest, careerRoster, careerTakenNumbers, createCareer } = await import('../../src/meta/career');
 const { createMyTeam, myTeamRequest, myTeamRoster, powerUnitOptions } = await import('../../src/meta/myTeam');
@@ -31,7 +31,7 @@ beforeEach(() => {
   resetRosterPackCache();
 });
 afterEach(() => {
-  setDefaultRosterPack(null);
+  setLocalRosterPack(null);
   setStore(oldStore);
   resetRosterPackCache();
 });
@@ -140,17 +140,17 @@ test('online host broadcasts valid round seats, including a team takeover and an
   expect(host.state.roster.drivers).toHaveLength(20);
 });
 
-test('story, personal default, import and fictional selection remain separate, and the saves stay', () => {
+test('story, local pack, import and fictional selection remain separate, and the saves stay', () => {
   expect(storyRoster(STORY_TEAM_ID).teams.map((t) => t.id)).toEqual(builtinRoster().teams.map((t) => t.id));
   saveCareer(createCareer(identity, 'sauber', DEFAULT_SEASON_SETTINGS, 1, []));
-  setDefaultRosterPack(REAL_GRID);
-  expect(defaultRosterPack('monza')).toBe(REAL_GRID);
+  setLocalRosterPack(REAL_GRID);
+  expect(standardRoster('monza').drivers).toHaveLength(20);
+  useLocalRosterPack();
   expect(standardRoster('monza').drivers).toHaveLength(22);
   setRosterPack(grid2025('melbourne'));
   expect(standardRoster('imola').drivers.some((d) => d.id === 'doohan')).toBe(true);
   setRosterPack(null);
   expect(standardRoster('monza')).toEqual(builtinRoster());
-  setDefaultRosterPack(null);
   useDefaultRosterPack();
   expect(activeRosterPack('imola')).toEqual(grid2025('imola'));
   expect(loadCareer()?.teamId).toBe('sauber');
