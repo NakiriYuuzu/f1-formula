@@ -1,0 +1,251 @@
+/** The real race view (createRaceScene) on a headless race: PNG, GPU time per pass, draws, triangles, memory. See README.md. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { PNG } from 'pngjs';
+import { sceneOptionsFor } from '../../../src/app/sceneCars';
+import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
+import type { CameraMode, SessionConfig, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
+import { setSupernova2025 } from '../../../src/data/championship2025';
+import { DRIVERS, TEAMS } from '../../../src/data/teams';
+import { getLayout, hasLayout } from '../../../src/data/tracks';
+import { buildRenderFrame, createWorld, stepWorld } from '../../../src/race/index';
+import { CameraRig } from '../../../src/render/cameras';
+import { createRaceScene } from '../../../src/supernova/racing';
+import { installSeasonTracks } from '../../../src/supernova/seasonTracks';
+import { poseAt, projectToTrack } from '../../../src/track/project';
+import { openDevice } from './dawn';
+import { meter, type PassSample } from './meter';
+
+const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
+const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
+const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'aerial'];
+/** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
+const WARM = 60;
+
+const BASELINE = ['spa', 'monaco', 'monza', 'silverstone', 'las-vegas:night', 'yas-marina:dusk', 'suzuka', 'zandvoort'].flatMap(place => {
+  const [id, time = 'day'] = place.split(':');
+  return ['clear', 'heavyRain'].flatMap(weather => ['chase', 'trackside', 'aerial'].map(camera => `${id}:${time}:${weather}:${camera}`));
+});
+
+// The season this checkout plays. Everything the harness assumes about the game's rules is in these lines and session().
+setSupernova2025(true);
+installSeasonTracks();
+const racers = DRIVERS.filter(d => d.teamId !== '');
+
+function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number): SessionConfig {
+  return {
+    mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather, dynamicWeather: false, timeOfDay,
+    regulation: '2025', aiDifficulty: 85, players: [], teams: TEAMS, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar: 'off' },
+    grid: racers.slice(0, count).map(d => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: START_TYRES[weather] })),
+    seed: 20251, ghost: null, objective: null,
+  };
+}
+
+const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
+  size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) },
+  views: { type: 'string', default: '1' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+} });
+const [width, height] = flags.size.split('x').map(Number);
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
+assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
+assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
+assert(views === 1 || (views === 2 && cars > 1), '--views is 1, or 2 with at least two cars');
+assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
+
+const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
+  const [id, time, weather = 'clear', camera = 'chase', moment = '28s'] = name.split(':');
+  assert(hasLayout(id), `Unknown circuit ${id}`);
+  const timeOfDay = (time || getLayout(id).def.timeOfDay) as TimeOfDay;
+  assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}`);
+  assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
+  assert(CAMERAS.includes(camera), `${name}: camera is one of ${CAMERAS}`);
+  assert(/^\d+(\.\d+)?[sm]$/.test(moment), `${name}: moment is seconds into the race (28s) or metres into the lap (1200m)`);
+  return { name: [id, timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, weather: weather as WeatherKind, camera, moment };
+});
+assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
+mkdirSync(dir, { recursive: true });
+
+// Two cameras the game does not have, for looking at the surroundings. The view still follows the car: only the lens moves.
+const update = CameraRig.prototype.update;
+CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
+  const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside';
+  update.call(this, extra ? 'chase' : mode, lookBack, carId, target, aspect, dt, context);
+  const { camera } = this, { track } = context;
+  if (!extra || !target || !track) return;
+  camera.up.set(0, 1, 0);
+  if ((mode as string) === 'aerial') {
+    const sin = Math.sin(target.yaw), cos = Math.cos(target.yaw);
+    camera.position.set(target.x - 230 * sin + 90 * cos, target.y + 130, target.z - 230 * cos - 90 * sin);
+    camera.lookAt(target.x + 120 * sin, target.y, target.z + 120 * cos);
+    camera.near = 2;
+  } else {
+    // Eye level inside the right-hand barrier, 16 m ahead of the car and looking back at it.
+    const { s, index } = projectToTrack(track, target.x, target.z, undefined, target.y);
+    const stand = poseAt(track, s + 16, track.halfWidth[index] + Math.min(4, track.runoffRight[index] - 1));
+    camera.position.set(stand.x, stand.y + 1.8, stand.z);
+    camera.lookAt(target.x, target.y + 1.5, target.z);
+    camera.near = .2;
+  }
+  camera.fov = 55;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+};
+
+const { adapter, device, errors } = await openDevice();
+const rawTexture = device.createTexture.bind(device), rawBuffer = device.createBuffer.bind(device);
+const gpu = meter(device);
+const format = 'rgba8unorm';
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: { getPreferredCanvasFormat: () => format } } });
+Object.assign(globalThis, { devicePixelRatio: 1 });
+
+/** A canvas whose WebGPU context hands out one texture that can be read back. */
+function screen() {
+  let texture: GPUTexture | undefined;
+  let usage = 0;
+  const context = {
+    configure(c: GPUCanvasConfiguration) { usage = (c.usage ?? GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC; },
+    unconfigure() { texture?.destroy(); },
+    getCurrentTexture() {
+      if (texture?.width !== canvas.width || texture.height !== canvas.height) {
+        texture?.destroy();
+        texture = rawTexture({ size: [canvas.width, canvas.height], format, usage });
+      }
+      return texture;
+    },
+  };
+  const canvas = { clientWidth: width, clientHeight: height, width, height, getContext: () => context };
+  async function read() {
+    const image = context.getCurrentTexture(), { width, height } = image, bytesPerRow = Math.ceil(width / 64) * 256;
+    const buffer = rawBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: image }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const mapped = Buffer.from(buffer.getMappedRange()), png = new PNG({ width, height });
+    for (let y = 0; y < height; y++) mapped.copy(png.data, 4 * y * width, y * bytesPerRow, y * bytesPerRow + 4 * width);
+    buffer.destroy();
+    return png;
+  }
+  return { canvas: canvas as unknown as HTMLCanvasElement, read };
+}
+
+function median(values: number[]) {
+  const sorted = values.toSorted((a, b) => a - b), half = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+}
+const round = (n: number) => +n.toFixed(3);
+
+/** Runs the race up to the moment and records the frames to draw. Cameras and runs share one recording. */
+function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
+  const track = getLayout(id);
+  const world = createWorld(session(id, timeOfDay, weather, cars), track);
+  const step = () => { stepWorld(world, track, [], SIM_DT); world.events.length = 0; };
+  const target = world.cars[Math.min(9, cars - 1)].id;
+  const value = parseFloat(moment);
+  if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
+  else {
+    assert(value < track.length, `${id} is ${Math.round(track.length)} m long`);
+    const passed = () => {
+      const car = buildRenderFrame(world, track).cars.find(c => c.carId === target)!;
+      const beyond = projectToTrack(track, car.x, car.z, undefined, car.y).s - value;
+      return (beyond + track.length) % track.length < 5;
+    };
+    for (let i = 0; !passed(); i++) {
+      assert(i < 300 / SIM_DT, `The car did not reach ${moment} in 300 s`);
+      step();
+    }
+  }
+  const recorded = Array.from({ length: WARM + frames }, () => {
+    step();
+    step();
+    return structuredClone(buildRenderFrame(world, track));
+  });
+  const second = world.cars.find(c => c.id !== target)?.id ?? target;
+  return { track, options: sceneOptionsFor(world), followed: [target, second].slice(0, views), recorded };
+}
+const recordings = new Map<string, ReturnType<typeof record>>();
+
+async function measure(job: typeof jobs[number]) {
+  const key = [job.id, job.timeOfDay, job.weather, job.moment].join(':');
+  const race = recordings.get(key) ?? record(job);
+  recordings.set(key, race);
+  const started = performance.now();
+  const display = screen();
+  const scene = await createRaceScene(device, display.canvas, race.track, { ...race.options, settings: { ...DEFAULT_SETTINGS } });
+  await device.queue.onSubmittedWorkDone();
+  const loadMs = performance.now() - started;
+  const list: ViewSpec[] = race.followed.map((carId, i) => ({
+    carId, camera: job.camera as CameraMode, lookBack: false, viewport: { x: i / views, y: 0, w: 1 / views, h: 1 },
+  }));
+  const cpu: number[] = [], samples: PassSample[][] = [];
+  let image!: PNG;
+  for (const [n, frame] of race.recorded.entries()) {
+    gpu.begin();
+    const before = performance.now();
+    scene.render(frame, list, 1 / 60);
+    const after = performance.now();
+    const sample = await gpu.end();
+    if (n === WARM - 1) image = await display.read();
+    if (n < WARM) continue;
+    cpu.push(after - before);
+    samples.push(sample);
+  }
+  const memory = gpu.memory();
+  scene.dispose();
+  const labels = [...new Set(samples.flat().map(pass => pass.label))];
+  const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
+    sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
+  return {
+    image, memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
+    gpuMs: new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
+      ...labels.map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]),
+    passes: Object.fromEntries(labels.map(label => {
+      const last = samples.at(-1)!, indirect = sum(last, label, 'indirect');
+      return [label, { draws: sum(last, label, 'draws'), triangles: Math.round(sum(last, label, 'triangles')), ...(indirect && { indirect }) }];
+    })),
+  };
+}
+
+const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const report = {
+  commit: git('rev-parse', '--short', 'HEAD'), modified: git('status', '--porcelain') !== '', date: new Date().toISOString(),
+  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, views, runs, frames,
+  machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
+};
+const results = jobs.map(() => [] as Awaited<ReturnType<typeof measure>>[]);
+let failed = false;
+// Every run repeats the whole list, so that a busy minute on the machine is spread over the jobs and shows as spread.
+for (let run = 0; run < runs; run++) {
+  for (const [i, job] of jobs.entries()) {
+    const result = await measure(job);
+    const [first] = results[i];
+    const changed = first ? result.image.data.reduce((n, v, k) => n + Number(v !== first.image.data[k]), 0) : 0;
+    results[i].push(result);
+    if (!first) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.png`), PNG.sync.write(result.image));
+    const notes = [changed && `picture differs from run 1 in ${changed} bytes`, result.leakedMB && `${result.leakedMB} MB not freed`,
+      ...new Set(errors.splice(0))].filter(Boolean);
+    if (notes.length) failed = true;
+    console.log(`${run + 1}/${runs} ${job.name}`, ...Array.from(result.gpuMs, ([label, ms]) => `${label} ${Math.min(...ms).toFixed(2)}`), ...notes);
+  }
+}
+report.machineLoad.push(loadavg()[0]);
+report.jobs = jobs.map(({ name }, i) => {
+  const list = results[i], [first] = list;
+  return {
+    job: name, image: `${name.replaceAll(':', '-')}.png`, pixels: `${first.image.width}x${first.image.height}`,
+    gpuMs: Object.fromEntries(Array.from(first.gpuMs.keys(), label => {
+      const perRun = list.map(r => r.gpuMs.get(label)!);
+      return [label, { fastest: perRun.map(ms => round(Math.min(...ms))), median: perRun.map(ms => round(median(ms))) }];
+    })),
+    cpuMs: list.map(r => round(r.cpuMs)), loadMs: list.map(r => Math.round(r.loadMs)),
+    passes: first.passes, memoryMB: first.memory.megabytes, largestMB: first.memory.largest,
+  };
+});
+writeFileSync(join(dir, 'result.json'), JSON.stringify(report, null, 1));
+console.log(`${jobs.length} jobs, ${runs} runs of ${frames} frames -> ${join(dir, 'result.json')}`);
+device.destroy();
+if (failed) { console.error('FAIL: see the notes above'); process.exitCode = 1; }

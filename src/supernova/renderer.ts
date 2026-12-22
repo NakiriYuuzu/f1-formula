@@ -213,7 +213,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     previousTime = view.time;
     previousWet = !!view.wet;
     if (firstView && view.wet && view.dt > 0) {
-      const sim = encoder.beginComputePass();
+      const sim = encoder.beginComputePass({ label: 'spray' });
       sim.setPipeline(compute);
       sim.setBindGroup(0, computeGroup);
       sim.dispatchWorkgroups(cars.length * 4);
@@ -261,6 +261,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     // One sky-facing hemisphere per view. Only nearby scenery contributes to the car's clear coat.
     const focus = race?.target ?? cars[0];
     const local = encoder.beginRenderPass({
+      label: 'probe',
       colorAttachments: [{ view: probe, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }],
       depthStencilAttachment: depthAttachment(probeZ),
     });
@@ -272,11 +273,12 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       if (dx * dx + dz * dz <= (sphere.radius + 100) ** 2) local.drawIndexed(count, 1, start);
     }
     local.end();
-    const light = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: depthAttachment(shadow, true) });
+    const light = encoder.beginRenderPass({ label: 'shadow', colorAttachments: [], depthStencilAttachment: depthAttachment(shadow, true) });
     drawScene(light, shadowPipe, shadowGroup);
     light.end();
     if (view.wet) {
       const mirror = encoder.beginRenderPass({
+        label: 'mirror',
         colorAttachments: [{ view: targets.reflected, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }],
         depthStencilAttachment: depthAttachment(targets.mirrorZ),
       });
@@ -284,6 +286,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       mirror.end();
     }
     const pass = encoder.beginRenderPass({
+      label: 'scene',
       colorAttachments: [{ view: targets.color, resolveTarget: lastView ? output.createView() : undefined,
         loadOp: firstView ? 'clear' : 'load', storeOp: lastView ? 'discard' : 'store' }],
       depthStencilAttachment: depthAttachment(targets.depth),
