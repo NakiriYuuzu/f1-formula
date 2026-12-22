@@ -615,8 +615,13 @@ export type CarStatus = 'grid' | 'running' | 'pitting' | 'finished' | 'retired';
 
 export type PitPhase = 'none' | 'entry' | 'lane' | 'stopped' | 'exit';
 
+/** A slip of the pit crew at a tyre change: a wheel gun jams, a jack fails. */
+export type PitFault = 'gun' | 'jack';
+
 export interface PitWork {
   kind: 'penalty' | keyof DamageState | 'fuel' | 'tyres';
+  /** the tyre change has gone wrong (absent until it shows) */
+  fault?: PitFault;
   activeSeconds: number;
   progress: number;
   left: number;

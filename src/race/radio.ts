@@ -3,7 +3,7 @@
  * reminders, damage, penalties, finish) plus session-wide weather warnings. Rate-limited per car; important
  * messages (penalties, finish, final lap) bypass the cooldown.
  */
-import type { CarEntry, WorldState } from '../core/types';
+import type { CarEntry, PitFault, WorldState } from '../core/types';
 import { formatLapTime } from '../core/math';
 import { emit, fin, isHuman } from './events';
 
@@ -132,6 +132,11 @@ export function radioTeamYield(world: WorldState, car: CarEntry, mate: CarEntry 
 export function radioTeamHold(world: WorldState, car: CarEntry, mate: CarEntry | undefined): void {
   if (!mate || isHuman(car)) return;
   emit(world, { type: 'radio', carId: car.id, text: `車隊指令：維持現有名次，不要和 ${mate.abbr} 互相攻擊。` });
+}
+
+/** The stop has gone wrong: said as it shows. */
+export function radioPitFault(world: WorldState, car: CarEntry, fault: PitFault): void {
+  say(world, car, fault === 'gun' ? '輪槍卡住了！先別動，換一把槍，等我們放行。' : '千斤頂失靈，車頭頂不起來！踩住煞車，等我們放行。', true);
 }
 
 export function radioPitExit(world: WorldState, car: CarEntry): void {

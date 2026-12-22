@@ -6,7 +6,7 @@
  * game's own choice, a simplification or a decision of its owner. Tuning of the AI and of the picture is not a rule and
  * stays with its code.
  */
-import type { SafetyCarSetting, TireCompound } from '../core/types';
+import type { PitFault, SafetyCarSetting, TireCompound } from '../core/types';
 
 export type RuleSource = 'film' | '2023' | 'game';
 
@@ -29,6 +29,12 @@ export interface DebrisRow {
   debris: number;
   vsc: number;
   sc: number;
+}
+
+/** A slip of the pit crew: how long the car stands (s, from and to) and how often it happens to an average crew. */
+export interface PitSlip {
+  seconds: readonly [number, number];
+  chance: number;
 }
 
 /** Points of a race that stopped short: below this share of the distance. */
@@ -137,6 +143,16 @@ export const RULEBOOK = {
     hold: rule('game', '維持名次', { laps: 5, share: 0.2 }, (v) => `最後 ${v.laps} 圈（短程比賽為最後 ${percent(v.share)}），前 10 名內相鄰的兩位 AI 隊友不互相攻擊。`),
     yieldSec: rule('game', '讓車期限', 60, (v) => `收到讓車指令的 AI 車手在 ${v} 秒內讓隊友通過。`),
   },
+  pitStop: {
+    clean: rule<readonly [number, number]>('film', '換胎時間', [2.1, 2.7], (v) => `順利的換胎約 ${((v[0] + v[1]) / 2).toFixed(1)} 秒，修車與罰秒另計。`),
+    slips: rule<Readonly<Record<PitFault, PitSlip>>>(
+      'film',
+      '換胎失誤',
+      { gun: { seconds: [6.4, 7.6], chance: 0.03 }, jack: { seconds: [8.4, 9.6], chance: 0.01 } },
+      (v) => `偶爾輪槍卡住（約 7 秒，平均 ${percent(v.gun.chance)}）或千斤頂失靈（約 9 秒，平均 ${percent(v.jack.chance)}）。`,
+    ),
+    crew: rule('game', '維修組實力', { best: 0.4, worst: 1.6 }, (v) => `失誤機率依車隊實力是平均的 ${v.best} 到 ${v.worst} 倍，強隊較少。車一停下就決定，與名次無關。`),
+  },
   plans: {
     stops: rule('game', '進站策略', { max: 4, stopWear: 0.72, finishWear: 0.82 }, (v) => `AI 以自己剩下的胎計算不停到 ${v.max} 停的總時間，磨耗 ${percent(v.stopWear)} 前進站，最後一段可到 ${percent(v.finishWear)}。`),
   },
@@ -156,6 +172,7 @@ export const RULE_GROUPS: readonly { id: RuleGroup; title: string }[] = [
   { id: 'redFlag', title: '紅旗' },
   { id: 'stewards', title: '賽會' },
   { id: 'orders', title: '車隊指令' },
+  { id: 'pitStop', title: '進站' },
   { id: 'plans', title: '策略' },
 ];
 

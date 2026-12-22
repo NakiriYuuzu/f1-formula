@@ -5,8 +5,8 @@
  *
  * Autopilot (AI, and humans with the pit assist): moves the car kinematically along the lane: entry (blend from the
  * current lateral onto the lane, hold speed and brake to reach the limit at the line) → lane (limiter, drive to the
- * box, queue behind a team-mate) → stopped (held, 2.0–3.5 s seeded + repair of every damaged part; a bent suspension is
- * only straightened back to SUSPENSION_PIT_RESIDUAL) → lane → exit ramp
+ * box, queue behind a team-mate) → stopped (held for the tyre change, tyreChange, + repair of every damaged part; a bent
+ * suspension is only straightened back to SUSPENSION_PIT_RESIDUAL) → lane → exit ramp
  * (accelerate from the line, merge at the road edge) → control handed back at pit.exit.
  * Its speed changes at bounded rates (nextSpeed: a stop or a slower point ahead is met at one constant deceleration)
  * and its path turns at a bounded yaw rate (followPath), whatever state it takes the car over in.
@@ -20,9 +20,9 @@
  *
  * Every step leaves a consistent CarPhysicsState (pose, velocity, gear, rpm, limiter).
  */
-import type { BuiltTrack, CarEntry, CarSpec, DamageState, RaceControlMode, WorldState } from '../core/types';
+import type { BuiltTrack, CarEntry, CarSpec, DamageState, PitFault, RaceControlMode, WorldState } from '../core/types';
 import { RULEBOOK } from '../data/rulebook';
-import { G, clamp, damp, forwardX, forwardZ, lerp, moveToward, randRange, smoothstep, wrapAngle } from '../core/math';
+import { G, clamp, clamp01, damp, forwardX, forwardZ, lerp, moveToward, nextRandom, smoothstep, wrapAngle } from '../core/math';
 import { isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
 import {
   forwardDistance,
@@ -41,7 +41,8 @@ import { linePath, pathSpeeds, pathTime } from '../track/speedProfile';
 import { applyProjection, emit, fin, inGarage, isHuman, isRacing } from './events';
 import type { CarRaceInternal } from './types';
 import { applyTimePenalty } from './legality';
-import { radioPitExit, radioPitSpeeding } from './radio';
+import { SLIP_SHOWS } from './pitWork';
+import { radioPitExit, radioPitFault, radioPitSpeeding } from './radio';
 import { FULL_FILL, fuelTank, stopFill } from './endurance';
 import { RACE_PACE, pacedSpeedAhead } from './neutralPace';
 import { changeSet } from './tyreSets';
@@ -111,8 +112,11 @@ const PIT_SPEED_TOLERANCE = 0.05 / 3.6;
 /** Race time penalty (s) for speeding in the pit lane. */
 export const PIT_SPEEDING_PENALTY = RULEBOOK.penalties.speeding.value;
 
-/** Mean stationary time (s) of a stop without repairs (startStop: 2.0–3.5 s). */
-const STOP_TIME = 2.75;
+const { clean: CLEAN_STOP, slips: SLIPS, crew: CREW } = RULEBOOK.pitStop;
+/** Mean stationary time (s) of a clean stop without repairs (tyreChange). */
+const STOP_TIME = (CLEAN_STOP.value[0] + CLEAN_STOP.value[1]) / 2;
+/** Ratings of the back-marker's and the front-runner's car (TeamDef.rating): their crews are the worst and the best. */
+const CREW_RATING: readonly [number, number] = [0.86, 1];
 /** Lateral rate (m/s) the AI moves across to line up for the entry (ai/traffic.ts: a plan with no car around). */
 const LINE_UP_RATE = 2.2;
 /** Distance (m) past the pit exit over which the car gets back up to racing speed (counted in the loss). */
@@ -513,6 +517,11 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
         const elapsed = r.pitStopTotal - pit.timer;
         if (elapsed >= first.seconds - 1e-9 && elapsed - dt < first.seconds - 1e-9) creditPenalty(world, car, first.seconds);
       }
+      const work = r.pitJobs[r.pitJobs.length - 1];
+      if (work?.fault) {
+        const shown = work.seconds - SLIP_SHOWS;
+        if (pit.timer <= shown && pit.timer + dt > shown) radioPitFault(world, car, work.fault);
+      }
       if (pit.timer <= 0) serviceDone(world, track, car);
       break;
     }
@@ -679,6 +688,24 @@ function creditPenalty(world: WorldState, car: CarEntry, seconds: number): void 
   emit(world, { type: 'penaltyServed', carId: car.id, seconds });
 }
 
+/**
+ * The tyre change: its length and whether something goes wrong, both from one draw as the car stops, so nothing that
+ * happens later can change them. Strong teams slip less often (RULEBOOK.pitStop.crew).
+ */
+function tyreChange(world: WorldState, car: CarEntry): { seconds: number; fault?: PitFault } {
+  const rating = world.config.teams.find((t) => t.id === car.teamId)?.rating;
+  const level = rating ? (rating.aero + rating.power + rating.chassis) / 3 : CREW_RATING[1];
+  const share = clamp01((fin(level, 1) - CREW_RATING[0]) / (CREW_RATING[1] - CREW_RATING[0]));
+  const often = lerp(CREW.value.worst, CREW.value.best, share);
+  let u = nextRandom(world.rng);
+  for (const fault of ['jack', 'gun'] as const) {
+    const chance = SLIPS.value[fault].chance * often;
+    if (u < chance) return { seconds: lerp(...SLIPS.value[fault].seconds, u / chance), fault };
+    u = (u - chance) / (1 - chance);
+  }
+  return { seconds: lerp(...CLEAN_STOP.value, u) };
+}
+
 function startStop(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   const r = car.race;
   const pit = car.pit;
@@ -696,10 +723,11 @@ function startStop(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   const serve = world.config.kind === 'race' ? Math.max(0, fin(pen.timeSec) - fin(pen.servedSec)) : 0;
   if (serve > 0) jobs.unshift({ kind: 'penalty', seconds: serve });
   // an endurance race refuels: the stop lasts the longer of the tyre change and the fill, which end together
-  const tyres = randRange(world.rng, 2.0, 3.5);
+  const change = tyreChange(world, car);
+  const tyres = change.seconds;
   const fuel = stopFill(world, track, car);
   if (fuel > 0) jobs.push({ kind: 'fuel', seconds: fuel });
-  jobs.push({ kind: 'tyres', seconds: tyres });
+  jobs.push({ kind: 'tyres', ...change });
   const duration = serve + Math.max(tyres, fuel) + repair;
   pit.timer = duration;
   r.pitStopTotal = duration;

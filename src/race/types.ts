@@ -2,7 +2,7 @@
  * Race-runtime-owned internal types (owner: race/AI agent). Plain data only (lives inside WorldState).
  * Other modules must treat these as opaque.
  */
-import type { AeroWake, PitWork, RaceClock, TireCompound } from '../core/types';
+import type { AeroWake, PitFault, PitWork, RaceClock, TireCompound } from '../core/types';
 import type { TyreSet } from './tyreSets';
 
 export interface CarRaceInternal {
@@ -41,7 +41,8 @@ export interface CarRaceInternal {
   /** this visit queued beside the fast lane (pitlane.ts QUEUE_LATERAL): crosses back to the box from there */
   pitQueued: boolean;
   pitStopTotal: number;
-  pitJobs: { kind: PitWork['kind']; seconds: number }[];
+  /** `fault`: what goes wrong with the tyre change (drawn as the car stops) */
+  pitJobs: { kind: PitWork['kind']; seconds: number; fault?: PitFault }[];
   /**
    * seconds of the current stop the car stands before its tyres are changed: an unserved time penalty, then repairs,
    * then the part of a fill longer than the tyre change
