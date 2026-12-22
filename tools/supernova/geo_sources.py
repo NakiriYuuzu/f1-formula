@@ -3,12 +3,14 @@ import hashlib
 import json
 import math
 import os
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
+import pyogrio
 import rasterio
 import requests
 import shapely
@@ -16,6 +18,7 @@ from PIL import Image
 from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
+from rasterio.warp import transform as project
 from scipy.ndimage import map_coordinates
 
 AGENT = 'geodata-bake/1.0'
@@ -26,6 +29,11 @@ WORLD = math.pi * MERCATOR
 SIZE = 769
 NEAR, FAR = 10, 80
 OVERTURE = '2026-12-16.0'
+# Models of roof heights, for circuits where the map gives hardly any. Google's covers only these. 3D-GloBFP is far less
+# certain: against mapped heights it helped at Baku and Yas Marina, and did harm at Sochi, Hungaroring and Estoril.
+OPEN_BUILDINGS = {'singapore', 'sepang', 'mexico-city', 'interlagos', 'jacarepagua', 'buenos-aires', 'kyalami'}
+GLOBFP = {'jeddah': [60138392], 'baku': [54052151], 'suzuka': [54116825], 'shanghai': [54116894, 54116810], 'bahrain': [54052157],
+          'lusail': [54052157], 'yas-marina': [54051971], 'istanbul': [54038252]}
 client = requests.Session()
 client.headers['User-Agent'] = AGENT
 projections = json.loads(Path('tools/supernova/projections.json').read_text())
@@ -119,6 +127,31 @@ def sample(frame, layer, zoom, x, z):
     return out[..., 0] if layer == 'terrain' else out
 
 
+def glo30(frame, x, z):
+    """Copernicus GLO-30 straight from its own archive, bilinear. NaN where that has no tile: open sea, and Azerbaijan."""
+    west, south, east, north = (round(v * 3600) for v in frame.box(31500))
+    path = CACHE / 'glo30' / f'{frame.key}-{frame.stamp()}.npy'
+    if not path.exists():
+        out = np.full((north - south + 1, east - west + 1), np.nan, np.float32)
+        corner = from_origin((west - .5) / 3600, (north + .5) / 3600, 1 / 3600, 1 / 3600)
+        for lat in range(south // 3600, north // 3600 + 1):
+            for lon in range(west // 3600, east // 3600 + 1):
+                name = f"Copernicus_DSM_COG_10_{'N' if lat >= 0 else 'S'}{abs(lat):02d}_00_{'E' if lon >= 0 else 'W'}{abs(lon):03d}_00_DEM"
+                try:
+                    source = rasterio.open(f'/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{name}/{name}.tif')
+                except rasterio.errors.RasterioIOError as error:
+                    if '404' not in str(error) and 'does not exist' not in str(error):
+                        raise
+                    continue
+                with source, WarpedVRT(source, transform=corner, width=out.shape[1], height=out.shape[0], resampling=Resampling.bilinear, nodata=-9999) as view:
+                    read = view.read(1)
+                    out = np.where(np.isnan(out) & (read > -9000), read, out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.save(path, out)
+    lon, lat = frame.lonlat(np.asarray(x, float), np.asarray(z, float))
+    return map_coordinates(np.load(path), [north - lat * 3600, lon * 3600 - west], order=1, mode='nearest')
+
+
 def finest(frame, limit):
     """Highest terrain zoom at the centre, up to limit. Zoom 12 means GLO-30, a surface model."""
     east, north = frame.mercator(frame.x, frame.z)
@@ -199,6 +232,60 @@ def ign(frame, model, x, z):
     step = half / pixels
     # The request is regular in degrees, the frame in Mercator: under 2 m apart across one 2.56 km quarter.
     return map_coordinates(np.load(path), [(z - frame.z + half) / step - .5, (x - frame.x + half) / step - .5], order=0, cval=np.nan)
+
+
+def open_buildings(frame):
+    """Google Open Buildings 2.5D Temporal: roof height in 2023, metres, 3072 nodes a side at 2.5 m."""
+    size, step = 3072, 2.5
+    path = CACHE / 'openbuildings' / f'{frame.key}-2023-{frame.stamp()}.npy'
+    if not path.exists():
+        bucket = 'https://storage.googleapis.com/open-buildings-temporal-data/'
+        lon, lat = (float(v) for v in frame.lonlat(frame.x, frame.z))
+        zone = (32600 if lat >= 0 else 32700) + int((lon + 180) // 6) + 1
+        names, page = [], {}
+        while page is not None:
+            listing = client.get('https://storage.googleapis.com/storage/v1/b/open-buildings-temporal-data/o', timeout=60,
+                                 params={'prefix': 'v1/manifests/', **page}).json()
+            names += [item['name'] for item in listing['items'] if f'EPSG_{zone}_2023' in item['name']]
+            page = {'pageToken': listing['nextPageToken']} if 'nextPageToken' in listing else None
+        (x,), (y,) = project('EPSG:4326', f'EPSG:{zone}', [lon], [lat])
+        out = np.zeros((2, size, size), np.float32)
+        east, north = frame.mercator(frame.x - size / 2 * step, frame.z - size / 2 * step)
+        grid = from_origin(east, north, step * frame.scale, step * frame.scale)
+        for name in names:
+            manifest = json.loads(fetch(CACHE / 'openbuildings' / name.split('/')[-1], bucket + name).read_text())
+            for tile in (tile for tiles in manifest['tilesets'] for tile in tiles['sources']):
+                corner, pixels = tile['affineTransform'], tile['dimensions']
+                dx = (corner['translateX'] - x, corner['translateX'] + corner['scaleX'] * pixels['width'] - x)
+                dy = (corner['translateY'] - y, corner['translateY'] + corner['scaleY'] * pixels['height'] - y)
+                if min(dx) < 3900 and max(dx) > -3900 and min(dy) < 3900 and max(dy) > -3900:
+                    url = (manifest['uriPrefix'] + tile['uris'][0]).replace('gs://open-buildings-temporal-data/', bucket)
+                    with rasterio.open(f'/vsicurl/{url}') as source, WarpedVRT(source, crs='EPSG:3857', transform=grid, width=size,
+                                                                              height=size, resampling=Resampling.average) as view:
+                        out = np.fmax(out, np.nan_to_num(view.read([2, 3])))
+        np.save(path, out)
+    return np.load(path)[0]
+
+
+def globfp(frame):
+    """3D-GloBFP: footprints in survey metres and their modelled heights in 2020."""
+    west, south, east, north = frame.box(3840)
+    shapes, heights = [], []
+    for cell in GLOBFP[frame.key]:
+        folder = CACHE / 'globfp' / str(cell)
+        if not folder.exists():
+            archive = fetch(CACHE / 'globfp' / f'{cell}.zip', f'https://ndownloader.figshare.com/files/{cell}')
+            with zipfile.ZipFile(archive) as entries:
+                folder.mkdir()
+                for entry in entries.infolist():
+                    if not entry.is_dir():
+                        # Some archives hold a folder whose name is not valid text.
+                        (folder / ('cell' + Path(entry.filename).suffix)).write_bytes(entries.read(entry))
+        meta, _, geometry, columns = pyogrio.raw.read(folder / 'cell.shp', bbox=(west, south, east, north))
+        shapes += list(geometry)
+        heights += list(columns[[name.lower() for name in meta['fields']].index('height')])
+    move = lambda points: np.column_stack(frame.local(points[:, 0], points[:, 1]))
+    return shapely.make_valid(shapely.transform(shapely.from_wkb(shapes), move)), np.array(heights, float)
 
 
 def overture(frame, kind, half):

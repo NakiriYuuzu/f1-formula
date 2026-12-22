@@ -1,0 +1,177 @@
+{
+  "au5": {
+    "credit": "Geoscience Australia, Digital Elevation Model of Australia derived from LiDAR 5 Metre Grid. © Commonwealth of Australia (Geoscience Australia)",
+    "licence": "CC BY 4.0",
+    "url": "https://pid.geoscience.gov.au/dataset/ga/89644",
+    "near": ["melbourne"],
+    "far": ["melbourne"]
+  },
+  "at1": {
+    "credit": "BEV - Bundesamt für Eich- und Vermessungswesen, Digitales Geländehöhenmodell (ALS-DGM)",
+    "licence": "CC BY 4.0",
+    "url": "https://www.bev.gv.at/",
+    "near": ["spielberg"],
+    "far": ["spielberg"]
+  },
+  "at10": {
+    "credit": "geoland.at and Land Kärnten, Digitales Geländemodell Österreich",
+    "licence": "CC BY 4.0",
+    "url": "https://www.data.gv.at/datasets/b5de6975-417b-4320-afdb-eb2a9e2a1dbf",
+    "near": ["spielberg"],
+    "far": ["spielberg"]
+  },
+  "bewallonie": {
+    "credit": "Service public de Wallonie, Relief de la Wallonie - Modèle Numérique de Terrain (MNT) 2021-2022",
+    "licence": "CC BY 4.0",
+    "url": "https://geoportail.wallonie.be/catalogue/a004e570-99d6-4fe5-b83d-49b774409278.html",
+    "near": ["spa"],
+    "far": ["spa"]
+  },
+  "beflanders": {
+    "credit": "Agentschap Digitaal Vlaanderen, Digitaal Hoogtemodel Vlaanderen II",
+    "licence": "Modellicentie Gratis Hergebruik",
+    "url": "https://www.vlaanderen.be/datavindplaats/catalogus/digitaal-hoogtemodel-vlaanderen-ii-dtm-raster-1-m",
+    "near": [],
+    "far": ["spa"]
+  },
+  "ca2": {
+    "credit": "Natural Resources Canada, High Resolution Digital Elevation Model. Contains information licensed under the Open Government Licence - Canada",
+    "licence": "OGL - Canada",
+    "url": "https://open.canada.ca/data/en/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b",
+    "near": ["montreal"],
+    "far": ["montreal"]
+  },
+  "debw": {
+    "credit": "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0. Digitales Geländemodell Baden-Württemberg, bearbeitet",
+    "licence": "dl-de/by-2-0",
+    "url": "https://www.lgl-bw.de/Produkte/Open-Data/",
+    "near": ["hockenheim"],
+    "far": ["hockenheim"]
+  },
+  "derlp": {
+    "credit": "© GeoBasis-DE / LVermGeoRP 2025, dl-de/by-2-0, www.lvermgeo.rlp.de. Digitales Geländemodell 1 m, bearbeitet",
+    "licence": "dl-de/by-2-0",
+    "url": "https://lvermgeo.rlp.de/geodaten-geoshop/open-data",
+    "near": ["nurburgring"],
+    "far": ["spa", "hockenheim", "nurburgring"]
+  },
+  "dehessen": {
+    "credit": "Hessische Verwaltung für Bodenmanagement und Geoinformation, ATKIS-DGM 1",
+    "licence": "dl-de/zero-2-0",
+    "url": "https://www.metaver.de/trefferanzeige?docuuid=dbf48a95-b44d-48b3-a5b4-981e4c1bd8e6",
+    "near": [],
+    "far": ["hockenheim"]
+  },
+  "denrw": {
+    "credit": "Geobasis NRW, Digitales Geländemodell 1 m",
+    "licence": "dl-de/zero-2-0",
+    "url": "https://www.opengeodata.nrw.de/produkte/geobasis/hm/dgm1_tiff/",
+    "near": [],
+    "far": ["spa", "nurburgring"]
+  },
+  "es5": {
+    "credit": "MDT05 CC-BY 4.0 scne.es 2025 (CNIG, Spain)",
+    "licence": "CC BY 4.0",
+    "url": "https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt05-primera-cobertura",
+    "near": ["barcelona", "madrid"],
+    "far": ["barcelona", "madrid"]
+  },
+  "es2": {
+    "credit": "MDT02-cob2 2015-2021 CC-BY 4.0 scne.es (CNIG, Spain)",
+    "licence": "CC BY 4.0",
+    "url": "https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura",
+    "near": ["barcelona", "madrid"],
+    "far": ["barcelona", "madrid"]
+  },
+  "esmdt50": {
+    "credit": "MDT50 CC-BY 4.0 scne.es 2022-2025 (CNIG, Spain)",
+    "licence": "CC BY 4.0",
+    "url": "https://centrodedescargas.cnig.es/CentroDescargas/lidar-tercera-cobertura",
+    "near": ["madrid"],
+    "far": ["madrid"]
+  },
+  "frhd": {
+    "credit": "Institut national de l'information géographique et forestière (IGN), MNT LiDAR HD",
+    "licence": "Licence Ouverte / Open Licence 2.0",
+    "url": "https://www.data.gouv.fr/datasets/mnt-lidar-hd",
+    "near": ["monaco", "paul-ricard", "magny-cours"],
+    "far": ["monaco", "paul-ricard", "magny-cours"]
+  },
+  "frrgealti": {
+    "credit": "Institut national de l'information géographique et forestière (IGN), RGE ALTI",
+    "licence": "Licence Ouverte / Open Licence 2.0",
+    "url": "https://geoservices.ign.fr/rgealti",
+    "near": ["monaco", "paul-ricard", "magny-cours"],
+    "far": ["monaco", "paul-ricard", "magny-cours"]
+  },
+  "itlombardia": {
+    "credit": "Regione Lombardia, DTM 5X5 - Modello digitale del terreno (ed. 2015)",
+    "licence": "CC BY 4.0",
+    "url": "https://geodati.gov.it/geoportale/eng/metadata-search-results?keyword=dfc98d60-5f02-4a2b-8113-5ad24cc53a9c",
+    "near": ["monza"],
+    "far": ["monza"]
+  },
+  "tinitaly": {
+    "credit": "Istituto Nazionale di Geofisica e Vulcanologia (INGV), TINITALY, a digital elevation model of Italy with a 10 meters cell size (Version 1.1)",
+    "licence": "CC BY 4.0",
+    "url": "https://doi.org/10.13127/tinitaly/1.1",
+    "near": ["monza", "imola", "mugello"],
+    "far": ["monaco", "monza", "imola", "mugello"]
+  },
+  "lu": {
+    "credit": "Administration du cadastre et de la topographie Luxembourg, LiDAR 2019 - MNT",
+    "licence": "CC0",
+    "url": "https://data.public.lu/fr/datasets/lidar-2019-modele-numerique-de-terrain-mnt/",
+    "near": [],
+    "far": ["spa"]
+  },
+  "nlahn": {
+    "credit": "Actueel Hoogtebestand Nederland, AHN5",
+    "licence": "CC BY 4.0",
+    "url": "https://www.ahn.nl/",
+    "near": ["zandvoort"],
+    "far": ["zandvoort"]
+  },
+  "pt": {
+    "credit": "Direção-Geral do Território, Digital Elevation Models of mainland Portugal",
+    "licence": "CC BY 4.0",
+    "url": "https://cdd.dgterritorio.gov.pt/",
+    "near": ["portimao", "estoril"],
+    "far": ["portimao", "estoril"]
+  },
+  "sk": {
+    "credit": "ÚGKK SR, DMR 5.0",
+    "licence": "CC BY 4.0",
+    "url": "https://geoportal.gov.sk/gallery/datasets/detail/c310bf1e-68a0-43b9-9955-c7dad13a93aa",
+    "near": [],
+    "far": ["hungaroring"]
+  },
+  "swissalti3d": {
+    "credit": "© swisstopo, swissALTI3D",
+    "licence": "Open Government Data",
+    "url": "https://www.swisstopo.admin.ch/en/height-model-swissalti3d",
+    "near": [],
+    "far": ["monza"]
+  },
+  "ukengland": {
+    "credit": "© Environment Agency copyright and/or database right. All rights reserved. LIDAR Composite DTM - 1 m. Contains public sector information licensed under the Open Government Licence v3.0",
+    "licence": "OGL v3.0",
+    "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    "near": ["silverstone"],
+    "far": ["silverstone"]
+  },
+  "us1": {
+    "credit": "U.S. Geological Survey, 3D Elevation Program, 1 meter Digital Elevation Models",
+    "licence": "Public domain",
+    "url": "https://www.usgs.gov/3d-elevation-program",
+    "near": ["miami", "cota", "las-vegas", "indianapolis", "watkins-glen"],
+    "far": ["miami", "cota", "las-vegas", "indianapolis", "watkins-glen"]
+  },
+  "usgs3dep13": {
+    "credit": "U.S. Geological Survey, 3D Elevation Program, 1/3 arc-second Digital Elevation Models",
+    "licence": "Public domain",
+    "url": "https://www.usgs.gov/3d-elevation-program",
+    "near": ["miami", "cota", "las-vegas", "indianapolis", "watkins-glen"],
+    "far": ["miami", "cota", "las-vegas", "indianapolis", "watkins-glen"]
+  }
+}

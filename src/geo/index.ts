@@ -21,7 +21,7 @@ export interface GeoMeta {
   far: { base: number };
   /** DTM: bare ground from a national survey. GLO-30: a 30 m surface model with buildings and trees filtered out. */
   terrain: string;
-  /** Credits: public/geo/CREDITS.txt. */
+  /** Ids in surveys.json, then the names of the global data sets. For players: credits.ts. */
   sources: string[];
   bytes: number;
 }

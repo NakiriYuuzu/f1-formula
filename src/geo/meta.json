@@ -14,12 +14,17 @@
     },
     "terrain": "DTM",
     "sources": [
-      "Service public de Wallonie, MNT 2021-2022",
+      "bewallonie",
+      "beflanders",
+      "derlp",
+      "denrw",
+      "lu",
+      "Copernicus GLO-30",
       "ESA WorldCover 2021",
       "Meta / WRI CHMv2",
       "Overture 2026-12-16.0"
     ],
-    "bytes": 1169100
+    "bytes": 1168963
   },
   "monaco": {
     "centre": [
@@ -36,13 +41,16 @@
     },
     "terrain": "DTM",
     "sources": [
-      "IGN, LiDAR HD",
+      "frhd",
+      "frrgealti",
+      "tinitaly",
+      "Copernicus GLO-30",
       "ESA WorldCover 2021",
       "Meta / WRI CHMv2",
       "Overture 2026-12-16.0",
-      "IGN, LiDAR HD building heights"
+      "IGN LiDAR HD building heights"
     ],
-    "bytes": 1117931
+    "bytes": 1117464
   },
   "singapore": {
     "centre": [
@@ -50,7 +58,853 @@
       12
     ],
     "seaLevel": 0,
-    "offset": 4.41,
+    "offset": 4.46,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1473925
+  },
+  "jeddah": {
+    "centre": [
+      -142,
+      -744
+    ],
+    "seaLevel": 0,
+    "offset": 2.66,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 697538
+  },
+  "baku": {
+    "centre": [
+      -864,
+      372
+    ],
+    "seaLevel": -27,
+    "offset": -25.57,
+    "near": {
+      "base": -27
+    },
+    "far": {
+      "base": -155
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 1159505
+  },
+  "suzuka": {
+    "centre": [
+      -46,
+      84
+    ],
+    "seaLevel": 0,
+    "offset": 32.29,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 1365595
+  },
+  "melbourne": {
+    "centre": [
+      151,
+      -421
+    ],
+    "seaLevel": 0,
+    "offset": 3.97,
+    "near": {
+      "base": -6
+    },
+    "far": {
+      "base": -126
+    },
+    "terrain": "DTM",
+    "sources": [
+      "au5",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1550693
+  },
+  "shanghai": {
+    "centre": [
+      176,
+      -53
+    ],
+    "seaLevel": 0,
+    "offset": 4.13,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 1152904
+  },
+  "bahrain": {
+    "centre": [
+      12,
+      64
+    ],
+    "seaLevel": 0,
+    "offset": 4.99,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 563057
+  },
+  "miami": {
+    "centre": [
+      9,
+      132
+    ],
+    "seaLevel": 0,
+    "offset": 2.12,
+    "near": {
+      "base": -1
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "DTM",
+    "sources": [
+      "us1",
+      "usgs3dep13",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1348597
+  },
+  "barcelona": {
+    "centre": [
+      -276,
+      63
+    ],
+    "seaLevel": 0,
+    "offset": 121.51,
+    "near": {
+      "base": 50
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "DTM",
+    "sources": [
+      "es5",
+      "es2",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1516506
+  },
+  "montreal": {
+    "centre": [
+      -211,
+      -429
+    ],
+    "seaLevel": 0,
+    "offset": 10.4,
+    "near": {
+      "base": 5
+    },
+    "far": {
+      "base": -113
+    },
+    "terrain": "DTM",
+    "sources": [
+      "ca2",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1392349
+  },
+  "spielberg": {
+    "centre": [
+      -208,
+      -313
+    ],
+    "seaLevel": 0,
+    "offset": 678.52,
+    "near": {
+      "base": 629
+    },
+    "far": {
+      "base": 278
+    },
+    "terrain": "DTM",
+    "sources": [
+      "at1",
+      "at10",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1335993
+  },
+  "monza": {
+    "centre": [
+      130,
+      150
+    ],
+    "seaLevel": 0,
+    "offset": 182.77,
+    "near": {
+      "base": 157
+    },
+    "far": {
+      "base": -53
+    },
+    "terrain": "DTM",
+    "sources": [
+      "itlombardia",
+      "tinitaly",
+      "swissalti3d",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1513116
+  },
+  "hungaroring": {
+    "centre": [
+      269,
+      -307
+    ],
+    "seaLevel": 0,
+    "offset": 234.89,
+    "near": {
+      "base": 139
+    },
+    "far": {
+      "base": -12
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "sk",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1135467
+  },
+  "madrid": {
+    "centre": [
+      -151,
+      -810
+    ],
+    "seaLevel": 0,
+    "offset": 673.63,
+    "near": {
+      "base": 594
+    },
+    "far": {
+      "base": 416
+    },
+    "terrain": "DTM",
+    "sources": [
+      "es5",
+      "es2",
+      "esmdt50",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1776792
+  },
+  "cota": {
+    "centre": [
+      98,
+      61
+    ],
+    "seaLevel": 0,
+    "offset": 154.81,
+    "near": {
+      "base": 131
+    },
+    "far": {
+      "base": 14
+    },
+    "terrain": "DTM",
+    "sources": [
+      "us1",
+      "usgs3dep13",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 951796
+  },
+  "las-vegas": {
+    "centre": [
+      -22,
+      -46
+    ],
+    "seaLevel": 0,
+    "offset": 633.01,
+    "near": {
+      "base": 578
+    },
+    "far": {
+      "base": 254
+    },
+    "terrain": "DTM",
+    "sources": [
+      "us1",
+      "usgs3dep13",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1545534
+  },
+  "imola": {
+    "centre": [
+      -247,
+      364
+    ],
+    "seaLevel": 0,
+    "offset": 38.68,
+    "near": {
+      "base": 28
+    },
+    "far": {
+      "base": -129
+    },
+    "terrain": "DTM",
+    "sources": [
+      "tinitaly",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1195669
+  },
+  "interlagos": {
+    "centre": [
+      78,
+      115
+    ],
+    "seaLevel": 0,
+    "offset": 780.13,
+    "near": {
+      "base": 706
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1977831
+  },
+  "hockenheim": {
+    "centre": [
+      608,
+      -216
+    ],
+    "seaLevel": 0,
+    "offset": 98.77,
+    "near": {
+      "base": 92
+    },
+    "far": {
+      "base": -2
+    },
+    "terrain": "DTM",
+    "sources": [
+      "debw",
+      "derlp",
+      "dehessen",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1165245
+  },
+  "portimao": {
+    "centre": [
+      230,
+      93
+    ],
+    "seaLevel": 0,
+    "offset": 98.63,
+    "near": {
+      "base": 20
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "DTM",
+    "sources": [
+      "pt",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1134536
+  },
+  "yas-marina": {
+    "centre": [
+      -11,
+      -138
+    ],
+    "seaLevel": 0,
+    "offset": 6.03,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 977976
+  },
+  "paul-ricard": {
+    "centre": [
+      -50,
+      -91
+    ],
+    "seaLevel": 0,
+    "offset": 425.29,
+    "near": {
+      "base": 127
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "DTM",
+    "sources": [
+      "frhd",
+      "frrgealti",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "IGN LiDAR HD building heights"
+    ],
+    "bytes": 1120839
+  },
+  "magny-cours": {
+    "centre": [
+      73,
+      35
+    ],
+    "seaLevel": 0,
+    "offset": 217.99,
+    "near": {
+      "base": 180
+    },
+    "far": {
+      "base": 64
+    },
+    "terrain": "DTM",
+    "sources": [
+      "frhd",
+      "frrgealti",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "IGN LiDAR HD building heights"
+    ],
+    "bytes": 834807
+  },
+  "nurburgring": {
+    "centre": [
+      -395,
+      523
+    ],
+    "seaLevel": 0,
+    "offset": 620.86,
+    "near": {
+      "base": 372
+    },
+    "far": {
+      "base": -40
+    },
+    "terrain": "DTM",
+    "sources": [
+      "derlp",
+      "denrw",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1206803
+  },
+  "indianapolis": {
+    "centre": [
+      333,
+      -169
+    ],
+    "seaLevel": 0,
+    "offset": 224.99,
+    "near": {
+      "base": 207
+    },
+    "far": {
+      "base": 75
+    },
+    "terrain": "DTM",
+    "sources": [
+      "us1",
+      "usgs3dep13",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1555912
+  },
+  "istanbul": {
+    "centre": [
+      216,
+      -561
+    ],
+    "seaLevel": 0,
+    "offset": 129.63,
+    "near": {
+      "base": 59
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 886946
+  },
+  "watkins-glen": {
+    "centre": [
+      337,
+      518
+    ],
+    "seaLevel": 0,
+    "offset": 482.71,
+    "near": {
+      "base": 258
+    },
+    "far": {
+      "base": 15
+    },
+    "terrain": "DTM",
+    "sources": [
+      "us1",
+      "usgs3dep13",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1029113
+  },
+  "jacarepagua": {
+    "centre": [
+      66,
+      257
+    ],
+    "seaLevel": 0,
+    "offset": 4.42,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1327055
+  },
+  "kyalami": {
+    "centre": [
+      -228,
+      -209
+    ],
+    "seaLevel": 0,
+    "offset": 1463.45,
+    "near": {
+      "base": 1369
+    },
+    "far": {
+      "base": 1023
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1405903
+  },
+  "mexico-city": {
+    "centre": [
+      458,
+      499
+    ],
+    "seaLevel": 0,
+    "offset": 2229.78,
+    "near": {
+      "base": 2221
+    },
+    "far": {
+      "base": 2167
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1919606
+  },
+  "buenos-aires": {
+    "centre": [
+      56,
+      81
+    ],
+    "seaLevel": 0,
+    "offset": 8.28,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1696995
+  },
+  "sepang": {
+    "centre": [
+      74,
+      -13
+    ],
+    "seaLevel": 0,
+    "offset": 43.16,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -146
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "Google Open Buildings 2.5D Temporal"
+    ],
+    "bytes": 1074690
+  },
+  "estoril": {
+    "centre": [
+      -62,
+      -157
+    ],
+    "seaLevel": 0,
+    "offset": 133.71,
+    "near": {
+      "base": 20
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "DTM",
+    "sources": [
+      "pt",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1547684
+  },
+  "silverstone": {
+    "centre": [
+      -52,
+      69
+    ],
+    "seaLevel": 0,
+    "offset": 146.39,
+    "near": {
+      "base": 87
+    },
+    "far": {
+      "base": -95
+    },
+    "terrain": "DTM",
+    "sources": [
+      "ukengland",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 969791
+  },
+  "zandvoort": {
+    "centre": [
+      367,
+      36
+    ],
+    "seaLevel": 0,
+    "offset": 5.5,
+    "near": {
+      "base": -1
+    },
+    "far": {
+      "base": -132
+    },
+    "terrain": "DTM",
+    "sources": [
+      "nlahn",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 842251
+  },
+  "lusail": {
+    "centre": [
+      406,
+      -155
+    ],
+    "seaLevel": 0,
+    "offset": 11.84,
+    "near": {
+      "base": 0
+    },
+    "far": {
+      "base": -128
+    },
+    "terrain": "GLO-30",
+    "sources": [
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0",
+      "3D-GloBFP"
+    ],
+    "bytes": 403331
+  },
+  "sochi": {
+    "centre": [
+      -755,
+      250
+    ],
+    "seaLevel": 0,
+    "offset": 2.52,
     "near": {
       "base": 0
     },
@@ -64,6 +918,29 @@
       "Meta / WRI CHMv2",
       "Overture 2026-12-16.0"
     ],
-    "bytes": 1491852
+    "bytes": 907084
+  },
+  "mugello": {
+    "centre": [
+      4,
+      21
+    ],
+    "seaLevel": 0,
+    "offset": 256.2,
+    "near": {
+      "base": 195
+    },
+    "far": {
+      "base": -106
+    },
+    "terrain": "DTM",
+    "sources": [
+      "tinitaly",
+      "Copernicus GLO-30",
+      "ESA WorldCover 2021",
+      "Meta / WRI CHMv2",
+      "Overture 2026-12-16.0"
+    ],
+    "bytes": 1343743
   }
 }

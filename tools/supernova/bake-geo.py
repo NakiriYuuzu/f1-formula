@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["numpy>=2", "scipy>=1.14", "rasterio>=1.4", "shapely>=2.1", "pillow>=11", "requests", "pyarrow", "overturemaps"]
+# dependencies = ["numpy>=2", "scipy>=1.14", "rasterio>=1.4", "shapely>=2.1", "pillow>=11", "requests", "pyarrow", "pyogrio", "overturemaps"]
 # ///
 """uv run tools/supernova/bake-geo.py <id>... after import-satellite.ts. Writes public/geo/<id>/ and src/geo/meta.json.
 
@@ -21,13 +21,18 @@ import numpy as np
 import shapely
 from geo_sources import (
     FAR,
+    GLOBFP,
     NEAR,
+    OPEN_BUILDINGS,
     OVERTURE,
     SIZE,
     Frame,
     canopy,
     finest,
+    glo30,
+    globfp,
     ign,
+    open_buildings,
     overture,
     sample,
     worldcover,
@@ -39,31 +44,38 @@ from scipy.spatial import cKDTree
 from shapely.ops import substring
 
 HALF = SIZE // 2 * NEAR
-# National terrain models that are not cleared for redistribution here: use GLO-30 instead.
-SURFACE_MODEL = {'suzuka'}
+# Japan's survey needs its approval for this use, and the tiles hold it at every zoom: read GLO-30 from its own archive.
+UNCLEARED = {'suzuka'}
 LIDAR_BUILDINGS = {'monaco', 'paul-ricard', 'magny-cours'}
 SEA_LEVEL = {'baku': -27}
-# Who measured the bare ground near each lap. A circuit cannot be baked from a national survey without its credit.
-SURVEY = {'spa': 'Service public de Wallonie, MNT 2021-2022', 'monaco': 'IGN, LiDAR HD'}
+# The national surveys in both rings of each circuit. A circuit cannot be baked from one without its credit.
+SURVEYS = json.loads(Path('src/geo/surveys.json').read_text())
+# Real towers and halls that the map leaves without a height, or gives one that was never built.
+LANDMARKS = json.loads(Path('tools/supernova/landmarks.json').read_text())
 FOREST, GRASS, CROP, BUILT, BARE, WATER, WETLAND, SNOW = range(1, 9)
 COVER = {10: FOREST, 20: GRASS, 30: GRASS, 40: CROP, 50: BUILT, 60: BARE, 70: SNOW, 80: WATER, 90: WETLAND, 95: FOREST, 100: GRASS}
 KINDS = ['other', 'house', 'apartments', 'commercial', 'industrial', 'civic', 'religious', 'stand', 'roof', 'outbuilding']
+# Rio's circuit made way for the Olympic Park, which the map has in its place.
+RAZED = {'jacarepagua'}
 ROOFS = ['unknown', 'flat', 'gabled', 'hipped', 'pyramidal', 'dome', 'skillion']
 # Width in metres where the map gives none.
 ROADS = {'motorway': 14, 'trunk': 12, 'primary': 10, 'secondary': 9, 'tertiary': 8, 'unclassified': 6, 'residential': 6,
          'living_street': 5, 'pedestrian': 5, 'service': 4}
 
 
-def heights(frame, step, zoom):
+def heights(frame, step, zoom, sea):
     """Mean of the terrain in each cell. The far ring lifts summits and ridges back towards their true height."""
     x, z = frame.nodes(step)
     offsets = [(i - 1) * step / 3 for i in range(3)]
-    stack = np.stack([sample(frame, 'terrain', zoom, x + dx, z + dz) for dx in offsets for dz in offsets])
+    read = (lambda x, z: glo30(frame, x, z)) if frame.key in UNCLEARED else (lambda x, z: sample(frame, 'terrain', zoom, x, z))
+    stack = np.stack([read(x + dx, z + dz) for dx in offsets for dz in offsets])
     # No tile at any zoom is open sea.
-    stack = np.nan_to_num(stack, nan=0.)
+    stack = np.nan_to_num(stack, nan=sea)
     mean = stack.mean(0)
     if step == NEAR:
-        return mean
+        # Melbourne's survey has a shaft 73 m deep among the towers. Fill what lies too far under the sea from its rim.
+        hole = ndimage.binary_dilation(mean < sea - 10, iterations=3)
+        return mean[tuple(ndimage.distance_transform_edt(hole, return_distances=False, return_indices=True))]
     rise = stack.max(0) - mean
     ridge = np.clip((mean - ndimage.median_filter(mean, 5)) / (rise + 1), 0, 1)
     return mean + ridge * rise
@@ -77,11 +89,13 @@ def disk(metres, step):
 
 def bare_earth(surface, step, trees, built):
     """
-    Ground under a 30 m surface model. In the open that is the model less half of the canopy, the share measured against
-    lidar at Spa. Within 25 m of a building it is only the lowest level around, which counts for little against open
-    ground nearby. The rules were chosen on Singapore's hills around the lap and Mount Faber, and hold on those further out.
+    Ground under a 30 m surface model. In the open that is the model less a share of the canopy, larger in deep forest,
+    fitted to lidar at 20 circuits. Within 25 m of a building it is only the lowest level around, which counts for little
+    against open ground nearby. The rules were chosen on Singapore's hills around the lap and Mount Faber.
     """
-    level = surface - .5 * ndimage.gaussian_filter(trees, 15 / step)
+    share = np.minimum(1, .23 + .028 * ndimage.gaussian_filter(trees, 60 / step))
+    # The far ring keeps its woods: no trees are drawn that far away, and its skyline is their tops.
+    level = surface if step == FAR else surface - share * ndimage.gaussian_filter(trees, 15 / step)
     # Ships, viaducts and unmapped buildings: narrower than 200 m and steeper than 40% on every side. Wooded, it is a hill.
     proud, opened = np.zeros(level.shape, bool), level
     for reach in np.arange(step, max(step, 100) + 1, step):
@@ -99,6 +113,18 @@ def bare_earth(surface, step, trees, built):
         out += take * ndimage.gaussian_filter(values * weights, sigma) / share
         filled += take
     return ndimage.gaussian_filter(np.where(open_ground, level, out / filled), 10 / step)
+
+
+def level_venue(ground, lap, frame):
+    """
+    Beside a flat lap, what is left of the surface model's roofs and trees is most of the relief. Smoothing it brought the
+    ground closer to lidar at Melbourne, Miami and Las Vegas, and took it further away wherever the lap itself climbs.
+    """
+    off = np.ones((SIZE, SIZE), bool)
+    row, column = ((np.round((lap[:, i] - c) / NEAR) + SIZE // 2).astype(int) for i, c in ((1, frame.z), (0, frame.x)))
+    off[row, column] = False
+    fade = np.clip((300 - ndimage.distance_transform_edt(off) * NEAR) / 150, 0, 1)
+    return ground + fade * fade * (3 - 2 * fade) * (ndimage.gaussian_filter(ground, 80 / NEAR) - ground)
 
 
 def inside(shapes, step, frame):
@@ -219,14 +245,69 @@ def number(value):
         return None
 
 
-def bake_buildings(frame):
-    """Footprints with a height each, and where that height came from."""
-    parts = [(g, t) for g, t in overture(frame, 'building_part', HALF) if not t.get('is_underground')]
-    whole = {t.get('building_id') for _, t in parts}
-    rows = []
+def modelled(frame, shapes):
+    """Roof height of each footprint from a satellite model, NaN where it has none."""
+    if frame.key in GLOBFP:
+        others, heights = globfp(frame)
+        a, b = shapely.STRtree(others).query(shapes, 'intersects')
+        shared = shapely.area(shapely.intersection(np.array(shapes)[a], others[b]))
+        total = np.bincount(a, shared, len(shapes))
+        return np.where(total > .3 * shapely.area(shapes), np.bincount(a, shared * heights[b], len(shapes)) / np.maximum(total, 1e-9), np.nan)
+    out = np.full(len(shapes), np.nan)
+    if frame.key in OPEN_BUILDINGS:
+        roofs, step = open_buildings(frame), 2.5
+        for i, shape in enumerate(shapes):
+            west, north, east, south = shape.bounds
+            x, z = np.meshgrid(np.arange(west + step / 2, east, step), np.arange(north + step / 2, south, step))
+            hit = shapely.contains_xy(shape, x, z)
+            row, column = (((v[hit] - c) / step + len(roofs) // 2).astype(int) for v, c in ((z, frame.z), (x, frame.x)))
+            within = (np.minimum(row, column) >= 0) & (np.maximum(row, column) < len(roofs))
+            if within.sum() > 2:
+                out[i] = np.percentile(roofs[row[within], column[within]], 65)
+    return np.where(out < 1.5, np.nan, out)
+
+
+def calibrated(model, truth, usual):
+    """
+    The model's heights scaled to those known here. Models press heights together, so the factor goes by height. Tested on
+    buildings held back in 600 m blocks, this cut Google's error by 5% to 45%.
+    """
+    both = ~np.isnan(model) & ~np.isnan(truth)
+    at, factor = [], []
+    for low, high in ((0, 5), (5, 10), (10, 20), (20, 40), (40, 1000)):
+        group = both & (model >= low) & (model < high)
+        if group.sum() >= 40:
+            at.append(np.median(model[group]))
+            factor.append(np.median(truth[group] / model[group]))
+    return model * (np.interp(model, at, factor) if at else usual)
+
+
+def top(tags):
+    floors = number(tags.get('num_floors'))
+    return number(tags.get('height')) or (floors * 3.2 + 1 if floors else 0)
+
+
+def bake_buildings(frame, route, razed):
+    """Footprints with a height each, and where that height came from. The route is the lap where it is not in a tunnel."""
+    # A part without a height says no more than the outline of its building.
+    parts = [(g, t) for g, t in overture(frame, 'building_part', HALF) if not t.get('is_underground') and top(t)]
+    parted = {}
+    for part in parts:
+        parted.setdefault(part[1].get('building_id'), []).append(part)
+    rows, images, lane = [], [], route.buffer(8)
+    # One building may be several outlines, some of them far away.
+    square = shapely.box(frame.x - HALF, frame.z - HALF, frame.x + HALF, frame.z + HALF)
     for geometry, tags in overture(frame, 'building', HALF) + parts:
-        if tags.get('is_underground') or tags.get('id') in whole:
+        if tags.get('is_underground') or geometry.intersects(razed):
             continue
+        if own := parted.get(tags.get('id')):
+            standing = shapely.union_all([g for g, t in own if not (number(t.get('min_height')) or number(t.get('min_floor')))])
+            if standing.area > .6 * geometry.area:
+                continue
+            # Often only the towers are parts. The rest is as high as the building is said to be when none of them is.
+            geometry = geometry.difference(standing).buffer(-1, join_style='mitre').buffer(1, join_style='mitre')
+            if max(top(t) for _, t in own) > .9 * top(tags):
+                tags = {**tags, 'height': None, 'num_floors': None}
         kind, group = tags.get('class') or '', tags.get('subtype') or ''
         name = ('roof' if kind in ('roof', 'carport') else 'stand' if kind in ('grandstand', 'stadium', 'bleachers')
                 else 'apartments' if kind in ('apartments', 'dormitory') else 'house' if group == 'residential'
@@ -236,15 +317,42 @@ def bake_buildings(frame):
         floors = number(tags.get('num_floors'))
         mapped = number(tags.get('height'))
         origin = next((s['dataset'] for s in tags['sources'] if s.get('property') == '/properties/height'), tags['sources'][0]['dataset'])
-        # Microsoft's image model reads low: lidar gives 1.45 times its heights at Spa and 1.58 times at Monaco.
-        height, source = ((max(2.5, mapped * 1.5), 3) if 'Microsoft' in origin else (mapped, 1)) if mapped else (floors * 3.2 + 1, 2) if floors else (None, 4)
+        image = mapped if mapped and 'Microsoft' in origin else math.nan
+        height, source = (mapped, 1) if mapped and math.isnan(image) else (floors * 3.2 + 1, 2) if floors else (None, 4)
         low = number(tags.get('min_height')) or (number(tags.get('min_floor')) or 0) * 3.2
+        if low < 5 and geometry.intersects(route):
+            # A machine that saw a building here saw a stand, a lorry or the road itself. What people drew bridges the lap
+            # when it is small.
+            if tags['sources'][0]['dataset'].startswith(('Microsoft', 'Google', 'doi')):
+                continue
+            low = 5.5 if geometry.area < 3000 else low
+        if low < 5:
+            geometry = geometry.difference(lane)
         roof = tags.get('roof_shape') or ''
         roof = ROOFS.index({'half_hipped': 'hipped', 'onion': 'dome', 'round': 'dome', 'gambrel': 'gabled', 'mansard': 'hipped'}.get(roof, roof if roof in ROOFS else 'unknown'))
         for p in polygons(geometry):
             p = shapely.simplify(p, .4)
-            if p.area >= 20 and p.geom_type == 'Polygon':
+            if p.area >= 20 and p.geom_type == 'Polygon' and p.intersects(square):
                 rows.append([p, height, low, source, KINDS.index(name), roof])
+                images.append(image)
+    # Lidar gives 1.45 times the heights of Microsoft's image model at Spa, 1.42 at Magny-Cours and 1.58 at Monaco.
+    known = np.array([math.nan if r[1] is None else r[1] for r in rows])
+    images = np.maximum(2.5, calibrated(np.array(images), known, 1.4))
+    roofs = calibrated(modelled(frame, [r[0] for r in rows]), known, 1)
+    for row, *models in zip(rows, images, roofs):
+        guess = next((float(m) for m in models if not math.isnan(m)), None)
+        if row[1] is None and guess and KINDS[row[4]] != 'roof':
+            row[1], row[3] = max(2.5, guess, row[2] + 1), 3
+    for name, lon, lat, height, *_ in LANDMARKS.get(frame.key, []):
+        point = shapely.Point(*frame.local(lon, lat))
+        found = min(rows, key=lambda r: (r[0].distance(point), -(r[1] or 0)))
+        if found[0].distance(point) > 40 and frame.key in GLOBFP:
+            # The map does not have this building at all.
+            found = [min((p for s in globfp(frame)[0] for p in polygons(s)), key=point.distance), None, 0, 1, 0, 0]
+            rows.append(found)
+        if found[0].distance(point) > 40:
+            sys.exit(f'{frame.key}: no footprint for {name}')
+        found[1], found[3] = height, 1
     if frame.key in LIDAR_BUILDINGS:
         for row in rows:
             west, north, east, south = row[0].bounds
@@ -274,6 +382,8 @@ def bake_buildings(frame):
                 distance, near = tree.query([*centres[i], 60 * math.log2(area[i])], 5, distance_upper_bound=300)
                 near = near[distance < 300]
                 rule = float(np.median(values[near])) if len(near) > 2 else rule
+                # A hall or a podium is not as high as the towers around it.
+                rule = min(rule, 14) if area[i] > 4000 else rule
             row[1] = max(rule, row[2] + 1)
         if KINDS[row[4]] == 'roof' and not row[2]:
             row[2] = max(0, row[1] - 1)
@@ -304,8 +414,8 @@ def pack_buildings(frame, rows):
                      words([len(p) for p in points]), tenths(1), tenths(2), planes(zigzag(delta[:, 0])), planes(zigzag(delta[:, 1]))])
 
 
-def bake_roads(frame, lap):
-    square = shapely.box(frame.x - HALF, frame.z - HALF, frame.x + HALF, frame.z + HALF)
+def bake_roads(frame, lap, razed):
+    square = shapely.box(frame.x - HALF, frame.z - HALF, frame.x + HALF, frame.z + HALF).difference(razed)
     groups = {}
     for geometry, tags in overture(frame, 'segment', HALF):
         kind = tags.get('class')
@@ -366,22 +476,29 @@ def bake(key, track):
     frame, out = Frame(key), Path('public/geo') / key
     out.mkdir(parents=True, exist_ok=True)
     lap = np.column_stack([track['x'], track['z']])
-    zoom = 12 if key in SURFACE_MODEL else finest(frame, 14)
-    if zoom > 12 and key not in SURVEY:
-        sys.exit(f'{key}: name the survey behind its terrain in SURVEY (https://mapterhorn.com/attribution)')
+    zoom = 12 if key in UNCLEARED else finest(frame, 14)
+    surveys = [name for name, survey in SURVEYS.items() if key in survey['near'] + survey['far']]
+    if zoom > 12 and not any(key in SURVEYS[name]['near'] for name in surveys):
+        sys.exit(f'{key}: credit the survey behind its terrain in src/geo/surveys.json (https://mapterhorn.com/attribution)')
     sea = SEA_LEVEL.get(key, 0)
-    ground, distant = heights(frame, NEAR, zoom), heights(frame, FAR, 12)
+    ground, distant = heights(frame, NEAR, zoom, sea), heights(frame, FAR, 12, sea)
     cover = np.vectorize(lambda c: COVER.get(c, 0), otypes=[np.uint8])(worldcover(frame, NEAR))
     far_codes = worldcover(frame, FAR)
     far_cover = np.vectorize(lambda c: COVER.get(c, WATER if c == 0 else 0), otypes=[np.uint8])(far_codes)
     trees = canopy(frame)
     trees[(trees == 255) | (trees < 2)] = 0
-    buildings = bake_buildings(frame)
+    razed = shapely.MultiPoint(lap).convex_hull.buffer(20) if key in RAZED else shapely.Polygon()
+    roads = bake_roads(frame, lap, razed)
+    # Only Monaco's lap runs through a tunnel. One under any other lap is another road.
+    tunnels = shapely.MultiLineString([np.reshape(r[3:], (-1, 2)) for r in roads['roads'] if r[2] & 2 and key == 'monaco']).buffer(12)
+    buildings = bake_buildings(frame, shapely.LinearRing(lap).difference(tunnels), razed.buffer(80))
     built = inside([r[0] for r in buildings], NEAR, frame)
     trees[built] = 0
     if zoom == 12:
         ground = bare_earth(ground, NEAR, trees.astype(float), built)
         distant = bare_earth(distant, FAR, np.where(far_cover == FOREST, 12., 0), far_cover == BUILT)
+        if np.ptp(track['y']) < 8:
+            ground = level_venue(ground, lap, frame)
     water, wet = bake_water(frame, ground, sea, lap, zoom == 12)
     distant = np.where((far_cover == WATER) & (abs(distant - sea) < 4), sea, distant) - curvature(frame)
     # The map decides what is water. Take the class of the nearest dry cell where the image disagrees.
@@ -399,7 +516,7 @@ def bake(key, track):
     }
     for name, data in files.items():
         (out / name).write_bytes(gzip.compress(data, 9, mtime=0))
-    for name, data in (('water.json', water), ('roads.json', bake_roads(frame, lap))):
+    for name, data in (('water.json', water), ('roads.json', roads)):
         (out / name).write_text(json.dumps(data, separators=(',', ':')) + '\n')
     edge = np.arange(-HALF + NEAR / 2, HALF, NEAR)
     image = sample(frame, 'imagery', 13, *np.meshgrid(frame.x + edge, frame.z + edge))
@@ -411,8 +528,9 @@ def bake(key, track):
         'centre': [frame.x, frame.z], 'seaLevel': sea, 'offset': round(offset, 2),
         'near': {'base': base}, 'far': {'base': far_base},
         'terrain': 'GLO-30' if zoom == 12 else 'DTM',
-        'sources': [SURVEY.get(key) if zoom > 12 else 'Copernicus GLO-30', 'ESA WorldCover 2021', 'Meta / WRI CHMv2',
-                    f'Overture {OVERTURE}', *(['IGN, LiDAR HD building heights'] if key in LIDAR_BUILDINGS else [])],
+        'sources': [*surveys, 'Copernicus GLO-30', 'ESA WorldCover 2021', 'Meta / WRI CHMv2', f'Overture {OVERTURE}',
+                    *(['IGN LiDAR HD building heights'] if key in LIDAR_BUILDINGS else []),
+                    *(['Google Open Buildings 2.5D Temporal'] if key in OPEN_BUILDINGS else []), *(['3D-GloBFP'] if key in GLOBFP else [])],
         'bytes': sum(p.stat().st_size for p in out.iterdir()),
     }
     print(key, f'terrain z{zoom}', f'offset {offset:.1f} m, lap within {np.percentile(abs(difference - offset), 95):.1f} m (95%)',
@@ -432,3 +550,4 @@ if __name__ == '__main__':
         meta[key] = entry
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(meta, indent=2) + '\n')
+    subprocess.run(['bun', '-e', "await Bun.write('public/geo/CREDITS.txt', require('./src/geo/credits').geoCreditsText())"], check=True)

@@ -1,0 +1,27 @@
+{
+  "jeddah": [
+    ["Al-Masa Tower", 39.10361, 21.64694, 100, "26 floors standing in a photograph of 2023-06-23 (Wikimedia Commons); the map's 432 m was never built"],
+    ["Beach Tower", 39.10349, 21.6449, 177, "Wikipedia, List of tallest buildings in Saudi Arabia"]
+  ],
+  "melbourne": [
+    ["Rialto Towers", 144.95753, -37.81868, 251, "Wikidata Q1138772"]
+  ],
+  "miami": [
+    ["Hard Rock Stadium", -80.24002, 25.9579, 48, "Miami Dolphins, Hard Rock Stadium Modernization: canopy 157 ft up, its spires left out"]
+  ],
+  "montreal": [
+    ["Hydro-Québec Building", -73.56259, 45.50827, 110, "Wikidata Q273780"],
+    ["Maison de Radio-Canada", -73.55092, 45.5182, 105, "Wikidata Q1885896"],
+    ["Silo No. 5", -73.55011, 45.49838, 66, "Wikidata Q40142413"]
+  ],
+  "baku": [
+    ["Heydar Aliyev Center", 49.86768, 40.39616, 74, "Wikipedia, Heydar Aliyev Center"],
+    ["Baku TV Tower", 49.8234, 40.3516, 310, "Wikidata Q1407274"]
+  ],
+  "singapore": [
+    ["The Concourse", 103.86259, 1.30096, 175, "Wikidata Q7727300"]
+  ],
+  "sochi": [
+    ["Fisht Olympic Stadium", 39.95694, 43.40208, 76, "StadiumDB, Fisht Stadium"]
+  ]
+}

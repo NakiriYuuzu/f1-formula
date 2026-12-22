@@ -1,12 +1,12 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["numpy>=2", "scipy>=1.14", "rasterio>=1.4", "shapely>=2.1", "pillow>=11", "requests", "pyarrow", "overturemaps"]
+# dependencies = ["numpy>=2", "scipy>=1.14", "rasterio>=1.4", "shapely>=2.1", "pillow>=11", "requests", "pyarrow", "pyogrio", "overturemaps"]
 # ///
 """uv run tools/supernova/check-geo.py <id>...: the baked files against samples the bake did not use.
 
 Height: Copernicus GLO-30 on open ground, map summits, and for Monaco the French height service. Shore: ESA WorldCover.
-Forest: WorldCover class against canopy height. Prints the errors, writes pictures with the lap on top to
-~/.cache/f1-geo/check/, and exits 1 when a limit is broken.
+Forest: WorldCover class against canopy height. Prints the errors and a table, writes pictures with the lap on top to
+~/.cache/f1-geo/check/ and one sheet of them all, and exits 1 when a limit is broken.
 """
 import gzip
 import json
@@ -18,11 +18,9 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-import rasterio
 import shapely
-from geo_sources import CACHE, FAR, NEAR, SIZE, Frame, ign, overture, worldcover
+from geo_sources import CACHE, FAR, NEAR, SIZE, Frame, glo30, ign, overture, worldcover
 from PIL import Image, ImageDraw
-from rasterio.vrt import WarpedVRT
 from scipy import ndimage
 
 out = CACHE / 'check'
@@ -73,22 +71,6 @@ def footprints(data, frame):
 
 def at(values, frame, x, z, step=NEAR, order=1):
     return ndimage.map_coordinates(values.astype(float), [(np.asarray(z) - frame.z) / step + SIZE // 2, (np.asarray(x) - frame.x) / step + SIZE // 2], order=order, mode='nearest')
-
-
-def glo30(frame):
-    """Copernicus GLO-30 straight from its own archive, on the near nodes."""
-    path = CACHE / 'warped' / f'{frame.key}-glo30-{frame.stamp()}.npy'
-    if not path.exists():
-        parts = np.full((SIZE, SIZE), np.nan, np.float32)
-        places = {(math.floor(b), math.floor(a)) for a, b in (frame.lonlat(frame.x + dx * 3900, frame.z + dz * 3900) for dx in (-1, 1) for dz in (-1, 1))}
-        for lat, lon in places:
-            name = f"Copernicus_DSM_COG_10_{'N' if lat >= 0 else 'S'}{abs(lat):02d}_00_{'E' if lon >= 0 else 'W'}{abs(lon):03d}_00_DEM"
-            with rasterio.open(f'/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{name}/{name}.tif') as source, WarpedVRT(
-                    source, crs='EPSG:3857', transform=frame.transform(NEAR), width=SIZE, height=SIZE, resampling=rasterio.enums.Resampling.bilinear, nodata=-9999) as view:
-                read = view.read(1)
-                parts = np.where(np.isnan(parts) & (read > -9000), read, parts)
-        np.save(path, parts)
-    return np.load(path)
 
 
 def errors(d):
@@ -149,12 +131,13 @@ def check(key, track):
     print(f'   {"total":18}{sum(f.stat().st_size for f in folder.iterdir()) / 1024:8.0f} KB')
 
     x, z = frame.nodes(NEAR)
-    reference = glo30(frame)
+    reference = glo30(frame, x, z)
     built = ndimage.binary_dilation(cover == 4, iterations=4)
     gz, gx = np.gradient(near, NEAR)
     clear = (ndimage.maximum_filter(trees, 9) < 3) & ~built & ~ndimage.binary_dilation(cover == 6, iterations=4)
-    opened = clear & (np.hypot(gx, gz) < .2)
-    print('height, GLO-30 on open ground:', errors((near - reference)[opened]))
+    opened = clear & (np.hypot(gx, gz) < .2) & np.isfinite(reference)
+    # Its archive leaves out Azerbaijan.
+    print('height, GLO-30 on open ground:', errors((near - reference)[opened]) if opened.any() else 'no tile')
     if opened.sum() > 500:
         limit(key, 'open ground median error', abs(np.median((near - reference)[opened]) - DATUM.get(key, 0)), 1.5)
     if key == 'monaco':
@@ -162,7 +145,7 @@ def check(key, track):
         dry = np.isfinite(direct) & (cover != 6)
         print('height, IGN LiDAR HD point by point from its own service:', errors((near - direct)[dry]))
         limit(key, 'median error against IGN', abs(np.median((near - direct)[dry])), .5)
-    wooded = (trees > 8) & ~built
+    wooded = (trees > 8) & ~built & np.isfinite(reference)
     if wooded.sum() > 500:
         excess = (reference - near)[wooded]
         print(f'height, GLO-30 above our ground in woods: median {np.median(excess):.1f} m under canopy of {np.median(trees[wooded]):.0f} m, ratio {np.median(excess / trees[wooded]):.2f}')
@@ -186,6 +169,9 @@ def check(key, track):
         limit(key, 'far summits', abs(np.median(misses)), 5)
 
     wet = cover == 6
+    sea = [b for b in water['polygons'] if b['kind'] == 'sea']
+    if any(b['level'] != entry['seaLevel'] for b in sea):
+        broken.append(f'{key}: a sea at another level')
     level, worst, count = np.full(near.shape, np.nan), 0, 0
     for body in water['polygons']:
         if body['kind'] == 'pool':
@@ -217,8 +203,9 @@ def check(key, track):
         inner = np.maximum(abs(x - frame.x), abs(z - frame.z)) < 3700
         points = shapely.points(x[edge & inner], z[edge & inner])
         away = shapely.distance(points, shapely.boundary(ours))
-        print(f'shoreline against WorldCover: n {len(away)}, median {np.median(away):.1f} m, p90 {np.percentile(away, 90):.1f} m; water in both {100 * (wet & image_water).sum() / (wet | image_water).sum():.1f}% of either')
-        limit(key, 'shoreline', float(np.median(away)), 12)
+        if len(away):
+            print(f'shoreline against WorldCover: n {len(away)}, median {np.median(away):.1f} m, p90 {np.percentile(away, 90):.1f} m; water in both {100 * (wet & image_water).sum() / (wet | image_water).sum():.1f}% of either')
+            limit(key, 'shoreline', float(np.median(away)), 12)
     forest = cover == 1
     print(f'forest: class covers {100 * forest.mean():.1f}%, canopy over 3 m on {100 * (trees[forest] > 3).mean():.1f}% of it and on {100 * (trees[~forest & ~wet] > 3).mean():.1f}% of other land; canopy median {np.median(trees[forest & (trees > 0)]) if forest.any() else 0:.0f} m, p95 {np.percentile(trees[forest], 95) if forest.any() else 0:.0f} m')
     kinds = np.array([b[3] for b in buildings])
@@ -233,13 +220,38 @@ def check(key, track):
     seam = np.concatenate([near[0], near[-1], near[:, 0], near[:, -1]]) - np.concatenate([at(far, frame, x[e], z[e], FAR) for e in ((0,), (-1,), (slice(None), 0), (slice(None), -1))]).ravel()
     print(f'rings: near minus far on their shared edge, median {np.median(seam):+.2f}, p95 {np.percentile(abs(seam), 95):.1f} m')
     print(f'roads: {len(roads["roads"])} lines, {sum(math.dist(r[i:i + 2], r[i + 2:i + 4]) for r in roads["roads"] for i in range(3, len(r) - 2, 2)) / 1000:.0f} km; streams {len(water["rivers"])}; coastline {len(water["coastline"])} lines')
+    bytes_ = sum(f.stat().st_size for f in folder.iterdir())
+    limit(key, 'MB', bytes_ / 1e6, 2)
+    limit(key, 'ground minus lap profile, p95', float(np.percentile(abs(difference), 95)), 13)
+    # The buildings over Monaco's tunnel.
+    limit(key, 'footprints on the lap', len(over), 4)
+    # Dry land far below the sea is a hole in the source, or a sea level that is wrong.
+    limit(key, 'below the sea', entry['seaLevel'] - float(near.min()), 10.5)
     draw(key, frame, lap, near, far, cover, far_cover, trees, water, roads, buildings)
+    return {'circuit': key, 'terrain': entry['terrain'], 'near m': f'{near.min():.0f}..{near.max():.0f}', 'far m': f'{far.min():.0f}..{far.max():.0f}',
+            'NaN': int(np.isnan(near).sum() + np.isnan(far).sum()), 'sea': entry['seaLevel'] if sea else '-', 'offset': entry['offset'],
+            'lap p95': f'{np.percentile(abs(difference), 95):.1f}', 'lap max': f'{abs(difference).max():.1f}', 'waters': count, 'uneven': f'{worst:.2f}',
+            'buildings': len(buildings), 'height known': f'{100 * (kinds < 4).mean():.0f}%', 'near lap': f'{100 * np.mean([b[3] < 4 for b in close]) if close else 0:.0f}%',
+            'tallest': f'{tall.max():.0f}', 'on lap': len(over), 'KB': round(bytes_ / 1024)}
+
+
+def sheet(keys, name, columns=8, size=480):
+    image = Image.new('RGB', (columns * size, math.ceil(len(keys) / columns) * size))
+    for i, key in enumerate(keys):
+        cell = (i % columns * size, i // columns * size)
+        image.paste(Image.open(out / f'{key}-{name}.png').resize((size, size), Image.Resampling.LANCZOS), cell)
+        ImageDraw.Draw(image).text((cell[0] + 6, cell[1] + 4), key, 'white', font_size=26, stroke_width=3, stroke_fill='black')
+    image.save(out / f'sheet-{name}.png')
 
 
 with tempfile.TemporaryDirectory() as temporary:
     subprocess.run(['bun', 'tools/supernova/lines.ts', f'{temporary}/lines.json'], check=True)
     tracks = json.loads(Path(f'{temporary}/lines.json').read_text())
-for key in sys.argv[1:] or meta:
-    check(key, tracks[key])
+rows = [check(key, tracks[key]) for key in sys.argv[1:] or meta]
+widths = {name: max(len(name), *(len(str(row[name])) for row in rows)) for name in rows[0]}
+print('\n' + '\n'.join('  '.join(str(row[name]).rjust(width) for name, width in widths.items()) for row in [{name: name for name in widths}, *rows]))
+print(f"total {sum(row['KB'] for row in rows) / 1000 * 1.024:.1f} MB")
+for name in ('near', 'far', 'close'):
+    sheet([row['circuit'] for row in rows], name)
 if broken:
     sys.exit('\n'.join(broken))
