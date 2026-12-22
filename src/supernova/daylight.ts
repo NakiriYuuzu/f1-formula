@@ -112,6 +112,11 @@ const FLOODLIGHT = 1.4, SOLAR = 128;
 /** Daylight on open ground in scene units, where 1 is a white wall in the sun, before the camera follows a darker hour. */
 const BRIGHT = 5.4;
 
+/** Height of the sun (degrees) at which the moon takes over: 2.4 km up, among the clouds, it sets at -1.85. */
+const MOONRISE = -1.9;
+/** A light nearer to the horizon than this (sine) would smear shadows over kilometres. */
+const LOWEST = .06;
+
 export interface Weather { cover: number; rain: number; wet: number }
 /** How much of the sky a kind of weather covers with cloud. */
 export const COVER: Record<WeatherKind, number> = { clear: .3, overcast: .88, lightRain: .95, heavyRain: 1 };
@@ -147,12 +152,12 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
   const seen = BRIGHT / metered ** (1 - overcast) * day ** .75 * (1 - .22 * overcast - .18 * rain);
   const dark = smooth(.45, .03, day);
   const lit = city * (1 + .7 * overcast);
-  // The moon takes over when the last direct sunlight is gone. A light near the horizon would smear shadows over kilometres.
-  const light = height > -1.2 ? sun : moon;
+  // The moon takes over when the sun has left even the clouds, and shines up from nothing: at the change neither lights anything.
+  const light = height > MOONRISE ? sun : moon, moonlight = smooth(MOONRISE, -5, height);
   return {
-    sun, moon, light: light[1] > .06 ? light : normalized([light[0], .06, light[2]]),
+    sun, moon, light: light[1] > LOWEST ? light : normalized([light[0], LOWEST, light[2]]),
     night: clamp((.94 - day) / .94),
-    solar: seen * SOLAR / clear, lunar: .34 * dark * (1 - .75 * overcast),
+    solar: seen * SOLAR / clear, lunar: .34 * dark * moonlight * (1 - .75 * overcast),
     glow: [dark * (.007 + .062 * lit), dark * (.0075 + .048 * lit), dark * (.011 + .036 * lit)],
     cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark),
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,

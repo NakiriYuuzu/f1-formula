@@ -55,6 +55,26 @@ test('floodlights take over as the sun goes, without a jump in the light', () =>
   expect(before.light).toBe(before.moon);
 });
 
+test('the moon takes over while neither it nor the sun lights anything, not even the clouds', () => {
+  for (const id of ['yas-marina', 'spa', 'las-vegas', 'melbourne', 'singapore']) {
+    let changes = 0, before = at(id, 15);
+    for (let hour = 15; hour < 24; hour += 1 / 1800) {
+      const sky = at(id, hour);
+      const [x, y, z] = before.light, turn = x * sky.light[0] + y * sky.light[1] + z * sky.light[2];
+      if (turn < Math.cos(Math.PI / 180)) {
+        changes++;
+        expect(before.lunar).toBe(0);
+        // From 2.4 km up the horizon lies 1.57 degrees down, and half the sun is another quarter.
+        expect(elevation(heavens(siteOf(id), hour).sun)).toBeLessThan(-1.85);
+      }
+      expect(sky.lunar - before.lunar).toBeLessThan(.002);
+      before = sky;
+    }
+    expect(changes).toBe(1);
+    expect(before.lunar).toBeGreaterThan(.33);
+  }
+});
+
 test('a mountain 15 km away shows on a clear day, and rain closes the view in', () => {
   for (const id of ['spa', 'spielberg', 'monaco', 'suzuka', 'barcelona']) {
     expect(passes(at(id, 14), 15)).toBeGreaterThan(.25);
