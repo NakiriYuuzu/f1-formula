@@ -3,7 +3,6 @@ import type { Part } from '../contract';
 
 export type Point = [x: number, y: number, z: number];
 export type Finish = Pick<Part, 'color' | 'roughness' | 'metalness' | 'finish'>;
-export const ivory: Finish = { color: 0xf2efe6, roughness: 0.36, metalness: 0.04 };
 export const carbon: Finish = { color: 0x16171a, roughness: 0.52, metalness: 0.12 };
 export const matte: Finish = { color: 0x111215, roughness: 0.74 };
 export const dark: Finish = { color: 0x060709, roughness: 0.86 };
