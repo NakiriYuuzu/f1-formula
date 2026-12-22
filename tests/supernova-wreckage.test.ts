@@ -1,9 +1,9 @@
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import type { CarRenderState, RenderFrame } from '../src/core/types';
 import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { SEASON_CIRCUITS } from '../src/data/filmSeason';
-import { getLayout } from '../src/data/tracks';
+import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../src/data/tracks';
 import { layoutFeatures } from '../src/render/track/features';
 import { BONE } from '../src/render/track/pitCrewPose';
 import { TrackFrame } from '../src/render/track/trackFrame';
@@ -23,7 +23,9 @@ import { installSeasonTracks } from '../src/supernova/seasonTracks';
 import { inRangeS } from '../src/track/loop';
 import { barrierLimits, poseAt, projectToTrack } from '../src/track/project';
 
+const before = [...REAL_TRACK_DEFS];
 installSeasonTracks();
+afterAll(() => setRealTrackDefs(before));
 const track = getLayout('monza');
 const place = (id: string) => {
   const t = getLayout(id), tunnels = layoutFeatures(t, sites[id]).filter(f => f.kind === 'tunnel');
