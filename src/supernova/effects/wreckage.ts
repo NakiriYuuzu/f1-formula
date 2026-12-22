@@ -8,6 +8,7 @@ import { clamp } from '../../core/math';
 import { barrierLimits, poseAt, projectToTrack } from '../../track/project';
 import { isWheel, PIECE, type Loose } from '../car/pieces';
 import type { Furniture } from '../circuit/furniture';
+import { prune, undo } from './log';
 import { along, tumble, type GroundAt, type Quat, type Shape, type Thrown, type Vec3, type Way } from './tumble';
 import { hash, type Moment } from './work';
 
@@ -43,19 +44,6 @@ type Control = RenderFrame['raceControl'];
 /** Is there a caution in this sector? */
 const caution = (control: Control, sector: number) => !!control && ((control.mode !== 'green' && control.mode !== 'formation') || !!control.sectorFlags[sector]);
 
-/** The clock went back: what came later has not happened, and what was taken away later is still there. */
-function undo<T extends { born: number; until: number }>(log: T[], time: number) {
-  while (log.length && log.at(-1)!.born >= time) log.pop();
-  for (const entry of log) if (entry.until >= time) entry.until = Infinity;
-}
-/** Ages no picture can go back to leave the log. */
-function prune<T extends { born: number; until: number }>(log: T[], time: number) {
-  const old = (entry: T) => Math.min(entry.until, entry.born + STAY) < time - 30;
-  if (log.length < 64 || !old(log[0])) return;
-  const kept = log.findIndex(entry => !old(entry));
-  log.splice(0, kept < 0 ? log.length : kept);
-}
-
 /** Reports what the recorder has to throw up with it. */
 export interface Fallout { (kind: 'foam' | 'carbon', at: Vec3, velocity: Vec3, amount: number): void }
 
@@ -79,7 +67,7 @@ export class Wreckage {
   }
   private cell(x: number, z: number) { return Math.floor(x / 8) * 8192 + Math.floor(z / 8); }
 
-  forget(time: number) { for (const log of [this.scraps, this.shoves, this.smashed]) undo(log as Scrap[], time); }
+  forget(time: number) { for (const log of [this.scraps, this.shoves, this.smashed]) undo<Scrap | Shove | Smash>(log, time); }
 
   /** Once per tick, before the cars. */
   begin(born: number, control: Control) {
@@ -92,7 +80,8 @@ export class Wreckage {
       for (const shove of this.shoves) if (of(this.furniture!.blocks[shove.block])) shove.until = Math.min(shove.until, born);
       for (const smash of this.smashed) if (of(this.furniture!.boards[smash.board])) smash.until = Math.min(smash.until, born);
     }
-    for (const log of [this.scraps, this.shoves, this.smashed]) prune(log as Scrap[], born);
+    // No picture goes back farther than that.
+    for (const log of [this.scraps, this.shoves, this.smashed]) prune<Scrap | Shove | Smash>(log, born - 30, entry => entry.born + STAY);
   }
 
   private ground(hint?: number): GroundAt {

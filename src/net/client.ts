@@ -48,6 +48,7 @@ import { SIM_DT } from '../core/defaults';
 import { angleDiff, clamp, rightX, rightZ } from '../core/math';
 import { isCarHeld } from '../physics/index';
 import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep } from '../race/index';
+import { marshalFlags } from '../race/frame';
 import { barrierLimits, forwardDistance, projectToTrack } from '../track/track';
 import { Follower, MAX_CARRY, shownTime, type Fix, type Ground, type Pose } from './follow';
 import { applyMirrorPatch, applyMirrorToWorld } from './mirror';
@@ -349,6 +350,7 @@ export class ClientSession {
     const frame = this.hostFrame() ?? local;
     // where each stop is (the pit crews' clock): the snapshot leaves it out, the mirrored pit state has it
     if (frame !== local) {
+      if (frame.raceControl) frame.raceControl = { ...frame.raceControl, ...marshalFlags(this.world) };
       for (const c of frame.cars) {
         const car = local.cars.find((l) => l.carId === c.carId);
         if (car?.pitService !== undefined) c.pitService = car.pitService;

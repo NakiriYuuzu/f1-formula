@@ -33,6 +33,10 @@ const STUNTS: Record<string, Partial<ControlInput>> = { lock: { brake: 1 }, slid
 const STUNT = .7;
 /** A crash is recorded from so many frames before the first hit harder than this. */
 const BEFORE = 20, HIT = 2500;
+/** The AI takes a crashed car back after so many seconds, and race control follows. */
+const GIVEN_BACK = 2;
+/** More frames than this before the picture are not drawn: the view jumps to the last `WARM` like a replay, which knows the rest. */
+const PLAYED = 700;
 /** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
 const FOLLOWED = 9;
 
@@ -45,12 +49,12 @@ const BASELINE = ['spa', 'monaco', 'monza', 'silverstone', 'las-vegas:night', 'y
 installSeasonTracks();
 const { teams } = FILM_GRID, racers = FILM_GRID.drivers.filter(d => d.teamId !== '');
 
-function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number): SessionConfig {
+function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number, safetyCar: 'off' | 'normal'): SessionConfig {
   const field = racers.filter(d => d.id !== flags.follow).slice(0, count - 1);
   field.splice(FOLLOWED, 0, racers.find(d => d.id === flags.follow)!); // the end of a shorter grid
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather, dynamicWeather: false, timeOfDay,
-    aiDifficulty: 85, players: [], teams, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar: 'off' },
+    aiDifficulty: 85, players: [], teams, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar },
     grid: field.map(d => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: START_TYRES[weather] })),
     seed: 20251, ghost: null, objective: null,
   };
@@ -182,7 +186,7 @@ function invite(frame: RenderFrame, track: ReturnType<typeof getLayout>, target:
 function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
   const [moment, stunt, after = '1.7'] = when.split(/[+@]/), crash = stunt === 'crash';
   const track = getLayout(id);
-  const world = createWorld(session(id, timeOfDay, weather, cars), track);
+  const world = createWorld(session(id, timeOfDay, weather, cars, stunt === 'crash' ? 'normal' : 'off'), track);
   const input = { throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...STUNTS[stunt] };
   const step = () => { stepWorld(world, track, [input], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
@@ -232,7 +236,12 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     Object.assign(input, { throttle: 0, steer: 0, brake: .3 });
   }
   const warm = crash ? BEFORE + Math.round(Number(after) * 60) : WARM;
-  while (recorded.length < warm + frames) recorded.push(film());
+  while (recorded.length < warm + frames) {
+    if (crash && recorded.length === BEFORE + GIVEN_BACK * 60) world.cars.find(c => c.id === target)!.playerIndex = -1;
+    recorded.push(film());
+  }
+  const shown = recorded[warm - 1].cars.find(c => c.carId === target)!, spot = projectToTrack(track, shown.x, shown.z, undefined, shown.y);
+  if (crash) console.log(`${id} ${when}: the car is ${Math.round(spot.s)} m into the lap, ${spot.lateral.toFixed(1)} m right of the middle, ${shown.visible ? '' : 'out of the race, '}race control ${world.session.control.mode}`);
   const others = world.cars.filter(c => c.id !== target).map(c => c.id);
   const options = { ...sceneOptionsFor(world), ...(flags.guests && { ghost: true }) };
   return { track, options, followed: [target, ...others].slice(0, views), recorded, warm };
@@ -254,7 +263,10 @@ async function measure(job: typeof jobs[number]) {
   }));
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
+  const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
+  if (from) scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
+    if (n < from) continue;
     gpu.begin();
     const before = performance.now();
     scene.render(frame, list, 1 / 60);

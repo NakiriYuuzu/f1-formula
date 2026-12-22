@@ -1,5 +1,6 @@
 import { Color } from 'three';
 import type { BuiltTrack } from '../core/types';
+import type { Furniture } from './circuit/furniture';
 import { WATER, type Part } from './contract';
 
 // Interleaved GPU layout, shared by the circuit and all car instances.
@@ -24,6 +25,8 @@ export interface Models {
   race?: RaceMeshes;
   teams: { car: Mesh; numbers: [Mesh, Mesh] }[];
   layout?: BuiltTrack;
+  /** what stands beside the lap and moves, see circuit/furniture.ts */
+  furniture?: Furniture;
   circuits: { id: string; name: string; classic: boolean }[];
   track: Mesh;
   lamps: Float32Array<ArrayBuffer>;

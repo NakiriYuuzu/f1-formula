@@ -6,6 +6,7 @@ import { PANEL, propMeshes, type PropName } from '../../circuit/propMeshes';
 import { marshal, type Task } from '../../effects/marshal';
 import { SIGNAL, type Signals } from '../../effects/signals';
 import type { Wreckage } from '../../effects/wreckage';
+import type { Truck } from '../../effects/recovery';
 import type { Mesh, Models } from '../../mesh';
 import { bindings } from '../bindings';
 import { MESH_VERTEX, uploadMesh, type DrawMesh } from '../buffers';
@@ -18,7 +19,7 @@ const PROP = 24;
 /** The most there can be beside the soft blocks. */
 const LOOSE = 1400;
 /** Seen up to so many metres at tier.markReach 300. Pieces on the road by their size. */
-const REACH = { marshal: 240, stand: 450, board: 420, block: 600, panel: 1400, scrap: 380 };
+const REACH = { marshal: 240, stand: 450, board: 420, block: 600, panel: 1400, scrap: 380, truck: 700 };
 type Colour = readonly [number, number, number];
 const WHITE: Colour = [1, 1, 1], ORANGE: Colour = [.8, .16, .012];
 /** The soft blocks stand in groups of two colours. */
@@ -128,8 +129,21 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
   });
   const boards = (furniture?.boards ?? []).map((board, i) => ({ board, i, matrix: standing(board, board.yaw) }));
 
+  /** Where the boom of a recovery vehicle turns: left, up, ahead of its middle. */
+  const HINGE = [-.12, 1.78, -1.75] as const, HOOK = .28;
+  function recover({ x, y, z, yaw, pitch, busy, raise, reach, strap }: Truck, n: number) {
+    const body = standing({ x, y, z }, yaw).multiply(turned.makeRotationX(-pitch)), at = (matrix: Matrix4) => matrix.premultiply(body);
+    add(shape('truck'), body, 3.4, WHITE, [+busy, n * .31, 0, 0]);
+    add(shape('boom'), at(new Matrix4().makeRotationX(-raise).multiply(turned.makeScale(1, 1, reach / 5.2)).setPosition(...HINGE)), 9);
+    if (!strap) return;
+    const top = HINGE[1] + Math.sin(raise) * reach - HOOK, long = (top - .95) * strap;
+    add(shape('mast'), at(new Matrix4().makeScale(.4, long, .4).setPosition(HINGE[0], top - long, HINGE[2] + Math.cos(raise) * reach)), 4);
+  }
+
   const quaternion = new Quaternion(), place = new Vector3(), size = new Vector3(), compound = new Color();
-  function gather({ view: { time }, cars }: FrameView) {
+  function gather({ view, cars }: FrameView) {
+    const { time } = view;
+    if ('trucks' in view) view.trucks?.forEach((truck, n) => { if (near(truck, REACH.truck)) recover(truck, n); });
     for (const { post, panel, mast, stand, people, seed } of posts) {
       const signal = signals?.at(post) ?? 0;
       if (near(post, REACH.panel)) { add(shape('panel'), panel, 1, WHITE, [signal, 0, 0, 0]); add(shape('mast'), mast, 5); }

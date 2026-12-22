@@ -80,37 +80,71 @@ function head(): Part[] {
 /** The light panel: its housing, and the lamps as a face of their own. */
 export const PANEL = { width: 1.3, height: .92 } as const;
 
+/** A telescopic handler with its boom beside the cab. Forward is +Z, the cab on the left. */
 function vehicle(): { truck: Part[]; boom: Part[] } {
-  const orange = 0xe8920c;
-  const body = new Batch('Bodywork', orange, .42), dark = new Batch('Frame', 0x23272c, .6), glass = new Batch('Glass', 0x25323c, .1, 'glass', .5), light = new Batch('Beacon', 0xff8a08, .3, 'lamp'), steel = new Batch('Steel', 0x9aa2a8, .4, undefined, .6);
-  dark.box(0, .78, 0, 1.15, .42, 4.5);
-  body.beam([-.62, 1.12, -1.9], [-.62, 1.12, .3], .92, .62);
-  body.beam([.55, 1.02, -2], [.55, 1.02, -.7], .8, .55);
-  body.beam([-.62, 1.5, -1.8], [-.62, 1.42, -.9], .8, .2);
-  // cab, narrower to the roof
-  const cab: [number, number, number, number][] = [[.08, .98, -.62, .92], [.08, 1.02, -.62, .94], [.13, .97, -.5, .72], [.16, .94, -.42, .5]], levels = [.75, 1.45, 2.05, 2.32];
-  for (let k = 0; k < 3; k++) for (let side = 0; side < 4; side++) {
-    const corner = (level: number, i: number): Point => { const [x0, x1, z0, z1] = cab[level]; return [i === 1 || i === 2 ? x1 : x0, levels[level], i > 1 ? z1 : z0]; };
-    (k === 1 ? glass : body).quad(corner(k, side), corner(k + 1, side), corner(k + 1, (side + 1) % 4), corner(k, (side + 1) % 4));
+  const orange: Finish = { color: 0xe8830a, roughness: .38, finish: 'paint' }, black: Finish = { color: 0x1c1f23, roughness: .7 };
+  const dark = new Batch('Frame', 0x23272c, .6), glass = new Batch('Glass', 0x0d1418, .1, 'glass', .85), light = new Batch('Beacon', 0xff7d05, .3, 'lamp'), steel = new Batch('Steel', 0x9aa2a8, .4, undefined, .6), stripe = new Batch('Stripes', 0xf2c011, .5), red = new Batch('Tail lights', 0x8c0d0a, .3);
+  /** A box along z with rounded edges: left, right, bottom and top at each station. */
+  const hull = (name: string, finish: Finish, r: number, ...stations: [z: number, x0: number, x1: number, y0: number, y1: number][]) =>
+    part(name, loft(stations.map(([z, x0, x1, y0, y1]) => ({ z, poly: [[x0, y0, r], [x0, y1, r], [x1, y1, r], [x1, y0, r]] })), { along: 1, around: 4 }), finish);
+  const parts = [
+    hull('chassis', black, .05, [-2.3, -.46, .46, .5, .86], [-1.9, -.56, .56, .46, 1], [1.9, -.56, .56, .46, 1], [2.3, -.44, .44, .5, .84]),
+    // the engine under its hood on the right, the counterweight behind
+    hull('hood', orange, .1, [-1.95, -1.06, -.36, .84, 1.36], [-1.75, -1.12, -.34, .8, 1.52], [-.4, -1.12, -.34, .8, 1.46], [.4, -1.1, -.36, .84, 1.24], [.5, -1.06, -.4, .9, 1.16]),
+    hull('counterweight', orange, .12, [-2.42, -1, 1, .66, 1.18], [-2.26, -1.1, 1.1, .56, 1.34], [-1.86, -1.1, 1.1, .56, 1.34]),
+    hull('tank', black, .08, [-.62, .52, 1.08, .52, .8], [.62, .52, 1.08, .52, .8]),
+    // cab: lower part, pillars and roof
+    hull('cab', orange, .07, [-.72, .24, 1.08, .78, 1.36], [-.6, .22, 1.12, .74, 1.4], [.74, .22, 1.12, .74, 1.34], [.94, .3, 1.06, .8, 1.16]),
+    hull('roof', orange, .07, [-.6, .26, 1.08, 2.34, 2.42], [-.5, .22, 1.12, 2.32, 2.45], [.42, .22, 1.12, 2.32, 2.45], [.56, .28, 1.06, 2.33, 2.4]),
+  ];
+  const low = { x0: .27, x1: 1.07, z0: -.6, z1: .8 }, high = { x0: .29, x1: 1.05, z0: -.5, z1: .4 };
+  const corner = ({ x0, x1, z0, z1 }: typeof low, y: number, i: number): Point => [i === 1 || i === 2 ? x1 : x0, y, i > 1 ? z1 : z0];
+  for (let side = 0; side < 4; side++) {
+    const next = (side + 1) % 4;
+    glass.quad(corner(low, 1.34, side), corner(high, 2.36, side), corner(high, 2.36, next), corner(low, 1.34, next));
+    parts.push(part('pillar', rod(corner(low, 1.32, side), corner(high, 2.38, side), .034, .03, 6), black));
   }
-  body.box(.55, 2.35, .04, .84, .09, 1);
-  for (const [x, z] of [[.12, -.55], [.98, -.55], [.12, .85], [.98, .85]]) body.beam([x, 1.4, z], [x + (x > .5 ? -.05 : .06), 2.34, z > 0 ? .5 : -.4], .06);
-  light.taper(.35, -.2, 2.4, 2.58, .08, .06, 10);
-  light.taper(.75, -.2, 2.4, 2.58, .08, .06, 10);
-  for (const x of [-.85, .85]) dark.box(x, 1.05, 1.95, .5, .14, .75);
-  for (const x of [-.4, .4]) { steel.box(x, .62, 2.35, .12, .3, .5); dark.box(x, .62, -2.3, .16, .25, .3); }
-  const parts = rows([body, dark, glass, light, steel]);
-  for (const x of [-.78, .78]) for (const z of [-1.45, 1.45]) {
-    const out = Math.sign(x);
-    parts.push(part('tyre', turn([[.17, .27], [.19, .4], [.17, .5], [.1, .54], [-.1, .54], [-.17, .5], [-.19, .4], [-.17, .27]].map(([a, r]): [number, number] => [a, r]), 28).translate(x, .54, z), { color: 0x17181a, roughness: .92 }),
-      part('rim', turn([[.09, .02], [.09, .12], [.03, .2], [.15, .28]].map(([a, r]): [number, number] => [a, r]), 20).scale(out, 1, 1).translate(x, .54, z), { color: 0xd9d4c4, roughness: .5 }));
+  parts.push(part('door-post', rod([1.09, 1.34, -.02], [1.07, 2.36, -.06], .026, .026, 6), black));
+  // grab rail, mirrors, steps, work lamps and beacons
+  parts.push(part('rail', tube([[1.13, 1.0, .62], [1.2, 1.1, .64], [1.2, 1.8, .52], [1.1, 1.92, .5]], .014, { steps: 4, sides: 6 }), { color: 0xb9bfc3, roughness: .35, metalness: .7 }));
+  dark.box(1.3, 1.86, .72, .06, .3, .2);
+  dark.beam([1.08, 1.98, .56], [1.3, 1.98, .7], .03);
+  for (const y of [.42, .62]) dark.box(1.02, y, .1, .24, .04, .42);
+  for (const x of [.36, .98]) steel.box(x, 2.5, .48, .16, .1, .08);
+  light.taper(.42, -.34, 2.44, 2.62, .075, .06, 12);
+  light.taper(.92, -.34, 2.44, 2.62, .075, .06, 12);
+  for (let k = 0; k < 6; k++) stripe.box(-.9 + k * .36, .74, -2.44, .16, .16, .02);
+  for (const x of [-1, 1]) red.box(x * .95, 1.08, -2.42, .16, .1, .06);
+  for (let k = 0; k < 6; k++) dark.box(-1.125, 1.02 + k * .055, -1.05, .02, .022, .9);
+  // stabilisers at the front, folded up
+  for (const x of [-.72, .72]) { dark.beam([x, .78, 1.9], [x, .5, 2.52], .16, .12); steel.box(x, .4, 2.56, .36, .07, .34); }
+  for (const x of [-.86, .86]) for (const z of [-1.45, 1.45]) {
+    const out = Math.sign(x), wheel = (profile: [number, number][], steps: number) => turn(profile, steps).scale(out, 1, 1).translate(x, .56, z);
+    parts.push(part('tyre', wheel([[.14, .28], [.2, .33], [.215, .44], [.19, .53], [.13, .56], [-.13, .56], [-.19, .53], [-.215, .44], [-.2, .33], [-.14, .28]], 30), { color: 0x151618, roughness: .93 }),
+      part('rim', wheel([[.12, .02], [.125, .1], [.075, .13], [.05, .21], [.15, .28], [.17, .31]], 24), { color: 0xd8d2bf, roughness: .45 }));
+    // lugs of the tread
+    for (let k = 0; k < 22; k++) {
+      const a = k * Math.PI / 11, y = .56 + .565 * Math.cos(a), at = z + .565 * Math.sin(a);
+      for (const half of [-1, 1]) dark.beam([x + half * .015, y, at], [x + half * .19, .56 + .55 * Math.cos(a + .14), z + .55 * Math.sin(a + .14)], .05, .06);
+    }
+    parts.push(hull('mudguard', black, .04, [z - .5, x - .22, x + .22, 1.0, 1.05], [z - .3, x - .24, x + .24, 1.17, 1.22], [z + .3, x - .24, x + .24, 1.17, 1.22], [z + .5, x - .22, x + .22, 1.0, 1.05]));
   }
-  const arms = new Batch('Boom', orange, .42), inner = new Batch('Inner boom', 0xc9ced2, .35, undefined, .5), hook = new Batch('Hook', 0x1b1e22, .6);
-  // about its hinge at the back, along +Z
-  arms.beam([0, 0, 0], [0, 0, 3.4], .3, .36);
-  inner.beam([0, 0, 3.3], [0, 0, 5.2], .2, .25);
-  hook.box(0, -.12, 5.15, .34, .3, .24);
-  return { truck: parts, boom: rows([arms, inner, hook]) };
+  const boom: Part[] = [];
+  /** A square tube about the boom's axis, which lies `up` over its hinge. */
+  const beam = (name: string, finish: Finish, wide: number, high: number, from: number, to: number, up = 0) =>
+    boom.push(part(name, loft([from, to].map(z => ({ z, poly: [[-wide / 2, up - high / 2, .05], [-wide / 2, up + high / 2, .05], [wide / 2, up + high / 2, .05], [wide / 2, up - high / 2, .05]] })), { along: 1, around: 4 }), finish));
+  beam('outer', orange, .32, .4, -.18, 3.3);
+  beam('collar', black, .37, .45, 3.16, 3.34);
+  beam('middle', { color: 0xd8dcde, roughness: .3, metalness: .4 }, .25, .32, 3.3, 4.4);
+  beam('inner', { color: 0xc2c7ca, roughness: .3, metalness: .5 }, .19, .25, 4.35, 5.12);
+  const hook = new Batch('Hook', 0x1b1e22, .6), yellow = new Batch('Hook marks', 0xf2c011, .5);
+  hook.beam([0, .1, 5.1], [0, -.18, 5.2], .2, .14);
+  yellow.box(0, -.2, 5.2, .15, .1, .12);
+  hook.box(0, -.27, 5.2, .06, .1, .08);
+  // the ram that lifts it, and hoses along the top
+  boom.push(part('ram', rod([0, -.5, .5], [0, -.2, 1.9], .065, .065, 10), black), part('piston', rod([0, -.24, 1.7], [0, -.16, 2.1], .035, .035, 8), { color: 0xd5dadd, roughness: .15, metalness: .9 }),
+    part('hoses', rod([.12, .22, .1], [.12, .22, 3.2], .018, .018, 6), black));
+  return { truck: [...parts, ...rows([dark, glass, light, steel, stripe, red])], boom: [...boom, ...rows([hook, yellow])] };
 }
 
 export type PropName = typeof SEGMENTS[number] | 'pole' | 'cloth' | 'board' | 'panel' | 'mast' | 'stand' | 'block' | 'truck' | 'boom' | `marker${Board['metres']}` | `foam${Board['metres']}-${number}`;

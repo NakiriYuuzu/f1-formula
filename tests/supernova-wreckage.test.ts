@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { CarRenderState, RenderFrame } from '../src/core/types';
+import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { SEASON_CIRCUITS } from '../src/data/filmSeason';
 import { getLayout } from '../src/data/tracks';
@@ -13,6 +14,7 @@ import { sites } from '../src/supernova/circuit/sites';
 import type { Part } from '../src/supernova/contract';
 import { marshal } from '../src/supernova/effects/marshal';
 import { EffectsRecorder } from '../src/supernova/effects/recorder';
+import { LOAD, Recovery } from '../src/supernova/effects/recovery';
 import { Signals, SIGNAL } from '../src/supernova/effects/signals';
 import { along, tumble, type Ground, type Shape, type Thrown } from '../src/supernova/effects/tumble';
 import { STAY, Wreckage } from '../src/supernova/effects/wreckage';
@@ -207,4 +209,48 @@ test('a marshal keeps the length of the arms, and both hands stay on the pole', 
       }
     }
   }
+});
+
+test('a stranded car is fetched under a caution, stays to be seen until then, and a flashback puts it back', () => {
+  const { t, furniture: { bays } } = place('spa'), recovery = new Recovery(t, bays), bay = bays[3];
+  const at = poseAt(t, bay.s + 180, bay.side * (t.halfWidth[0] + 5)), sc = { mode: 'sc' as const, sectorFlags: [1, 1, 1] };
+  const car = { carId: 4, ...at, yaw: at.yaw + 1, speed: 0, surface: 'grass', visible: true, ghost: false, damage: { frontWing: 1, rearWing: 0 } } as unknown as CarRenderState;
+  const play = (from: number, to: number, state: CarRenderState, raceControl: RenderFrame['raceControl']) => { for (let time = from; time <= to; time += .25) recovery.update(time, { cars: [state], raceControl }); };
+  const busy = (time: number) => recovery.trucks(time).filter(truck => truck.busy);
+  play(0, 10, car, { mode: 'green', sectorFlags: [0, 0, 0] });
+  expect(busy(10)).toHaveLength(0);
+  play(10, 40, car, sc);
+  expect(busy(40)).toHaveLength(1);
+  const [there] = busy(40);
+  expect(Math.hypot(there.x - car.x, there.z - car.z)).toBeCloseTo(LOAD, 1);
+  // It waits for race control: the driver might drive on.
+  expect(recovery.carried(40)).toHaveLength(0);
+  play(40.25, 120, { ...car, visible: false }, sc);
+  const [lifted] = recovery.carried(44.5), [home] = recovery.carried(120), y = projectToTrack(t, lifted.x, lifted.z).height;
+  expect(lifted).toMatchObject({ carId: 4, visible: true });
+  expect(lifted.y - y).toBeWithin(.2, .7);
+  expect(busy(120)).toHaveLength(0);
+  expect(Math.hypot(home.x - bay.x, home.z - bay.z)).toBeCloseTo(LOAD, 1);
+  // On the way nothing jumps.
+  for (let time = 11, last = recovery.trucks(11)[3]; time < 120; time += .1) {
+    const now = recovery.trucks(time)[3];
+    expect(Math.hypot(now.x - last.x, now.z - last.z)).toBeLessThan(1.9);
+    last = now;
+  }
+  recovery.update(20, { cars: [car], raceControl: sc });
+  expect(recovery.carried(20)).toHaveLength(0);
+  expect(busy(20)).toHaveLength(1);
+  // It drives off again: the vehicle turns round.
+  play(20.25, 60, { ...car, speed: 30 }, sc);
+  expect(busy(60)).toHaveLength(0);
+});
+
+test('a replay knows the flags of its moment', () => {
+  const recorder = new ReplayRecorder(30, 60), frame = (time: number, raceControl: RenderFrame['raceControl']) => ({ time, cars: [], startLights: { lit: 0, out: true }, weather: { kind: 'clear', rain: 0, wetness: 0 }, raceControl }) as RenderFrame;
+  const flags = (time: number) => time < 5 ? { mode: 'green' as const, sectorFlags: [0, 0, 0] } : { mode: 'sc' as const, sectorFlags: [0, 2, 0], blue: [3], chequered: 7 };
+  for (let i = 0; i < 300; i++) recorder.maybeRecord(i / 30, () => frame(i / 30, flags(i / 30)));
+  const clip = recorder.toClip();
+  expect(sampleClip(clip, 2)!.raceControl).toEqual(flags(2));
+  expect(sampleClip(clip, 8)!.raceControl).toEqual(flags(8));
+  expect(new Set(clip.details!.map(detail => detail!.control)).size).toBe(2);
 });

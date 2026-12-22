@@ -11,6 +11,7 @@ import type { axleGeometry } from '../physics/spec';
 import { brokenOff, frontSag, harmOf, PIECE, PUNCTURE } from './car/pieces';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
+import type { Truck } from './effects/recovery';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
 import earth from './circuit/earth.json';
@@ -23,6 +24,8 @@ export type DrawCar = Vehicle | (CarRenderState & {
   wheels?: readonly Contact[];
   /** the pieces it has lost, see car/pieces.ts: by default those its damage costs */
   gone?: number;
+  /** hangs from a recovery vehicle, or has been put down by one */
+  carried?: boolean;
 })
   | (SafetyCarRenderState & { carId: typeof SAFETY_CAR; pitch: number; roll: 0; steerAngle: 0 });
 export interface RaceView {
@@ -43,6 +46,7 @@ export interface RaceView {
   time: number;
   dt: number;
   control?: RenderFrame['raceControl'];
+  trucks?: readonly Truck[];
   /** what the cars did at an earlier race time, where that is known */
   history?: (time: number) => { time: number; cars: DrawCar[]; wet: number; control?: RenderFrame['raceControl'] } | undefined;
 }

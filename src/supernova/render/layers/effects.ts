@@ -2,8 +2,6 @@ import { axleGeometry } from '../../../physics/spec';
 import { layoutFeatures } from '../../../render/track/features';
 import { inRangeS } from '../../../track/loop';
 import { projectToTrack } from '../../../track/project';
-import { TrackFrame } from '../../../render/track/trackFrame';
-import { furnish } from '../../circuit/furniture';
 import { sites } from '../../circuit/sites';
 import { WIND } from '../../effects/gather';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
@@ -51,7 +49,7 @@ export interface EffectsUniform { wgsl: string; resource: GPUBindingResource }
 export const effects: LayerFactory = async (gpu, { models, data }) => {
   const { device, tier } = gpu, track = models.layout;
   const tunnels = track ? layoutFeatures(track, sites[track.def.id]).filter(feature => feature.kind === 'tunnel') : [];
-  const racing = track && models.race, furniture = racing && furnish(track, new TrackFrame(track), tunnels), signals = racing && new Signals(track);
+  const racing = track && models.race, { furniture } = models, signals = racing && new Signals(track);
   const loose = loosePieces(models), wreck = racing && new Wreckage(track, furniture, loose);
   const recorder = new EffectsRecorder(track, models.race && axleGeometry(), tier.marks, wreck);
   const uniform = device.createBuffer({ label: 'effects', size: FX.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });

@@ -25,10 +25,12 @@ import { DETAILS } from './car/geometry';
 import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
 import { livery } from './car/livery';
 import { Batch, frame as localFrame } from './circuit/geometry';
+import { furnish } from './circuit/furniture';
 import { sites } from './circuit/sites';
 import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
 import type { Part } from './contract';
+import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
 import { createRenderer } from './renderer';
@@ -144,7 +146,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
   const lamps: number[] = [];
   const models: Models = {
     layout: track, track: trackMesh(track, lamps, city, opts.teamColors), lamps: new Float32Array(lamps), teams: [], circuits: [],
-    race: { full, corners, cars: raceCars(opts) },
+    race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
   };
   const disposer = new Disposer();
   const carBox = new Map<number, number>();
@@ -162,6 +164,8 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
 type Past = (time: number) => RenderFrame | null;
 /** Seconds in which most of a change in the clouds has arrived. */
 const CLOUDING = 25;
+/** After a jump in a replay the recovery of a car is followed from so many seconds before. */
+const RECOVERED = 80;
 
 /**
  * `dynamicResolution` false draws every frame at the size the settings ask for, whatever it costs: for measurements.
@@ -186,7 +190,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let disposed = false;
   let lastTime = NaN;
   let past: Past | undefined;
-  const breakage = new Breakage();
+  const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays);
   const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
@@ -236,12 +240,17 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         .filter(({ rect }) => rect.w > 0 && rect.h > 0);
       const cars = carsOf(frame);
       const elapsed = frame.time - lastTime;
-      const seek = elapsed < 0 || elapsed > .5 || (dt === 0 && elapsed > 0);
+      const seek = !(elapsed >= 0 && elapsed <= .5) || (dt === 0 && elapsed > 0);
       if (seek) {
         for (const camera of rigs) camera.reset();
         crew.reset();
         breakage.forget();
+        for (let t = frame.time - RECOVERED; past && t < frame.time; t += .5) {
+          const then = past(t);
+          if (then) recovery.update(then.time, then);
+        }
       }
+      recovery.update(frame.time, frame);
       lastTime = rig.time = frame.time;
       const { kind, rain, wetness: wet } = frame.weather;
       // Rain never falls from a blue sky, whatever the weather is turning to.
@@ -260,6 +269,11 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         const gone = breakage.follow(car.carId, harmOf(car));
         cars[i] = { ...car, gone, y: car.y + (car.pitService === undefined ? 0 : crew.liftFor(car.carId)) };
       }
+      for (const car of recovery.carried(frame.time)) {
+        const i = cars.findIndex(c => 'carId' in c && c.carId === car.carId), known = cars[i];
+        if (known) cars[i] = { ...car, gone: 'gone' in known ? known.gone : undefined, carried: true };
+      }
+      const trucks = recovery.trucks(frame.time);
       list.forEach(({ view, index, rect }, i) => {
         const car = frame.cars.find(c => c.carId === view.carId) ?? fallback;
         const camera = rigs[index] ??= new CameraRig();
@@ -282,7 +296,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time, control: frame.raceControl, history,
+          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

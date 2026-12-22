@@ -41,6 +41,7 @@ export function momentOf(car: DrawCar): Moment | undefined {
   if ('visible' in car && (!car.visible || car.ghost)) return;
   const state = 'damage' in car ? car : undefined;
   const grade = state?.groundPitch ?? (state?.wheels ? 0 : car.pitch);
+  if (state?.carried) return;
   const wheels = 'wheels' in car ? car.wheels : undefined, harm = state && harmOf(state);
   return {
     harm, gone: state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0,

@@ -235,12 +235,15 @@ interface ReplayDetail {
   wheels: Float32Array;
   safetyCar: RenderFrame['safetyCar'];
   work?: Record<number, CarRenderState['pitWork']>;
+  /** flags and light panels; the same object as long as nothing changes */
+  control?: RenderFrame['raceControl'];
 }
 
 const DETAIL_FIELDS = 1 + 4 * 6;
 
-function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
-  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar) return;
+function captureDetail(frame: RenderFrame, last?: ReplayDetail): ReplayDetail | undefined {
+  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar && !frame.raceControl) return;
+  const control = last?.control && JSON.stringify(last.control) === JSON.stringify(frame.raceControl) ? last.control : frame.raceControl;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   let work: ReplayDetail['work'];
   frame.cars.forEach((car, i) => {
@@ -253,7 +256,7 @@ function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
       wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
     }
   });
-  return { wheels, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work };
+  return { wheels, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work, control };
 }
 
 function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): RenderFrame {
@@ -261,6 +264,7 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   const first = clip.details?.[a], last = clip.details?.[b];
   const near = f < .5 ? first : last;
   if (!near) return frame;
+  if (near.control) frame.raceControl = near.control;
   const sc = first?.safetyCar, next = last?.safetyCar;
   if (sc && next) frame.safetyCar = {
     x: lerp(sc.x, next.x, f), y: lerp(sc.y, next.y, f), z: lerp(sc.z, next.z, f),
@@ -351,7 +355,7 @@ export class ReplayRecorder {
     const last = this.lastTime;
     if (last !== null && time <= last) return false;
     const frame = build();
-    this.details[(this.head + this.count) % this.capacity] = captureDetail(frame);
+    this.details[(this.head + this.count) % this.capacity] = captureDetail(frame, this.details[(this.head + this.count - 1) % this.capacity]);
     this.push(time, encodeFrame(frame));
     // steady cadence; after a gap (or the first frame) restart from now instead of bursting to catch up
     this.nextAt += this.interval;
