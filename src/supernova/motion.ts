@@ -16,6 +16,7 @@ export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
   out.roll = lerp(a.roll, b.roll, t);
   out.speed = lerp(a.speed, b.speed, t);
   out.steerAngle = lerp(a.steerAngle, b.steerAngle, t);
+  if ('heave' in out && 'heave' in a && 'heave' in b) out.heave = lerp(a.heave ?? 0, b.heave ?? 0, t);
   if ('wheelSpin' in out && 'wheelSpin' in a && 'wheelSpin' in b) {
     out.wheelSpin = a.wheelSpin + angleDiff(a.wheelSpin, b.wheelSpin) * t;
   }

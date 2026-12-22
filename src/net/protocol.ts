@@ -7,8 +7,8 @@
  *   snapshot seq: the frame (the packed render frame of every car, src/app/replay.ts encoding, quantised field by
  *   field, plus ground pitch, how each car is moving (Motion: the receiver carries it on from this one frame alone),
  *   safety car pose and motion, marshal panels) and the own state (the receiver's car's authoritative
- *   physics state, float64, right after the last input seq the host's state is final for — later ones may still be
- *   replayed — with its host time);
+ *   physics state, float64 but for its wheels, right after the last input seq the host's state is final for — later
+ *   ones may still be replayed — with its host time);
  * - reliable messages (JSON): lobby, session start, events, commands, HUD mirror patches, results, pause, departures.
  * Every decoder returns null for a malformed payload (wrong length / type, non-finite numbers).
  */
@@ -421,8 +421,9 @@ export interface OwnState {
 
 /**
  * The leaves of CarPhysicsState sent in binary, by dotted path: numbers as float64 (the client predicts on from
- * exactly the host's state), flags as bits, texts as UTF-8. A leaf not listed here, or holding another kind of value,
- * goes as JSON behind them, so the state always arrives whole (a test lists the leaves of real states: add new ones).
+ * exactly the host's state), flags as bits, texts as UTF-8; the suspension has its own layout (SUSPENSION_BYTES). A
+ * leaf not listed here, or holding another kind of value, goes as JSON behind them, so the state always arrives whole
+ * (a test lists the leaves of real states: add new ones).
  */
 const OWN_NUMBERS: readonly string[] = [
   'x', 'y', 'z', 'yaw', 'pitch', 'roll', 'vx', 'vz', 'yawRate', 'speed', 'vLong', 'vLat', 'steerAngle', 'throttle', 'brake',
@@ -451,9 +452,40 @@ const OWN_FLAG_BYTES = Math.ceil(OWN_FLAGS.length / 8);
 const OWN_HEADER = 1 + 1 + 2 + 2 + 2 + 8 + OWN_MASK_BYTES;
 const OWN_FLAG_ACK = 1;
 const OWN_FLAG_WHEELS = 2;
+/**
+ * The suspension (physics/types Suspension), small enough for the upload to a full 22-car grid's guest to stay under
+ * 50 KB/s. What the next step starts from goes as float32: the body, and each wheel's omega, height and spin (as its
+ * difference from the car's wheelSpin: both grow all race long). What every step works out anew, and only the picture
+ * shows, goes in WHEEL_STEPS.
+ */
 const BODY_FIELDS = ['heave', 'heaveRate', 'pitchRate', 'rollRate'] as const;
-const WHEEL_FIELDS = ['compression', 'load', 'spin', 'omega', 'slip', 'water', 'height', 'spray'] as const;
-const SUSPENSION_BYTES = (BODY_FIELDS.length + 4 * WHEEL_FIELDS.length) * 8;
+const WHEEL_STEPS = { compression: 1e-4, slip: 1e-3, load: 1, water: 1e-5, spray: 1 / 255 };
+const WHEEL_BYTES = 3 * 4 + 2 + 2 + 2 + 1 + 1;
+const SUSPENSION_BYTES = BODY_FIELDS.length * 4 + 4 * WHEEL_BYTES;
+
+function putWheel(v: DataView, o: number, w: Wheel, turned: number): void {
+  v.setFloat32(o, w.omega);
+  v.setFloat32(o + 4, w.height);
+  v.setFloat32(o + 8, w.spin - turned);
+  v.setInt16(o + 12, clampInt(w.compression / WHEEL_STEPS.compression, -0x7fff, 0x7fff));
+  v.setInt16(o + 14, clampInt(w.slip / WHEEL_STEPS.slip, -0x7fff, 0x7fff));
+  v.setUint16(o + 16, clampInt(w.load / WHEEL_STEPS.load, 0, 0xffff));
+  v.setUint8(o + 18, clampInt(w.water / WHEEL_STEPS.water, 0, 0xff));
+  v.setUint8(o + 19, clampInt(w.spray / WHEEL_STEPS.spray, 0, 0xff));
+}
+
+function getWheel(v: DataView, o: number, turned: number): Wheel {
+  return {
+    omega: v.getFloat32(o),
+    height: v.getFloat32(o + 4),
+    spin: v.getFloat32(o + 8) + turned,
+    compression: v.getInt16(o + 12) * WHEEL_STEPS.compression,
+    slip: v.getInt16(o + 14) * WHEEL_STEPS.slip,
+    load: v.getUint16(o + 16) * WHEEL_STEPS.load,
+    water: v.getUint8(o + 18) * WHEEL_STEPS.water,
+    spray: v.getUint8(o + 19) * WHEEL_STEPS.spray,
+  };
+}
 
 function ownLeaves(phys: CarPhysicsState) {
   const leaves = stateLeaves(phys as unknown as Record<string, unknown>);
@@ -562,10 +594,9 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
     o += t.length;
   }
   if (suspension) {
-    for (const name of BODY_FIELDS) { v.setFloat64(o, suspension[name]); o += 8; }
-    for (const wheel of suspension.wheels) {
-      for (const name of WHEEL_FIELDS) { v.setFloat64(o, wheel[name]); o += 8; }
-    }
+    for (const name of BODY_FIELDS) { v.setFloat32(o, suspension[name]); o += 4; }
+    const turned = isNum(s.phys.wheelSpin) ? s.phys.wheelSpin : 0;
+    for (const wheel of suspension.wheels) { putWheel(v, o, wheel, turned); o += WHEEL_BYTES; }
   }
   v.setUint16(o, extra.length);
   o += 2;
@@ -616,13 +647,10 @@ export function decodeOwnState(data: unknown): OwnState | null {
   if (flags & OWN_FLAG_WHEELS) {
     if (o + SUSPENSION_BYTES > end) return null;
     const suspension: Record<string, unknown> = {};
-    for (const name of BODY_FIELDS) { suspension[name] = v.getFloat64(o); o += 8; }
+    for (const name of BODY_FIELDS) { suspension[name] = v.getFloat32(o); o += 4; }
     const wheels: Wheel[] = [];
-    for (let i = 0; i < 4; i++) {
-      const wheel = {} as Wheel;
-      for (const name of WHEEL_FIELDS) { wheel[name] = v.getFloat64(o); o += 8; }
-      wheels.push(wheel);
-    }
+    const turned = isNum(phys.wheelSpin) ? phys.wheelSpin : 0;
+    for (let i = 0; i < 4; i++) { wheels.push(getWheel(v, o, turned)); o += WHEEL_BYTES; }
     setPath(phys, 'internal.suspension', { ...suspension, wheels });
   }
   if (o + 2 > end) return null;

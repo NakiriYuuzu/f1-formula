@@ -446,11 +446,15 @@ export class ClientSession {
     const s = this.newest;
     if (!s || this.view === null) return null;
     const sc = s.frame.safetyCar;
+    const drawn = (id: number) => {
+      const at = this.followers.get(id)?.drawn;
+      return at && { x: at.x, y: at.y, z: at.z, yaw: at.yaw, speed: at.speed };
+    };
     return {
       ...s.frame,
       time: shownTime(s.time, this.view),
-      cars: s.frame.cars.map((c) => ({ ...c, ...this.followers.get(c.carId)?.drawn, damage: { ...c.damage } })),
-      safetyCar: sc ? { ...sc, ...this.followers.get(SAFETY_CAR)?.drawn } : null,
+      cars: s.frame.cars.map((c) => ({ ...c, ...drawn(c.carId), damage: { ...c.damage } })),
+      safetyCar: sc ? { ...sc, ...drawn(SAFETY_CAR) } : null,
     };
   }
 
@@ -609,7 +613,7 @@ export class ClientSession {
     else this.hostClock += (clock - this.hostClock) * CLOCK_GAIN;
     if (this.view === null) this.advanceView();
     const view = this.view ?? s.time;
-    const follow = (id: number, at: Pose, motion: Motion): void => {
+    const follow = (id: number, at: Omit<Pose, 'course'>, motion: Motion): void => {
       const fix: Fix = { time: s.time, x: at.x, y: at.y, z: at.z, yaw: at.yaw, speed: at.speed, ...motion };
       const f = this.followers.get(id);
       if (f) f.take(fix, view);
@@ -624,24 +628,27 @@ export class ClientSession {
 
   /**
    * The ground one follower stands on, as the host's step leaves a car: a body (none: the safety car) reaching past the
-   * barrier pushed back across the road (race barrierContact; not in the pit lane, where the host moves cars along it
-   * without), at the road's height under it (race applyProjection). Its last place on the track is the next search's
-   * hint.
+   * barrier pushed back across the road and left with its speed along the barrier (race barrierContact; not in the pit
+   * lane, where the host moves cars along it without), at the road's height under it (race applyProjection). Its last
+   * place on the track is the next search's hint.
    */
   private ground(body?: { length: number; width: number }): Ground {
     let index: number | undefined;
     return (p) => {
       let place = projectToTrack(this.track, p.x, p.z, index, p.y);
-      let { x, z } = p;
+      let { x, z, speed, course } = p;
       const into = body && place.surface !== 'pitlane' ? intoBarrier(this.track, place, p.yaw, body) : 0;
       if (into > 0) {
         const side = place.lateral >= 0 ? 1 : -1;
         x -= rightX(place.heading) * side * into;
         z -= rightZ(place.heading) * side * into;
+        const along = Math.cos(angleDiff(place.heading, course));
+        speed *= Math.abs(along);
+        course = along < 0 ? place.heading + Math.PI : place.heading;
         place = projectToTrack(this.track, x, z, place.index, p.y);
       }
       index = place.index;
-      return { ...p, x, z, y: place.height };
+      return { x, y: place.height, z, yaw: p.yaw, speed, course };
     };
   }
 

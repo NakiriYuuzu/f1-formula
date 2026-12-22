@@ -231,19 +231,23 @@ export function decodeFrame(time: number, a: Float32Array, b: Float32Array | nul
 
 // The network also uses encodeFrame. Keep its layout and old clips intact by storing local telemetry separately.
 interface ReplayDetail {
+  /** per car: the body's heave, then six fields of each wheel (NaN: a car without them) */
   wheels: Float32Array;
   safetyCar: RenderFrame['safetyCar'];
   work?: Record<number, CarRenderState['pitWork']>;
 }
 
+const DETAIL_FIELDS = 1 + 4 * 6;
+
 function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
   if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar) return;
-  const wheels = new Float32Array(frame.cars.length * 24);
+  const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   let work: ReplayDetail['work'];
   frame.cars.forEach((car, i) => {
     if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
-    if (!car.wheels) { wheels[i * 24] = NaN; return; }
-    let j = i * 24;
+    let j = i * DETAIL_FIELDS;
+    if (!car.wheels) { wheels[j] = NaN; return; }
+    wheels[j++] = car.heave ?? 0;
     for (const w of car.wheels) {
       wheels[j++] = w.spin; wheels[j++] = w.compression; wheels[j++] = w.load;
       wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
@@ -267,7 +271,7 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   frame.cars.forEach((car, i) => {
     const work = near.work?.[car.carId];
     if (work) car.pitWork = { ...work };
-    let j = i * 24;
+    let j = i * DETAIL_FIELDS;
     if (!Number.isFinite(near.wheels[j])) return;
     const o = HEADER + i * CAR_FIELDS;
     const from = clip.frames[a], to = clip.frames[b];
@@ -277,6 +281,7 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
       const field = j++;
       return blend ? lerp(first.wheels[field], last.wheels[field], f) : near.wheels[field];
     };
+    car.heave = read();
     car.wheels = Array.from({ length: 4 }, () => ({ spin: read(), compression: read(), load: read(), water: read(), slip: read(), spray: read() }));
   });
   return frame;

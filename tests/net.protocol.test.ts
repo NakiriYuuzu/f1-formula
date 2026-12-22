@@ -4,7 +4,7 @@
  * reordering (through HostSession's input buffer on a lossy loopback), HUD mirror patches.
  */
 import { describe, expect, test } from 'bun:test';
-import type { ControlInput, PlayerIndex, SessionConfig, WorldState } from '../src/core/types';
+import type { CarPhysicsState, ControlInput, PlayerIndex, SessionConfig, WorldState } from '../src/core/types';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { FILM_GRID } from '../src/data/filmGrid';
@@ -247,7 +247,7 @@ describe('snapshots', () => {
     // 14 bytes to spare in the frame: each car's motion (6 bytes) is paid for by its wheel spin in one byte and its impact
     // in two, not four each; the safety car's motion is a car's (6)
     expect(snap.byteLength).toBe(1136);
-    expect(own.byteLength).toBe(754);
+    expect(own.byteLength).toBe(562);
     expect(snap.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     expect(own.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     // both at 30 Hz: well under 50 KB/s (the JSON-and-float32 format took about 110 KB/s)
@@ -278,7 +278,27 @@ describe('snapshots', () => {
     expect(decodeOwnState(buf)).toBeNull();
   });
 
-  test('own car state: exact (float64) round trip with seq, ack and host time; every leaf of real states in binary', () => {
+  /** The state arrived as it was: exactly, but for its wheels and body motion, each within its own step. */
+  const expectSame = (got: CarPhysicsState, want: CarPhysicsState): void => {
+    const g = structuredClone(got);
+    const w = structuredClone(want);
+    const a = g.internal.suspension!;
+    const b = w.internal.suspension!;
+    for (const k of ['heave', 'heaveRate', 'pitchRate', 'rollRate'] as const) expect(a[k]).toBe(Math.fround(b[k]));
+    const steps = { omega: 1e-5, height: 1e-7, spin: 1e-5, compression: 5.1e-5, slip: 5.1e-4, load: 0.51, water: 5.1e-6, spray: 0.002 };
+    expect(a.wheels).toHaveLength(4);
+    b.wheels.forEach((wheel, i) => {
+      expect(Object.keys(a.wheels[i]!).sort()).toEqual(Object.keys(wheel).sort());
+      for (const [k, step] of Object.entries(steps)) {
+        expect(Math.abs(a.wheels[i]![k as keyof typeof steps] - wheel[k as keyof typeof steps])).toBeLessThanOrEqual(step);
+      }
+    });
+    delete g.internal.suspension;
+    delete w.internal.suspension;
+    expect(g).toEqual(w);
+  };
+
+  test('own car state: exact (float64) round trip with seq, ack and host time, its wheels within their steps; every leaf of real states in binary', () => {
     const { world } = raceWorld();
     const phys = world.cars[1]!.phys;
     const o = decodeOwnState(encodeOwnState({ seq: 65535, ack: 4242, carId: 1, time: 12.25, phys }))!;
@@ -287,7 +307,12 @@ describe('snapshots', () => {
     expect(o.ack).toBe(4242);
     expect(o.carId).toBe(1);
     expect(o.time).toBe(12.25);
-    expect(o.phys).toEqual(phys);
+    expectSame(o.phys, phys);
+    // 700 km in, the wheels' turned angles still arrive to 0.01 mrad
+    const late = structuredClone(phys);
+    late.wheelSpin += 2e6;
+    for (const wheel of late.internal.suspension!.wheels) wheel.spin += 2e6;
+    expectSame(decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: late }))!.phys, late);
     expect(decodeOwnState(encodeOwnState({ seq: 0, ack: null, carId: 1, time: 0, phys }))!.ack).toBeNull();
     // a state field missing from the binary list would travel as JSON: list it in protocol.ts OWN_NUMBERS / FLAGS / TEXTS
     const fresh = createWorld(config('silverstone'), getLayout('silverstone'));
@@ -302,7 +327,7 @@ describe('snapshots', () => {
     phys.extra = { list: [1, 2] };
     delete phys.lateral;
     const o = decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: phys as never }))!;
-    expect(o.phys as unknown).toEqual(phys);
+    expectSame(o.phys, phys as never);
     expect('lateral' in o.phys).toBe(false);
     expect(ownStateExtras(phys as never).sort()).toEqual(['extra.list', 'internal.later', 'tire.laps']);
   });

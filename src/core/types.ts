@@ -1003,8 +1003,11 @@ export interface CarRenderState {
   /** car id; -1 for the time-trial ghost */
   carId: number;
   x: number;
+  /** height of the road under the car */
   y: number;
   z: number;
+  /** height of the body above its static ride (m; negative: the downforce presses it onto its springs) */
+  heave?: number;
   yaw: number;
   /** body pitch (rad, nose up) incl. the road grade */
   pitch: number;

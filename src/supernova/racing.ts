@@ -211,7 +211,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           camera.camera.coordinateSystem = WebGPUCoordinateSystem;
           camera.camera.updateProjectionMatrix();
         }
-        camera.update(view.camera, view.lookBack, car.carId, car, rect.w / rect.h, dt, rig);
+        camera.update(view.camera, view.lookBack, car.carId, { ...car, y: car.y + (car.heave ?? 0) }, rect.w / rect.h, dt, rig);
         if (car.pitService !== undefined && !view.lookBack && (view.camera === 'chase' || view.camera === 'chaseFar')) {
           const cam = camera.camera, side = track.pit.side;
           const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);

@@ -38,9 +38,11 @@ export interface Pose {
   z: number;
   yaw: number;
   speed: number;
+  /** direction of travel (rad, as yaw) */
+  course: number;
 }
 
-/** A pose put on the ground: at the height of the road under it. */
+/** A pose put on the ground: at the height of the road under it, on this side of the barrier and going along it there. */
 export type Ground = (p: Pose) => Pose;
 
 /** A fix is carried at most this far (s) past its time: a host silent for longer leaves its cars standing there. */
@@ -49,6 +51,8 @@ export const MAX_CARRY = 0.6;
 const MAX_BACK = 0.25;
 /** Share of the offset removed per second. */
 const RATE = 3;
+/** … of a yaw offset larger than SLIDE: the car spun or was hit since the last fix, and a nose turns quicker than a car moves. */
+const SPIN_RATE = 8;
 /** A fix further from where the last one was heading than this (m) plus what MAX_ACCEL (m/s²) covers in the time
  * between them: the car was put there, not driven. */
 const TELEPORT = 3;
@@ -87,7 +91,7 @@ export function carry(f: Fix, t: number): Pose {
     dx = (f.speed * cos0 - v1 * cos1) / w + (f.accel * (sin1 - sin0)) / (w * w);
     dz = (v1 * sin1 - f.speed * sin0) / w + (f.accel * (cos1 - cos0)) / (w * w);
   }
-  return { x: f.x + dx, y: f.y, z: f.z + dz, yaw: wrapAngle(f.yaw + f.spin * spun), speed: v };
+  return { x: f.x + dx, y: f.y, z: f.z + dz, yaw: wrapAngle(f.yaw + f.spin * spun), speed: v, course: f.course + f.turn * tt };
 }
 
 /** The host time a fix of `time` is shown at when the view time is `view` (within what it is carried). */
@@ -135,7 +139,7 @@ export class Follower {
     const o = this.offset;
     o.x *= keep;
     o.z *= keep;
-    o.yaw *= keep;
+    o.yaw *= Math.abs(o.yaw) > SLIDE ? Math.exp(-SPIN_RATE * SIM_DT) : keep;
     this.at = this.carryTo(view);
   }
 

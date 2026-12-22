@@ -62,8 +62,13 @@ describe('the other cars as the guest draws them', () => {
       expect(r.pastBarrier).toBe(0);
       expect(r.jumpsOver50cm).toBe(0);
       expect(r.offRoad).toBeLessThanOrEqual(4);
-      // a spun car pushed along a narrowing barrier (9c3e7ea 2.57 m off, e48caa8 4.08 m)
-      expect(spin(9, 20).placeMax).toBeLessThan(2.6);
+      // a spun car pushed along a narrowing barrier (9c3e7ea 2.57 m off, e48caa8 4.08 m). The largest error comes under
+      // 0.1 s after the spin, before the guest can have heard of it: the car's speed times the link's delay. The 2.6 m
+      // are for the 62.8 m/s of the car those two spun; the car spun here is the film grid's, at 71 m/s
+      const spun = spin(9, 20);
+      expect(spun.placeMax / spun.speed).toBeLessThan(2.6 / 62.8);
+      // once it has: the slide into the barrier and along it
+      expect(spun.toldMax).toBeLessThan(2.6);
     },
     60_000,
   );

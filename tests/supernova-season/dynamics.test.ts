@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { GridEntry, SessionConfig, WeatherKind } from '../../src/core/types';
+import type { CarPhysicsState, GridEntry, SessionConfig, WeatherKind } from '../../src/core/types';
 
 const { DEFAULT_RULES, DEFAULT_SETUP, DEFAULT_ASSISTS, SIM_DT } = await import('../../src/core/defaults');
 const { buildRenderFrame, COAST_INPUT, createWorld, predictHumanStep, snapshotWorld, stepWorld } = await import('../../src/race');
@@ -8,7 +8,7 @@ const { buildLayout } = await import('../../src/supernova/circuit/catalog');
 const { poseAt } = await import('../../src/track/track');
 const { FlashbackBuffer } = await import('../../src/app/flashback');
 const { encodeFrame, decodeFrame, ReplayRecorder, sampleClip } = await import('../../src/app/replay');
-const { encodeOwnState, decodeOwnState, ownStateExtras, ONE_PACKET_BYTES } = await import('../../src/net/protocol');
+const { encodeOwnState, decodeOwnState, ownStateExtras, stateLeaves, ONE_PACKET_BYTES } = await import('../../src/net/protocol');
 const track = buildLayout('monza');
 
 const gas = { ...COAST_INPUT, throttle: 1, brake: 0 };
@@ -45,6 +45,24 @@ test('wet grid stays held; a flying start rolls immediately and the time-trial g
   expect(player.wheels?.every(w => w.spin > 0 && Math.abs(w.slip) < 0.15)).toBe(true);
   expect(ghost.ghost).toBe(true);
   expect(ghost.wheels).toBeUndefined();
+});
+
+test('a car is drawn at the road under it, its body riding on its springs above that', () => {
+  // the frame's height is what a guest's cars are put on (net/client ground), so the springs may not move it: at speed
+  // the aero load presses the body centimetres down
+  const world = createWorld(config('clear', true), track);
+  let lowest = 0;
+  while (world.time < 30) {
+    stepWorld(world, track, [], SIM_DT);
+    if (world.tick % 60 !== 0) continue;
+    for (const [i, car] of buildRenderFrame(world, track).cars.entries()) {
+      const p = world.cars[i].phys;
+      expect(car.y).toBeCloseTo(p.y, 6);
+      expect(car.heave).toBe(p.internal.suspension!.heave);
+      lowest = Math.min(lowest, car.heave!);
+    }
+  }
+  expect(lowest).toBeLessThan(-0.01);
 });
 
 test('race launch uses one displacement, the shared gears, ERS, fuel and wear, with independently rolling wheels', () => {
@@ -150,7 +168,16 @@ test('rewind and own-state prediction resume the same wheel motion; missing stat
   stepWorld(w, track, [gas], SIM_DT);
   pred.weather = structuredClone(w.weather);
   predictHumanStep(pred, track, pred.cars[0], gas, SIM_DT);
-  expect(pred.cars[0].phys).toEqual(w.cars[0].phys);
+  // the wheels travel rounded (net/protocol SUSPENSION_BYTES): the predicted step is the host's to a millionth (of a
+  // kilonewton for the two tyre forces)
+  const leaves = (phys: CarPhysicsState) => stateLeaves({ ...phys, wheels: { ...phys.internal.suspension!.wheels } });
+  const guest = leaves(pred.cars[0].phys);
+  for (const [path, value] of leaves(w.cars[0].phys)) {
+    if (path === 'internal.suspension.wheels') continue;
+    const near = 1e-6 * Math.max(path.startsWith('internal.fy') ? 1000 : 1, Math.abs(Number(value)));
+    if (typeof value === 'number') expect(Math.abs((guest.get(path) as number) - value)).toBeLessThanOrEqual(near);
+    else expect(guest.get(path)).toEqual(value);
+  }
   const restored = buffer.rewind(w.time)!;
   stepWorld(restored, track, [gas], SIM_DT);
   for (const world of [w, restored]) for (let i = 0; i < 32; i++) stepWorld(world, track, [{ ...gas, steer: 0.24 }], SIM_DT);

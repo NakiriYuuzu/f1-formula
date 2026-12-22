@@ -87,7 +87,8 @@ export class SceneData {
       const state = 'damage' in car ? car : undefined;
       const safety = 'lightsOn' in car;
       const axles = state && 'target' in view ? view.axles : undefined;
-      transform.setPosition(car.x, car.y, car.z);
+      const body = car.y + ('heave' in car ? car.heave ?? 0 : 0);
+      transform.setPosition(car.x, body, car.z);
       if (axles) {
         // The editable chassis is centred between the axles. Only stretch the chassis, never the rotating tyres.
         const offset = (axles.cgToFront - axles.cgToRear) / 2;
@@ -123,7 +124,7 @@ export class SceneData {
         const offset = start + (1 + w) * POSE_FLOATS;
         const hub = offset + 4 * POSE_FLOATS;
         const ride = wheel ? car.pitch * z + car.roll * x + wheel.compression : (state?.groundPitch ?? car.pitch) * z;
-        const y = car.y + ride + (safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS);
+        const y = body + ride + (safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS);
         transform.makeRotationY(car.yaw - (w < 2 ? car.steerAngle : 0));
         if (state?.damage.suspension && w === (state.damage.corner ?? 0)) {
           const aligned = job?.kind === 'suspension' ? job.progress : job && (job.kind === 'tyres' || job.kind === 'fuel') ? 1 : 0;

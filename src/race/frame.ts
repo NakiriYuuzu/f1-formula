@@ -39,7 +39,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   return {
     carId: car.id,
     x: fin(p.x + (d ? d.x : 0)),
-    y: fin(p.y + (d ? d.y : 0) + (suspension?.heave ?? 0)),
+    y: fin(p.y + (d ? d.y : 0)),
     z: fin(p.z + (d ? d.z : 0)),
     yaw: fin(p.yaw),
     pitch: fin(p.pitch) + grade,
@@ -48,7 +48,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
     wheelSpin: fin(p.wheelSpin),
-    ...(suspension ? { wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }) =>
+    ...(suspension ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }) =>
       ({ spin, compression, load, water, slip, spray })) } : {}),
     throttle: fin(p.throttle),
     brake: fin(p.brake),

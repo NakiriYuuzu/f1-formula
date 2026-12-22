@@ -104,6 +104,8 @@ const jumpOf = (c: any, p: any, dt: number) => Math.abs(Math.hypot(c.x - p.x, c.
 export function spin(netSeed = 9, at = 20) {
   const s = session({ netSeed });
   let target = -1;
+  let speed = 0;
+  let kicked = 0;
   const frames: Frame[] = [];
   while (s.world.time < at + 8) {
     s.step((w) => {
@@ -111,11 +113,12 @@ export function spin(netSeed = 9, at = 20) {
       const c = w.cars.find((c: any) => c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none' && c.phys.speed > 40);
       if (!c) return;
       target = c.id;
+      kicked = w.time;
       const p = c.phys;
       const toward = p.lateral >= 0 ? 1 : -1;
       p.yaw = M.wrapAngle(p.yaw + 0.55);
       p.yawRate = 2.4;
-      const v = Math.hypot(p.vx, p.vz);
+      const v = (speed = Math.hypot(p.vx, p.vz));
       const rx = M.rightX(p.yaw);
       const rz = M.rightZ(p.yaw);
       p.vx = p.vx * Math.cos(0.22) + rx * v * Math.sin(0.22) * toward;
@@ -124,7 +127,7 @@ export function spin(netSeed = 9, at = 20) {
     });
     if (s.steps % 2 === 0 && s.world.time >= 12) frames.push(s.frame());
   }
-  const spinning: number[] = [], slow: number[] = [], all: number[] = [], place: number[] = [], others: number[] = [];
+  const spinning: number[] = [], slow: number[] = [], all: number[] = [], place: number[] = [], told: number[] = [], others: number[] = [];
   for (const fr of frames) {
     for (const [id, c] of fr.cars) {
       if (id === s.guest.carId || !c.visible) continue;
@@ -135,6 +138,7 @@ export function spin(netSeed = 9, at = 20) {
       else if (fr.hostTime >= at && fr.hostTime < at + 6) {
         all.push(e);
         place.push(Math.hypot(c.x - h.x, c.z - h.z));
+        if (fr.hostTime >= kicked + 0.3) told.push(place[place.length - 1]);
         if (Math.abs(h.yawRate) > 1) spinning.push(e);
         if (h.speed < 3 && Math.abs(h.yawRate) < 0.2) slow.push(e);
       }
@@ -142,7 +146,7 @@ export function spin(netSeed = 9, at = 20) {
   }
   return {
     yawMean: mean(all), spinYawMean: mean(spinning), spinYawMax: max(spinning), slowYawMax: max(slow), slowFrames: slow.length,
-    placeMean: mean(place), placeMax: max(place), othersYawP99: pct(others, 0.99),
+    speed, placeMean: mean(place), placeMax: max(place), toldMax: max(told), othersYawP99: pct(others, 0.99),
   };
 }
 
