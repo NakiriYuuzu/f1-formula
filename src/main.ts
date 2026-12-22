@@ -1,50 +1,7 @@
 /**
- * Bootstrap: global styles, the error overlay (uncaught errors / unhandled rejections), the device watcher (the html
- * device attributes before the first paint), a WebGL 2 capability check, the season's circuits, the player's own
- * roster file, then the App (menus, sessions, replays) on the #game canvas with #ui-root for DOM layers.
+ * Page entry: `?practice=1` opens the practice lab, anything else the game. The lab's own parameters open it too (links
+ * from the time it had its own page). Each side brings its own style sheet, so only one of them may load.
  */
-import './ui/tokens.css';
-import './ui/app.css';
-import { App } from './app/App';
-import { DeviceWatcher } from './app/device';
-import { installErrorOverlay, reportError, showFatal } from './app/errorOverlay';
-import { loadLocalRoster } from './app/localRoster';
-import { installSeasonTracks } from './supernova/seasonTracks';
-
-/** True when this browser can create a WebGL 2 context (probe canvas, released right away). */
-function supportsWebGL2(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return false;
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function boot(): Promise<void> {
-  installErrorOverlay();
-  const device = new DeviceWatcher(window);
-  const canvas = document.getElementById('game');
-  const uiRoot = document.getElementById('ui-root');
-  if (!(canvas instanceof HTMLCanvasElement) || !(uiRoot instanceof HTMLElement)) {
-    showFatal('無法啟動遊戲', '頁面缺少必要的元素（#game 畫布或 #ui-root），請重新載入。');
-    return;
-  }
-  if (!supportsWebGL2()) {
-    showFatal('您的瀏覽器不支援 WebGL 2', '新星方程式 25 需要 WebGL 2 才能顯示 3D 畫面。請改用最新版的 Chrome、Edge、Firefox 或 Safari，並確認已啟用硬體加速。');
-    return;
-  }
-  installSeasonTracks();
-  await loadLocalRoster();
-  try {
-    new App(canvas, uiRoot, device).start();
-  } catch (err) {
-    reportError(err, '啟動');
-    showFatal('遊戲啟動失敗', '初始化 3D 繪圖或介面時發生錯誤；請確認瀏覽器支援 WebGL 2 並已啟用硬體加速，然後重新載入頁面。');
-  }
-}
-
-void boot();
+const query = new URLSearchParams(location.search);
+const practice = !query.has('quick') && ['practice', 'track', 'cars', 'team', 'night', 'wet'].some((key) => query.has(key));
+void (practice ? import('./supernova/main') : import('./app/boot'));

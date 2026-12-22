@@ -1,0 +1,39 @@
+<canvas id="track" aria-label="Supernova 海岸測試場，使用方向鍵或 WASD 駕駛"></canvas>
+<div id="loading" role="status"><strong>SUPERNOVA</strong><p id="message">正在載入賽車與賽道…</p><a href="./">回到主選單</a></div>
+<main hidden>
+  <header>
+    <div class="brand"><a href="./" aria-label="回到主選單">‹ <span>SUPERNOVA</span></a>
+      <select id="team" aria-label="車隊"></select>
+      <select id="circuit" aria-label="選擇賽道">
+        <option value="coast">海岸測試場</option>
+        <optgroup label="賽曆" id="calendar"></optgroup>
+        <optgroup label="其他歷屆場地" id="classic"></optgroup>
+      </select>
+    </div>
+    <nav aria-label="試車控制">
+      <button id="assist" aria-pressed="true"><kbd>H</kbd>輔助</button>
+      <button id="wet" aria-pressed="false"><kbd>T</kbd>濕地</button>
+      <button id="night" aria-pressed="false"><kbd>N</kbd>夜間</button>
+      <button id="pack" aria-label="切換單車、22 車或 20 車"><kbd>G</kbd><span>單車</span></button>
+      <button id="camera" aria-label="切換鏡頭"><kbd>C</kbd><span>追焦</span></button>
+      <button id="pause"><kbd>P</kbd><span>暫停</span></button>
+    </nav>
+  </header>
+  <aside id="map" aria-label="賽道路線與目前位置">
+    <svg viewBox="0 0 180 116" aria-hidden="true"><path/><circle r="5"/></svg>
+    <div><span id="distance"></span><span id="progress"></span></div>
+  </aside>
+  <section id="telemetry" aria-label="輪胎負載，千牛頓">
+    <div class="legend">輪胎負載 <small>kN</small></div>
+    <div id="loads"></div>
+  </section>
+  <div id="drive">
+    <button id="auto" aria-pressed="true"><kbd>V</kbd><span>自動試駕</span></button>
+    <span class="keys">WASD 或方向鍵接手</span><button id="reset"><kbd>R</kbd>重置</button>
+  </div>
+  <div id="speed"><output id="velocity">0</output><span>KM/H</span></div>
+  <div id="touch" aria-label="觸控駕駛">
+    <div><button data-control="ArrowLeft" aria-label="左轉">◀</button><button data-control="ArrowRight" aria-label="右轉">▶</button></div>
+    <div><button data-control="ArrowDown">煞車</button><button data-control="ArrowUp">油門</button></div>
+  </div>
+</main>

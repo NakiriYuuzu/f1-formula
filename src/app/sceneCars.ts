@@ -9,7 +9,8 @@ import type { RaceScene, RaceSceneCar, RaceSceneOptions } from '../render/RaceSc
 export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
   applySettings?(settings: Settings): void;
 };
-export type RaceViewFactory = (track: BuiltTrack, options: RaceSceneOptions) => Promise<RaceView>;
+/** A race view of another renderer than App's own WebGL one; null = it cannot draw this race. */
+export type RaceViewFactory = (track: BuiltTrack, options: RaceSceneOptions) => Promise<RaceView | null>;
 
 export function sceneOptionsFor(world: WorldState): Omit<RaceSceneOptions, 'settings'> {
   const { config } = world;

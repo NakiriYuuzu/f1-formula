@@ -21,11 +21,29 @@
         margin: 0;
         background: #07090d;
       }
+      /* map credits, shown while the map data is on screen: a WebGPU race or a real circuit in the practice lab */
+      #map-source {
+        display: none;
+        position: fixed;
+        bottom: env(safe-area-inset-bottom, 0);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2;
+        padding: 0 5px;
+        background: #101921a6;
+        color: #fff;
+        font: 10px/1.5 system-ui;
+        white-space: nowrap;
+      }
+      body:has(.nova-race, #circuit option:checked:not([value='coast'])) #map-source {
+        display: block;
+      }
     </style>
   </head>
   <body>
     <canvas id="game" tabindex="-1" aria-label="新星方程式 25 遊戲畫面"></canvas>
     <div id="ui-root"></div>
+    <a id="map-source" href="./supernova/CREDITS.txt" target="_blank" rel="noopener">© OpenMapTiles · Data from OpenStreetMap · EOX</a>
     <noscript>新星方程式 25 需要啟用 JavaScript 才能遊玩。</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

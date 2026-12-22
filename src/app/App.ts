@@ -87,7 +87,7 @@ function lockLandscape(): Promise<void> | undefined {
 export class App {
   private settings: Settings;
   private readonly gr: GameRenderer;
-  private readonly createRaceView: RaceViewFactory;
+  private readonly createRaceView: (...args: Parameters<RaceViewFactory>) => Promise<RaceView>;
   private readonly menus: MenuSystem;
   private readonly audio: AudioEngine;
   private readonly input: InputManager;
@@ -137,7 +137,7 @@ export class App {
 
   /** Throws if WebGL 2 is unavailable (GameRenderer). */
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, device: DeviceWatcher, raceView?: RaceViewFactory) {
-    this.bench = raceView ? null : parseBench(window.location.search);
+    this.bench = parseBench(window.location.search);
     this.device = device;
     this.gpu = readGpuName();
     this.bootForm = device.form;
@@ -152,7 +152,9 @@ export class App {
       this.settings = { ...this.settings, quality: this.autoLevel };
     }
     this.gr = new GameRenderer(canvas, this.settings);
-    this.createRaceView = raceView ?? (async (track, options) => new RaceScene(this.gr, track, options));
+    // the benchmark measures the WebGL tiers
+    const preferred = this.bench ? undefined : raceView;
+    this.createRaceView = async (track, options) => (await preferred?.(track, options)) ?? new RaceScene(this.gr, track, options);
     // after the frame: the step re-applies the settings, which must not happen in the middle of a draw
     this.gr.onStarved = () => queueMicrotask(() => this.stepAutoQuality());
     this.audio = new AudioEngine(this.settings);

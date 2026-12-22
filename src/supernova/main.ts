@@ -10,6 +10,11 @@ import { mapFor } from './minimap';
 import { LENGTH, project } from './circuit';
 import race from './race.wgsl?raw';
 import spray from './spray.wgsl?raw';
+import page from './practice.html?raw';
+
+document.querySelector('#game')!.remove();
+document.querySelector('#ui-root')!.remove();
+document.body.insertAdjacentHTML('afterbegin', page);
 
 const canvas = document.querySelector('canvas')!;
 const hud = document.querySelector('main')!;
@@ -123,7 +128,7 @@ async function start() {
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
   const draw = await createRenderer(device, format, models, race + '\n' + spray);
-  device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或返回原版遊戲。')));
+  device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或回到主選單。')));
   device.addEventListener('uncapturederror', event => fail(Error(event.error.message)));
   const calendar = circuit.querySelector('#calendar')!, classic = circuit.querySelector('#classic')!;
   for (const entry of models.circuits) {

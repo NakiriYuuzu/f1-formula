@@ -13,7 +13,7 @@ export interface City {
 
 export async function loadCity(id: string): Promise<City | undefined> {
   if (!Object.hasOwn(earth, id)) return;
-  const path = `../supernova/city/${id}`;
+  const path = `./supernova/city/${id}`;
   const [data, land] = await Promise.all([fetch(`${path}.json`), fetch(`${path}.png`)]);
   if (!data.ok || !land.ok) throw Error(`無法載入 ${id} 建築資料`);
   const buildings: Footprint[] = await data.json();

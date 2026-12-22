@@ -9,7 +9,7 @@ declare const GPUBufferUsage: Record<'VERTEX' | 'INDEX' | 'COPY_DST' | 'STORAGE'
 declare const GPUTextureUsage: Record<'RENDER_ATTACHMENT' | 'TEXTURE_BINDING' | 'COPY_DST', number>;
 
 async function uploadImage(device: GPUDevice, texture: GPUTexture, path: string) {
-  const response = await fetch(`../supernova/${path}`);
+  const response = await fetch(`./supernova/${path}`);
   if (!response.ok) throw Error(`無法載入材質 ${path}`);
   const image = await createImageBitmap(await response.blob());
   try {

@@ -40,9 +40,6 @@ function art(name: keyof typeof ART): HTMLElement {
 
 type TabId = 'race' | 'career' | 'multi' | 'me';
 
-/** The practice page is f1-formula-supernova/index.html, beside the game's own page. */
-const practiceUrl = (): string => (location.pathname.includes('/f1-formula-supernova/') ? '?practice=1' : 'f1-formula-supernova/?practice=1');
-
 export class MainMenuScreen extends Screen {
   readonly title = '主選單';
   private readonly statsEl: HTMLElement;
@@ -80,7 +77,7 @@ export class MainMenuScreen extends Screen {
       { label: '製作名單', sub: '關於本作', onClick: () => this.host.push(new CreditsScreen(this.host)), color: 'var(--nv-c-purple)', size: 'wide', art: art('film') },
     ]);
     this.trophyTile = me[0] as HTMLButtonElement;
-    me.push(tile({ label: '自由試駕', sub: '40 個場地與海岸測試場', color: 'var(--nv-c-teal)', size: 'wide', art: art('helmet'), onClick: () => location.assign(practiceUrl()) }));
+    me.push(tile({ label: '自由試駕', sub: '40 個場地與海岸測試場', color: 'var(--nv-c-teal)', size: 'wide', art: art('helmet'), onClick: () => location.assign('?practice=1') }));
 
     const groups: [TabId, string, HTMLButtonElement[]][] = [
       ['race', '比賽', race],
