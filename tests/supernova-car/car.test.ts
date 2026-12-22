@@ -252,6 +252,8 @@ test('APXGP is black with a gold nose, a gold line along the pods and a gold spi
   const black = 0x0b0b0d, gold = 0xc9a24b;
   for (const name of ['monocoque', 'power-cover', 'sidepod-left', 'dorsal-sail', 'rear-scroll-left', 'front-cascade-left']) expect(named(parts, name).color).toBe(black);
   expect(named(parts, 'nose').color).toBe(gold);
+  // the numbers: dark on the gold nose, cream on the black rear wing
+  expect(buildNumbers(teams.find(team => team.id === 'apxgp')!, 0).map(p => p.color)).toEqual([0x101114, 0xf1ead8]);
   const painted = (prefix: string) => parts.filter(p => p.name.startsWith(prefix) && p.color === gold);
   for (const [prefix, height] of [['sidepod-paint', 0.5], ['power-cover-paint', 1], ['dorsal-sail-paint', 0.15]] as const) {
     const [line] = painted(prefix);

@@ -95,8 +95,8 @@ const LAYOUTS: Record<string, (c: Palette) => Layout> = {
     fin: [block(secondary, behind(-1.3, 1.1))],
   }),
   alphatauri: ({ secondary, accent }) => ({
-    nose: [block(secondary, above([[2.9, 0.23], [2.2, 0.34], [1.42, 0.46]])), block(accent, ahead(2.78))],
-    pod: [block(secondary, above(SHOULDER, -0.02)), block(accent, ...line(SHOULDER, 0.0) , behind(-9))],
+    nose: [block(secondary, above([[2.9, 0.23], [2.2, 0.34], [1.42, 0.46]]))],
+    pod: [block(secondary, above(SHOULDER, -0.02))],
     cover: [block(secondary, below(HIP, 0.02), behind(-0.4))],
     flap: [block(accent, beyond(0.8))],
     endplate: [block(accent, (_x, y) => 0.45 - y)],
@@ -132,7 +132,7 @@ function patternLayout({ pattern }: Livery, { secondary, accent }: Palette): Lay
       cover: [block(secondary, within(0.05), (_x, y) => y - 0.6)],
     };
     case 'sweep': return {
-      pod: [block(secondary, above([[0.7, 0.66], [0, 0.5], [-0.8, 0.28], [-1.66, 0.1]])), block(accent, ...line([[0.7, 0.66], [0, 0.5], [-0.8, 0.28], [-1.66, 0.1]], -0.016).reverse())],
+      pod: [block(secondary, above([[0.7, 0.66], [0, 0.5], [-0.8, 0.28], [-1.66, 0.1]])), block(accent, ...line([[0.7, 0.644], [0, 0.484], [-0.8, 0.264], [-1.66, 0.084]], 0.016))],
       cover: [block(secondary, below(HIP, 0.02), behind(-0.4))],
     };
     case 'duo': case 'flank': case 'arrow': case 'shard': case 'classic': case undefined: return {
@@ -163,7 +163,7 @@ export function livery(team: TeamDef) {
     airbox: team.id === 'red-bull' ? tint('#ffc400') : tint(parts?.engineCover), mirrors: tint(), wheels: { ...carbon, color: 0x101114, roughness: 0.46 } as Finish,
     // race suits: APXGP's are silvery white
     suit: { color: Number.parseInt((film ? '#d5d8da' : primary).slice(1), 16), roughness: 0.85 } as Finish,
-    numbers: film ? enamel('#f1ead8', 0.4) : undefined,
+    rearNumber: film ? enamel('#f1ead8', 0.4) : undefined,
     blocks: (surface: Surface): Block[] => layout[surface] ?? [],
   };
 }

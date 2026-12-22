@@ -205,5 +205,5 @@ export function noseNumber(number: number, p: Paints): Part {
   return part(`nose-flight-number-${number}`, raceNumber(number, (u, v) => {
     const x = (u - 0.5) * 0.15, z = 2.3 - 0.2 * v;
     return [x, top(x, z) + 0.003, z];
-  }), p.numbers ?? ink(p.nose));
+  }), ink(p.nose));
 }
