@@ -24,6 +24,8 @@ const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
 const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'aerial'];
 const SKYWARD = /^sky(\d+)$/;
+/** A place beside the lap and one to look at, each as metres into the lap, metres to its right, metres up; then the vertical field of view. */
+const STAND = /^s(\d+)_(-?[\d.]+)_(-?[\d.]+)_to(\d+)_(-?[\d.]+)_(-?[\d.]+)(?:_(\d+))?$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
 const WARM = 60;
 /** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
@@ -70,7 +72,7 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   const timeOfDay = (clock ? 'day' : time || getLayout(id).def.timeOfDay) as TimeOfDay;
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
-  assert(CAMERAS.includes(camera) || SKYWARD.test(camera), `${name}: camera is one of ${CAMERAS}, or sky and a compass bearing like sky270`);
+  assert(CAMERAS.includes(camera) || SKYWARD.test(camera) || STAND.test(camera), `${name}: camera is one of ${CAMERAS}, sky and a compass bearing like sky270, or a place like s1200_8_2_to1230_-4_1`);
   assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
   return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
 });
@@ -80,13 +82,18 @@ mkdirSync(dir, { recursive: true });
 // Cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
 const update = CameraRig.prototype.update;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
-  const bearing = SKYWARD.exec(mode)?.[1];
-  const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside' || bearing;
+  const bearing = SKYWARD.exec(mode)?.[1], stand = STAND.exec(mode);
+  const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside' || bearing || stand;
   update.call(this, extra ? 'chase' : mode, lookBack, carId, target, aspect, dt, context);
   const { camera } = this, { track } = context;
   if (!extra || !target || !track) return;
   camera.up.set(0, 1, 0);
-  if (bearing) {
+  if (stand) {
+    const [s, side, up, to, across, height] = stand.slice(1).map(Number), eye = poseAt(track, s, side), aim = poseAt(track, to, across);
+    camera.position.set(eye.x, eye.y + up, eye.z);
+    camera.lookAt(aim.x, aim.y + height, aim.z);
+    camera.near = .2;
+  } else if (bearing) {
     // 40 m above the car, looking 13 degrees up.
     const angle = Number(bearing) * Math.PI / 180;
     camera.position.set(target.x, target.y + 40, target.z);
@@ -105,7 +112,7 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
     camera.lookAt(target.x, target.y + 1.5, target.z);
     camera.near = .2;
   }
-  camera.fov = bearing ? 65 : 55;
+  camera.fov = bearing ? 65 : Number(stand?.[7] ?? 55);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 };

@@ -3,7 +3,7 @@ import { Frustum, Matrix4, Sphere, Vector3, WebGPUCoordinateSystem } from 'three
 import type { crewInstances } from './crew';
 import { JOINTS, type Models } from './mesh';
 import { SceneData, FLEET, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
-import { FRAME, setFrame } from './render/frame';
+import { FRAME, NO_MIRROR, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR, SHADOW_DEPTH } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
@@ -81,11 +81,16 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     previousTime = view.time;
     setFrame(data.frame, { slot, cut: +cut, rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
       glow: .035 + .045 * sky.night, saturation: 1.05 - .08 * +view.wet, contrast: .12 - .06 * +view.wet, key: sky.key });
-    device.queue.writeBuffer(uniforms, 0, data.frame);
-    device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
     const eye = new Vector3().fromArray(data.frame, FRAME.eye);
     const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, cars, focus, eye, sky, view };
-    const targets = sized.get(current);
+    const targets = sized.get(current), sees = culler('clip'), { ground } = data;
+    // The road needs the mirror when it is wet, water in sight of a dry one may have it.
+    let level: number | undefined;
+    if (!view.wet && tier.mirrorScale) for (const layer of layers) level ??= layer.mirrorLevel?.(current, sees);
+    if (level !== undefined) setFrame(data.frame, { roadPlane: [...ground.setComponents(0, 1, 0, -level).normal.toArray(), -level] });
+    setFrame(data.frame, { mirrorLevel: level ?? NO_MIRROR });
+    device.queue.writeBuffer(uniforms, 0, data.frame);
+    device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
 
     const encoder = device.createCommandEncoder();
     function pass(inputs: GPUBindGroup, sees: Sees, stages: Stage[], descriptor: GPURenderPassDescriptor) {
@@ -105,9 +110,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     // Without shadows a single texel at the far end lights everything.
     pass(none, culler('lightClip'), tier.shadowSize ? ['shadow'] : [], { label: 'shadow', colorAttachments: [],
       depthStencilAttachment: cleared(shadowMap.createView(), 'store', 1) });
-    const sees = culler('clip');
-    if (view.wet && tier.mirrorScale) {
-      const { ground } = data, image = new Vector3();
+    if (view.wet && tier.mirrorScale || level !== undefined) {
+      const image = new Vector3();
       pass(none, (center, radius) => {
         image.set(center.x, center.y, center.z);
         return sees(image.addScaledVector(ground.normal, -2 * ground.distanceToPoint(image)), radius);
