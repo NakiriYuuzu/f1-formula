@@ -27,7 +27,8 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | option | meaning | default |
 | --- | --- | --- |
 | `--size` | size of the window in pixels. The canvas stops at what the quality tier allows: 3.69 million for `high`, which is 2560x1440 | `2560x1440` |
-| `--cars` | cars on the grid. The tenth is followed, or the last of a shorter grid | all |
+| `--cars` | cars on the grid | all 22 |
+| `--follow` | driver id of the followed car. It starts tenth, or last on a shorter grid | `hayes` (APXGP) |
 | `--views` | `2` or `4` for split screen | `1` |
 | `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","antialias":false}'` | `{}` |
 | `--guests` | adds a ghost beside the followed car and the safety car ahead of it | |
@@ -54,7 +55,7 @@ The passes of a view are `atmosphere` (compute, only in frames where sun or weat
 
 It takes two PNGs, or two output directories. For each picture it prints the share of pixels that differ. With a third argument it writes one image per pair: before, after, and the difference times 8. For two directories it also prints the timings side by side.
 
-`BENCH_ROOT=/path/to/other/checkout` renders another revision with this harness:
+`BENCH_ROOT=/path/to/other/checkout` renders another revision with this harness, back to the one that brought the 2023 grid with APXGP (`src/data/filmGrid.ts`):
 
 ```sh
 BENCH_ROOT=../before bun run tools/bench/render/run.ts race /tmp/before spa:day:clear:aerial

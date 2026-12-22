@@ -10,8 +10,7 @@ import { PNG } from 'pngjs';
 import { sceneOptionsFor } from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
 import type { CameraMode, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
-import { setSupernova2025 } from '../../../src/data/championship2025';
-import { DRIVERS, TEAMS } from '../../../src/data/teams';
+import { FILM_GRID } from '../../../src/data/filmGrid';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
 import { CameraRig } from '../../../src/render/cameras';
@@ -27,6 +26,8 @@ const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'tracksid
 const SKYWARD = /^sky(\d+)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
 const WARM = 60;
+/** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
+const FOLLOWED = 9;
 
 const BASELINE = ['spa', 'monaco', 'monza', 'silverstone', 'las-vegas:night', 'yas-marina:dusk', 'suzuka', 'zandvoort'].flatMap(place => {
   const [id, time = 'day'] = place.split(':');
@@ -34,21 +35,22 @@ const BASELINE = ['spa', 'monaco', 'monza', 'silverstone', 'las-vegas:night', 'y
 });
 
 // The season this checkout plays. Everything the harness assumes about the game's rules is in these lines and session().
-setSupernova2025(true);
 installSeasonTracks();
-const racers = DRIVERS.filter(d => d.teamId !== '');
+const { teams } = FILM_GRID, racers = FILM_GRID.drivers.filter(d => d.teamId !== '');
 
 function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number): SessionConfig {
+  const field = racers.filter(d => d.id !== flags.follow).slice(0, count - 1);
+  field.splice(FOLLOWED, 0, racers.find(d => d.id === flags.follow)!); // the end of a shorter grid
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather, dynamicWeather: false, timeOfDay,
-    regulation: '2025', aiDifficulty: 85, players: [], teams: TEAMS, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar: 'off' },
-    grid: racers.slice(0, count).map(d => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: START_TYRES[weather] })),
+    aiDifficulty: 85, players: [], teams, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar: 'off' },
+    grid: field.map(d => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: START_TYRES[weather] })),
     seed: 20251, ghost: null, objective: null,
   };
 }
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
-  size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) },
+  size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
   views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
@@ -56,6 +58,7 @@ const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flag
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
+assert(racers.some(d => d.id === flags.follow), `--follow is one of ${racers.map(d => d.id)}`);
 assert([1, 2, 4].includes(views) && cars >= views, '--views is 1, 2 or 4, with at least as many cars');
 assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
 
@@ -166,7 +169,7 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
   const track = getLayout(id);
   const world = createWorld(session(id, timeOfDay, weather, cars), track);
   const step = () => { stepWorld(world, track, [], SIM_DT); world.events.length = 0; };
-  const target = world.cars[Math.min(9, cars - 1)].id;
+  const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
   const value = parseFloat(moment);
   const until = (reached: (frame: RenderFrame) => boolean) => {
     for (let i = 0; !reached(buildRenderFrame(world, track)); i++) {
@@ -246,7 +249,7 @@ async function measure(job: typeof jobs[number]) {
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const report = {
   commit: git('rev-parse', '--short', 'HEAD'), modified: git('status', '--porcelain') !== '', date: new Date().toISOString(),
-  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, views, settings: flags.settings, guests: flags.guests, runs, frames,
+  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
 const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);
