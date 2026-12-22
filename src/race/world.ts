@@ -21,7 +21,7 @@ import type {
 import { AI_ASSISTS, COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_SETUP } from '../core/defaults';
 import { clamp, forwardX, forwardZ, randRange } from '../core/math';
 import { DRIVERS, TEAMS } from '../data/teams';
-import { COMPOUND_PARAMS, createCarPhysics, createCarSpec, fuelPerKm } from '../physics/index';
+import { COMPOUND_PARAMS, createCarPhysics, createCarSpec, circuitTrim, fuelPerKm } from '../physics/index';
 import { poseAt, sampleAt, wrapS } from '../track/track';
 import { aiCarTeam, applyQualifyingForm, applyRaceForm, createAIState, isDry } from '../ai/index';
 import { emit, mod } from './events';
@@ -293,7 +293,7 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
     const slot = playerIndex !== -1 ? config.players.find((p) => p.playerIndex === playerIndex) : undefined;
     const setup = slot ? { ...DEFAULT_SETUP, ...slot.setup } : { ...DEFAULT_SETUP };
     const assists = playerIndex !== -1 ? { ...DEFAULT_ASSISTS, ...(slot?.assists ?? {}) } : { ...AI_ASSISTS };
-    const spec = createCarSpec(carTeam, setup, config.development?.[team.id] ?? {});
+    const spec = createCarSpec(carTeam, setup, config.development?.[team.id] ?? {}, circuitTrim(track.def.id));
     const compound: TireCompound = (COMPOUNDS as readonly string[]).includes(g.startCompound) ? g.startCompound : 'medium';
     const fuel = fuelLoad(config, track, spec);
 
@@ -317,7 +317,7 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
     phys.lateral = lateral;
     phys.trackIndex = Math.round(s / track.spacing) % track.count;
     if (!race) {
-      const v = Math.min(85, Math.max(20, sampleAt(track, track.speedProfile, s) * 0.9));
+      const v = Math.min(85, Math.max(20, sampleAt(track, track.speedProfile, s) * 0.85));
       const g2 = gearForSpeed(spec, v);
       phys.vx = forwardX(pose.yaw) * v;
       phys.vz = forwardZ(pose.yaw) * v;

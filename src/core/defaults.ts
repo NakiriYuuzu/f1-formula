@@ -16,26 +16,8 @@ export const GAME_TITLE_ZH = '新星方程式 25';
 /** Simulation fixed timestep (s). App runs stepWorld at this rate (accumulator). */
 export const SIM_DT = 1 / 120;
 
-/**
- * Reference car used for the track speed profile / reference lap time and as the physics calibration
- * target. Physics should land within ~±8 % of these capabilities for a neutral setup on soft tyres.
- */
-export const REFERENCE_CAR = {
-  /** kg incl. driver + 50 kg fuel */
-  mass: 850,
-  /** W total (ICE + ERS) */
-  power: 760_000,
-  dragArea: 1.3,
-  downforceArea: 4.2,
-  /** dry soft-tyre friction coefficient */
-  mu: 1.75,
-  /** max straight-line braking decel at low speed (m/s²), aero adds on top */
-  brakeDecel: 1.75 * 9.81,
-  /** top speed without DRS (m/s) ≈ 330 km/h */
-  topSpeed: 92,
-  /** pit-lane limit (m/s) */
-  pitSpeed: 80 / 3.6,
-} as const;
+/** Pit-lane limit (m/s) of a circuit that sets none of its own. */
+export const PIT_SPEED = 80 / 3.6;
 
 /** Race points: top 10. */
 export const POINTS_TABLE: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];

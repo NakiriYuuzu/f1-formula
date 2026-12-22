@@ -23,18 +23,16 @@ export {
   steerInputForAngle,
   steerAngleForInput,
   steerSpeedScale,
-  maxLateralAccel,
-  maxBrakeDecel,
-  maxCornerSpeed,
   downforceAt,
   STEER_RATE,
   STEER_SPEED_REF,
   STEER_SPEED_REF_ASSIST,
   STEER_ASSIST_SCALE,
-  MAX_CORNER_SPEED,
   NOMINAL_FUEL_KG,
   FUEL_KG_PER_KM_REF,
 } from './spec';
+export { maxLateralAccel, maxBrakeDecel, maxCornerSpeed, MAX_CORNER_SPEED } from './limits';
+export { circuitTrim } from './trim';
 export { tyreGrip, wetGrip, temperatureGrip, wearGrip, COMPOUND_PARAMS, SURFACE_GRIP, SURFACE_DRAG_DECEL } from './tyres';
 export { stepCarPhysics, SUBSTEPS, isBroken } from './step';
 export { collideWithBarrier, collideCars, applyImpactDamage, contactCorner, isFrontalContact } from './collision';

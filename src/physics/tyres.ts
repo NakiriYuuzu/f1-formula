@@ -173,7 +173,7 @@ export function updateTyre(
   const p = COMPOUND_PARAMS[tire.compound];
   const w = clamp01(wetness);
   const tt = Number.isFinite(trackTemp) ? clamp(trackTemp, -10, 70) : 30;
-  const heatIn = (0.6 * work.speed + 42 * Math.min(work.slipIntensity, 3)) * p.heat * heatScale;
+  const heatIn = (0.6 * work.speed + 37 * Math.min(work.slipIntensity, 3)) * p.heat * heatScale;
   const target = clamp(tt + heatIn - 32 * w, -10, 160);
   const rate = target > tire.temp ? 1 / 16 : 1 / 28;
   const cur = Number.isFinite(tire.temp) ? tire.temp : p.blanketTemp;

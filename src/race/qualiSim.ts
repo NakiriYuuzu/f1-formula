@@ -1,17 +1,15 @@
 /**
  * Qualifying lap-time simulation for cars not driven by humans. Each AI driver's lap is predicted with a
- * quasi-steady point-mass lap simulation on the racing line using the same capability model and pace parameters
+ * quasi-steady lap on the racing line (track/speedProfile.ts) using the same capability model and pace parameters
  * as the on-track AI (car spec from team ratings — the closer AI ratings for AI-only teams — and part development, difficulty, driver pace, wet skill, weather / compound, rubber,
  * DRS on straights, trail braking and kerb use from pace / consistency, the one-lap trait), scaled by a calibration factor fitted to headless AI flying laps, plus ~0.15 % seeded noise.
  */
 import type { BuiltTrack, CarPartGains, CarSpec, DriverDef, SessionConfig, TeamDef, TireCompound, WeatherKind } from '../core/types';
-import { AIR_DENSITY, nextRandom } from '../core/math';
+import { nextRandom } from '../core/math';
 import { DEFAULT_SETUP } from '../core/defaults';
 import {
   aiCarTeam,
   capability,
-  cornerSpeed,
-  brakingDecel,
   difficulty01,
   driverStyle,
   limitShare,
@@ -26,26 +24,22 @@ import {
   wetTechnique,
   type Capability,
 } from '../ai/index';
-import { createCarSpec, tyreGrip } from '../physics/index';
+import { circuitTrim, createCarSpec, tyreGrip } from '../physics/index';
 import { inRangeS } from '../track/track';
-import { kerbData, lineData } from '../ai/profile';
+import { FLYING_LAP_FUEL, computeSpeedProfile, lapTime } from '../track/speedProfile';
+import { kerbData, lineData, scaleAero } from '../ai/profile';
 
 /**
- * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (solo AI qualifying laps on
- * several layouts, teams, difficulties and weather; residual ≈ ±0.6 %). Phase 2 refit (with
- * ERS_SHARE / POWER_SHARE / TRACTION_SHARE): best of 2 timed laps, 1920 runs — 20 layouts × 8 drivers (4 teams each
- * set) × difficulty 0–110 × dry / light rain / heavy rain, with the two rule sets of that time: residual rms
- * 0.58 % (90 % within ±1 %, extremes −2.0 / +1.9 %); fitted on 12 layouts / 4 drivers, the other 8 layouts / 4 drivers
- * hold out at 0.57 % rms. The per-wheel contact and the road's grade slowed the driven laps by 1.0 % (12 layouts, 2-3
- * drivers, difficulty 20-100 dry and 90 in the rain, 150 runs: 0.5-1.5 % per set), which the level includes.
+ * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (best of 2 solo laps). Over all 90
+ * layouts × 4 drivers of the film grid × difficulty 0 / 30 / 60 / 90 / 110 in the dry, and 24 circuits × 2 drivers in
+ * light and heavy rain (2088 runs), it is within 0.39 % rms, −1.9 / +1.2 % at the extremes.
  * Above difficulty 90 an AI car in clean air gives up part of its high-speed margin (pace.ts limitShare), which the
- * point-mass lap does not model: LIMIT_CAL × limitShare off (solo laps at 110 on 4–6 layouts: Verstappen −0.48 %, Sainz
- * −0.46 %).
+ * point-mass lap does not model: LIMIT_CAL × limitShare off.
  */
 export function qualiCalibration(difficulty: number): number {
-  return (0.999 + 0.034 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
+  return (0.9945 + 0.02 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
 }
-const LIMIT_CAL = 0.0047;
+const LIMIT_CAL = 0.009;
 /** Seeded per-driver noise amplitude (fraction of the lap time). */
 const NOISE = 0.0015;
 /**
@@ -55,9 +49,6 @@ const NOISE = 0.0015;
 const ERS_SHARE = 0.7;
 /** Share of the peak ICE + ERS wheel power a flying lap averages on full throttle (power curve, shift cuts; fitted). */
 const POWER_SHARE = 0.9;
-/** Share of the friction circle left after cornering that drives the car out of a corner (AI on medium TC; fitted). */
-const TRACTION_SHARE = 0.81;
-const QUALI_FUEL = 10;
 const QUALI_RUBBER = 0.45;
 const WETNESS: Record<WeatherKind, number> = { clear: 0, overcast: 0, lightRain: 0.45, heavyRain: 0.9 };
 
@@ -96,40 +87,11 @@ export function pointMassLap(track: BuiltTrack, spec: CarSpec, cap: Capability, 
       ds[i] = line.ds[i] + ku * (kerb.ds[i] - line.ds[i]);
     }
   }
-  const lim = new Float64Array(n);
-  let start = 0;
-  for (let i = 0; i < n; i++) {
-    lim[i] = Math.max(5, cornerSpeed(cap, curv[i]));
-    if (lim[i] < lim[start]) start = i;
-  }
-  const drsDrag = new Float64Array(n).fill(1);
+  const drs = new Float64Array(n);
   for (const z of track.drsZones) {
-    for (let i = 0; i < n; i++) if (inRangeS(track, i * track.spacing, z.activation, z.end)) drsDrag[i] = spec.drsDragScale;
+    for (let i = 0; i < n; i++) if (inRangeS(track, i * track.spacing, z.activation, z.end)) drs[i] = cap.drag * (1 - spec.drsDragScale);
   }
-  const v = Float64Array.from(lim);
-  const dragK = (0.5 * AIR_DENSITY * spec.dragArea) / mass;
-  for (let iter = 0; iter < 6; iter++) {
-    for (let k = 0; k < n; k++) {
-      const i = (start + k) % n;
-      const j = (i + 1) % n;
-      const vi = Math.max(3, v[i]);
-      const grip = cap.latA + cap.latB * vi * vi;
-      const lat = vi * vi * Math.abs(curv[i]);
-      const traction = TRACTION_SHARE * Math.sqrt(Math.max(0, grip * grip - lat * lat));
-      const drive = Math.min(power / (mass * vi), traction);
-      const a = drive - dragK * drsDrag[i] * vi * vi - 0.11;
-      const reach = Math.sqrt(Math.max(0, vi * vi + 2 * a * ds[i]));
-      if (reach < v[j]) v[j] = reach;
-    }
-    for (let k = 0; k < n; k++) {
-      const j = (start - k + n) % n;
-      const i = (j - 1 + n) % n;
-      const reach = Math.sqrt(v[j] * v[j] + 2 * brakingDecel(cap, v[j], curv[j]) * ds[i]);
-      if (reach < v[i]) v[i] = reach;
-    }
-  }
-  let t = 0;
-  for (let i = 0; i < n; i++) t += ds[i] / Math.max(1, 0.5 * (v[i] + v[(i + 1) % n]));
+  const t = lapTime(computeSpeedProfile({ cap, power: power / mass }, curv, ds, drs), ds);
   return Number.isFinite(t) && t > 0 ? t : track.referenceLapTime;
 }
 
@@ -146,7 +108,7 @@ export function predictLapTime(
   parts: CarPartGains = {},
   performanceBonus = 0,
 ): number {
-  const spec = createCarSpec(team, DEFAULT_SETUP, parts);
+  const spec = createCarSpec(team, DEFAULT_SETUP, parts, circuitTrim(track.def.id));
   const sk = driver.skill;
   const base = paceParams(difficulty, sk.pace);
   const pace = { ...base, performance: base.performance + performanceBonus };
@@ -159,10 +121,10 @@ export function predictLapTime(
   const style = fitStyle(styleFactors(driverStyle(driver)), pace.latFactor);
   const brakeF = Math.min(0.99, Math.min(0.97, pace.brakeFactor * style.brake) * wetF * wetBrakeFactor(wetness, sk.wet));
   const trail = trailBraking(difficulty, sk.pace, sk.consistency) * wetT;
-  const cap = capability(spec, grip, QUALI_FUEL, pace.latFactor * wetF, brakeF, undefined, trail);
+  const cap = capability(spec, grip, FLYING_LAP_FUEL, pace.latFactor * wetF, brakeF, undefined, trail);
   cap.latA *= style.low;
-  cap.latB *= style.high;
-  const mass = spec.mass + QUALI_FUEL;
+  scaleAero(cap, style.high);
+  const mass = spec.mass + FLYING_LAP_FUEL;
   const power = (spec.icePower * pace.performance + spec.ersPower * ERS_SHARE * pace.performance) * spec.drivetrainEfficiency * POWER_SHARE;
   return pointMassLap(track, spec, cap, power, mass, kerbSkill(difficulty, sk.pace, sk.consistency) * wetT);
 }

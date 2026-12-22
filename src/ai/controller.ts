@@ -11,7 +11,9 @@ import { AIR_DENSITY, angleDiff, clamp, clamp01, moveToward, nextRandom, worldTo
 import { isCarHeld, steerInputForAngle, tyreGrip } from '../physics/index';
 import { forwardDistance, inRangeS, pitLaneOffsetAt, pitRampLength, pitZoneLength, poseAt, sampleAt } from '../track/track';
 import { PACE_MODE_FACTOR, difficulty01, highSpeedMargin, limitShare, wetBrakeFactor, wetMistakeFactor, wetPaceFactor, wetTechnique } from './pace';
-import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, capability, kerbLineAt, kerbReachAt, lineCurvatureAt, targetSpeedAt, type SpeedProbe } from './profile';
+import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, targetSpeedAt, type SpeedProbe } from './profile';
+import { dragUse, understeer } from '../physics/limits';
+import { slipForUse } from '../physics/tyreForce';
 import { neutralPlan } from './neutral';
 import { aeroWake } from '../race/wake';
 import { eliminationRisk } from '../race/elimination';
@@ -55,6 +57,19 @@ const CHASED_PRESSURE = 1.3;
  * chasing, Verstappen (−0.8) errs 1.18 × as often, Norris (0.6) 1.74 ×.
  */
 const NERVES = 0.8;
+
+/** Slip angle (rad) the steering may give the front tyres beyond what the corner asks for. */
+const STEER_SLIP_SPARE = 0.01;
+/**
+ * Share of a bend's change of curvature up to the aim point that an arc through that point holds too early: a third on
+ * paper, less for the time the car takes to turn in.
+ */
+const ARC_LEAD = 0.25;
+/** Lateral use (1 = the plan's limit) an arc may ask for before the car slows down for it. */
+const ARC_SPARE = 1.05;
+/** Opposite lock (rad) per radian the rear slips beyond CATCH_SLIP: near its peak, more than any corner needs. */
+const CATCH_GAIN = 1.5;
+const CATCH_SLIP = 0.07;
 
 /** Clean air: no other car on the road within this distance (m) ahead or behind (pace.ts limitShare). */
 const LIMIT_CLEAR = 100;
@@ -148,14 +163,18 @@ export function carGripScale(car: CarEntry, wetness: number, rubber: number, per
   return tyre * (1 + 0.03 * clamp01(fin(rubber))) * (1 + (clamp(fin(performance, 1), 0.5, 1.5) - 1) * 0.6);
 }
 
-/** Wheel angle (rad, + right) that steers the car toward a world point with pure pursuit. */
-export function pursuitAngle(car: CarEntry, x: number, z: number): number {
+/** Curvature (1/m, + right) of the arc from the car, along the way it is moving, through a world point (pure pursuit). */
+function pursuitCurvature(car: CarEntry, x: number, z: number): number {
   const p = car.phys;
   const loc = worldToLocal(p.yaw, x - p.x, z - p.z);
   const dist = Math.max(1, Math.hypot(loc.right, loc.forward));
-  const alpha = Math.atan2(loc.right, loc.forward);
-  const curvature = (2 * Math.sin(alpha)) / dist;
-  return Math.atan(curvature * car.spec.wheelbase);
+  const course = p.vLong > 5 ? Math.atan2(p.vLat, p.vLong) : 0;
+  return (2 * Math.sin(Math.atan2(loc.right, loc.forward) - course)) / dist;
+}
+
+/** Wheel angle (rad, + right) that steers the car toward a world point, for tyres that hardly slip. */
+export function pursuitAngle(car: CarEntry, x: number, z: number): number {
+  return Math.atan(pursuitCurvature(car, x, z) * car.spec.wheelbase);
 }
 
 /** Steering input toward a lateral offset at the look-ahead point (shared by AI and scripted drivers). */
@@ -476,10 +495,10 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   const cap = capability(spec, grip, p.fuelKg, latF, brkF, aeroWake(world, track, car), trail);
   // keep extra margin in fast corners: steering authority is tiny at speed, so a slide there cannot be caught — alone
   // on the road, above difficulty 90, less of it
-  cap.latB *= highSpeedMargin(ai.difficulty > 90 && inCleanAir(world, track, car) ? limitShare(ai.difficulty) : 0);
+  scaleAero(cap, highSpeedMargin(ai.difficulty > 90 && inCleanAir(world, track, car) ? limitShare(ai.difficulty) : 0));
   // the driver's style: stronger in slow or in fast corners
   cap.latA *= ai.gripLow;
-  cap.latB *= ai.gripHigh;
+  scaleAero(cap, ai.gripHigh);
   // conserving: whether braking is due within LIFT_COAST s on the racing line (lift and coast, below) — read off this
   // plan when it is that plan (on the line, no cool-down scale), else from a scan of its own
   const offNow = ai.offsetHold > 0 ? ai.holdLateral - sampleAt(track, track.racingLine, p.s) : ai.offset + ai.lineNoise;
@@ -505,7 +524,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     plannedLateral: planned,
     lookahead: ld,
     trackSpeed: target,
-    brakeDecel: cap.brkA + cap.brkB * v * v,
+    brakeDecel: brakingLimit(cap, v),
     dt: h,
     openingLap: world.config.kind === 'race' && car.timing.lapsCompleted === 0,
     noOvertake: neutral.noOvertake,
@@ -571,14 +590,25 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     target = v < 6 ? 0 : Math.max(0, v - (off ? 9 : 4));
   }
 
-  // steering (pure pursuit)
+  // steering: the arc to the aim point (pure pursuit), less the part of it that only the next metres of the bend ask
+  // for, and the slip the front tyres need to hold it at this speed
   const aim = poseAt(track, sAhead, lateral);
-  let angle = pursuitAngle(car, aim.x, aim.z);
+  const arc = pursuitCurvature(car, aim.x, aim.z) - ARC_LEAD * (lineCurvatureAt(track, sAhead, kerbUse) - lineCurvatureAt(track, p.s, kerbUse));
+  const use = (v * v * Math.abs(arc) * latF) / lateralLimit(cap, v);
+  // off its line it may need a tighter arc than the plan knew of: slow down to what that arc allows
+  if (use > ARC_SPARE) target = Math.min(target, v * Math.sqrt(ARC_SPARE / use));
+  let angle = Math.atan(arc * spec.wheelbase) + Math.sign(arc) * understeer(spec, p.fuelKg, v, use, dragUse(cap, v), p.drs.open ? spec.drsRearDownforceScale : 1);
   if (ai.mistakeTimer > 0) angle *= 0.97;
-  // catch a sliding rear: counter-steer in the slide direction (same sign convention as the steering assist)
   const slideR = fin(p.slipAngleRear);
   const slideExcess = Math.abs(slideR) - Math.abs(fin(p.slipAngleFront)) - 0.02;
-  if (slideExcess > 0 && Math.abs(slideR) > 0.05) angle += Math.sign(slideR) * Math.min(0.12, 0.8 * slideExcess);
+  if (v > 5) {
+    // the front tyres slip no more than the corner asks of them, so a rear that steps out is not steered on into a spin
+    const straight = Math.atan2(fin(p.vLat) - fin(p.yawRate) * spec.cgToFront, v);
+    const slip = spec.peakSlipAngle * slipForUse(use) + STEER_SLIP_SPARE;
+    angle = clamp(angle, straight - slip, straight + slip);
+  }
+  // catch a sliding rear: opposite lock in the slide direction (same sign convention as the steering assist)
+  angle += Math.sign(slideR) * Math.min(0.12, CATCH_GAIN * Math.max(0, Math.abs(slideR) - CATCH_SLIP));
   input.steer = steerInputForAngle(spec, v, angle);
 
   // pedals: brake feed-forward from the planned deceleration + P, throttle PI with anti-windup
@@ -599,7 +629,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     const raw = 0.42 + err * 0.55 + ai.integral;
     if (raw > 0 && raw < 1) ai.integral = clamp(ai.integral + err * 0.9 * h, -0.4, 0.4);
     // traction: feed the throttle in while the rear is loaded laterally, back off when it starts to slide
-    const latMax = cap.latA / Math.max(0.5, latF) + (cap.latB / Math.max(0.5, latF)) * v * v;
+    const latMax = lateralLimit(cap, v) / Math.max(0.5, latF);
     const latUse = Math.abs(fin(p.gLat)) * 9.81 / Math.max(1, latMax);
     // above ~35 m/s a full lift would add lift-off oversteer; at low speed cut the drive almost completely
     const slideCap = clamp(1 - (Math.abs(slideR) - 0.055) * 10, v > 35 ? 0.3 : 0.05, 1);

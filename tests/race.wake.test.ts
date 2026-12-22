@@ -125,11 +125,13 @@ describe('aero wake', () => {
     };
     const tow: AeroWake = { drag: 1 - TOW_DRAG, frontDownforce: 1, rearDownforce: 1 };
     expect(flatOut(tow) - flatOut()).toBeGreaterThan(2);
-    // dirty air: a fast corner is slower, a tow alone does not slow it
+    // dirty air: a fast corner is slower, a tow alone does not slow it (the rear tyres have less drag to push against)
     const dirty: AeroWake = { drag: 1, frontDownforce: 1 - DIRTY_FRONT, rearDownforce: 1 };
     const clean = cornerSpeed(capability(spec, 1, 50, 1, 1), 1 / 150);
     expect(cornerSpeed(capability(spec, 1, 50, 1, 1, dirty), 1 / 150)).toBeLessThan(clean * 0.98);
-    expect(cornerSpeed(capability(spec, 1, 50, 1, 1, tow), 1 / 150)).toBeCloseTo(clean, 1);
+    const towed = cornerSpeed(capability(spec, 1, 50, 1, 1, tow), 1 / 150);
+    expect(towed).toBeGreaterThanOrEqual(clean);
+    expect(towed).toBeLessThan(clean * 1.005);
   });
 
   test('rules.aeroWake: off means clean air everywhere; on, the cars record the wake they run in', () => {

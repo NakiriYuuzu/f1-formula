@@ -1,17 +1,40 @@
 /**
- * Reference speed profile along the racing line for REFERENCE_CAR (dry, soft tyres, no DRS):
- * aero-dependent corner limit, forward power/traction pass, backward braking pass (friction circle),
- * iterated around the closed loop until converged; plus racing-line path geometry and lap time.
+ * Quasi-steady laps on a path, from the limits of a car (physics/limits.ts): corner limit, forward power / traction
+ * pass, backward braking pass (friction circle), iterated around the closed loop until converged. The reference lap of
+ * a track is the fastest car's on its racing line; the simulated qualifying drives the same laps with each car.
  */
-import { AIR_DENSITY, G, angleDiff } from '../core/math';
-import { REFERENCE_CAR } from '../core/defaults';
+import { angleDiff } from '../core/math';
+import { DEFAULT_SETUP } from '../core/defaults';
+import { type Capability, brakingDecel, carLimits, cornerSpeed, drivingAccel } from '../physics/limits';
+import { createCarSpec } from '../physics/spec';
+import { circuitTrim } from '../physics/trim';
 import { smoothClosed } from './signal';
 
-const CAR = REFERENCE_CAR;
-/** aero coefficients per unit mass: downforce / drag acceleration = k · v² */
-const DOWNFORCE_K = (0.5 * AIR_DENSITY * CAR.downforceArea) / CAR.mass;
-const DRAG_K = (0.5 * AIR_DENSITY * CAR.dragArea) / CAR.mass;
 const MIN_SPEED = 5;
+
+/** A car on a quasi-steady lap: its limits and the wheel power per kg (W/kg) it averages at full throttle. */
+export interface LapCar {
+  cap: Capability;
+  power: number;
+}
+
+/** Fuel (kg) of a flying lap. */
+export const FLYING_LAP_FUEL = 10;
+
+const referenceCars = new Map<string, LapCar>();
+
+/** The car of a circuit's reference lap: the best ratings there are, the circuit's wings, fresh softs, light fuel, no DRS. */
+export function referenceCar(circuitId: string): LapCar {
+  let car = referenceCars.get(circuitId);
+  if (!car) {
+    const spec = createCarSpec({ rating: { aero: 1, power: 1, chassis: 1, reliability: 1 } }, DEFAULT_SETUP, {}, circuitTrim(circuitId));
+    const cap = carLimits(spec, 1, FLYING_LAP_FUEL);
+    cap.trail = 1;
+    car = { cap, power: ((spec.icePower + 0.85 * spec.ersPower) * spec.drivetrainEfficiency * 0.96) / (spec.mass + FLYING_LAP_FUEL) };
+    referenceCars.set(circuitId, car);
+  }
+  return car;
+}
 
 export interface LinePath {
   /** world XZ of the racing line */
@@ -55,43 +78,16 @@ export function linePath(
   return { qx, qz, ds, curvature: smoothClosed(raw, 2, 2) };
 }
 
-/** Maximum steady-state speed for |curvature| (m/s), capped at the reference top speed. */
-export function cornerSpeedLimit(absCurvature: number): number {
-  const k = Math.abs(absCurvature);
-  const denom = k - CAR.mu * DOWNFORCE_K;
-  if (denom <= 0) return CAR.topSpeed;
-  return Math.min(CAR.topSpeed, Math.sqrt((CAR.mu * G) / denom));
-}
-
-/** Total tyre acceleration capacity (m/s²) at speed v. */
-function gripAccel(v: number): number {
-  return CAR.mu * (G + DOWNFORCE_K * v * v);
-}
-
-function driveAccel(v: number, absCurvature: number): number {
-  const vs = Math.max(v, MIN_SPEED);
-  const grip = gripAccel(vs);
-  const lat = vs * vs * absCurvature;
-  const longGrip = Math.sqrt(Math.max(0, grip * grip - lat * lat));
-  const power = CAR.power / (CAR.mass * vs);
-  return Math.max(0, Math.min(power, longGrip) - DRAG_K * vs * vs);
-}
-
-function brakeAccel(v: number, absCurvature: number): number {
-  const vs = Math.max(v, MIN_SPEED);
-  const grip = CAR.brakeDecel + CAR.mu * DOWNFORCE_K * vs * vs;
-  const lat = vs * vs * absCurvature;
-  const longGrip = Math.sqrt(Math.max(0, grip * grip - lat * lat));
-  return longGrip + DRAG_K * vs * vs;
-}
-
-/** Speed profile (m/s) for the closed path described by per-sample curvature and segment lengths. */
-export function computeSpeedProfile(curvature: Float64Array, ds: Float64Array): Float64Array {
+/**
+ * Speed profile (m/s) for the closed path described by per-sample curvature and segment lengths; `dragCut` (1/m) =
+ * drag per v² saved at a sample (DRS open).
+ */
+export function computeSpeedProfile(car: LapCar, curvature: Float64Array, ds: Float64Array, dragCut?: ArrayLike<number>): Float64Array {
   const n = curvature.length;
   const limit = new Float64Array(n);
   let start = 0;
   for (let i = 0; i < n; i++) {
-    limit[i] = Math.max(MIN_SPEED, cornerSpeedLimit(curvature[i]));
+    limit[i] = Math.max(MIN_SPEED, cornerSpeed(car.cap, curvature[i]));
     if (limit[i] < limit[start]) start = i;
   }
   const v = Float64Array.from(limit);
@@ -101,7 +97,8 @@ export function computeSpeedProfile(curvature: Float64Array, ds: Float64Array): 
     for (let k = 0; k < n; k++) {
       const i = (start + k) % n;
       const j = (i + 1) % n;
-      const reach = Math.sqrt(v[i] * v[i] + 2 * driveAccel(v[i], Math.abs(curvature[i])) * ds[i]);
+      const accel = drivingAccel(car.cap, car.power, v[i], curvature[i]) + (dragCut ? dragCut[i] * v[i] * v[i] : 0);
+      const reach = Math.sqrt(Math.max(MIN_SPEED * MIN_SPEED, v[i] * v[i] + 2 * accel * ds[i]));
       if (reach < v[j]) {
         change = Math.max(change, v[j] - reach);
         v[j] = reach;
@@ -111,7 +108,7 @@ export function computeSpeedProfile(curvature: Float64Array, ds: Float64Array): 
     for (let k = 0; k < n; k++) {
       const j = (start - k + n) % n;
       const i = (j - 1 + n) % n;
-      const reach = Math.sqrt(v[j] * v[j] + 2 * brakeAccel(v[j], Math.abs(curvature[j])) * ds[i]);
+      const reach = Math.sqrt(v[j] * v[j] + 2 * brakingDecel(car.cap, v[j], curvature[j]) * ds[i]);
       if (reach < v[i]) {
         change = Math.max(change, v[i] - reach);
         v[i] = reach;
@@ -119,7 +116,6 @@ export function computeSpeedProfile(curvature: Float64Array, ds: Float64Array): 
     }
     if (change < 1e-6) break;
   }
-  for (let i = 0; i < n; i++) v[i] = Math.min(CAR.topSpeed, Math.max(MIN_SPEED, v[i]));
   return v;
 }
 
@@ -127,16 +123,16 @@ export function computeSpeedProfile(curvature: Float64Array, ds: Float64Array): 
  * Speed profile (m/s) along an open path that starts at v0 and is free at its end (the same corner limit, power and
  * braking as computeSpeedProfile; samples i → i+1 are ds[i] apart).
  */
-export function pathSpeeds(curvature: ArrayLike<number>, ds: ArrayLike<number>, v0: number): Float64Array {
+export function pathSpeeds(car: LapCar, curvature: ArrayLike<number>, ds: ArrayLike<number>, v0: number): Float64Array {
   const n = curvature.length;
   const v = new Float64Array(n);
-  for (let i = 0; i < n; i++) v[i] = Math.max(MIN_SPEED, cornerSpeedLimit(curvature[i]));
+  for (let i = 0; i < n; i++) v[i] = Math.max(MIN_SPEED, cornerSpeed(car.cap, curvature[i]));
   v[0] = v0;
   for (let i = 0; i + 1 < n; i++) {
-    v[i + 1] = Math.min(v[i + 1], Math.sqrt(v[i] * v[i] + 2 * driveAccel(v[i], Math.abs(curvature[i])) * ds[i]));
+    v[i + 1] = Math.min(v[i + 1], Math.sqrt(v[i] * v[i] + 2 * drivingAccel(car.cap, car.power, v[i], curvature[i]) * ds[i]));
   }
   for (let j = n - 1; j > 1; j--) {
-    v[j - 1] = Math.min(v[j - 1], Math.sqrt(v[j] * v[j] + 2 * brakeAccel(v[j], Math.abs(curvature[j])) * ds[j - 1]));
+    v[j - 1] = Math.min(v[j - 1], Math.sqrt(v[j] * v[j] + 2 * brakingDecel(car.cap, v[j], curvature[j]) * ds[j - 1]));
   }
   return v;
 }

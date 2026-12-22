@@ -10,7 +10,7 @@ import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../src/core/defau
 import { TEAMS } from '../src/data/teams';
 import { getLayout, LAYOUTS } from '../src/data/tracks/index';
 import { aiCarTeam } from '../src/ai/index';
-import { createCarSpec } from '../src/physics/index';
+import { circuitTrim, createCarSpec } from '../src/physics/index';
 import { createWorld, simulateLapTimes } from '../src/race/index';
 import {
   advanceDevelopment,
@@ -632,9 +632,9 @@ describe('session plumbing', () => {
     const world = createWorld(developed, track);
     const base = createWorld(plain, track);
     const human = world.cars.find((c) => c.playerIndex === 0)!;
-    expect(human.spec).toEqual(createCarSpec(TEAMS.find((t) => t.id === PLAYER)!, DEFAULT_SETUP, gains));
+    expect(human.spec).toEqual(createCarSpec(TEAMS.find((t) => t.id === PLAYER)!, DEFAULT_SETUP, gains, circuitTrim(track.def.id)));
     const vanta = world.cars.find((c) => c.teamId === 'vanta')!;
-    expect(vanta.spec).toEqual(createCarSpec(aiCarTeam(TEAMS.find((t) => t.id === 'vanta')!), DEFAULT_SETUP, gains));
+    expect(vanta.spec).toEqual(createCarSpec(aiCarTeam(TEAMS.find((t) => t.id === 'vanta')!), DEFAULT_SETUP, gains, circuitTrim(track.def.id)));
     expect(vanta.spec.icePower).toBeGreaterThan(base.cars.find((c) => c.teamId === 'vanta')!.spec.icePower);
     // undeveloped teams are untouched
     const corvid = (w: typeof world) => w.cars.find((c) => c.teamId === 'corvid')!.spec;
@@ -686,11 +686,11 @@ describe('season modes', () => {
     expect(myTeam.rating).toEqual(myTeamDef(migrated).rating);
     const mine = world.cars.filter((c) => c.teamId === MY_TEAM_ID);
     expect(mine.map((c) => c.playerIndex).sort()).toEqual([-1, 0]);
-    for (const car of mine) expect(car.spec).toEqual(createCarSpec(myTeam, DEFAULT_SETUP, gains));
+    for (const car of mine) expect(car.spec).toEqual(createCarSpec(myTeam, DEFAULT_SETUP, gains, circuitTrim(track.def.id)));
     expect(spec(world, MY_TEAM_ID).icePower).toBeGreaterThan(spec(base, MY_TEAM_ID).icePower);
     expect(spec(world, MY_TEAM_ID).mass).toBeLessThan(spec(base, MY_TEAM_ID).mass);
     const vanta = TEAMS.find((t) => t.id === 'vanta')!;
-    expect(spec(world, 'vanta')).toEqual(createCarSpec(aiCarTeam(vanta), DEFAULT_SETUP, teamGains(FULL)));
+    expect(spec(world, 'vanta')).toEqual(createCarSpec(aiCarTeam(vanta), DEFAULT_SETUP, teamGains(FULL), circuitTrim(track.def.id)));
     expect(spec(world, 'corvid')).toEqual(spec(base, 'corvid'));
   });
 
@@ -706,9 +706,9 @@ describe('season modes', () => {
     const corvid = config.teams.find((t) => t.id === 'corvid')!;
     const team = world.cars.filter((c) => c.teamId === 'corvid');
     expect(team.map((c) => c.playerIndex).sort()).toEqual([-1, 0]);
-    for (const car of team) expect(car.spec).toEqual(createCarSpec(corvid, DEFAULT_SETUP, gains));
+    for (const car of team) expect(car.spec).toEqual(createCarSpec(corvid, DEFAULT_SETUP, gains, circuitTrim(track.def.id)));
     const vanta = TEAMS.find((t) => t.id === 'vanta')!;
-    expect(spec(world, 'vanta')).toEqual(createCarSpec(aiCarTeam(vanta), DEFAULT_SETUP, gains));
+    expect(spec(world, 'vanta')).toEqual(createCarSpec(aiCarTeam(vanta), DEFAULT_SETUP, gains, circuitTrim(track.def.id)));
     expect(spec(world, 'kestrel')).toEqual(spec(base, 'kestrel'));
 
     const quali = (save: CareerSave) => simulateLapTimes(buildSessionConfig(careerRequest(save, 'qualifying', 50, SLOT, null)!), track);

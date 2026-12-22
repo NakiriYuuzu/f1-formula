@@ -35,7 +35,7 @@ import {
   wrapS,
 } from '../track/track';
 import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance } from '../ai/index';
-import { linePath, pathSpeeds, pathTime } from '../track/speedProfile';
+import { linePath, pathSpeeds, pathTime, referenceCar } from '../track/speedProfile';
 import { applyProjection, emit, fin, inGarage, isHuman } from './events';
 import type { CarRaceInternal } from './types';
 import { applyTimePenalty } from './legality';
@@ -101,8 +101,8 @@ export const PIT_SPEEDING_PENALTY = 5;
 /** Mean stationary time (s) of a stop without repairs (startStop: 2.0–3.5 s). */
 const STOP_TIME = 2.75;
 /**
- * A racing car's lap against the reference speed profile (REFERENCE_CAR, soft tyres, light fuel): on race fuel and
- * medium tyres the AI (difficulty 90) laps 1.058–1.077 × referenceLapTime on 8 layouts.
+ * A racing car's lap against the reference speed profile (the fastest car, soft tyres, light fuel): on race fuel and
+ * medium tyres the AI (difficulty 90) laps 1.047–1.080 × referenceLapTime on 10 layouts.
  */
 const RACE_PACE = 1.065;
 /** Lateral rate (m/s) the AI moves across to line up for the entry (ai/traffic.ts: a plan with no car around). */
@@ -174,7 +174,8 @@ function computePitLoss(track: BuiltTrack): number {
   }
   const path = linePath(track.px, track.pz, track.rx, track.rz, offset);
   const ds = take(path.ds, from, up + 1);
-  const vUp = pathSpeeds(take(path.curvature, from, up + 1), ds, prof[from]);
+  const car = referenceCar(track.def.id);
+  const vUp = pathSpeeds(car, take(path.curvature, from, up + 1), ds, prof[from]);
   const approach = RACE_PACE * pathTime(vUp, ds) - racing(from, up + 1);
 
   // the zone (kinematic): hold the arrival speed and brake to the limit at the line, the lane at the limit with the
@@ -194,7 +195,7 @@ function computePitLoss(track: BuiltTrack): number {
   const back = Math.round(RECOVERY / track.spacing);
   const exit = index(pit.exit);
   const dsBack = take(line.ds, exit, back);
-  const after = RACE_PACE * pathTime(pathSpeeds(take(line.curvature, exit, back), dsBack, vOut * RACE_PACE), dsBack) - racing(exit, back);
+  const after = RACE_PACE * pathTime(pathSpeeds(car, take(line.curvature, exit, back), dsBack, vOut * RACE_PACE), dsBack) - racing(exit, back);
 
   const loss = approach + entryRoad + lane + exitRoad + STOP_TIME - inZone + after;
   return Number.isFinite(loss) ? clamp(loss, 8, 45) : PIT_LOSS_FALLBACK;

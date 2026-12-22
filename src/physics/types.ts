@@ -61,13 +61,12 @@ export interface CarSpec {
   cgHeight: number;
   /** yaw moment of inertia (kg·m²) at mass + 50 kg fuel */
   yawInertia: number;
-  /** dry peak friction coefficient of the chassis on fresh softs at optimal temperature (team chassis rating applied) */
+  /** dry peak friction coefficient of a tyre at LOAD_REF (tyreForce.ts), fresh soft at optimal temperature (team chassis rating applied) */
   baseMu: number;
-  /** axle grip multipliers (setup balance; rear > front = stable) */
-  frontGrip: number;
+  /** cornering grip of the wider rear tyres over the front ones */
   rearGrip: number;
-  /** rear longitudinal (traction) grip multiplier from the differential */
-  tractionGrip: number;
+  /** slip angle (rad) of the tyres' peak cornering force */
+  peakSlipAngle: number;
   /** 0..1 on-throttle differential lock (setup diffOnThrottle mapped) */
   diffLock: number;
   /** fraction of brake force on the front axle (0.5..0.7) */
@@ -83,9 +82,6 @@ export interface CarSpec {
   rollingResistance: number;
   /** engine/gearbox → wheel efficiency */
   drivetrainEfficiency: number;
-  /** Pacejka B (stiffness) and C (shape) for lateral tyre force */
-  tyreB: number;
-  tyreC: number;
   /** grip multiplier on kerbs (setup dependent, ≈ 0.92) */
   kerbGrip: number;
   /** multiplier on tyre heating, wear and grip from setup (tyre pressure) */

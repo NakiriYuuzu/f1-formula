@@ -4,8 +4,8 @@
  * (g-forces, rpm, wheel spin, slip, pitch/roll, tyres, fuel, battery). Never leaves NaN/Infinity behind.
  */
 import type { CarPhysicsState, CarSpec, ControlInput, PhysicsEnv } from '../core/types';
-import { G, TAU, clamp, clamp01, damp, forwardX, forwardZ, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
-import { REFERENCE_CAR } from '../core/defaults';
+import { G, clamp, clamp01, damp, forwardX, forwardZ, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
+import { PIT_SPEED } from '../core/defaults';
 import { initialSuspension, raceContacts } from '../supernova/dynamics/race';
 import { type BodyState, type ChassisParams, chassisSubstep, createChassisOut } from './chassis';
 import {
@@ -153,7 +153,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   const vz0 = car.vz;
 
   applyBrakingAssist(env, body.u, inp);
-  if (car.limiter) inp.throttle = Math.min(inp.throttle, clamp(((env.pitSpeedLimit ?? REFERENCE_CAR.pitSpeed) - body.u) * 0.8, 0, 1));
+  if (car.limiter) inp.throttle = Math.min(inp.throttle, clamp(((env.pitSpeedLimit ?? PIT_SPEED) - body.u) * 0.8, 0, 1));
   const broken = isBroken(car);
   if (broken) inp.throttle = 0;
   updateDrs(car, input, env, inp.brake);
@@ -215,7 +215,6 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     (1 + 0.03 * clamp01(num(env.rubber))) *
     (1 + (perf - 1) * 0.6) *
     (1 - SUSPENSION_GRIP_LOSS * clamp01(num(dmg.suspension)));
-  const diffUndersteer = 1 - 0.04 * (spec.diffLock - 0.5) * inp.throttle;
 
   const params: ChassisParams = {
     contacts,
@@ -229,9 +228,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     dragArea,
     clFront,
     clRear,
-    muFront: mu * spec.frontGrip * diffUndersteer,
-    muRear: mu * spec.rearGrip,
-    traction: spec.tractionGrip,
+    mu,
     abs: env.assists.abs,
     tc: env.assists.traction,
     accelLong: car.internal.accelLong,
@@ -281,7 +278,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   car.slipRatio = out.slipRatio * (Math.abs(body.u) > 1 ? 1 : 0);
   car.lockup = damp(car.lockup, Math.max(out.lockFront, out.lockRear), 15, h);
   const [fl, fr] = contacts.state.wheels;
-  car.wheelSpin = ((fl.spin + fr.spin) / 2) % TAU;
+  car.wheelSpin = (fl.spin + fr.spin) / 2;
   car.impact = decayImpact(car.impact, h);
   car.throttle = inp.throttle;
   car.brake = inp.brake;

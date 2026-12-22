@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../src/core/defaults';
 import type { DriverDef } from '../src/core/types';
 import { getLayout, LAYOUTS } from '../src/data/tracks/index';
-import { createCarSpec } from '../src/physics/index';
+import { circuitTrim, createCarSpec } from '../src/physics/index';
 import { createWorld } from '../src/race/index';
 import { createCareer, type CareerSave } from '../src/meta/career';
 import { developmentFromRd, teamGains } from '../src/meta/development';
@@ -195,7 +195,7 @@ describe('session roster with entries', () => {
     expect(p1.abbr).toBe('HAN');
     expect(p1.number).toBe(7);
     expect(p1.livery.primary).toBe('#ff5a1f');
-    expect(p1.spec).toEqual(createCarSpec(config.teams[corvidIndex]!, DEFAULT_SETUP, team.gains));
+    expect(p1.spec).toEqual(createCarSpec(config.teams[corvidIndex]!, DEFAULT_SETUP, team.gains, circuitTrim('monza')));
     const p2 = world.cars.find((c) => c.playerIndex === 1)!;
     expect(p2.displayName).toBe('Mika Hanaoka');
     expect(p2.teamId).toBe('vanta');
@@ -223,7 +223,7 @@ describe('session roster with entries', () => {
     const team = config.teams.find((t) => t.id === 'vanta')!;
     const cars = world.cars.filter((c) => c.teamId === 'vanta');
     expect(cars).toHaveLength(2);
-    for (const car of cars) expect(car.spec).toEqual(createCarSpec(team, DEFAULT_SETUP, expected));
+    for (const car of cars) expect(car.spec).toEqual(createCarSpec(team, DEFAULT_SETUP, expected, circuitTrim('monza')));
     // the same seats as roster drivers: no development
     const plain = applyOnlineEntries(base, [{ playerIndex: 0, teamId: 'vanta', driverId: vanta.driverIds[0], entry: driverEntry() }]);
     expect(plain.development).toEqual({});

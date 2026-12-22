@@ -25,7 +25,7 @@ import {
   wetPaceFactor,
   wetTechnique,
 } from '../src/ai/index';
-import { PATH_EDGE_MARGIN } from '../src/ai/profile';
+import { PATH_EDGE_MARGIN, brakingLimit, lateralLimit } from '../src/ai/profile';
 import { createWorld, isSessionOver, predictLapTime, qualiCalibration, stepWorld } from '../src/race/index';
 import { createCarSpec } from '../src/physics/index';
 import { RACING_LINE_MARGIN, sampleAt } from '../src/track/track';
@@ -164,8 +164,8 @@ describe('A1 trail braking', () => {
     expect(plain.trail).toBe(0);
     expect(trail.trail).toBe(TRAIL_MAX);
     const v = 60;
-    const total = plain.brkA + plain.brkB * v * v;
-    const latMax = plain.latA + plain.latB * v * v;
+    const total = brakingLimit(plain, v);
+    const latMax = lateralLimit(plain, v);
     // straight line: identical
     expect(brakingDecel(trail, v, 0)).toBe(brakingDecel(plain, v, 0));
     for (const r of [0.3, 0.5, 0.7, 0.9]) {
@@ -226,7 +226,7 @@ describe('A1 trail braking', () => {
       expect(gain).toBeLessThan(0.012);
       for (const r of [withTrail, without]) {
         expect(r.laps).toHaveLength(2);
-        expect(r.maxRearSlip).toBeLessThan(0.08);
+        expect(r.maxRearSlip).toBeLessThan(spec.peakSlipAngle);
         expect(r.maxSideslip).toBeLessThan(0.15);
         expect(r.offRoad).toBe(0);
         expect(r.trackLimits).toBe(0);
@@ -290,7 +290,7 @@ describe('A2 kerb use', () => {
       expect(kerbs.overEdgeOnKerb).toBeGreaterThan(plain.overEdgeOnKerb + 1);
       expect(kerbs.trackLimits).toBe(0);
       expect(kerbs.offRoad).toBe(0);
-      expect(kerbs.maxRearSlip).toBeLessThan(0.08);
+      expect(kerbs.maxRearSlip).toBeLessThan(spec.peakSlipAngle);
       expect(best(kerbs)).toBeLessThanOrEqual(best(plain));
     },
     60_000,
@@ -322,7 +322,7 @@ describe('A3 pace modes', () => {
       const stint = (r: SoloRun): number => r.wear - r.wearAfterLap1;
       for (const r of [standard, conserve, push]) {
         expect(r.laps).toHaveLength(4);
-        expect(r.maxRearSlip).toBeLessThan(0.08);
+        expect(r.maxRearSlip).toBeLessThan(spec.peakSlipAngle);
         expect(r.offRoad).toBe(0);
       }
       expect(stint(conserve)).toBeLessThan(stint(standard) * 0.97);

@@ -3,7 +3,7 @@
  * carId -1, interpolated at player 0's current lap time) and best-lap ghost extraction.
  */
 import type { BuiltTrack, CarEntry, CarRenderState, GhostData, RenderFrame, SafetyCarRenderState, WorldState } from '../core/types';
-import { angleDiff, clamp01, wrapAngle } from '../core/math';
+import { TAU, angleDiff, clamp01, wrapAngle } from '../core/math';
 import { sampleAt } from '../track/track';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
@@ -47,7 +47,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     roll: fin(p.roll),
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
-    wheelSpin: fin(p.wheelSpin),
+    wheelSpin: fin(p.wheelSpin) % TAU,
     ...(suspension ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }) =>
       ({ spin, compression, load, water, slip, spray })) } : {}),
     throttle: fin(p.throttle),

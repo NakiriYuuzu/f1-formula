@@ -23,6 +23,7 @@ import {
   steerInputForAngle,
   tyreGrip,
 } from '../src/physics/index';
+import { MEDIUM_TRIM, wingAero } from '../src/physics/trim';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
 import { aiCarTeam } from '../src/ai/index';
@@ -121,11 +122,12 @@ describe('car spec', () => {
     expect(spec.ersPower).toBeCloseTo(120_000, -4);
     expect(spec.batteryCapacity).toBe(4_000_000);
     expect(spec.cgToFront + spec.cgToRear).toBeCloseTo(spec.wheelbase, 6);
-    // calibration vs REFERENCE_CAR (±8 %)
-    expect(spec.dragArea).toBeGreaterThan(1.3 * 0.92);
-    expect(spec.dragArea).toBeLessThan(1.3 * 1.08);
-    expect(spec.downforceArea).toBeGreaterThan(4.2 * 0.92);
-    expect(spec.downforceArea).toBeLessThan(4.2 * 1.08);
+    // the best team's wings at the middle level (trim.ts), within what its rating costs
+    const wings = wingAero(MEDIUM_TRIM.wing);
+    expect(spec.dragArea).toBeGreaterThanOrEqual(wings.dragArea);
+    expect(spec.dragArea).toBeLessThan(wings.dragArea * 1.03);
+    expect(spec.downforceArea).toBeGreaterThan(wings.downforceArea * 0.95);
+    expect(spec.downforceArea).toBeLessThanOrEqual(wings.downforceArea);
   });
 
   test('setup and ratings move the right parameters', () => {
@@ -231,8 +233,8 @@ describe('part development (season R&D)', () => {
     expect(at({ ers: 5 }).ersPower / base.ersPower).toBeCloseTo(1.15, 9);
     expect(at({ ers: 5 }).ersHarvestThrottle / base.ersHarvestThrottle).toBeCloseTo(1.15, 9);
     expect(at({ ers: 5, brakes: 5 }).ersHarvestBrake / base.ersHarvestBrake).toBeCloseTo(1.15 * 1.1, 9);
-    expect(at({ gearbox: 5 }).drivetrainEfficiency).toBeCloseTo(0.9, 9);
-    expect(at({ brakes: 5 }).maxBrakeForce).toBeCloseTo(71_300, 6);
+    expect(at({ gearbox: 5 }).drivetrainEfficiency).toBeCloseTo(0.96, 9);
+    expect(at({ brakes: 5 }).maxBrakeForce).toBeCloseTo(43_260, 6);
     expect(base.brakeGrip).toBe(1);
     expect(at({ brakes: 5 }).brakeGrip).toBeCloseTo(1.03, 12);
     expect(at({ suspension: 5 }).baseMu / base.baseMu).toBeCloseTo(1.02, 9);

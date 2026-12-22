@@ -41,4 +41,3 @@ export {
   pitZoneLength,
 } from './pit';
 export { RACING_LINE_MARGIN, computeRacingLine } from './racingLine';
-export { cornerSpeedLimit } from './speedProfile';

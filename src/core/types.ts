@@ -291,7 +291,7 @@ export interface BuiltTrack {
   runoffSurfaceRight: Uint8Array;
   /** lateral offset (m, + right) of the optimal racing line */
   racingLine: Float64Array;
-  /** reference target speed (m/s) on the racing line: dry, soft tyres, REFERENCE_CAR, no DRS */
+  /** reference target speed (m/s) on the racing line: dry, soft tyres, the fastest car (track/speedProfile.ts referenceCar), no DRS */
   speedProfile: Float64Array;
   /**
    * Grade separation: 1 where this sample is the UPPER road over another part of the lap that crosses it in XZ with
