@@ -18,7 +18,7 @@ const LAND = uniformStruct('Land', {
   rings: 'array<vec4f, 2>', // the same for the two rings
   roads: 'vec4f', // coordinates of the near ring to those of the map of roads
   colours: 'array<vec4f, 9>', // of the kinds of land in the order of LAND, then of the verge
-  tiles: 'vec4f',
+  tiles: 'vec4f', // of the climate, then 1 where grass covers embankments between buildings
 });
 const SWEEP = uniformStruct('Sweep', { sun: 'vec2f', row: 'f32', size: 'f32' });
 /** The shade of the hills is renewed when the sun has moved this far around (radians), over this many frames. */
@@ -55,9 +55,9 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
   });
   const module = gpu.module('terrain', gpu.lighting.wgsl, LAND.wgsl, materials.wgsl,
     `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};`, LIGHTING, GROUND_TILES, heightsSource, terrainSource);
-  const pipeline = (stage: Stage, vertex: string, fragment: string) => gpu.pipeline(stage, { label: fragment, module, vertex, fragment, groups: [materials.layout],
-    primitive: { cullMode: 'back' }, buffers: [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] });
-  const [solid] = await Promise.all([pipeline('opaque', 'ground', 'terrain'), photographs]);
+  const pipeline = (stage: Stage, vertex: string, fragment: string, cullMode: GPUCullMode) => gpu.pipeline(stage, { label: fragment, module, vertex, fragment, groups: [materials.layout],
+    primitive: { cullMode }, buffers: [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] });
+  const [solid, mirrored] = await Promise.all([pipeline('opaque', 'ground', 'terrain', 'back'), pipeline('mirror', 'mirroredGround', 'reflectedGround', 'front'), photographs]);
 
   // The hills between every place and the sun.
   const sweeps = bindings(device, 2, 'hills', { land: 'uniform Land', besideHeights: 'texture_2d<u32>', ringHeights: 'texture_2d_array<u32>', sweep: 'uniform Sweep', horizon: 'texture_storage_2d_array<rgba16float, write>' });
@@ -83,7 +83,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
     beside: texel(corridor.x0, corridor.z0, corridor.step, maps.beside.width, maps.beside.height),
     rings: [near, far].flatMap(({ x0, z0, step }) => texel(x0, z0, step, RING)),
     roads: [RING * near.step / (ROADS * road), -near.step / 2 / (ROADS * road)],
-    colours: [...maps.colours, climate.verge].flatMap(colour => [...colour, 0]), tiles: climate.tiles,
+    colours: [...maps.colours, climate.verge].flatMap(colour => [...colour, 0]), tiles: [...climate.tiles, +(climate.green[1] > 0)],
   });
   device.queue.writeBuffer(uniform, 0, values);
   const group = materials.bind({ land: { buffer: uniform }, besideHeights: besideHeights.createView({ dimension: '2d' }), ringHeights: ringHeights.createView(array), beside: beside.createView({ dimension: '2d' }),
@@ -118,7 +118,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
   const triangles = new Uint16Array(cells.flatMap(a => [a, a + row, a + row + 1, a, a + row + 1, a + 1]));
   const index = device.createBuffer({ label: 'land', size: triangles.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(index, 0, triangles);
-  const stages: Stage[] = ['opaque'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const stages: Stage[] = ['mirror', 'opaque'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   held.push(uniform, sweep, index, pieces);
   const list = new Float32Array(MOST * 4);
 
@@ -161,7 +161,10 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
   }
   return {
     before,
-    draw: { opaque: (pass, view, sees) => draw(pass, view, sees, 'opaque', solid) },
+    draw: {
+      mirror: (pass, view, sees) => draw(pass, view, sees, 'mirror', mirrored),
+      opaque: (pass, view, sees) => draw(pass, view, sees, 'opaque', solid),
+    },
     dispose() { for (const resource of held) resource.destroy(); },
   };
 };

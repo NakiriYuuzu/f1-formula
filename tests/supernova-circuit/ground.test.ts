@@ -4,9 +4,10 @@ import { COVER, SIZE } from '../../src/geo';
 import { TrackFrame } from '../../src/render/track/trackFrame';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { distances, groundOf, SHOULDER } from '../../src/supernova/circuit/ground';
-import { bakedLight, LEVELS, PATCH } from '../../src/supernova/circuit/landMaps';
+import { bakedLight, CLIMATES, LAND, LEVELS, mapLand, PATCH } from '../../src/supernova/circuit/landMaps';
 import { buffersOf } from '../../src/supernova/circuit/loadGround';
 import { siteOf } from '../../src/supernova/circuit/site';
+import { besideTrack } from '../../src/supernova/circuit/verge';
 import { inRangeS } from '../../src/track/loop';
 import { landOf } from './land';
 
@@ -95,6 +96,35 @@ test('the light of the photograph is found and divided out, whatever the hills l
   const light = bakedLight(seen, k => normals[k], () => true);
   for (const [x, z] of normals.slice(0, 50)) expect(light(x, z)).toBeCloseTo(1 + .7 * x - .4 * z, 3);
   expect(bakedLight(seen, () => [0, 0], () => true)(.3, .2)).toBe(1);
+});
+
+test('land has the colours of its climate, moved towards what the photograph shows of each kind', async () => {
+  const { data } = await landOf(buildLayout('zandvoort')), climate = CLIMATES.coastal, own = climate.land;
+  expect(mapLand(data, climate).colours).toEqual((Object.keys(LAND) as (keyof typeof LAND)[]).map(kind => own[kind]));
+  // A photograph of pale dunes everywhere.
+  const photo = Uint8Array.from({ length: 4 * (SIZE - 1) ** 2 }, (_, k) => [190, 180, 150, 255][k & 3]);
+  const { colours, tint } = mapLand(data, climate, photo), grass = colours[LAND.grass];
+  for (const c of [0, 1, 2]) {
+    expect(grass[c]).toBeGreaterThan(own.grass[c]);
+    expect(grass[c]).toBeLessThan(.3);
+  }
+  expect(colours[LAND.water]).toEqual(own.water);
+  // Every place looks like the mean of its kind, so none is tinted.
+  const [near] = tint[0].mips;
+  for (let k = 0; k < near.length; k += 4004) expect(near[k] * 2.5 / 255).toBeCloseTo(1, 1);
+}, 30000);
+
+test('blades grow on the verges only: not in gravel, on paved run-off, in the pit lane or in a street', () => {
+  const monaco = buildLayout('monaco'), monza = buildLayout('monza'), frame = new TrackFrame(monza), streets = new TrackFrame(monaco);
+  for (let i = 0; i < monaco.count; i++) for (const side of [-1, 1]) expect(besideTrack(monaco, streets, i, side, true)).not.toBe('verge');
+  const kinds = new Set<string>();
+  for (let i = 0; i < monza.count; i++) for (const side of [-1, 1]) {
+    const kind = besideTrack(monza, frame, i, side, true), surface = (side > 0 ? monza.runoffSurfaceRight : monza.runoffSurfaceLeft)[i];
+    kinds.add(kind);
+    if (kind !== 'pit') expect(kind).toBe((['verge', 'gravel', 'runoff'] as const)[surface]);
+    else expect(side).toBe(frame.pitSign);
+  }
+  expect([...kinds].sort()).toEqual(['gravel', 'pit', 'runoff', 'verge']);
 });
 
 test('a message hands every buffer over once', () => {

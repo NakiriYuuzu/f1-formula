@@ -21,6 +21,23 @@ fn groundPoint(id: u32, piece: vec3f) -> vec3f {
   return GroundPoint(projectWorld(p), p);
 }
 
+// What a wet road mirrors of it, as mirrorScene and reflected do for the meshes.
+@vertex fn mirroredGround(@builtin(vertex_index) id: u32, @location(0) piece: vec3f) -> GroundPoint {
+  let p = groundPoint(id, piece);
+  return GroundPoint(projectWorld(p - f.roadPlane.xyz * (2 * dot(f.roadPlane, vec4f(p, 1)))), p);
+}
+@fragment fn reflectedGround(in: GroundPoint) -> @location(0) vec4f {
+  if (dot(f.roadPlane, vec4f(in.p, 1)) < .025) { discard; }
+  let near = abs((in.p.xz - land.rings[0].xy) * land.rings[0].z - .498);
+  let lie = lieOf(select(1u, 0u, max(near.x, near.y) < .49), in.p.xz, vec2f(0), dpdx(in.p.xz), dpdy(in.p.xz));
+  let kinds = array<f32, 8>(lie.low.x, lie.low.y, lie.low.z, lie.low.w, lie.high.x, lie.high.y, lie.high.z, lie.high.w);
+  var total = vec3f(0);
+  var sum = 0.;
+  for (var i = 0u; i < 8; i++) { total += kinds[i] * land.colours[i].rgb; sum += kinds[i]; }
+  let light = skylight.sun.rgb * saturate(dot(lie.n, f.sun)) * .31831 + ambient(lie.n) * lie.open;
+  return vec4f(mix(total / max(sum, .01) * lie.tint * .7 * light, skylight.horizon.rgb, hazeOver(length(f.eye - in.p))), 1);
+}
+
 fn upright(lean: vec2f) -> vec3f {
   let v = lean * 2 - 1;
   let xz = sign(v) * v * v;
@@ -33,8 +50,12 @@ fn lieOf(ring: u32, at: vec2f, ragged: vec2f, dx: vec2f, dy: vec2f) -> Lie {
   let uv = (at - place.xy) * scale;
   let relief = textureSampleGrad(relief, mapSampler, uv, ring, dx * scale, dy * scale);
   let rough = uv + ragged * scale;
+  // What grows passes into its neighbour over two nodes, in clumps. Shores and rocks end where they end.
+  var low: vec4f;
+  if (max(length(dx), length(dy)) * scale * f32(textureDimensions(cover).x) < 2) { low = textureSampleLevel(cover, mapSampler, rough, ring * 2, 1); }
+  else { low = textureSampleGrad(cover, mapSampler, rough, ring * 2, dx * scale, dy * scale); }
   return Lie(upright(relief.rg), relief.a, textureSampleGrad(tint, mapSampler, uv + .4 * ragged * scale, ring, dx * scale, dy * scale).rgb * TINT,
-    textureSampleGrad(cover, mapSampler, rough, ring * 2, dx * scale, dy * scale), textureSampleGrad(cover, mapSampler, rough, ring * 2 + 1, dx * scale, dy * scale));
+    low, textureSampleGrad(cover, mapSampler, rough, ring * 2 + 1, dx * scale, dy * scale));
 }
 fn mixLies(a: Lie, b: Lie, t: f32) -> Lie {
   return Lie(normalize(mix(a.n, b.n, t)), mix(a.open, b.open, t), mix(a.tint, b.tint, t), mix(a.low, b.low, t), mix(a.high, b.high, t));
@@ -55,6 +76,24 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
   let row = sin(v * 8.4);
   return Rows(1 + .14 * row * fine - .32 * coarse * (1 - smoothstep(.22, .22 + max(.15, footprint), wheel)) + .2 * (seed - .5),
     select(vec2f(cos(turn), sin(turn)), vec2f(-sin(turn), cos(turn)), seed > .5) * cos(v * 8.4) * .22 * fine);
+}
+
+// The crown the eye meets when it looks at a wood from the side: place, and how much light gets down to it.
+const CROWNS = 64.;
+const CROWN_DEPTH = 9.;
+fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
+  let level = max(0, log2(footprint * f32(textureDimensions(tileRelief).x) / CROWNS));
+  let step = v.xz / max(dot(v, n), .16) * (CROWN_DEPTH / 12);
+  var at = p.xz;
+  var above = 0.; // of the eye's ray over the crown below it, one step ago
+  for (var i = 0; i < 12; i++) {
+    let ray = 1 - f32(i) / 12;
+    let gap = ray - textureSampleLevel(tileRelief, tileSampler, at / CROWNS, TILE_CANOPY, level).b;
+    if (gap < 0) { return vec3f(at + step * (gap / (gap - above - .0001)), .45 + .75 * ray); }
+    above = gap;
+    at -= step;
+  }
+  return vec3f(at, .45);
 }
 
 @fragment fn terrain(in: GroundPoint) -> @location(0) vec4f {
@@ -88,17 +127,27 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
     lie.n = upright(here.rg);
     aside = here.b * here.b * 255;
     road = here.a * 16 - 8;
+    // Nobody paves an embankment, and nothing grows on a steep one.
+    let bank = lie.low.w * smoothstep(.95, .86, lie.n.y);
+    let cliff = smoothstep(.74, .58, lie.n.y) * (1 - smoothstep(CANOPY_FROM - 20, CANOPY_FROM, aside));
+    lie.low += vec4f(0, bank * land.tiles.w, 0, -bank);
+    lie.high.z += bank * (1 - land.tiles.w);
+    lie.low *= 1 - cliff;
+    lie.high = vec4f(lie.high.x * (1 - cliff), lie.high.y, mix(lie.high.z, 1, cliff), lie.high.w);
   } else if (inner > .5) {
     road = textureSampleGrad(roads, mapSampler, (near + .498) * land.roads.x + land.roads.y, dx * land.rings[0].z * land.roads.x, dy * land.rings[0].z * land.roads.x).r * 16 - 8;
   }
 
   // What grows on the ground beside the track is mown, unless it is a town, a beach or rock.
-  let mown = (1 - smoothstep(4, 11, aside + 5 * noise(at / 9))) * saturate(1 - 1.6 * lie.low.w - 1.6 * lie.high.y - lie.high.z - .8 * lie.high.x);
+  var mown = 0.;
+  if (aside < 11) { mown = (1 - smoothstep(4, 11, aside + 5 * noise(at / 9))) * saturate(1 - 1.6 * lie.low.w - 1.6 * lie.high.y - lie.high.z - .8 * lie.high.x); }
   let closed = lie.low.x * smoothstep(CANOPY_FROM, CANOPY_TO, aside); // the canopy of a wood
   var kinds = array<f32, 9>(lie.low.x * (1 - mown), lie.low.y * (1 - mown), lie.low.z * (1 - mown), lie.low.w, lie.high.x * (1 - mown), lie.high.y, lie.high.z, lie.high.w, mown);
   var tilesOf = array<u32, 9>(TILE_FLOOR, u32(land.tiles.y), TILE_SOIL, TILE_PAVED, u32(land.tiles.z), TILE_SAND, TILE_ROCK, TILE_SAND, u32(land.tiles.x));
   var n = lie.n;
-  let water = lie.high.y;
+  // A marsh has pools.
+  var water = lie.high.y;
+  if (water > .1 && water < .9) { water = smoothstep(.42, .58, water + .6 * (noise(at / 9) - .5)); }
 
   // The two kinds that show most here, the higher grain of the two winning.
   var first = 0u;
@@ -111,7 +160,8 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
   // Each kind keeps to patches of its own close by, and from far they blend.
   let share = kinds[second] / max(kinds[first] + kinds[second], .001);
   let width = mix(.1, .5, smoothstep(.6, 6, footprint));
-  let patchy = share - .5 + (.7 * (noise(at / 6.3) - .5) + .4 * (noise(at / 1.7) - .5)) * (1 - 2 * abs(share - .5)) * step(.03, share);
+  var patchy = share - .5;
+  if (share > .03) { patchy += (.5 * noise(at / 19) + .8 * noise(at / 6.3) + .5 * noise(at / 1.7) - .9) * 2 * share; }
   var lean = vec2f(0);
   var tint = vec3f(1);
   var mixed = smoothstep(-width, width, patchy);
@@ -120,7 +170,7 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
     var uv = at;
     var du = dx;
     var dv = dy;
-    if ((first == 6 || (second == 6 && kinds[6] > .3)) && n.y < .86) {
+    if (n.y < select(.66, .86, first == 6 || (second == 6 && kinds[6] > .3))) {
       let side = abs(n.x) > abs(n.z);
       uv = vec2f(select(p.x, p.z, side), -p.y);
       du = vec2f(select(dx.x, dx.y, side), -wallDx);
@@ -139,8 +189,15 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
   var sum = 0.;
   for (var i = 0u; i < 9; i++) { total += kinds[i] * land.colours[i].rgb; sum += kinds[i]; }
   let blurred = max(smoothstep(2, 9, footprint), closed);
-  let varied = mix(lie.tint, vec3f(.9 + .2 * noise(at / 14)), mown);
-  var colour = mix(mix(land.colours[first].rgb, land.colours[second].rgb, mixed), total / max(sum, .01), blurred) * varied * tint;
+  if (mown > 0) { lie.tint = mix(lie.tint, vec3f(.9 + .2 * noise(at / 14)), mown); }
+  var colour = mix(mix(land.colours[first].rgb, land.colours[second].rgb, mixed), total / max(sum, .01), blurred) * lie.tint * tint;
+  // Meadows are lush in one place and dry in the next.
+  let meadow = (lie.low.y + .4 * lie.low.z) * (1 - mown);
+  if (meadow > .05 && footprint < 30) {
+    var lush = .15 + .4 * mix(noise(at / 43), .5, smoothstep(9, 30, footprint)) + .3 * mix(noise(at / 9.7 + 11), .5, smoothstep(2, 7, footprint));
+    if (footprint < 2) { lush += .3 * (noise(at / 2.6 + 5) - .5) * (1 - smoothstep(.5, 2, footprint)); }
+    colour *= mix(vec3f(1), mix(vec3f(1.22, 1.1, .92), vec3f(.76, .87, .84), smoothstep(.3, .7, lush)), meadow);
+  }
   let broad = nearBroad(footprint) * (1 - closed) * (1 - water);
   if (broad > 0) {
     let tile = broadTile(tilesOf[first], at, dx, dy);
@@ -156,27 +213,33 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
   colour *= 1 + .1 * mown * sin(aside * 1.7) * (1 - smoothstep(.4, 2, footprint));
   if (closed > .05) {
     let k = closed * (1 - smoothstep(6, 24, footprint));
-    let crowns = tileAt(TILE_CANOPY, at / 64, dx / 64, dy / 64);
-    colour *= mix(vec3f(1), crowns.tint, k);
+    let crown = crownAt(p, v, lie.n, min(length(dx), length(dy)));
+    let crowns = tileAt(TILE_CANOPY, crown.xy / CROWNS, dx / CROWNS, dy / CROWNS);
+    colour *= mix(vec3f(1), crowns.tint * crown.z, k);
     lean = mix(lean, crowns.lean * 1.15, k);
   }
   n = normalize(n + vec3f(lean.x, 0, lean.y));
 
   var rough = mix(.96, .8, lie.low.w);
   // Local roads: tarmac with a worn edge.
-  let paved = (1 - smoothstep(-.35 - footprint, .35 + footprint, road + .5 * (noise(at / 1.3) - .5))) * (1 - closed) * (1 - water) * inner;
-  let kerbside = (1 - smoothstep(.2, 1.8 + footprint, road)) * (1 - closed) * (1 - water) * inner;
-  colour = mix(colour, vec3f(.15, .137, .115), kerbside * .45 * (1 - lie.low.w));
-  let grey = vec3f(.068, .07, .073) * (.85 + .3 * noise(at / 7) + .12 * noise(at * 9) * (1 - smoothstep(.02, .1, footprint)));
-  colour = mix(colour, grey, paved);
-  n = normalize(mix(n, vec3f(lie.n.x, lie.n.y, lie.n.z), paved * .85));
-  rough = mix(rough, .84, paved);
+  var paved = 0.;
+  if (road < 2 + footprint) {
+    let free = (1 - closed) * (1 - water) * inner;
+    paved = (1 - smoothstep(-.35 - footprint, .35 + footprint, road + .5 * (noise(at / 1.3) - .5))) * free;
+    let kerbside = (1 - smoothstep(.2, 1.8 + footprint, road)) * free;
+    colour = mix(colour, vec3f(.15, .137, .115), kerbside * .45 * (1 - lie.low.w));
+    let grey = vec3f(.068, .07, .073) * (.85 + .3 * noise(at / 7) + .12 * noise(at * 9) * (1 - smoothstep(.02, .1, footprint)));
+    colour = mix(colour, grey, paved);
+    n = normalize(mix(n, lie.n, paved * .85));
+    rough = mix(rough, .84, paved);
+  }
 
   // Snow and wetness lie on what is level.
-  let pool = smoothstep(.52, .75, noise(at / 3.1) * .7 + .3 * noise(at / 11)) * smoothstep(.985, .999, lie.n.y) * (1 - closed);
-  let soaked = f.wet * (.55 + .45 * pool);
-  colour *= 1 - .45 * soaked;
-  rough = mix(rough, mix(.62, .12, pool * (.35 + .65 * max(paved, mown * .3))), f.wet * (1 - closed));
+  if (f.wet > 0) {
+    let pool = smoothstep(.52, .75, noise(at / 3.1) * .7 + .3 * noise(at / 11)) * smoothstep(.985, .999, lie.n.y) * (1 - closed);
+    colour *= 1 - .45 * f.wet * (.55 + .45 * pool);
+    rough = mix(rough, mix(.62, .12, pool * (.35 + .65 * max(paved, mown * .3))), f.wet * (1 - closed));
+  }
   colour *= mix(.5, 1, lie.open);
 
   var s: Surface;
