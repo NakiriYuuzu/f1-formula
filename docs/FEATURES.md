@@ -1092,7 +1092,7 @@ for (const l of LAYOUTS) {
 - `window.render_game_to_text()`：回傳目前畫面、節次狀態、玩家車（位置、速度、檔位、名次、圈數）、前後最近的車、燈號、天氣、重播狀態的 JSON，並附座標系說明。
 - `window.advanceTime(ms)`：以 `SIM_DT` 決定性推進模擬並渲染一次。
 
-**本機存檔**：localStorage，鍵名為 `formula-nova:film:v1:<名稱>`，名稱包括 `settings`、`profile`、`setups`、`timeTrial`、`ghost:<佈局>:<規則年份>`、`career`、`myTeam`、`story`、`achievements`。本作還沒存過 `settings`、`onlinePrefs`、`profile`、`setups`、`onlineSetups`、`achievements`、`story`、`rosterPack`、`rosterChoice` 時，改讀舊版的同名存檔（原版 `formula-nova:v1:` 與 Supernova `formula-nova:supernova-2025:v1:`）：兩邊都有時，成就與調校取聯集、統計與挑戰次數相加、劇情進度取較好的一份，其餘用 Supernova 的；舊的鍵不會改動。讀到壞資料或欄位不合法時自動回到預設值。
+**本機存檔**：localStorage，鍵名為 `formula-nova:film:v1:<名稱>`，名稱包括 `settings`、`profile`、`setups`、`timeTrial`、`ghost:<佈局>`、`career`、`myTeam`、`story`、`achievements`。舊版存檔（原版 `formula-nova:v1:` 與 Supernova `formula-nova:supernova-2025:v1:`）只讀兩筆裝置偏好 `settings` 與 `onlinePrefs`，而且只在本作還沒存過時讀，兩邊都有就用 Supernova 的；其餘一律不讀，舊的鍵也不會改動或刪除。讀到壞資料或欄位不合法時自動回到預設值。
 
 ---
 

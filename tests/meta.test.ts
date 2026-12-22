@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ResultRow, SessionConfig, SessionKind, SessionResult } from '../src/core/types';
 import { ASSIST_PRESETS, COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETTINGS, DEFAULT_SETUP, POINTS_TABLE, STORAGE_PREFIX } from '../src/core/defaults';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { TEAMS } from '../src/data/teams';
 import {
   applyCareerQualifying,
@@ -50,15 +51,16 @@ import {
 } from '../src/meta/myTeam';
 import { detectAssistPreset, listLayouts, resolveLaps, weekendSessions, type LayoutMeta } from '../src/meta/options';
 import { sanitizeAssists } from '../src/meta/guards';
+import { defaultProfile } from '../src/meta/prefs';
 import { applyProgress, withQualifyingPositions } from '../src/meta/progression';
 import { MY_TEAM_ID, PLAYER_DRIVER_ID, standardRoster, type PlayerIdentity } from '../src/meta/roster';
+import { ROSTER_PACK_FORMAT } from '../src/meta/rosterPack';
 import {
   KEY_ACTIONS,
   loadAchievements,
   loadCareer,
   loadGhost,
   loadMyTeam,
-  loadOnlineSetup,
   loadProfile,
   loadSettings,
   loadSetup,
@@ -67,7 +69,6 @@ import {
   saveCareer,
   saveGhost,
   saveMyTeam,
-  saveProfile,
   saveSettings,
   saveSetup,
 } from '../src/meta/save';
@@ -83,7 +84,7 @@ import {
   type QuickKind,
   type SessionRequest,
 } from '../src/meta/sessionBuilder';
-import { MemoryStore, setStore, storageKey, type KeyValueStore } from '../src/meta/storage';
+import { MemoryStore, readRecord, setStore, storageKey, type KeyValueStore } from '../src/meta/storage';
 import { useFictionalRoster } from './rosterFixture';
 import {
   evaluateObjective,
@@ -955,75 +956,51 @@ describe('save', () => {
     expect(repaired?.calendar).toEqual(createCalendar(5, SYNTH_LAYOUTS));
   });
 
-  test('the earlier games: settings, setups and achievements carry over; careers and records start again', () => {
-    const store = new MemoryStore();
-    setStore(store);
+  test('the earlier games: only the device settings are read, all progress starts over and the old keys stay', () => {
     const envelope = (data: unknown): string => JSON.stringify({ schema: 1, savedAt: '', data });
     const career = createCareer(IDENTITY, 'aurora', DEFAULT_SEASON_SETTINGS, 5, SYNTH_LAYOUTS);
-    const ghost = { layoutId: 'koyo-hills', lapTime: 90, driverId: 'hsu', teamId: 'nordlys', dt: 0.05, samples: [1, 0.5, -2, 0.1, 2, 0.5, -3, 0.2] };
-    saveCareer(career);
-    saveGhost(ghost);
-    expect(loadCareer()).not.toBeNull();
-    expect(loadGhost('koyo-hills')).not.toBeNull();
-    saveCareer(null);
-    const names = { settings: { ...DEFAULT_SETTINGS, fov: 81 }, achievements: { unlocked: { rdMaxed: 'd' } }, career, 'ghost:koyo-hills': ghost };
+    const progress = {
+      profile: { onboarded: true, stats: { ...emptyStats(), racesFinished: 200, wins: 80 } },
+      achievements: { unlocked: { rdMaxed: '2025-01-01' } },
+      story: { completed: [STORY_CHAPTERS[0]!.id], challenges: {} },
+      setups: { monza: { ...DEFAULT_SETUP, rearWing: 10 } },
+      onlineSetups: { spa: { ...DEFAULT_SETUP, rearWing: 13 } },
+      rosterPack: { format: ROSTER_PACK_FORMAT, ...FILM_GRID },
+      rosterChoice: 'builtin',
+      career,
+      'career@film': career,
+      'career@custom': career,
+      'ghost:koyo-hills': { layoutId: 'koyo-hills', lapTime: 90, driverId: 'hsu', teamId: 'nordlys', dt: 0.05, samples: [1, 0.5, -2, 0.1, 2, 0.5, -3, 0.2] },
+    };
+    const records = { ...progress, settings: { ...DEFAULT_SETTINGS, fov: 81 }, onlinePrefs: { mode: 'direct' } };
+    const store = new MemoryStore();
+    setStore(store);
     const old = new Map<string, string>();
-    for (const scope of ['', 'supernova-2025:']) for (const [name, data] of Object.entries(names)) old.set(storageKey(name, scope), envelope(data));
+    for (const scope of ['', 'supernova-2025:']) for (const [name, data] of Object.entries(records)) old.set(storageKey(name, scope), envelope(data));
     old.set(storageKey('settings', ''), envelope({ ...DEFAULT_SETTINGS, fov: 72 }));
-    old.set(storageKey('setups', ''), envelope({ 'porto-lumen': { ...DEFAULT_SETUP, rearWing: 10 } }));
-    const fresh = new MemoryStore();
-    for (const [key, value] of old) fresh.setItem(key, value);
-    setStore(fresh);
+    for (const [key, value] of old) store.setItem(key, value);
 
     expect(loadSettings().fov).toBe(81); // the newer of the two games
-    expect(loadSetup('porto-lumen').rearWing).toBe(10);
-    expect(loadAchievements().unlocked.rdMaxed).toBe('d');
+    expect(readRecord('onlinePrefs')).toEqual({ mode: 'direct' });
+    for (const name of Object.keys(progress)) expect(readRecord(name), name).toBeUndefined();
     expect(loadCareer()).toBeNull();
     expect(loadGhost('koyo-hills')).toBeNull();
-    // this game's own copy wins from then on, and the earlier games' data is left as it was
+    expect(loadProfile()).toEqual(defaultProfile());
+    expect(loadSetup('monza')).toEqual(DEFAULT_SETUP);
+    // this game's own copy counts from then on, and nothing it saves or drops touches the old keys
     saveSettings({ ...loadSettings(), fov: 66 });
+    saveCareer(career);
     saveCareer(null);
     expect(loadSettings().fov).toBe(66);
-    for (const [key, value] of old) expect(fresh.getItem(key)).toBe(value);
+    expect(loadCareer()).toBeNull();
+    for (const [key, value] of old) expect(store.getItem(key)).toBe(value);
   });
 
-  test('a player of both earlier games keeps what each of them holds', () => {
-    const envelope = (data: unknown): string => JSON.stringify({ schema: 1, savedAt: '', data });
-    const stats = { sessions: 3, racesFinished: 2, wins: 1, podiums: 1, poles: 0, fastestLaps: 0 };
-    const [first, second] = STORY_CHAPTERS;
-    const challenge = STORY_CHALLENGES[0]!.id;
-    const old = new Map([
-      // years of the original game
-      [storageKey('profile', ''), envelope({ onboarded: true, stats: { ...stats, racesFinished: 200, wins: 80 }, tt: { ghost: false } })],
-      [storageKey('achievements', ''), envelope({ unlocked: { rdMaxed: '2025-01-01', tenRaces: '2025-02-02' } })],
-      [storageKey('setups', ''), envelope({ monza: { ...DEFAULT_SETUP, rearWing: 10 }, spa: { ...DEFAULT_SETUP, rearWing: 11 } })],
-      [storageKey('onlineSetups', ''), envelope({ spa: { ...DEFAULT_SETUP, rearWing: 13 } })],
-      [storageKey('story', ''), envelope({ completed: [first!.id], challenges: { [challenge]: { completed: true, attempts: 4, bestPosition: 3, bestLap: 91 } } })],
-      // one evening of the newer one
-      [storageKey('profile', 'supernova-2025:'), envelope({ onboarded: true, stats, tt: { ghost: true } })],
-      [storageKey('achievements', 'supernova-2025:'), envelope({ unlocked: { tenRaces: '2026-12-22', firstWin: '2026-12-22' } })],
-      [storageKey('setups', 'supernova-2025:'), envelope({ monza: { ...DEFAULT_SETUP, rearWing: 12 } })],
-      [storageKey('onlineSetups', 'supernova-2025:'), envelope({ suzuka: { ...DEFAULT_SETUP, rearWing: 14 } })],
-      [storageKey('story', 'supernova-2025:'), envelope({ completed: [second!.id], challenges: { [challenge]: { completed: false, attempts: 1, bestPosition: 5, bestLap: 90 } } })],
-    ]);
+  test('settings of the original game alone are read too', () => {
     const store = new MemoryStore();
-    for (const [key, value] of old) store.setItem(key, value);
     setStore(store);
-
-    const profile = loadProfile();
-    expect(profile.stats).toMatchObject({ sessions: 6, racesFinished: 202, wins: 81, podiums: 2 });
-    expect(profile.tt.ghost).toBe(true); // preferences: the newer game's
-    expect(loadAchievements().unlocked).toEqual({ rdMaxed: '2025-01-01', tenRaces: '2025-02-02', firstWin: '2026-12-22' });
-    expect(['monza', 'spa'].map((id) => loadSetup(id).rearWing)).toEqual([12, 11]);
-    expect(['spa', 'suzuka'].map((id) => loadOnlineSetup(id).rearWing)).toEqual([13, 14]);
-    expect(loadStory()).toEqual({
-      completed: [first!.id, second!.id],
-      challenges: { [challenge]: { completed: true, attempts: 5, bestPosition: 3, bestLap: 90 } },
-    });
-    // counted once: what this game saves from here on is its own
-    saveProfile(profile);
-    expect(loadProfile().stats.racesFinished).toBe(202);
-    for (const [key, value] of old) expect(store.getItem(key)).toBe(value);
+    store.setItem(storageKey('settings', ''), JSON.stringify({ schema: 1, savedAt: '', data: { ...DEFAULT_SETTINGS, fov: 72 } }));
+    expect(loadSettings().fov).toBe(72);
   });
 
   test('ghost storage validates and compacts samples', () => {

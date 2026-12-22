@@ -243,22 +243,16 @@ describe('active roster', () => {
     expect(activeRosterPack()).toEqual(pack);
   });
 
-  test('a pack imported in an earlier game is carried over, and stays away once dropped', () => {
-    const pack = okPack(3);
-    const old = JSON.stringify({ schema: 1, savedAt: '', data: { format: ROSTER_PACK_FORMAT, ...pack } });
-    getStore().setItem(storageKey('rosterPack', ''), old);
-    getStore().setItem(storageKey('rosterChoice', 'supernova-2025:'), JSON.stringify({ schema: 1, savedAt: '', data: 'builtin' }));
+  test('a pack imported in an earlier game is not read, and its record stays', () => {
+    const old = JSON.stringify({ schema: 1, savedAt: '', data: { format: ROSTER_PACK_FORMAT, ...okPack(3) } });
+    const keys = ['', 'supernova-2025:'].map((scope) => storageKey('rosterPack', scope));
+    for (const key of keys) getStore().setItem(key, old);
     resetRosterPackCache();
-    expect(activeRosterPack()).toEqual(pack);
+    expect(rosterSource()).toBe('default');
+    expect(activeRosterPack()).toBe(FILM_GRID);
+    setRosterPack(okPack(4));
     useDefaultRosterPack();
-    for (const boot of ['now', 'next']) {
-      expect([boot, rosterSource()]).toEqual([boot, 'default']);
-      resetRosterPackCache();
-    }
-    setRosterPack(null);
-    resetRosterPackCache();
-    expect(rosterSource()).toBe('builtin');
-    expect(getStore().getItem(storageKey('rosterPack', ''))).toBe(old);
+    for (const key of keys) expect(getStore().getItem(key)).toBe(old);
   });
 
   test('a corrupt stored pack falls back to the default pack', () => {
