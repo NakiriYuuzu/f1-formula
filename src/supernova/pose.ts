@@ -11,6 +11,7 @@ import type { axleGeometry } from '../physics/spec';
 import { brokenOff, frontSag, harmOf, PIECE, PUNCTURE } from './car/pieces';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
+import type { Recall } from './effects/recall';
 import type { Truck } from './effects/recovery';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
@@ -51,6 +52,8 @@ export interface RaceView {
   trucks?: readonly Truck[];
   /** what the cars did at an earlier race time, where that is known */
   history?: (time: number) => { time: number; cars: DrawCar[]; wet: number; control?: RenderFrame['raceControl'] } | undefined;
+  /** how much of it to look up in this frame */
+  recall?: Recall;
 }
 export const POSE_FLOATS = 20;
 export type Camera = 'chase' | 'onboard' | 'quarter' | 'front' | 'side' | 'aerial';

@@ -143,6 +143,13 @@ export class Wreckage {
     return at;
   }
 
+  /** Is there anything a car could run into on its way between two places a few metres apart? */
+  near(a: Moment, b: Moment, time: number) {
+    for (const { x, z } of [a, b]) { const key = this.cell(x, z); if (this.boards.has(key) || this.blocks.has(key)) return true; }
+    // What still flies may come from far.
+    return this.scraps.some(({ born, until, way, end }) => until > time && Math.abs(end[0] - b.x) + Math.abs(end[2] - b.z) < (time > born + way.rest ? 30 : 250));
+  }
+
   /** What the car runs into at this tick: things on the road, markers and soft blocks. */
   meet(id: number, born: number, m: Moment, velocity: Vec3, fallout: Fallout, hint?: number) {
     const speed = Math.hypot(velocity[0], velocity[2]), sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);

@@ -36,13 +36,13 @@ export interface Moment {
 const BLENDED = ['x', 'y', 'z', 'pitch', 'grade', 'roll', 'heave', 'steer', 'throttle', 'brake', 'slip', 'lockup', 'impact'] as const;
 const CONTACT = ['slip', 'load', 'spray', 'compression'] as const;
 
-/** Undefined: a car that touches nothing. */
-export function momentOf(car: DrawCar): Moment | undefined {
+/** Undefined: a car that touches nothing. `coarse`: without its wheels, for a look at what it hits. */
+export function momentOf(car: DrawCar, coarse = false): Moment | undefined {
   if ('visible' in car && (!car.visible || car.ghost)) return;
   const state = 'damage' in car ? car : undefined;
   const grade = state?.groundPitch ?? (state?.wheels ? 0 : car.pitch);
   if (state?.carried) return;
-  const wheels = 'wheels' in car ? car.wheels : undefined, harm = state && harmOf(state);
+  const wheels = 'wheels' in car && !coarse ? car.wheels : undefined, harm = state && harmOf(state);
   return {
     harm, gone: state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0,
     x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch - grade, grade, roll: car.roll, heave: state?.heave ?? 0, steer: car.steerAngle,
@@ -121,7 +121,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
       spray: contact?.spray ?? wet / (wet + .625) * clamp01((Math.abs(ahead) - 1) / 25),
     };
   });
-  return { wheels, ahead, right, index: hit?.index };
+  return { wheels, ahead, right, hit };
 }
 
 /** The plank hangs this far over the road at rest, as car/floor.ts builds it (m). It touches ahead of the front of its skids and at its tail. */

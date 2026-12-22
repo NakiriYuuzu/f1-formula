@@ -31,6 +31,7 @@ import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
 import { CameraMotion } from './cameraMotion';
 import type { Part } from './contract';
+import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
@@ -188,7 +189,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let disposed = false;
   let lastTime = NaN;
   let past: Past | undefined;
-  const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays);
+  const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays), jumps = new Jumps();
   const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
@@ -243,10 +244,11 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         for (const camera of rigs) camera.reset();
         crew.reset();
         breakage.forget();
-        for (let t = frame.time - RECOVERED; past && t < frame.time; t += .5) {
-          const then = past(t);
-          if (then) recovery.update(then.time, then);
-        }
+      }
+      const recall = jumps.next(seek, now);
+      if (recall === 'all') for (let t = frame.time - RECOVERED; past && t < frame.time; t += .5) {
+        const then = past(t);
+        if (then) recovery.update(then.time, then);
       }
       recovery.update(frame.time, frame);
       lastTime = rig.time = frame.time;
@@ -294,7 +296,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history,
+          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history, recall,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

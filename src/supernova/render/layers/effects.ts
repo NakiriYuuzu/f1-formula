@@ -4,11 +4,11 @@ import { inRangeS } from '../../../track/loop';
 import { projectToTrack } from '../../../track/project';
 import { sites } from '../../circuit/sites';
 import { WIND } from '../../effects/gather';
+import { Past } from '../../effects/recall';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
 import { Signals } from '../../effects/signals';
-import { STAY, Wreckage } from '../../effects/wreckage';
+import { Wreckage } from '../../effects/wreckage';
 import { FRAME } from '../frame';
-import type { RaceView } from '../../pose';
 import type { FrameView, LayerFactory } from '../layer';
 import { uniformStruct } from '../uniform';
 import { createBits } from './bits';
@@ -42,10 +42,6 @@ const CLEARS = .25;
 
 /** When there is no room for more marks, those go that were born first: within this time (s). */
 const WEAR = 45;
-/** After a jump of the clock the last seconds are looked up, as far as anything flies (s). */
-const LOOK_BACK = 4.5;
-/** Before that only for what has broken off and lies about, at this interval (s). */
-const COARSE = .1, STEP = 1 / 30;
 
 export interface EffectsUniform { wgsl: string; resource: GPUBindingResource }
 
@@ -71,26 +67,7 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     return Math.abs(lateral) < halfWidth + 3 && y < height + 6 && tunnels.some(({ s0, s1 }) => inRangeS(track, s, s0, s1));
   }
 
-  /** From this race time on, up to the last frame, everything that broke is known. */
-  let knownFrom = -Infinity, knownTo = NaN;
-  function lookBack(time: number, history: NonNullable<RaceView['history']>) {
-    const recall = (then: ReturnType<typeof history>, coarse?: boolean) => { if (then) recorder.record(then.time, then.cars, then.wet, then.control, coarse); };
-    let t = Math.min(time, knownTo), hurt = Infinity;
-    if (!(knownFrom <= time - STAY && time - t < STAY)) {
-      recorder.forget(-Infinity);
-      knownFrom = t = time - STAY;
-    }
-    for (; t < time - LOOK_BACK; t += COARSE) {
-      const then = history(t);
-      const now = then?.cars.reduce((sum, car) => 'damage' in car ? sum + car.damage.frontWing + car.damage.rearWing + (car.damage.floor ?? 0) + (car.damage.suspension ?? 0) : sum, 0) ?? 0;
-      // Something broke since the last look: when and where, to the thirtieth of a second.
-      if (now > hurt + .01) for (let fine = t - COARSE + STEP; fine < t - .01; fine += STEP) recall(history(fine), true);
-      hurt = now;
-      recall(then, true);
-    }
-    for (t = time - LOOK_BACK; t < time; t += STEP) recall(history(t));
-  }
-
+  const past = new Past(recorder);
   let soaked = 0, falling = 0;
   const eyes: { at: Float32Array; time: number; motion: number[]; clear: number }[] = [];
   function describe(view: FrameView) {
@@ -123,10 +100,10 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     before(_, view) {
       if (view.first) {
         const { time, wet } = view.view, history = 'history' in view.view ? view.view.history : undefined;
-        if (view.seek && history) lookBack(time, history);
+        if ('recall' in view.view && view.view.recall && history) past.look(view.view.recall, time, history);
         const control = 'control' in view.view ? view.view.control : undefined;
         recorder.record(time, view.cars, +wet, control);
-        knownTo = time;
+        past.reached(time);
         signals?.update(time, view.cars, control);
         puffs.upload();
         bits.upload(view);

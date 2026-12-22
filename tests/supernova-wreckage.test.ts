@@ -13,6 +13,7 @@ import { furnish } from '../src/supernova/circuit/furniture';
 import { sites } from '../src/supernova/circuit/sites';
 import type { Part } from '../src/supernova/contract';
 import { marshal } from '../src/supernova/effects/marshal';
+import { Jumps, Past, type Recall } from '../src/supernova/effects/recall';
 import { EffectsRecorder } from '../src/supernova/effects/recorder';
 import { LOAD, Recovery } from '../src/supernova/effects/recovery';
 import { Signals, SIGNAL } from '../src/supernova/effects/signals';
@@ -210,6 +211,46 @@ test('a replay that looks back in large steps finds the pieces where the live ra
   expect(live.scraps.length).toBeGreaterThan(2);
   expect(seen.scraps.length).toBe(live.scraps.length);
   live.scraps.forEach((scrap, i) => scrap.end.forEach((v, k) => expect(Math.abs(seen.scraps[i].end[k] - v)).toBeLessThan(3)));
+});
+
+test('a jump looks back at once, a dragged replay bar only when it rests', () => {
+  const jumps = new Jumps(), next = (now: number, jumped = true) => jumps.next(jumped, now);
+  expect([next(0), next(16, false), next(1000)]).toEqual(['all', undefined, 'all']);
+  expect([next(1016), next(1100), next(1240)]).toEqual(['moment', 'moment', 'moment']);
+  expect([next(1300, false), next(1400, false), next(1416, false), next(1500)]).toEqual([undefined, 'all', undefined, 'all']);
+  expect([next(1516), next(1700, false), next(1716, false), next(3000)]).toEqual(['moment', 'all', undefined, 'all']);
+});
+
+test('a dragged replay bar costs little, and where it stops everything is as after one jump there', () => {
+  const { furniture } = place('monza'), board = furniture.boards[0], { lateral } = projectToTrack(track, board.x, board.z), speed = 40, s = board.s - 40 * 30;
+  // On the grass: at 10 s a wing breaks, at 30 s the car runs over a marker.
+  let looked = 0;
+  const history = (t: number) => {
+    looked++;
+    const time = Math.max(0, t), at = poseAt(track, s + speed * time, lateral);
+    return { time, wet: 0, control: undefined, cars: [{ carId: 3, ...at, heave: 0, pitch: 0, roll: 0, speed, steerAngle: 0, throttle: 0, brake: 0, slip: 0, lockup: 0, impact: 0, visible: true, ghost: false, surface: 'asphalt',
+      damage: harm(time >= 10.05 ? { frontWing: .8 } : {}) } as unknown as CarRenderState] };
+  };
+  const replay = () => {
+    const wreck = new Wreckage(track, furniture, pieces), recorder = new EffectsRecorder(track, undefined, 1024, wreck), past = new Past(recorder);
+    const show = (time: number, how?: Recall) => {
+      if (how) past.look(how, time, history);
+      const { cars, wet } = history(time);
+      recorder.record(time, cars, wet);
+      past.reached(time);
+      return { lying: [...wreck.lying(time)].map(({ scrap, at }) => [scrap.owner, scrap.piece, scrap.born, ...at]), broken: wreck.boardGone(0, time),
+        air: Array.from({ length: recorder.puffs.head - recorder.puffs.since(time, 4) }, (_, i) => recorder.puffs.bornAt(recorder.puffs.since(time, 4) + i)) };
+    };
+    return show;
+  };
+  const once = replay()(41, 'all'), show = replay();
+  expect(once.lying.length).toBeGreaterThan(8);
+  expect([once.broken, once.air.length > 200]).toEqual([true, true]);
+  show(60, 'all');
+  for (let time = 60; time > 5; time -= .7) { looked = 0; show(time, 'moment'); expect(looked).toBeLessThan(20); }
+  for (let time = 5; time < 41; time += .7) { looked = 0; show(time, 'moment'); expect(looked).toBeLessThan(20); }
+  show(41, 'moment');
+  expect(show(41, 'all')).toEqual(once);
 });
 
 test('a brake marker breaks when a car runs over it and is stood up again; soft blocks give way and stay on this side of the barrier', () => {
