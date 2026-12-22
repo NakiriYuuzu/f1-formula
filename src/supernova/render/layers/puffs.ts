@@ -45,7 +45,7 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
     return { size, smallDepth, smallMist, behind: behind.bind({ smallDepth }), over: over.bind({ fx: fx.resource, smallDepth, smallMist }),
       dispose() { depth.destroy(); mist.destroy(); } };
   });
-  let gathered: Gathered = { count: 0, rect: [0, 0, 0, 0] }, targets: ReturnType<typeof sized.get> | undefined;
+  let gathered: Gathered, targets: ReturnType<typeof sized.get> | undefined;
 
   /** Only the part of the picture with puffs in it is drawn. */
   function confine(pass: GPURenderPassEncoder, width: number, height: number) {
@@ -55,8 +55,9 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
   }
   return {
     upload() { recorder.puffs.upload(device.queue, births); },
+    /** Chooses what this view shows. */
+    gather(view: FrameView, own?: number) { return gathered = gather(view.view.time, frame.subarray(FRAME.eye), frame.subarray(FRAME.clip), tier.puffReach, own); },
     draw(encoder: GPUCommandEncoder, view: FrameView, inputs: GPUBindGroup) {
-      gathered = gather(view.view.time, frame.subarray(FRAME.eye), frame.subarray(FRAME.clip), tier.puffReach);
       targets = sized.get(view);
       if (!gathered.count) return;
       device.queue.writeBuffer(order, 0, gather.order, 0, gathered.count);

@@ -1,5 +1,5 @@
 import { Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
-import type { BuiltTrack, RacingLineMode, TeamDef, ViewSpec } from '../core/types';
+import type { BuiltTrack, RacingLineMode, RenderFrame, TeamDef, ViewSpec } from '../core/types';
 import { FILM_GRID } from '../data/filmGrid';
 import { axleGeometry } from '../physics/spec';
 import type { RaceScene, RaceSceneOptions } from '../render/RaceScene';
@@ -157,6 +157,7 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
   return { x, y, w: Math.round((v.x + v.w) * width) - x, h: Math.round((v.y + v.h) * height) - y };
 }
 
+type Past = (time: number) => RenderFrame | null;
 /** Seconds in which most of a change in the clouds has arrived. */
 const CLOUDING = 25;
 
@@ -166,7 +167,7 @@ const CLOUDING = 25;
  */
 export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions,
   { dynamicResolution = true, hour }: { dynamicResolution?: boolean; hour?: number } = {}):
-Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'>> {
+Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & { remember(past: Past): void }> {
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -182,6 +183,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let defaultLine = opts.racingLine;
   let disposed = false;
   let lastTime = NaN;
+  let past: Past | undefined;
   const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
@@ -200,7 +202,18 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       resolution = new DynamicResolution(next.minScale);
     } finally { building = false; }
   }
+  function carsOf({ cars, safetyCar: sc }: RenderFrame): DrawCar[] {
+    const list: DrawCar[] = cars.slice(0, RACE_CAPACITY - 1);
+    if (sc) list.push({ ...sc, carId: SAFETY_CAR, pitch: sc.pitch ?? 0, roll: 0, steerAngle: 0 });
+    return list;
+  }
+  const history = (time: number) => {
+    const frame = past?.(time);
+    return frame ? { time: frame.time, cars: carsOf(frame), wet: frame.weather.wetness } : undefined;
+  };
   return {
+    /** A replay can tell what happened before the moment it jumps to: the spray in the air and the marks on the road. */
+    remember(frames) { past = frames; },
     render(frame, views, dt) {
       if (disposed || !frame.cars.length || !views.length) return;
       void followSettings();
@@ -218,9 +231,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       const target = context.getCurrentTexture();
       const list = views.slice(0, 4).map((view, index) => ({ view, index, rect: viewportRect(view.viewport, target.width, target.height) }))
         .filter(({ rect }) => rect.w > 0 && rect.h > 0);
-      const cars: DrawCar[] = frame.cars.slice(0, RACE_CAPACITY - 1);
-      const sc = frame.safetyCar;
-      if (sc) cars.push({ ...sc, carId: SAFETY_CAR, pitch: sc.pitch ?? 0, roll: 0, steerAngle: 0 });
+      const cars = carsOf(frame);
       const elapsed = frame.time - lastTime;
       const seek = elapsed < 0 || elapsed > .5 || (dt === 0 && elapsed > 0);
       if (seek) {
@@ -267,7 +278,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time,
+          sky, wet, rain, time: frame.time, history,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

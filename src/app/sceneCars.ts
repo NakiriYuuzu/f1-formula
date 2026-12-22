@@ -2,12 +2,14 @@
  * Maps the world's cars to the renderer's car list (pure): livery, number, team code and id, driver helmet and pit box,
  * resolved from the session's teams/drivers with the static data as fallback.
  */
-import type { BuiltTrack, Livery, Settings, WorldState } from '../core/types';
+import type { BuiltTrack, Livery, RenderFrame, Settings, WorldState } from '../core/types';
 import { DRIVERS, TEAMS } from '../data/teams';
 import type { RaceScene, RaceSceneCar, RaceSceneOptions } from '../render/RaceScene';
 
 export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
   applySettings?(settings: Settings): void;
+  /** Lets the effects look back from a moment the clock jumped to. */
+  remember?(past: (time: number) => RenderFrame | null): void;
 };
 export interface RaceViewOptions extends RaceSceneOptions {
   /** the race stays too slow even at the renderer's lowest resolution (or crawls): the owner may step the quality tier down */

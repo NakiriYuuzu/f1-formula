@@ -3,6 +3,7 @@ import { bindings } from '../bindings';
 import type { FrameView, SceneGpu } from '../layer';
 import { LIGHTING } from '../shaders';
 import bitSource from '../wgsl/bits.wgsl?raw';
+import dropSource from '../wgsl/drop.wgsl?raw';
 import type { EffectsUniform } from './effects';
 
 /** Sparks, stones and clods of turf. */
@@ -13,7 +14,7 @@ export async function createBits(gpu: SceneGpu, { bits }: EffectsRecorder, fx: E
   // Solid ones from the front, glowing ones from the back.
   const slots = new Uint32Array(capacity);
   const seen = bindings(device, 2, 'bits', { fx: 'uniform Fx', bits: 'read array<Bit>', order: 'read array<u32>' });
-  const module = gpu.module('bits', fx.wgsl, gpu.lighting.wgsl, seen.wgsl, LIGHTING, bitSource);
+  const module = gpu.module('bits', fx.wgsl, gpu.lighting.wgsl, seen.wgsl, LIGHTING, dropSource, bitSource);
   const groups = [seen.layout];
   const [stony, glowing] = await Promise.all([
     gpu.pipeline('opaque', { label: 'bits', module, vertex: 'solid', fragment: 'stony', groups }),

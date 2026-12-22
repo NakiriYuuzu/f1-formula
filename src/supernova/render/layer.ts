@@ -134,6 +134,8 @@ export interface SceneGpu {
   /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */
   readonly skylight: GPUBuffer;
   readonly dome: GPUTexture;
+  /** What the finished view is seen through, see wgsl/lens.wgsl. A layer may set it in after(), for one view. */
+  readonly lens: { view?: GPUTextureView };
   module(label: string, ...sources: string[]): GPUShaderModule;
   /** A render pipeline with the targets, depth test and sample count of the stage. */
   pipeline(stage: Stage, options: PipelineOptions): Promise<GPURenderPipeline>;

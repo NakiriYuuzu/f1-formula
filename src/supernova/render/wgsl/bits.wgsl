@@ -134,21 +134,10 @@ struct Streak {
     let glow = vec3f(1, b.colour.g * heat * heat, b.colour.b * heat * heat * heat * heat) * 85 * heat * heat;
     out.light = vec4f(glow * share * clear, 0);
   } else {
-    let light = ambient(vec3f(0, 1, 0)) * .8 + skylight.sun.rgb * (.12 + 1.2 * pow(saturate(-dot(toEye / distance, f.sun)), 12));
     let cover = .42 * min(1, share * 2) * (1 - old) * clear;
-    out.light = vec4f((light + lampsAt(here)) * cover * .9, cover);
+    out.light = vec4f(throughDrop(here, toEye / distance) * cover * .9, cover);
   }
   return out;
-}
-fn lampsAt(p: vec3f) -> vec3f {
-  var sum = 0.;
-  if (f.night > LAMPS_ON) {
-    for (var i = 0u; i < LIGHTS; i++) {
-      let delta = f.lamps[i].xyz - p;
-      sum += f.lamps[i].w * 485 / (6 + dot(delta, delta));
-    }
-  }
-  return vec3f(.98, .97, .92) * sum * .22 * saturate((f.night - LAMPS_ON) / (1 - LAMPS_ON));
 }
 @fragment fn glowing(in: Streak) -> @location(0) vec4f {
   let r = dot(in.at, in.at);

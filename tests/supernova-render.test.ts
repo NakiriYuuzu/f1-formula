@@ -63,7 +63,7 @@ test('track batches keep every triangle once and never mix solid with cut-out fi
 
 test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {
   const tiers = (['low', 'medium', 'high', 'ultra'] as const).map(quality => renderTier({ quality, shadows: true, antialias: true }));
-  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen', 'puffReach', 'puffScale', 'marks', 'markReach'] as const) {
+  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen', 'puffReach', 'puffScale', 'marks', 'markReach', 'rainDrops'] as const) {
     const values = tiers.map(tier => tier[key]);
     expect(values).toEqual(values.toSorted((a, b) => a - b));
   }

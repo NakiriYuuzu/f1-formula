@@ -61,7 +61,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   });
   const none = empty.bind({});
   const gpu: SceneGpu = {
-    device, tier, lighting, air, poses, skylight, dome,
+    device, tier, lighting, air, poses, skylight, dome, lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive }: PipelineOptions) {

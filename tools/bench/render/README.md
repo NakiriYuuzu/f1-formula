@@ -49,7 +49,7 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 
 Quote the fastest frame of all runs. Other processes add time, and the recorded frames are the same in every run. On an M2 Pro at load 27 to 62, eight baseline jobs of 3 runs each were repeated with the same sources: the fastest frame moved by 5% or less in seven of them and by 11% in one, while the medians of single runs were up to 94% apart. So a change under about 10% needs more runs.
 
-The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `probe`, `shadow`, `mirror` (wet), `scene`, `puffs depth` and `puffs` (smoke, dust and spray, when there is any in view), `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
+The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `probe`, `shadow`, `mirror` (wet), `scene`, `puffs depth` and `puffs` (smoke, dust and spray, when there is any in view), `lens` (drops on the lens in rain, hot air behind exhausts), `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
 
 ## compare: before and after
 

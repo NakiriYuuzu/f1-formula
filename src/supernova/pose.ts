@@ -37,6 +37,8 @@ export interface RaceView {
   sky: Sky;
   time: number;
   dt: number;
+  /** what the cars did at an earlier race time, where that is known */
+  history?: (time: number) => { time: number; cars: DrawCar[]; wet: number } | undefined;
 }
 export const POSE_FLOATS = 20;
 export type Camera = 'chase' | 'onboard' | 'quarter' | 'front' | 'side' | 'aerial';

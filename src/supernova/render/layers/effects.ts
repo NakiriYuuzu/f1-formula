@@ -6,6 +6,7 @@ import { uniformStruct } from '../uniform';
 import { createBits } from './bits';
 import { createMarks } from './marks';
 import { createPuffs, smallSize } from './puffs';
+import { createWeather, fallen, lensSize } from './weather';
 
 /** What the effects of one view share. */
 const FX = uniformStruct('Fx', {
@@ -17,23 +18,33 @@ const FX = uniformStruct('Fx', {
   thinning: 'f32', // see gather.ts
   soil: 'vec3f', // bare ground under the grass
   marks: 'f32', // tyre marks are drawn up to this distance (m)
+  fallen: 'vec3f', // see weather.ts
+  soaked: 'f32', // how wet the lens is, 0..1
+  lens: 'vec2f', // pixels of the picture of the lens
+  blown: 'f32', // the wind of driving on the drops on it, 0..1
 });
 /** As the clouds drift (layers/clouds.ts), slowed by the ground. */
 const WIND = [1.9, 1.2];
 /** An eye this near the followed car goes along with it (m). */
-const RIDING = [9, 14];
+const RIDING = [9, 14], ONBOARD = 2.6;
+
+/** After a jump of the clock the last seconds are looked up, as far as anything flies (s). */
+const LOOK_BACK = 4.5;
 
 export interface EffectsUniform { wgsl: string; resource: GPUBindingResource }
 
-/** What the cars throw up and leave behind: smoke, dust, spray, sparks, stones and tyre marks. One recorder for all views, see effects/recorder.ts. */
+/** What the cars throw up and leave behind: smoke, dust, spray, sparks, stones and tyre marks, and the rain. One recorder for all views, see effects/recorder.ts. */
 export const effects: LayerFactory = async (gpu, { models, data }) => {
   const { device, tier } = gpu;
   const recorder = new EffectsRecorder(models.layout, models.race && axleGeometry(), tier.marks);
   const uniform = device.createBuffer({ label: 'effects', size: FX.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const values = new Float32Array(FX.floats);
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
-  const [puffs, bits, marks] = await Promise.all([createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx)]);
+  const [puffs, bits, marks, weather] = await Promise.all([
+    createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx), createWeather(gpu, fx),
+  ]);
 
+  let soaked = 0;
   const eyes: { at: Float32Array; time: number; motion: number[] }[] = [];
   function describe(view: FrameView) {
     const { slot, cut, focus, view: { time } } = view;
@@ -45,29 +56,44 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     if (!motion || cut) motion = [Math.sin(focus.yaw), 0, Math.cos(focus.yaw)].map(v => v * focus.speed * Math.round(riding));
     else if (passed > 0) motion = motion.map((_, i) => (at[i] - last.at[i]) / passed);
     eyes[slot] = { at, time, motion };
-    FX.set(values, { motion, riding, wind: WIND, small: smallSize(view, tier.puffScale), follow: 'carId' in focus ? focus.carId : 0, thinning: tier.puffReach,
-      soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach });
+    // A visor or an onboard camera sits in the weather, a camera that floats behind the car is let off lightly.
+    const id = 'carId' in focus ? focus.carId : 0, { spray } = puffs.gather(view, riding ? id : undefined);
+    const exposed = away < ONBOARD ? 1 : .35, rain = 'rain' in view.view ? view.view.rain : 0;
+    soaked = exposed * Math.min(1, .75 * rain + spray);
+    FX.set(values, { motion, riding, wind: WIND, small: smallSize(view, tier.puffScale), follow: id, thinning: tier.puffReach,
+      soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach,
+      fallen: fallen(time, at, WIND), soaked, lens: lensSize(view), blown: riding * Math.min(1, Math.abs(focus.speed) / 45) });
     device.queue.writeBuffer(uniform, 0, values);
   }
 
   return {
     before(_, view) {
       if (view.first) {
-        recorder.record(view.view.time, view.cars, +view.view.wet);
+        const { time, wet } = view.view, history = 'history' in view.view ? view.view.history : undefined;
+        if (view.seek && history) {
+          for (let t = time - LOOK_BACK; t < time; t += 1 / 30) {
+            const then = history(t);
+            if (then) recorder.record(then.time, then.cars, then.wet);
+          }
+        }
+        recorder.record(time, view.cars, +wet);
         puffs.upload();
         bits.upload(view);
         marks.upload();
       }
       describe(view);
     },
-    after(encoder, view, _, inputs) { puffs.draw(encoder, view, inputs); },
+    after(encoder, view, _, inputs) {
+      puffs.draw(encoder, view, inputs);
+      weather.draw(encoder, view, inputs, data.frame.subarray(FRAME.eye), soaked);
+    },
     draw: {
       opaque(pass) { bits.opaque(pass); },
-      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); },
+      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); weather.transparent(pass, view); },
       air(pass, view) { puffs.compose(pass, view); },
     },
     dispose() {
-      for (const part of [puffs, bits, marks]) part.dispose();
+      for (const part of [puffs, bits, marks, weather]) part.dispose();
       uniform.destroy();
     },
   };

@@ -3,7 +3,8 @@ import type { CarRenderState, SurfaceKind } from '../src/core/types';
 import { createGather } from '../src/supernova/effects/gather';
 import { BIT, EffectsRecorder, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
-import { strike, momentOf } from '../src/supernova/effects/work';
+import { momentOf, strike } from '../src/supernova/effects/work';
+import { fallen } from '../src/supernova/render/layers/weather';
 
 const wheel = { spin: 0, compression: 0, load: 4000, water: 0, slip: 0, spray: 0 };
 /** Drives north at `speed` from the origin. `slips` are those of the four tyres. */
@@ -50,6 +51,18 @@ test('rewinding undoes what came later, and the same drive gives the same again'
   expect(recorder.puffs.head).toBe(head);
 });
 
+test('a replay that jumps into the race and looks back shows the same smoke as one that played it all', () => {
+  const state = { slips: [-.6, -.6, 0, 0], speed: 61.3 }, live = new EffectsRecorder(), replay = new EffectsRecorder();
+  run(live, 0, 9, 60, state);
+  run(replay, 0, 1, 60, state);
+  run(replay, 4.5, 9, 30, state);
+  const young = ({ puffs }: EffectsRecorder) => Array.from({ length: puffs.head - puffs.since(9, 4) }, (_, i) => Array.from(puffs.data.subarray(puffs.at(puffs.since(9, 4) + i), puffs.at(puffs.since(9, 4) + i) + 12)));
+  const a = young(live), b = young(replay);
+  expect(a.length).toBeGreaterThan(300);
+  expect(b.length).toBe(a.length);
+  a.forEach((puff, i) => puff.forEach((v, k) => expect(b[i][k]).toBeCloseTo(v, 2)));
+});
+
 test('a gripping tyre leaves no smoke and no rubber; a locked one, a wet road, gravel and grass each leave their own', () => {
   const after = (state: Parameters<typeof car>[1], wet = 0) => {
     const recorder = new EffectsRecorder();
@@ -80,6 +93,12 @@ test('the plank strikes when the car is pressed down, not at its ride height', (
   expect(at(0).every(depth => depth === 0)).toBe(true);
   expect(at(-.028).filter(depth => depth > 0).length).toBeWithin(1, 60);
   expect(at(-.05).every(depth => depth > 0)).toBe(true);
+});
+
+test('the rain keeps falling evenly hours into a race, and stands still for an eye that falls along', () => {
+  const wind = [1.9, 1.2], at = fallen(7200, [900, 40, -1300], wind), later = fallen(7200.01, [900 + .019, 40 - .086, -1300 + .012], wind);
+  at.forEach((v, i) => expect(later[i]).toBeCloseTo(v, 6));
+  expect(at.every(v => v >= 0 && v < 18)).toBe(true);
 });
 
 test('a ring keeps the newest records in order and forgets from the end', () => {
