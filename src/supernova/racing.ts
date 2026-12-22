@@ -63,9 +63,9 @@ function bodywork(team: TeamDef, lod: Lod): Mesh {
   for (const part of parts) {
     const { name } = part;
     if (name.includes('-compound-')) part.finish = 'compound';
-    else if (/^rear-(swept-flap|flap-tip)/.test(name)) part.finish = 'flap';
-    else if (/^front-(mainplane|swept|slot|cascade|tracing|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
-    else if (/^rear-(cranked|scroll)/.test(name)) part.finish = 'rearWing';
+    else if (name.startsWith('rear-swept-flap')) part.finish = 'flap';
+    else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
+    else if (/^rear-(cranked|scroll|tip-slot)/.test(name)) part.finish = 'rearWing';
   }
   return pack(parts);
 }

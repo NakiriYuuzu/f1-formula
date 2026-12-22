@@ -102,6 +102,13 @@ test('scene meshes follow id, custom livery, driver number and helmet rather tha
   expect(cars.get(45)!.decals!.indices.length).not.toBe(cars.get(20)!.decals!.indices.length);
   expect(cars.get(45)!.decals!.vertices).not.toEqual(cars.get(87)!.decals!.vertices);
   expect(cars.get(45)!.car.vertices.some((v, i) => i % VERTEX_FLOATS === 6 && v !== cars.get(90)!.car.vertices[i])).toBe(true);
+  // the endplates and all that lies on them bend with a damaged rear wing (the marker lights excepted)
+  const kinds = new Set<number>();
+  for (let i = 0; i < car.vertices.length; i += VERTEX_FLOATS) {
+    const [x, y, z] = car.vertices.subarray(i, i + 3);
+    if (car.vertices[i + 12] === 1 && Math.abs(x) > .5 && Math.abs(x) < .53 && y > .7 && z < -2.1) kinds.add(car.vertices[i + 11]);
+  }
+  expect([...kinds].sort()).toEqual([19, 8]);
   for (const id of [3, -1, SAFETY_CAR]) {
     const mesh = cars.get(id)!.car;
     expect(mesh.indices.length).toBeGreaterThan(3000);
