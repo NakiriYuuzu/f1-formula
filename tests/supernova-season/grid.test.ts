@@ -1,30 +1,29 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { CALENDAR_2025 } from '../../src/data/championship2025';
+import { FILM_GRID } from '../../src/data/filmGrid';
+import { CALENDAR_2023, FILM_ROUNDS } from '../../src/data/filmSeason';
 
-const { grid2025 } = await import('../../src/data/grid2025');
-const { REAL_GRID } = await import('../../src/data/realGrid');
 const { DEFAULT_ASSISTS, DEFAULT_SETUP } = await import('../../src/core/defaults');
 const { activeRosterPack, parseRosterPack, resetRosterPackCache, ROSTER_PACK_FORMAT, setLocalRosterPack, setRosterPack, useDefaultRosterPack, useLocalRosterPack } = await import('../../src/meta/rosterPack');
-const { builtinRoster, roundSeat, seasonNumbers, standardRoster, reserveDrivers } = await import('../../src/meta/roster');
+const { builtinRoster, resolveSeat, standardRoster, reserveDrivers, teamStrength, usedNumbers } = await import('../../src/meta/roster');
 const { careerRequest, careerRoster, careerTakenNumbers, createCareer } = await import('../../src/meta/career');
 const { createMyTeam, myTeamRequest, myTeamRoster, powerUnitOptions } = await import('../../src/meta/myTeam');
 const { DEFAULT_SEASON_SETTINGS } = await import('../../src/meta/season');
 const { storyRoster, STORY_TEAM_ID } = await import('../../src/meta/story');
 const { defaultProfile } = await import('../../src/meta/prefs');
 const { quickRacePlan } = await import('../../src/meta/quickRace');
-const { buildSessionConfig, validateSessionConfig } = await import('../../src/meta/sessionBuilder');
+const { buildSessionConfig, MAX_SPLIT_AI, validateSessionConfig } = await import('../../src/meta/sessionBuilder');
 const { loadCareer, saveCareer } = await import('../../src/meta/save');
 const { getStore, MemoryStore, setStore } = await import('../../src/meta/storage');
-const { designForTeam } = await import('../../src/render/car/designs');
+const { aiCarTeam } = await import('../../src/ai');
+const { predictLapTime } = await import('../../src/race/qualiSim');
+const { getLayout } = await import('../../src/data/tracks');
 const { HostLobby } = await import('../../src/net/lobby');
-const { defaultLobbySettings, setLobbyLayout } = await import('../../src/ui/menus/screens/online');
+const { defaultLobbySettings } = await import('../../src/ui/menus/screens/online');
 const { showroomCarFor } = await import('../../src/ui/menus/showroom');
 
 const oldStore = getStore();
 const identity = { firstName: '測試', lastName: '車手', abbr: 'TST', number: 88, nationality: 'TWN', helmet: { primary: '#123456', secondary: '#ffffff', accent: '#000000' } };
 const player = { setup: DEFAULT_SETUP, assists: DEFAULT_ASSISTS, startCompound: null };
-const calendar = CALENDAR_2025.map(({ id }) => ({ layoutId: id, weather: 'clear' as const }));
-const completed = (count: number) => calendar.slice(0, count).map(({ layoutId }) => ({ layoutId, weather: 'clear' as const, classification: [], fastestLapDriverId: null }));
 
 beforeEach(() => {
   setStore(new MemoryStore());
@@ -36,122 +35,119 @@ afterEach(() => {
   resetRosterPackCache();
 });
 
-test('24 published rounds, 20 unique race entries each, correct numbers and both transfer boundaries', () => {
-  expect(CALENDAR_2025).toHaveLength(24);
-  for (const [i, { id }] of CALENDAR_2025.entries()) {
-    const pack = grid2025(id);
-    expect(parseRosterPack({ format: ROSTER_PACK_FORMAT, ...pack }).ok).toBe(true);
-    expect(pack.drivers.filter((d) => d.teamId)).toHaveLength(20);
-    const field = standardRoster(id);
-    expect(field.teams).toHaveLength(10);
-    expect(field.drivers).toHaveLength(20);
-    expect(new Set(field.drivers.map((d) => d.number)).size).toBe(20);
-    const seats = Object.fromEntries(field.teams.map((team) => [team.id, team.driverIds.map((driverId) => {
-      const d = field.drivers.find((d) => d.id === driverId && d.teamId === team.id);
-      return `${d?.abbr}${d?.number}`;
-    })]));
-    expect(seats).toEqual({
-      mclaren: ['NOR4', 'PIA81'], ferrari: ['LEC16', 'HAM44'], mercedes: ['RUS63', 'ANT12'],
-      'red-bull': ['VER1', i < 2 ? 'LAW30' : 'TSU22'], 'racing-bulls': ['HAD6', i < 2 ? 'TSU22' : 'LAW30'],
-      alpine: ['GAS10', i < 6 ? 'DOO7' : 'COL43'], haas: ['OCO31', 'BEA87'],
-      williams: ['ALB23', 'SAI55'], sauber: ['HUL27', 'BOR5'], 'aston-martin': ['ALO14', 'STR18'],
-    });
-    expect(standardRoster(`${id}-rev`)).toEqual(field);
-  }
-});
-
-test('opening active field, supplier market, Sauber preview, spare seats and deep copies', () => {
-  expect(activeRosterPack()?.name).toBe('2025 F1 賽季');
-  expect(standardRoster()).toEqual(standardRoster('melbourne'));
+test('eleven teams and 22 drivers: the 2023 seats with their numbers, and APXGP', () => {
+  const parsed = parseRosterPack({ format: ROSTER_PACK_FORMAT, ...FILM_GRID });
+  expect(parsed.ok).toBe(true);
+  expect(activeRosterPack()).toBe(FILM_GRID);
+  const { teams, drivers } = standardRoster();
+  expect(Object.fromEntries(teams.map((t) => [t.id, t.driverIds.map((id) => {
+    const d = drivers.find((d) => d.id === id && d.teamId === t.id)!;
+    return `${d.abbr}${d.number}`;
+  })]))).toEqual({
+    'red-bull': ['VER1', 'PER11'], mercedes: ['HAM44', 'RUS63'], ferrari: ['LEC16', 'SAI55'], mclaren: ['NOR4', 'PIA81'],
+    'aston-martin': ['ALO14', 'STR18'], alpine: ['GAS10', 'OCO31'], williams: ['ALB23', 'SAR2'], alphatauri: ['TSU22', 'RIC3'],
+    'alfa-romeo': ['BOT77', 'ZHO24'], haas: ['MAG20', 'HUL27'], apxgp: ['HYS7', 'PRC9'],
+  });
+  expect(drivers).toHaveLength(22);
+  expect(new Set(FILM_GRID.drivers.map((d) => d.number)).size).toBe(FILM_GRID.drivers.length);
+  expect(new Set(FILM_GRID.drivers.map((d) => d.abbr)).size).toBe(FILM_GRID.drivers.length);
+  expect(new Set(teams.map((t) => t.shortName)).size).toBe(11);
+  expect(reserveDrivers().map((d) => d.id)).toContain('cortez');
   expect(powerUnitOptions().map((p) => p.id).sort()).toEqual(['Ferrari', 'Honda RBPT', 'Mercedes', 'Renault']);
-  expect(reserveDrivers().map((d) => d.id)).toContain('bottas');
-  expect(reserveDrivers().map((d) => d.id)).not.toContain('colapinto');
-  const field = standardRoster('imola');
-  const car = showroomCarFor(field, 'hulkenberg', 'sauber');
-  expect(car).toMatchObject({ teamId: 'sauber', teamShort: 'SAU', number: 27, livery: { primary: '#00e701' } });
-  expect(designForTeam(car.teamId).id).toBe('sauber');
-  field.drivers[0]!.helmet.primary = '#000000';
-  expect(standardRoster('imola').drivers[0]!.helmet.primary).not.toBe('#000000');
-  expect(standardRoster('suzuka').teams.find((t) => t.id === 'red-bull')?.livery.primary).not.toBe(standardRoster('shanghai').teams.find((t) => t.id === 'red-bull')?.livery.primary);
 });
 
-test('career and My Team use the saved event, keep custom seats and protect drivers joining mid-season', () => {
-  const career = createCareer(identity, 'sauber', DEFAULT_SEASON_SETTINGS, 42, []);
-  const team = createMyTeam({ name: '新星', shortName: 'NVA', powerUnit: 'Renault', identity, livery: identity.helmet, teammateId: 'bottas', settings: DEFAULT_SEASON_SETTINGS }, 42, []);
-  expect(seasonNumbers().size).toBe(21);
-  expect(careerTakenNumbers('red-bull').has(30)).toBe(true);
-  expect(careerTakenNumbers('sauber').has(43)).toBe(true);
-  expect(careerTakenNumbers('alpine').has(43)).toBe(false);
-  expect(careerTakenNumbers('alpine').has(7)).toBe(false);
-  for (const i of [0, 1, 2, 5, 6, 23, 24]) {
-    const progress = { calendar, results: completed(i) };
-    const careerSave = { ...career, ...progress };
-    const teamSave = { ...team, ...progress };
-    const mine = myTeamRoster(teamSave);
-    const { roster, replacedId } = careerRoster(careerSave);
-    expect(replacedId).toBe('bortoleto');
-    expect(roster.drivers).toHaveLength(20);
-    expect(mine.drivers).toHaveLength(22);
-    expect(mine.teams.at(-1)).toMatchObject({ id: 'myteam', driverIds: ['player', 'bottas'], powerUnit: 'Renault' });
-    for (const field of [mine, roster]) {
-      expect(field.drivers.find((d) => d.id === 'tsunoda')?.teamId).toBe(i < 2 ? 'racing-bulls' : 'red-bull');
-      expect(field.drivers.find((d) => d.id === (i < 6 ? 'doohan' : 'colapinto'))?.teamId).toBe('alpine');
-      expect(field.drivers.find((d) => d.id === 'player')).toMatchObject({ number: 88, helmet: identity.helmet });
-    }
-    if (i < 24) {
-      const laps = CALENDAR_2025[i]!.laps;
-      expect(careerRequest(careerSave, 'race', laps, player, null)?.roster).toEqual(roster);
-      expect(myTeamRequest(teamSave, 'race', laps, player, null)?.roster).toEqual(mine);
+test('the cars rank as the 2023 constructors did, APXGP last, on every round of the season', () => {
+  const order = ['red-bull', 'mercedes', 'ferrari', 'mclaren', 'aston-martin', 'alpine', 'williams', 'alphatauri', 'alfa-romeo', 'haas', 'apxgp'];
+  const strengths = FILM_GRID.teams.map(teamStrength);
+  expect(FILM_GRID.teams.map((t) => t.id)).toEqual(order);
+  expect([...strengths].sort((a, b) => b - a)).toEqual(strengths);
+  const { teams, drivers } = FILM_GRID;
+  for (const id of ['silverstone', 'monza', 'suzuka', 'spa', 'las-vegas', 'yas-marina']) {
+    const laps = (car: typeof aiCarTeam) => teams.map((t) => predictLapTime(getLayout(id), car(t), drivers[2]!, 90, 0));
+    for (const times of [laps((t) => t), laps(aiCarTeam)]) {
+      expect(times.indexOf(Math.min(...times))).toBe(0);
+      expect(times.indexOf(Math.max(...times))).toBe(10);
     }
   }
 });
 
-test('quick race, split and trial follow the selected driver or the replacement in the same seat', () => {
-  const profile = defaultProfile();
-  Object.assign(profile.gp, { layoutId: 'monza', teamId: 'red-bull', driverId: 'lawson' });
-  const plan = quickRacePlan(profile, standardRoster(), () => DEFAULT_SETUP, 7)!;
-  expect(quickRacePlan(profile, standardRoster, () => DEFAULT_SETUP, 7)?.request).toEqual(plan.request);
-  expect(plan).toMatchObject({ driverId: 'lawson', teamId: 'racing-bulls' });
-  const roster = plan.request.roster;
-  const other = roundSeat(roster, { teamId: 'alpine', driverId: 'doohan' }, plan.driverId);
-  expect(other).toEqual({ teamId: 'alpine', driverId: 'colapinto' });
-  const choice = { ...player, ...other, playerIndex: 1 as const };
-  const gp = buildSessionConfig(plan.request);
-  const split = buildSessionConfig({ ...plan.request, mode: 'splitScreen', players: [...plan.request.players, choice], aiCount: 18 });
-  const tt = buildSessionConfig({ ...plan.request, mode: 'timeTrial', kind: 'timeTrial' });
-  for (const config of [gp, split, tt]) expect(validateSessionConfig(config)).toEqual([]);
-  expect([gp.grid.length, split.grid.length, tt.grid.length]).toEqual([20, 20, 1]);
-  expect(split.players.map((p) => p.driverId)).toEqual(['lawson', 'colapinto']);
-  expect(tt.grid[0]).toMatchObject({ driverId: 'lawson', teamId: 'racing-bulls' });
+test('nine film rounds out of the 22 of 2023, with their real laps', () => {
+  expect(CALENDAR_2023).toHaveLength(22);
+  expect(FILM_ROUNDS.map(({ id, laps }) => [id, laps])).toEqual([
+    ['silverstone', 52], ['hungaroring', 70], ['monza', 53], ['zandvoort', 72], ['suzuka', 53], ['mexico-city', 71], ['spa', 44], ['las-vegas', 50], ['yas-marina', 58],
+  ]);
 });
 
-test('online host broadcasts valid round seats, including a team takeover and an outgoing driver', () => {
+test('the showroom car and deep copies', () => {
+  const field = standardRoster();
+  expect(showroomCarFor(field, 'pearce', 'apxgp')).toMatchObject({ teamId: 'apxgp', teamShort: 'APX', number: 9, livery: { primary: '#0b0b0d' } });
+  field.drivers[0]!.helmet.primary = '#000000';
+  expect(standardRoster().drivers[0]!.helmet.primary).not.toBe('#000000');
+});
+
+test('career at APXGP keeps 22 cars; My Team is the twelfth team of 24', () => {
+  const career = createCareer(identity, 'apxgp', DEFAULT_SEASON_SETTINGS, 42, []);
+  const team = createMyTeam({ name: '新星', shortName: 'NVA', powerUnit: 'Renault', identity, livery: identity.helmet, teammateId: 'cortez', settings: DEFAULT_SEASON_SETTINGS }, 42, []);
+  expect(usedNumbers(standardRoster()).size).toBe(22);
+  expect(careerTakenNumbers('apxgp').has(9)).toBe(false);
+  expect(careerTakenNumbers('apxgp').has(7)).toBe(true);
+  const calendar = [{ layoutId: 'monza', weather: 'clear' as const }];
+  const careerSave = { ...career, calendar }, teamSave = { ...team, calendar };
+  const { roster, replacedId } = careerRoster(careerSave);
+  const mine = myTeamRoster(teamSave);
+  expect(replacedId).toBe('pearce');
+  expect(roster.teams.find((t) => t.id === 'apxgp')?.driverIds).toEqual(['hayes', 'player']);
+  expect(roster.drivers).toHaveLength(22);
+  expect(mine.teams).toHaveLength(12);
+  expect(mine.teams.at(-1)).toMatchObject({ id: 'myteam', driverIds: ['player', 'cortez'], powerUnit: 'Renault' });
+  for (const [request, cars] of [[careerRequest(careerSave, 'race', 53, player, null)!, 22], [myTeamRequest(teamSave, 'race', 53, player, null)!, 24]] as const) {
+    const config = buildSessionConfig(request);
+    expect(validateSessionConfig(config)).toEqual([]);
+    expect(config.grid).toHaveLength(cars);
+    expect(config.grid.some((g) => g.driverId === 'hayes')).toBe(true);
+  }
+});
+
+test('quick race, split screen and time trial seat APXGP; split screen keeps the whole field', () => {
+  const profile = defaultProfile();
+  const plan = quickRacePlan(profile, standardRoster(), () => DEFAULT_SETUP, 7)!;
+  expect(plan).toMatchObject({ driverId: 'hayes', teamId: 'apxgp' });
+  const { roster } = plan.request;
+  expect(resolveSeat(roster, { teamId: 'nordlys', driverId: 'hsu' })).toEqual({ teamId: 'red-bull', driverId: 'verstappen' });
+  expect(resolveSeat(roster, { teamId: 'apxgp', driverId: 'gone' }, 'hayes')).toEqual({ teamId: 'apxgp', driverId: 'pearce' });
+  const seats = [profile.split.p1, profile.split.p2, { teamId: 'haas', driverId: 'hulkenberg' }, { teamId: 'williams', driverId: 'sargeant' }];
+  const players = seats.map((seat, i) => ({ ...player, ...seat, playerIndex: i as 0 | 1 | 2 | 3 }));
+  const gp = buildSessionConfig(plan.request);
+  const split = buildSessionConfig({ ...plan.request, mode: 'splitScreen', players: players.slice(0, 2), aiCount: MAX_SPLIT_AI });
+  const online = buildSessionConfig({ ...plan.request, mode: 'online', players, aiCount: MAX_SPLIT_AI });
+  const tt = buildSessionConfig({ ...plan.request, mode: 'timeTrial', kind: 'timeTrial' });
+  for (const config of [gp, split, online, tt]) expect(validateSessionConfig(config)).toEqual([]);
+  expect([gp, split, online, tt].map((c) => c.grid.length)).toEqual([22, 22, 22, 1]);
+  expect(split.grid.some((g) => g.driverId === 'sargeant')).toBe(true);
+  expect(split.players.map((p) => p.driverId)).toEqual(['hayes', 'pearce']);
+});
+
+test('an online host offers the 22 seats, APXGP included', () => {
   const host = new HostLobby({ code: 'ABC123', name: '房主', roster: standardRoster(), settings: defaultLobbySettings() });
-  expect(host.setHostPick('red-bull', 'lawson')).toBe(true);
-  host.state.players.push({ ...host.host, playerIndex: 1, teamId: 'alpine', driverId: 'doohan' });
-  setLobbyLayout(host, 'imola', 63);
-  expect(host.host).toMatchObject({ teamId: 'racing-bulls', driverId: 'lawson' });
-  expect(host.state.players[1]?.driverId).toBe('colapinto');
-  host.state.players.push({ ...host.host, playerIndex: 2, teamId: 'red-bull', driverId: 'verstappen', entry: { kind: 'team', driver: '新星' } });
-  setLobbyLayout(host, 'shanghai', 56);
-  expect(host.host).toMatchObject({ teamId: 'racing-bulls', driverId: 'tsunoda' });
-  expect(host.state.players[1]?.driverId).toBe('doohan');
-  expect(host.state.settings).toMatchObject({ layoutId: 'shanghai', laps: 56 });
-  expect(host.state.roster.drivers).toHaveLength(20);
+  expect(host.state.settings).toMatchObject({ layoutId: 'silverstone' });
+  expect(host.state.roster.drivers).toHaveLength(22);
+  expect(host.setHostPick('apxgp', 'pearce')).toBe(true);
+  expect(host.host).toMatchObject({ teamId: 'apxgp', driverId: 'pearce' });
 });
 
 test('story, local pack, import and fictional selection remain separate, and the saves stay', () => {
   expect(storyRoster(STORY_TEAM_ID).teams.map((t) => t.id)).toEqual(builtinRoster().teams.map((t) => t.id));
-  saveCareer(createCareer(identity, 'sauber', DEFAULT_SEASON_SETTINGS, 1, []));
-  setLocalRosterPack(REAL_GRID);
-  expect(standardRoster('monza').drivers).toHaveLength(20);
+  saveCareer(createCareer(identity, 'haas', DEFAULT_SEASON_SETTINGS, 1, []));
+  const pack = { ...FILM_GRID, name: 'mine', teams: FILM_GRID.teams.slice(0, 2), drivers: FILM_GRID.drivers.slice(0, 4) };
+  setLocalRosterPack(pack);
+  expect(standardRoster().drivers).toHaveLength(22);
   useLocalRosterPack();
-  expect(standardRoster('monza').drivers).toHaveLength(22);
-  setRosterPack(grid2025('melbourne'));
-  expect(standardRoster('imola').drivers.some((d) => d.id === 'doohan')).toBe(true);
+  expect(standardRoster().drivers).toHaveLength(4);
+  setRosterPack(pack);
+  expect(standardRoster().teams.map((t) => t.id)).toEqual(['red-bull', 'mercedes']);
   setRosterPack(null);
-  expect(standardRoster('monza')).toEqual(builtinRoster());
+  expect(standardRoster()).toEqual(builtinRoster());
   useDefaultRosterPack();
-  expect(activeRosterPack('imola')).toEqual(grid2025('imola'));
-  expect(loadCareer()?.teamId).toBe('sauber');
+  expect(activeRosterPack()).toBe(FILM_GRID);
+  expect(loadCareer()?.teamId).toBe('haas');
 });

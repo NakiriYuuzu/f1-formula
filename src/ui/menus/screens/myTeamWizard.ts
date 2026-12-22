@@ -13,7 +13,7 @@ import {
   type MyTeamDraft,
 } from '../../../meta/myTeam';
 import { listLayouts } from '../../../meta/options';
-import { driverName, reserveDrivers, rosterTeams, seasonNumbers } from '../../../meta/roster';
+import { driverName, reserveDrivers, rosterTeams, standardRoster, usedNumbers } from '../../../meta/roster';
 import { loadProfile, saveMyTeam, saveProfile } from '../../../meta/save';
 import { DEFAULT_SEASON_SETTINGS } from '../../../meta/season';
 import { identityForm, lettersOnly, liveryFields } from '../components/forms';
@@ -30,7 +30,7 @@ const STEPS = ['車隊名稱', '塗裝', '車手', '動力單元', '隊友', '�
 
 /** Numbers taken by the standard field (+ an optional reserve teammate). */
 export function myTeamTakenNumbers(teammateId: string): Set<number> {
-  const taken = seasonNumbers();
+  const taken = usedNumbers(standardRoster());
   const mate = reserveDrivers().find((d) => d.id === teammateId);
   if (mate) taken.add(mate.number);
   return taken;

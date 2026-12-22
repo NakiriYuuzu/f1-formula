@@ -14,7 +14,6 @@ import type {
   WeatherKind,
 } from '../core/types';
 import { ASSIST_PRESETS } from '../core/defaults';
-import { CALENDAR_2025 } from '../data/championship2025';
 import { LAYOUTS, TRACK_DEFS } from '../data/tracks';
 import { eliminationFormat, enduranceFormat } from '../race/index';
 
@@ -79,16 +78,19 @@ export function lobbyRaceFormat(s: { raceFormat?: string; eliminationInterval?: 
 export type WeekendFormat = 'raceOnly' | 'qualiRace' | 'full' | 'sprint';
 export const WEEKEND_FORMATS: readonly WeekendFormat[] = ['raceOnly', 'qualiRace', 'full', 'sprint'];
 
-/** The grid cut for each segment applies at its start. All drivers enter Q1 / SQ1. */
-export const QUALIFYING_SEGMENTS = {
-  q1: { minutes: 18, field: Infinity }, q2: { minutes: 15, field: 15 }, q3: { minutes: 12, field: 10 },
-  sq1: { minutes: 12, field: Infinity }, sq2: { minutes: 10, field: 15 }, sq3: { minutes: 8, field: 10 },
-};
+/** Minutes of each knockout segment. */
+export const QUALIFYING_SEGMENTS = { q1: 18, q2: 15, q3: 12, sq1: 12, sq2: 10, sq3: 8 };
 export type QualifyingSegment = keyof typeof QUALIFYING_SEGMENTS;
 export type WeekendStep = SessionKind | 'sprint' | 'fp1' | 'fp2' | 'fp3' | 'sprintQualifying' | QualifyingSegment;
 
 export function isSegment(step: WeekendStep | undefined): step is QualifyingSegment {
   return step !== undefined && Object.hasOwn(QUALIFYING_SEGMENTS, step);
+}
+
+/** Cars that start a segment: all of them, then ten in the last, with the same number out after each of the first two (22 > 16 > 10). */
+export function segmentField(step: QualifyingSegment, cars: number): number {
+  if (step.endsWith('1') || cars <= 10) return cars;
+  return step.endsWith('2') ? Math.ceil((cars + 10) / 2) : 10;
 }
 
 export function isSprintQualifying(step: WeekendStep | undefined): boolean {
@@ -130,10 +132,8 @@ export function withSprint(steps: readonly WeekendStep[]): WeekendStep[] {
   return i < 0 ? [...steps] : [...steps.slice(0, i), 'sprint', ...steps.slice(i)];
 }
 
-/** Scheduled distance at 100%; shorter and custom races use the original scaling. */
-export function sprintLaps(raceLaps: number, layoutId?: string): number {
-  const event = CALENDAR_2025.find((r) => r.id === layoutId);
-  if (event?.sprintLaps && raceLaps === event.laps) return event.sprintLaps;
+/** A third of the race: at full distance the real sprints' laps. */
+export function sprintLaps(raceLaps: number): number {
   const n = Number.isFinite(raceLaps) ? raceLaps : 3;
   return Math.max(2, Math.round(n / 3));
 }
@@ -147,7 +147,7 @@ export const PRACTICE_TIME_LIMIT = 15 * 60;
 /** Qualifying time limit (s) and maximum timed laps. */
 export function qualifyingFormat(type: QualifyingType, step?: WeekendStep): { timeLimit: number; timedLaps: number } {
   if (isSegment(step)) {
-    const { minutes } = QUALIFYING_SEGMENTS[step];
+    const minutes = QUALIFYING_SEGMENTS[step];
     return { timeLimit: minutes * 60, timedLaps: minutes };
   }
   return type === 'oneShot' ? { timeLimit: 5 * 60, timedLaps: 1 } : { timeLimit: 10 * 60, timedLaps: 3 };

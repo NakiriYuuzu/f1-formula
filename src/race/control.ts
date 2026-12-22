@@ -22,7 +22,7 @@ import type {
 } from '../core/types';
 import { clamp, damp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
 import { isBroken, isCarHeld } from '../physics/index';
-import { qatarSetDue } from '../data/championship2025';
+import { qatarSetDue } from '../data/filmSeason';
 import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { emit, isHuman } from './events';
 import { parkOnSlot, regroupOnGrid, startParking, wantsToPark } from './gridPark';

@@ -6,13 +6,13 @@ import { SC_AXLE_Z, SC_WHEEL_RADIUS, SC_WHEEL_X } from '../render/car/safetyCarG
 import { lightBarPhase } from '../render/car/safetyCarMath';
 import { CREW_SERVICE, serviceClock } from '../render/track/pitCrewMath';
 import { projectToTrack } from '../track/project';
-import { REAL_GRID } from '../data/realGrid';
+import { FILM_GRID } from '../data/filmGrid';
 import type { axleGeometry } from '../physics/spec';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { JOINTS } from './mesh';
 import earth from './circuit/earth.json';
 
-export const FLEET = REAL_GRID.teams.length * 2;
+export const FLEET = FILM_GRID.teams.length * 2;
 export const RACE_CAPACITY = 24 + 2; // grid, ghost, safety car
 export const SAFETY_CAR = -2;
 type Contact = Pick<Wheel, 'compression' | 'load' | 'spin' | 'slip' | 'spray' | 'water'>;

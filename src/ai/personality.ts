@@ -3,7 +3,7 @@
  * not how fast it is (that is the skill set), but how it gets there: how hard it attacks, where on the lap it is
  * strong, how late it brakes, how much its line wanders and how much its pace swings during a race, and the traits
  * its reputation is made of: one-lap or race pace, how it treats its tyres, its starts and how it handles pressure.
- * Signature styles for the real 2026 drivers by id (subjective estimates from their reputations, like their skills);
+ * Signature styles for the film grid and other real drivers by id (subjective estimates from their reputations, like their skills);
  * every other driver (fictional, reserve or custom roster) gets a style derived from its id and skills. Pure and
  * deterministic.
  */
@@ -47,7 +47,7 @@ const SIGNATURES: Readonly<Record<string, Signature>> = {
   //            aggr  corn  brake line  vol   1lap  tyres start nerves
   verstappen: [0.95, -0.3, 0.7, 0.45, 0.05, 0.3, 0.6, 0.4, -0.8], // relentless; ice-cold under pressure
   hamilton: [0.8, 0.4, 0.6, 0.35, 0.2, 0.2, 0.7, 0.2, -0.6], // late braker, tyre whisperer, wet master
-  antonelli: [0.88, -0.5, 0.3, 0.6, 0.35, 0.2, -0.1, 0.3, 0.2], // 2026 leader: barely a foot wrong, still green
+  antonelli: [0.88, -0.5, 0.3, 0.6, 0.35, 0.2, -0.1, 0.3, 0.2], // barely a foot wrong, still green
   russell: [0.75, 0.1, 0.2, 0.3, 0.25, 0.7, 0.1, 0.1, -0.1], // qualifying ace
   leclerc: [0.82, 0.5, 0.4, 0.4, 0.4, 0.9, -0.1, 0.0, 0.4], // the pole king; the odd race-day error
   norris: [0.62, -0.6, -0.4, 0.3, 0.35, 0.5, 0.2, -0.6, 0.6], // fast-corner confidence; shaky starts and nerves
@@ -68,6 +68,12 @@ const SIGNATURES: Readonly<Record<string, Signature>> = {
   perez: [0.72, 0.6, -0.5, 0.35, 0.5, -0.7, 0.9, 0.3, 0.3], // race over qualifying; tyre management
   bottas: [0.48, -0.4, -0.3, 0.2, 0.3, 0.6, 0.2, -0.4, 0.2], // quicker on Saturday than on Sunday
   tsunoda: [0.86, 0.2, 0.4, 0.5, 0.55, 0.3, -0.1, 0.0, 0.5],
+  ricciardo: [0.8, 0.3, 0.8, 0.35, 0.35, 0.0, 0.1, 0.1, -0.2], // the latest of brakers
+  magnussen: [0.95, 0.2, 0.4, 0.5, 0.5, 0.3, -0.5, 0.3, 0.1], // elbows out, hard on his tyres
+  zhou: [0.55, 0.0, -0.2, 0.3, 0.35, 0.0, 0.2, -0.2, -0.1],
+  sargeant: [0.62, -0.2, 0.2, 0.55, 0.65, 0.1, -0.2, 0.0, 0.7], // rookie: errors when pressed
+  hayes: [0.97, 0.3, 0.6, 0.6, 0.15, -0.8, 0.5, 0.7, -0.8], // the film: no qualifier, but he races like no one else
+  pearce: [0.85, -0.3, 0.4, 0.5, 0.6, 0.4, -0.2, 0.1, 0.5], // the film: a quick rookie who overreaches
 };
 
 function hashUnit(text: string): number {

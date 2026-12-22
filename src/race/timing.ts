@@ -14,7 +14,7 @@ import { forwardDistance } from '../track/track';
 import { crossingTime, emit, isHuman, mod } from './events';
 import { radioFinalLap, radioLap } from './radio';
 import { chequer, disqualify, finishCar } from './session';
-import { qatarSetDue } from '../data/championship2025';
+import { qatarSetDue } from '../data/filmSeason';
 import { clockLeft } from './raceClock';
 
 /** Ghost sample interval (s). */

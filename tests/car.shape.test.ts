@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { REAL_GRID } from '../src/data/realGrid';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { TEAMS } from '../src/data/teams';
 import { BODY_V0, FIN_U0, SWATCH_V0, SWATCH_V1, SWATCHES, swatchUV, wrapUV } from '../src/render/car/atlas';
 import { buildCarGeometry } from '../src/render/car/carGeometry';
@@ -16,7 +16,7 @@ import { bodyWrap, carBodyStations, podLoft } from '../src/render/car/sharedPart
 import { loft } from '../src/render/car/shapes';
 
 const DESIGNS = [BASE_DESIGN, ...Object.values(TEAM_DESIGNS), ...Object.values(REAL_TEAM_DESIGNS)];
-const REAL_TEAMS = REAL_GRID.teams;
+const REAL_TEAMS = FILM_GRID.teams;
 const tris = (g: THREE.BufferGeometry | null): number => (g ? (g.index ? g.index.count : g.getAttribute('position').count) / 3 : 0);
 const box = (g: THREE.BufferGeometry): THREE.Box3 => {
   g.computeBoundingBox();

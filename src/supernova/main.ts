@@ -1,5 +1,5 @@
 import './hud.css';
-import { REAL_GRID } from '../data/realGrid';
+import { FILM_GRID } from '../data/filmGrid';
 import type { Controls } from './contract';
 import type { Models } from './mesh';
 import type { Camera } from './pose';
@@ -135,9 +135,9 @@ async function start() {
     const group = entry.classic ? classic : calendar;
     group.append(new Option(entry.name, entry.id, false, models.layout?.id === entry.id));
   }
-  for (const entry of REAL_GRID.teams) team.add(new Option(entry.name, entry.id, false, entry.id === params.get('team')));
+  for (const entry of FILM_GRID.teams) team.add(new Option(entry.name, entry.id, false, entry.id === params.get('team')));
   const markTeam = () => {
-    const { livery } = REAL_GRID.teams[team.selectedIndex];
+    const { livery } = FILM_GRID.teams[team.selectedIndex];
     team.style.setProperty('--team', livery.ident ?? livery.primary);
   };
   team.onchange = () => { markTeam(); team.blur(); if (paused) last = 0; };

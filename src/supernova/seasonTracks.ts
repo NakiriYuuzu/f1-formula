@@ -1,11 +1,11 @@
 import type { RealCircuitInfo, TrackDef } from '../core/types';
-import { CALENDAR_2025 } from '../data/championship2025';
+import { SEASON_CIRCUITS } from '../data/filmSeason';
 import { getTrackDef, hasLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../data/tracks';
 import { smoothClosed } from '../track/signal';
 import { sampleClosedSpline } from '../track/spline';
 import { circuits, surveyGeometries, type SurveyId } from './circuit/catalog';
 
-// 2025 venue lengths and first seasons: formula1.com/en/racing/2025/<event>/circuit.
+// Venue lengths and first seasons: formula1.com/en/racing/2025/<event>/circuit.
 // Timing and DRS are game approximations on the imported lines, not FIA survey coordinates.
 // Non-calendar venues use the same race rules, including DRS on historic straights.
 type Venue = Pick<RealCircuitInfo, 'length' | 'turns' | 'direction' | 'firstGrandPrix'> & {
@@ -83,7 +83,7 @@ const venues: Record<SurveyId, Venue> = {
   madrid: {
     country: '西班牙', location: '馬德里', length: 5474, turns: 22, direction: 'clockwise', firstGrandPrix: 2026,
     sectors: [.31, .66], pit: ['right', 290, 125], drs: [[.076, .108, .20], [.87, .94, .022]],
-    description: '馬德里會展中心周邊的市街路線，不在 2025 年賽曆內。',
+    description: '馬德里會展中心周邊的市街路線，2026 年加入賽曆。',
   },
   'paul-ricard': {
     country: '法國', location: '勒卡斯泰萊', length: 5842, turns: 15, direction: 'clockwise', firstGrandPrix: 1971,
@@ -183,7 +183,7 @@ function racePoints({ id, points, width }: ReturnType<typeof surveyGeometries>[n
 /** Called once at boot, before the App starts. The standalone practice page keeps its own catalogue. */
 export function installSeasonTracks(): void {
   if (circuits.every(({ id }) => hasLayout(id))) return;
-  const calendarIds = new Set(CALENDAR_2025.map(event => event.id));
+  const calendarIds = new Set(SEASON_CIRCUITS.map(event => event.id));
   const defs = new Map(REAL_TRACK_DEFS.map(def => [def.id, def]));
   for (const geometry of surveyGeometries()) {
     const { id } = geometry;
@@ -209,7 +209,7 @@ export function installSeasonTracks(): void {
   // This survey puts the timing line on Koval Lane. The first DRS zone wraps across it.
   const vegas = getTrackDef('las-vegas');
   defs.set('las-vegas', { ...vegas, drsZones: [{ detection: .866, activation: .922, end: .037 }, vegas.drsZones[1]] });
-  const calendar = CALENDAR_2025.map(({ id, laps }) => {
+  const calendar = SEASON_CIRCUITS.map(({ id, laps }) => {
     const def = defs.get(id);
     if (!def) throw new Error(`賽曆缺少賽道：${id}`);
     return { ...def, fullLaps: laps };

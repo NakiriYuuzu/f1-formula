@@ -61,7 +61,7 @@ export class MainMenuScreen extends Screen {
       { label: '計時賽', sub: '挑戰個人最佳圈速與幽靈車', onClick: go('timeTrial'), color: 'var(--nv-c-cyan)', size: 'wide', art: art('watch') },
     ]);
     this.quickTile = race[0] as HTMLButtonElement;
-    race.unshift(tile({ label: '錦標賽', sub: '24 站大獎賽・6 場衝刺賽', onClick: go('championship'), color: 'var(--nv-c-red)', size: 'wide', art: art('trophy') }));
+    race.unshift(tile({ label: '錦標賽', sub: '電影賽季 9 站・22 車・完整週末', onClick: go('championship'), color: 'var(--nv-c-red)', size: 'wide', art: art('trophy') }));
     const career = make([
       { label: '車手生涯', sub: '打造自己的車手，征戰完整賽季', onClick: go('career'), color: 'var(--nv-c-purple)', size: 'hero', art: art('helmet'), go: '進入生涯 ▶' },
       { label: '我的車隊', sub: '建立自己的車隊，經營研發與資金', onClick: go('myTeam'), color: 'var(--nv-c-teal)', size: 'wide', art: art('shield') },
@@ -108,7 +108,7 @@ export class MainMenuScreen extends Screen {
 
   /** One press: a race-only Grand Prix with the last Grand Prix choices, straight to the loading card. */
   private quickRace(): void {
-    const plan = quickRacePlan(loadProfile(), standardRoster, loadSetup, Date.now());
+    const plan = quickRacePlan(loadProfile(), standardRoster(), loadSetup, Date.now());
     const fail = (text: string): void => {
       this.host.sound('error');
       this.host.toast(text, 'bad');
@@ -135,7 +135,7 @@ export class MainMenuScreen extends Screen {
 
   override onEnter(): void {
     const profile = loadProfile();
-    const plan = quickRacePlan(profile, standardRoster, loadSetup, 0);
+    const plan = quickRacePlan(profile, standardRoster(), loadSetup, 0);
     const sub = this.quickTile.querySelector<HTMLElement>('.nvm-tile__sub');
     const format = plan?.request.raceFormat;
     const length =

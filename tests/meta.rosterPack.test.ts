@@ -8,8 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import type { DriverDef, TeamDef } from '../src/core/types';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP } from '../src/core/defaults';
-import { grid2025 } from '../src/data/grid2025';
-import { REAL_GRID } from '../src/data/realGrid';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout, LAYOUTS } from '../src/data/tracks/index';
 import { careerTeammateId, createCareer, sanitizeCareer } from '../src/meta/career';
@@ -28,7 +27,6 @@ import {
   setRosterPack,
   useDefaultRosterPack,
   useLocalRosterPack,
-  uses2025Grid,
   type RosterPack,
 } from '../src/meta/rosterPack';
 import { loadCareer, loadMyTeam, saveCareer, saveMyTeam } from '../src/meta/save';
@@ -149,32 +147,32 @@ describe('parseRosterPack', () => {
   });
 });
 
-describe('built-in 2026 grid', () => {
+describe('built-in film grid', () => {
   test('is a valid pack: 11 teams, 22 race drivers with unique numbers, reserves for My Team', () => {
-    const r = parseRosterPack({ format: ROSTER_PACK_FORMAT, ...REAL_GRID });
+    const r = parseRosterPack({ format: ROSTER_PACK_FORMAT, ...FILM_GRID });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.pack.teams).toEqual(REAL_GRID.teams);
+    expect(r.pack.teams).toEqual(FILM_GRID.teams);
     // the parser only fills in the default helmet pattern
-    expect(r.pack.drivers).toEqual(REAL_GRID.drivers.map((d) => ({ ...d, helmet: { pattern: 'classic', ...d.helmet } })));
-    expect(r.pack.powerUnits).toEqual(REAL_GRID.powerUnits);
-    expect(REAL_GRID.teams.length).toBe(MAX_PACK_TEAMS);
-    const race = REAL_GRID.drivers.filter((d) => d.teamId !== '');
+    expect(r.pack.drivers).toEqual(FILM_GRID.drivers.map((d) => ({ ...d, helmet: { pattern: 'classic', ...d.helmet } })));
+    expect(r.pack.powerUnits).toEqual(FILM_GRID.powerUnits);
+    expect(FILM_GRID.teams.length).toBe(MAX_PACK_TEAMS);
+    const race = FILM_GRID.drivers.filter((d) => d.teamId !== '');
     expect(race.length).toBe(22);
-    expect(new Set(REAL_GRID.drivers.map((d) => d.number)).size).toBe(REAL_GRID.drivers.length);
-    expect(REAL_GRID.drivers.length - race.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(FILM_GRID.drivers.map((d) => d.number)).size).toBe(FILM_GRID.drivers.length);
+    expect(FILM_GRID.drivers.length - race.length).toBeGreaterThanOrEqual(1);
     // every team's power unit is one My Team can also buy
-    for (const t of REAL_GRID.teams) expect(REAL_GRID.powerUnits.some((p) => p.id === t.powerUnit)).toBe(true);
+    for (const t of FILM_GRID.teams) expect(FILM_GRID.powerUnits.some((p) => p.id === t.powerUnit)).toBe(true);
   });
 });
 
 describe('active roster', () => {
   test('the built-in grid by default; a pack replaces the standard field, reserves and power units; fictional on request', () => {
-    const grid = grid2025('');
+    const grid = FILM_GRID;
     expect(rosterSource()).toBe('default');
     expect(activeRosterPack()).toEqual(grid);
     expect(standardRoster().teams.map((t) => t.id)).toEqual(grid.teams.map((t) => t.id));
-    expect(standardRoster().drivers.length).toBe(20);
+    expect(standardRoster().drivers.length).toBe(22);
     expect(powerUnitOptions().map((p) => p.id)).toEqual(grid.powerUnits.map((p) => p.id));
 
     const pack = okPack(11);
@@ -199,12 +197,10 @@ describe('active roster', () => {
     setLocalRosterPack(local);
     expect(localRosterPack()).toBe(local);
     expect(rosterSource()).toBe('default');
-    expect(activeRosterPack('monza')).toEqual(grid2025('monza'));
-    expect(uses2025Grid()).toBe(true);
+    expect(activeRosterPack()).toBe(FILM_GRID);
     useLocalRosterPack();
     expect(rosterSource()).toBe('local');
-    expect(activeRosterPack('monza')).toBe(local);
-    expect(uses2025Grid()).toBe(false);
+    expect(activeRosterPack()).toBe(local);
     saveCareer(createCareer(IDENTITY, 'team-4', DEFAULT_SEASON_SETTINGS, 4, LAYOUTS));
     // the next boot: chosen still, unless the file is gone
     resetRosterPackCache();
@@ -220,7 +216,7 @@ describe('active roster', () => {
     resetRosterPackCache();
     expect(rosterSource()).toBe('local');
     useDefaultRosterPack();
-    expect(activeRosterPack()).toEqual(grid2025(''));
+    expect(activeRosterPack()).toBe(FILM_GRID);
   });
 
   test('default pack: active until a pack is imported or the built-in roster is chosen (remembered)', () => {
@@ -237,7 +233,7 @@ describe('active roster', () => {
     useDefaultRosterPack();
     expect(rosterSource()).toBe('default');
     resetRosterPackCache();
-    expect(activeRosterPack()).toEqual(grid2025(''));
+    expect(activeRosterPack()).toBe(FILM_GRID);
   });
 
   test('the pack persists and is read back after a reload', () => {
@@ -252,8 +248,8 @@ describe('active roster', () => {
     // a later version that no longer validates (here: tampered team count)
     setRosterPack({ ...okPack(3), teams: [] });
     resetRosterPackCache();
-    expect(activeRosterPack()).toEqual(grid2025(''));
-    expect(rosterTeams()).toEqual(grid2025('').teams);
+    expect(activeRosterPack()).toBe(FILM_GRID);
+    expect(rosterTeams()).toEqual(FILM_GRID.teams);
   });
 
   test('careers of the fictional roster and of a pack are kept in separate slots', () => {

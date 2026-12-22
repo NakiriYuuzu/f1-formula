@@ -5,7 +5,7 @@ import { carDims } from '../../src/render/car/dims';
 import { PitCrew } from '../../src/render/track/pitCrew';
 import { crewInstances } from '../../src/supernova/crew';
 import { makeContext } from '../renderHarness';
-import { REAL_GRID } from '../../src/data/realGrid';
+import { FILM_GRID } from '../../src/data/filmGrid';
 import { axleGeometry, createCarSpec } from '../../src/physics/spec';
 import { DEFAULT_SETUP } from '../../src/core/defaults';
 import { poseAt } from '../../src/track/project';
@@ -87,7 +87,7 @@ test('live GP motion samples both split views between ticks and never blends a r
 });
 
 test('scene meshes follow id, custom livery, driver number and helmet rather than adjacent teammates', () => {
-  const [a, b] = REAL_GRID.teams;
+  const [a, b] = FILM_GRID.teams;
   const entry = (carId: number, team: typeof a, number: number) => ({
     carId, teamId: team.id, teamShort: team.shortName, number, livery: team.livery, helmet: team.livery,
   });
@@ -152,7 +152,7 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   expect(value(25, 5, 18)).toBe(2);
   scene.update(cars, { ...view, time: 0 }, 600, 600);
   expect(value(25, 5, 18)).toBe(1);
-  const spec = createCarSpec(REAL_GRID.teams[0], DEFAULT_SETUP);
+  const spec = createCarSpec(FILM_GRID.teams[0], DEFAULT_SETUP);
   const level = { ...target, yaw: 0, x: 0, z: 0, pitch: 0 };
   scene.update([level], { ...view, axles: axleGeometry() }, 600, 600);
   expect(value(0, 1, 12)).toBeCloseTo(spec.trackWidth / 2);

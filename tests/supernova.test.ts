@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Matrix4, Vector3 } from 'three';
-import { REAL_GRID } from '../src/data/realGrid';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { DT, WHEEL_RADIUS } from '../src/supernova/contract';
 import { HALF_WIDTH, LENGTH, project, sampleRoad } from '../src/supernova/circuit';
 import { assist, createVehicle, stepVehicle } from '../src/supernova/dynamics';
@@ -116,7 +116,7 @@ test('22 cars fit the storage array and the projection uses the canvas aspect ra
   const sim = new Simulation();
   sim.reset(22);
   sim.advance(1, coast);
-  expect(sim.cars.length).toBe(2 * REAL_GRID.teams.length);
+  expect(sim.cars.length).toBe(2 * FILM_GRID.teams.length);
   const scene = new SceneData(new Float32Array());
   const { x, y, z } = sim.cars[0];
   for (const [width, height] of [[1280, 720], [750, 1334]]) {

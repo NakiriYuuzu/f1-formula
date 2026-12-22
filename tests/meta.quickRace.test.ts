@@ -13,11 +13,11 @@ import { buildSessionConfig, validateSessionConfig } from '../src/meta/sessionBu
 const setup = () => ({ ...DEFAULT_SETUP });
 
 describe('quick race', () => {
-  test('a new profile races the first layout as a valid race-only session that returns to the main menu', () => {
+  test('a new profile races the season opener as a valid race-only session that returns to the main menu', () => {
     const roster = builtinRoster();
     const plan = quickRacePlan(defaultProfile(), roster, setup, 42);
     if (!plan) throw new Error('no plan');
-    const first = listLayouts()[0]!;
+    const first = listLayouts().find((l) => l.id === 'silverstone')!;
     expect(plan.request.kind).toBe('race');
     expect(plan.request.layoutId).toBe(first.id);
     expect(plan.layoutName).toBe(first.displayName);

@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { Box3, Ray, Vector3, type BufferGeometry } from 'three';
-import { REAL_GRID } from '../../src/data/realGrid';
+import { FILM_GRID } from '../../src/data/filmGrid';
 import { REAL_TEAM_DESIGNS } from '../../src/render/car/designs';
 import { buildCar, buildNumbers } from '../../src/supernova/car';
 import { CORNERS, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
 
-const grid = REAL_GRID.teams.map(team => ({ team, parts: buildCar(team) }));
+const grid = FILM_GRID.teams.map(team => ({ team, parts: buildCar(team) }));
 
 function named(parts: Part[], name: string): Part {
   const found = parts.find(p => p.name === name);
@@ -160,7 +160,7 @@ test('shared cars have no numbers; both seats get distinct, visible marks for al
     expect(base.filter(p => p.name.includes('-flight-number-'))).toHaveLength(0);
     expect(base).toHaveLength(parts.length - 2);
     for (const seat of [0, 1] as const) {
-      const driver = REAL_GRID.drivers.find(d => d.id === team.driverIds[seat]);
+      const driver = FILM_GRID.drivers.find(d => d.id === team.driverIds[seat]);
       if (!driver) throw new Error(`Missing driver for ${team.id} seat ${seat}`);
       const numbers = buildNumbers(team, seat);
       expect(numbers).toHaveLength(2);

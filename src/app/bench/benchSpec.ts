@@ -29,7 +29,7 @@ export interface BenchScenario {
 }
 
 export const BENCH_SCENARIOS: readonly BenchScenario[] = [
-  { id: 'grid-monza', label: 'Monza 發車格（20 車，日間）', layoutId: 'monza', weather: 'clear', timeOfDay: 'day', startPosition: 10, runUpSeconds: 0, maxFrames: 340 },
+  { id: 'grid-monza', label: 'Monza 發車格（22 車，日間）', layoutId: 'monza', weather: 'clear', timeOfDay: 'day', startPosition: 10, runUpSeconds: 0, maxFrames: 340 },
   { id: 'pack-spa', label: 'Spa 車群中段（日間）', layoutId: 'spa', weather: 'clear', timeOfDay: 'day', startPosition: 10, runUpSeconds: 28, maxFrames: 2000 },
   { id: 'rain-spa', label: 'Spa 大雨（日間）', layoutId: 'spa', weather: 'heavyRain', timeOfDay: 'day', startPosition: 10, runUpSeconds: 28, maxFrames: 2000 },
   { id: 'night-singapore', label: '新加坡街道賽（夜間）', layoutId: 'singapore', weather: 'clear', timeOfDay: 'night', startPosition: 10, runUpSeconds: 28, maxFrames: 2000 },

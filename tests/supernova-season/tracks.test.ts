@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { CALENDAR_2025 } from '../../src/data/championship2025';
+import { CALENDAR_2023, FILM_ROUNDS, SEASON_CIRCUITS } from '../../src/data/filmSeason';
 
 const { installSeasonTracks } = await import('../../src/supernova/seasonTracks');
 const { circuits } = await import('../../src/supernova/circuit/catalog');
@@ -24,10 +24,10 @@ const { buildSessionConfig, buildQuickStart, validateSessionConfig } = await imp
 const { createWorld, isSessionOver, stepWorld } = await import('../../src/race');
 const { checkBuiltTrack } = await import('../../src/track/validate');
 
-const seasonIds = CALENDAR_2025.map(round => round.id);
-const lengths = [5278, 5451, 5807, 5412, 6174, 5412, 4909, 3337, 4657, 4361, 4326, 5891,
-  7004, 4381, 4259, 5793, 6003, 4927, 5513, 4304, 4309, 6201, 5419, 5281];
-const zones = [4, 2, 1, 3, 3, 3, 1, 1, 2, 3, 3, 2, 2, 2, 2, 2, 2, 4, 2, 3, 2, 2, 1, 2];
+const seasonIds = SEASON_CIRCUITS.map(round => round.id);
+// bahrain … yas-marina, in the order of the year
+const lengths = [5412, 6174, 5278, 6003, 5412, 3337, 4657, 4361, 4326, 5891, 4381, 7004, 4259, 5793, 4927, 5807, 5419, 5513, 4304, 4309, 6201, 5281];
+const zones = [3, 3, 4, 2, 3, 1, 2, 3, 3, 2, 2, 2, 2, 2, 4, 1, 1, 2, 3, 2, 2, 2];
 const night = new Set(['bahrain', 'jeddah', 'singapore', 'las-vegas', 'lusail']);
 
 test('one catalogue, with no duplicate practice options or changes to the installed definitions', () => {
@@ -42,15 +42,17 @@ test('one catalogue, with no duplicate practice options or changes to the instal
   expect(circuits).toHaveLength(40);
   expect(new Set(circuits.map(c => c.id))).toEqual(new Set(previousPractice.map(c => c.id)));
   expect(circuits.filter(c => !c.classic).map(c => c.id)).toEqual(seasonIds);
-  expect(REAL_TRACK_DEFS.slice(0, 24).map(d => d.id)).toEqual(seasonIds);
+  expect(REAL_TRACK_DEFS.slice(0, 22).map(d => d.id)).toEqual(seasonIds);
+  expect(seasonIds.slice(0, 9)).toEqual(FILM_ROUNDS.map(round => round.id));
+  expect(circuits.find(c => c.id === 'shanghai')?.classic).toBe(true);
   expect(hasLayout('unknown-rev')).toBeFalse();
   expect(() => getLayout('unknown-rev')).toThrow();
 });
 
-test('all 24 full-distance Grands Prix use the scheduled race distance, light and DRS count', () => {
+test('all 22 full-distance Grands Prix use the scheduled race distance, light and DRS count', () => {
   const profile = defaultProfile();
   const roster = standardRoster();
-  for (const [i, { id, laps }] of CALENDAR_2025.entries()) {
+  for (const [i, { id, laps }] of CALENDAR_2023.entries()) {
     const def = getTrackDef(id);
     expect(def.real?.length).toBe(lengths[i]);
     expect(def.drsZones).toHaveLength(zones[i]);

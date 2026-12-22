@@ -2,10 +2,10 @@
  * Standings (live timing tower rows) and the final SessionResult: race classification with unserved time penalties
  * applied (finishers by laps then total time, then unfinished cars by distance, then retirements, then disqualified
  * cars; an elimination race: the eliminated, last out first, 淘汰, ahead of the retirements), zh-TW gap texts,
- * POINTS_TABLE points for classified finishers of races, fastest lap flag and story objective evaluation.
+ * POINTS_TABLE points for classified finishers of races plus the fastest lap's, and story objective evaluation.
  */
 import type { CarEntry, ResultRow, SessionResult, StandingRow, StoryObjective, WorldState } from '../core/types';
-import { POINTS_TABLE, SPRINT_POINTS } from '../core/defaults';
+import { FASTEST_LAP_POINT, POINTS_TABLE, SPRINT_POINTS } from '../core/defaults';
 import { formatGap, formatLapTime } from '../core/math';
 import { compareFinishers, raceTotal, stayedLonger, unservedPenalty } from './classification';
 import { fin } from './events';
@@ -123,6 +123,8 @@ export function sessionResult(world: WorldState): SessionResult {
   const ordered = race ? raceClassification(world) : timedClassification(world);
   const fastestId = world.session.fastestLap?.carId ?? -1;
   const points = pointsTable(world, ordered[0]?.timing.lapsCompleted ?? 0);
+  // a sprint and a race stopped before half distance pay fewer places, and nothing for the fastest lap
+  const lapPoint = points.length === POINTS_TABLE.length ? FASTEST_LAP_POINT : 0;
   const winner = ordered[0] ?? null;
   const winnerTotal = winner ? raceTotal(world, winner) : null;
   const leaderBest = winner ? winner.timing.bestLap : null;
@@ -175,7 +177,7 @@ export function sessionResult(world: WorldState): SessionResult {
       penaltyServedSec: Math.max(0, fin(car.penalties.servedSec)),
       disqualified: dq,
       ...(eliminated ? { eliminated: true } : {}),
-      points: race && classified ? (points[i] ?? 0) : 0,
+      points: race && classified && i < points.length ? points[i] + (car.id === fastestId ? lapPoint : 0) : 0,
       fastestLap: car.id === fastestId,
       status: car.status,
     };

@@ -9,6 +9,7 @@
  */
 import type { BuiltTrack, LayoutInfo, TrackDef } from '../../core/types';
 import { buildTrack } from '../../track/track';
+import { SEASON_CIRCUITS } from '../filmSeason';
 import { HIGHLAND_RIDGE } from './highland-ridge';
 import { ISOLA_VERDE } from './isola-verde';
 import { KOYO_HILLS } from './koyo-hills';
@@ -21,16 +22,10 @@ import { MEAM_CIRCUITS } from './real/meam';
 /** The original fictional circuits (5). */
 export const ORIGINAL_TRACK_DEFS: TrackDef[] = [PORTO_LUMEN, MIRAGE_SANDS, HIGHLAND_RIDGE, KOYO_HILLS, ISOLA_VERDE];
 
-/** Real circuits in 2025 calendar order, then former venues (ids not listed sort last). */
-const REAL_ORDER = [
-  'shanghai', 'suzuka', 'bahrain', 'monaco', 'silverstone', 'spa',
-  'monza', 'singapore', 'cota', 'interlagos', 'las-vegas', 'yas-marina',
-  // former calendar venues
-  'sepang',
-];
+/** The season's circuits first, in its order, then the others. */
 const realRank = (def: TrackDef): number => {
-  const i = REAL_ORDER.indexOf(def.id);
-  return i < 0 ? REAL_ORDER.length : i;
+  const i = SEASON_CIRCUITS.findIndex((event) => event.id === def.id);
+  return i < 0 ? SEASON_CIRCUITS.length : i;
 };
 
 /** All circuits: originals first, then real circuits, each with forward and reverse layouts. */

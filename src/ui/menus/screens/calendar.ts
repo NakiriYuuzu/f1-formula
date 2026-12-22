@@ -2,7 +2,7 @@
  * Season calendar screen (Driver Career / My Team): all rounds with forecast and the player's results.
  */
 import { isSprintRound, type CalendarRound, type RoundRecord, type SeasonSettings } from '../../../meta/season';
-import { CALENDAR_2025 } from '../../../data/championship2025';
+import { CALENDAR_2023 } from '../../../data/filmSeason';
 import { calendarList } from '../components/seasonTables';
 import { h } from '../dom';
 import { Screen, type Host } from '../screen';
@@ -14,7 +14,7 @@ export class CalendarScreen extends Screen {
   constructor(host: Host, title: string, calendar: readonly CalendarRound[], results: readonly RoundRecord[], playerId: string, settings?: Pick<SeasonSettings, 'sprintWeekends'>) {
     super(host, { layout: 'panel', className: 'nvm-calendar-screen' });
     this.title = title;
-    const real = calendar.length === CALENDAR_2025.length && calendar.every((r, i) => r.layoutId === CALENDAR_2025[i].id);
+    const real = calendar.length === CALENDAR_2023.length && calendar.every((r, i) => r.layoutId === CALENDAR_2023[i].id);
     const sprints = settings ? calendar.filter((_, i) => isSprintRound(settings, i, calendar)).length : 0;
     this.el.append(
       h(

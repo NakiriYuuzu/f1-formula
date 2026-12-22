@@ -27,7 +27,7 @@ import type {
 } from '../core/types';
 import { COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { clamp, nextRandom, type RngState } from '../core/math';
-import { CALENDAR_2025 } from '../data/championship2025';
+import { FILM_ROUNDS } from '../data/filmSeason';
 import type { MenuHome, SessionContext, WeekendPlan } from './context';
 import { SAFETY_CAR_SETTINGS, sanitizeAssists, sanitizeRules, sanitizeSetup } from './guards';
 import { developmentStrength } from './development';
@@ -35,12 +35,13 @@ import {
   AI_DIFFICULTY_MAX,
   AI_DIFFICULTY_MIN,
   PRACTICE_TIME_LIMIT,
-  QUALIFYING_SEGMENTS,
+  findLayout,
   isSegment,
   isSprintQualifying,
   layoutOrDefault,
   qualifyingFormat,
   resolveWeather,
+  segmentField,
   sprintLaps,
   WEATHER_CHOICES,
   type LayoutMeta,
@@ -77,7 +78,7 @@ export interface SessionRequest {
   seed: number;
   players: PlayerChoice[];
   roster: Roster;
-  /** split-screen: number of AI cars (0..20); null = the full roster */
+  /** split-screen: number of AI cars (0..MAX_SPLIT_AI); null = the full roster */
   aiCount: number | null;
   /** race: driverIds in starting order (from qualifying); null = rating order with a seeded shuffle */
   gridOrder: string[] | null;
@@ -107,8 +108,8 @@ export const TIME_TRIAL_RULES: SessionRules = {
   collisions: false,
 };
 
-/** Maximum AI cars in split-screen: the 20-driver field minus the two human players' seats. */
-export const MAX_SPLIT_AI = 18;
+/** Maximum AI cars in split-screen and online: the film grid's 22 seats minus two human players'. Never more than the free seats. */
+export const MAX_SPLIT_AI = 20;
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -246,7 +247,7 @@ export function autoCompound(weather: WeatherKind, kind: SessionKind): TireCompo
   return kind === 'race' ? 'medium' : 'soft';
 }
 
-/** 2025 dry sprint qualifying starts on medium, medium and soft respectively. */
+/** Dry sprint qualifying runs on medium, medium and soft respectively. */
 export function sprintQualifyingTyre(req: SessionRequest): TireCompound | null {
   if (req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
   if (req.step === 'sq1' || req.step === 'sq2') return 'medium';
@@ -263,7 +264,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
   const seed = normalizeSeed(req.seed);
   const kind = req.kind;
   const choiceIds = req.players.map((p) => p.driverId);
-  const roster = normalizeRoster(req.roster.teams.length > 0 ? req.roster : standardRoster(layout.id), choiceIds);
+  const roster = normalizeRoster(req.roster.teams.length > 0 ? req.roster : standardRoster(), choiceIds);
   const players = resolvePlayers(req.players, roster);
   const playerIds = players.map((p) => p.driverId);
 
@@ -295,7 +296,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     // the whole field runs on track; humans first (they take the flying-lap slots)
     fieldIds = [...playerIds, ...roster.drivers.map((d) => d.id).filter((id) => !playerIds.includes(id))];
     if (isSegment(req.step) && req.gridOrder) {
-      const qualified = new Set(req.gridOrder.slice(0, QUALIFYING_SEGMENTS[req.step].field));
+      const qualified = new Set(req.gridOrder.slice(0, segmentField(req.step, fieldIds.length)));
       fieldIds = fieldIds.filter((id) => qualified.has(id));
     }
   } else {
@@ -368,7 +369,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     mode: req.mode,
     kind,
     layoutId: layout.id,
-    laps: kind === 'timeTrial' ? 1 : sprint ? sprintLaps(raceLaps, layout.id) : raceLaps,
+    laps: kind === 'timeTrial' ? 1 : sprint ? sprintLaps(raceLaps) : raceLaps,
     timeLimit,
     qualifyingLaps,
     weather,
@@ -481,7 +482,7 @@ export function afterQualifying(
   const queue = [...ctx.weekendQueue];
   while (isSegment(queue[0])) {
     const step = queue[0];
-    const field = order.slice(0, QUALIFYING_SEGMENTS[step].field);
+    const field = order.slice(0, segmentField(step, order.length));
     if (config.players.some((p) => field.includes(p.driverId))) break;
     const times = simulate(stepSeed(plan.request.seed, step));
     field.sort((a, b) => (times[a] ?? Infinity) - (times[b] ?? Infinity));
@@ -493,8 +494,8 @@ export function afterQualifying(
 
 /** Rebuild a request from an existing config (when no weekend plan was carried). */
 export function requestFromConfig(config: SessionConfig): SessionRequest {
-  const event = CALENDAR_2025.find((r) => r.id === config.layoutId);
-  const raceLaps = config.sprint ? (event?.sprintLaps === config.laps ? event.laps : config.laps * 3) : config.laps;
+  const full = findLayout(config.layoutId)?.fullLaps ?? 0;
+  const raceLaps = config.sprint ? (sprintLaps(full) === config.laps ? full : config.laps * 3) : config.laps;
   return {
     mode: config.mode,
     kind: config.kind,
@@ -598,11 +599,11 @@ export interface QuickStartParams {
   aiDifficulty?: number;
 }
 
-/** Default human seat for quick starts and fresh preferences (built-in roster; with a roster pack the session
- * builder falls back to the pack's first free driver). */
-export const DEFAULT_PLAYER_TEAM = 'nordlys';
-export const DEFAULT_PLAYER_DRIVER = 'hsu';
-const DEFAULT_P2_DRIVER = 'dahl';
+/** Default human seats for quick starts and fresh preferences (the film grid's; with another roster the session
+ * builder falls back to its first free driver). */
+export const DEFAULT_PLAYER_TEAM = 'apxgp';
+export const DEFAULT_PLAYER_DRIVER = 'hayes';
+export const DEFAULT_P2_DRIVER = 'pearce';
 
 const QUICK: Record<QuickKind, { mode: GameMode; kind: SessionKind; queue: SessionKind[]; home: MenuHome }> = {
   race: { mode: 'grandPrix', kind: 'race', queue: [], home: 'grandPrix' },
@@ -625,7 +626,7 @@ function quickRules(params: QuickStartParams): SessionRules {
 /** Build a ready-to-start session for `?quick=...` URLs. Throws only when no layout is registered. */
 export function buildQuickStart(params: QuickStartParams): { config: SessionConfig; ctx: SessionContext } {
   const spec = QUICK[params.kind] ?? QUICK.race;
-  const layout = layoutOrDefault(params.layoutId ?? CALENDAR_2025[0].id);
+  const layout = layoutOrDefault(params.layoutId ?? FILM_ROUNDS[0].id);
   const weather: WeatherChoice =
     typeof params.weather === 'string' && (WEATHER_CHOICES as readonly string[]).includes(params.weather)
       ? (params.weather as WeatherChoice)
@@ -657,7 +658,7 @@ export function buildQuickStart(params: QuickStartParams): { config: SessionConf
     rules: quickRules(params),
     seed: normalizeSeed(params.seed ?? Date.now()),
     players,
-    roster: standardRoster(layout.id),
+    roster: standardRoster(),
     aiCount: params.kind === 'split' ? 8 : null,
     gridOrder: null,
     playerStartPosition: null,

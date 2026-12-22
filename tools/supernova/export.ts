@@ -111,7 +111,7 @@ if (import.meta.main) {
   if (!outDir || extra.length || trackId === '') {
     throw Error('Usage: bun run tools/supernova/export.ts OUT_DIR [TEAM_ID] [--track=ID]');
   }
-  const { REAL_GRID } = await import('../../src/data/realGrid');
+  const { FILM_GRID } = await import('../../src/data/filmGrid');
   const { buildCar } = await import('../../src/supernova/car');
   const { buildCircuit } = await import('../../src/supernova/circuit/scenery');
   let circuit = buildCircuit;
@@ -121,5 +121,5 @@ if (import.meta.main) {
     const layout = buildLayout(trackId);
     circuit = () => buildWorld(layout, 'practice');
   }
-  await exportModels(outDir, { teams: REAL_GRID.teams, buildCar, buildCircuit: circuit }, teamId);
+  await exportModels(outDir, { teams: FILM_GRID.teams, buildCar, buildCircuit: circuit }, teamId);
 }

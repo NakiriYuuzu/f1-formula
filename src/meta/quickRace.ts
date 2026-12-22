@@ -6,7 +6,7 @@ import type { CarSetup } from '../core/types';
 import type { SessionContext } from './context';
 import { findLayout, listLayouts, raceFormatFor, resolveLaps } from './options';
 import type { ProfileSave } from './prefs';
-import { roundSeat, standardRoster, type Roster } from './roster';
+import { resolveSeat, type Roster } from './roster';
 import { requestForKind, type SessionRequest } from './sessionBuilder';
 
 export interface QuickRacePlan {
@@ -21,20 +21,15 @@ export interface QuickRacePlan {
 
 /**
  * The quick race for this profile, or null when no layout or no team with drivers exists. A saved team or driver
- * that is not in the roster (another roster pack was active) falls back to the roster's first team and its driver.
+ * that is not in the roster (another roster pack was active) falls back to a seat of this one (resolveSeat).
  */
-export function quickRacePlan(profile: ProfileSave, field: Roster | ((layoutId: string) => Roster), setupFor: (layoutId: string) => CarSetup, seed: number): QuickRacePlan | null {
+export function quickRacePlan(profile: ProfileSave, roster: Roster, setupFor: (layoutId: string) => CarSetup, seed: number): QuickRacePlan | null {
   const gp = profile.gp;
   const layout = findLayout(gp.layoutId) ?? listLayouts()[0];
   if (!layout) return null;
-  const roster = typeof field === 'function' ? field(layout.id) : field.season === 2025 ? standardRoster(layout.id) : field;
-  const seat = roundSeat(roster, gp);
-  const seated = (teamId: string): string[] => roster.drivers.filter((d) => d.teamId === teamId).map((d) => d.id);
-  let team = roster.teams.find((t) => t.id === seat.teamId && seated(t.id).length > 0);
-  team ??= roster.teams.find((t) => seated(t.id).length > 0);
+  const { teamId, driverId } = resolveSeat(roster, gp);
+  const team = roster.teams.find((t) => t.id === teamId);
   if (!team) return null;
-  const drivers = seated(team.id);
-  const driverId = drivers.includes(seat.driverId) ? seat.driverId : (drivers[0] as string);
   const raceFormat = raceFormatFor(gp.raceFormat, gp.eliminationInterval, gp.enduranceDuration);
   const base: SessionRequest = {
     mode: 'grandPrix',

@@ -1,6 +1,6 @@
 /**
  * Benchmark mode (src/app/bench): URL parsing, tier-field overrides, frame-time statistics, the scenario sessions
- * (20 cars, fixed seed, the player on its grid slot) and the panel's text / window-title encodings.
+ * (the default grid, fixed seed, the player on its grid slot) and the panel's text / window-title encodings.
  */
 import { describe, expect, test } from 'bun:test';
 import { titleLine, rowsToText } from '../src/app/bench/benchPanel';

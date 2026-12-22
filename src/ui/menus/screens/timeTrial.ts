@@ -5,7 +5,7 @@
 import { formatLapTime } from '../../../core/math';
 import type { LayoutMeta } from '../../../meta/options';
 import type { ProfileSave } from '../../../meta/prefs';
-import { driverName, roundSeat, standardRoster } from '../../../meta/roster';
+import { driverName, resolveSeat, standardRoster } from '../../../meta/roster';
 import { loadGhost, loadProfile, loadSetup, loadTimeTrialRecords, saveProfile } from '../../../meta/save';
 import type { SessionRequest } from '../../../meta/sessionBuilder';
 import { personalBest, type TimeTrialRecords } from '../../../meta/timeTrial';
@@ -103,7 +103,7 @@ export class TimeTrialScreen extends Screen {
       setChildren(this.boardEl, h('li', { class: 'nvm-board__empty', text: '尚無紀錄' }));
       return;
     }
-    const roster = standardRoster(layout?.id);
+    const roster = standardRoster();
     setChildren(
       this.boardEl,
       list.map((r, i) => {
@@ -121,8 +121,8 @@ export class TimeTrialScreen extends Screen {
   }
 
   private renderCar(): void {
-    const roster = standardRoster(this.browser.current()?.id);
-    Object.assign(this.profile.tt, roundSeat(roster, this.profile.tt));
+    const roster = standardRoster();
+    Object.assign(this.profile.tt, resolveSeat(roster, this.profile.tt));
     const d = roster.drivers.find((x) => x.id === this.profile.tt.driverId);
     const t = roster.teams.find((x) => x.id === this.profile.tt.teamId);
     const label = this.carBtn.querySelector('.nvm-btn__label');
@@ -134,7 +134,7 @@ export class TimeTrialScreen extends Screen {
       new TeamSelectScreen(this.host, {
         title: '計時賽',
         kicker: '選擇賽車',
-        roster: standardRoster(this.browser.current()?.id),
+        roster: standardRoster(),
         initial: { teamId: this.profile.tt.teamId, driverId: this.profile.tt.driverId },
         pickDriver: true,
         onChosen: (seat) => {
@@ -169,7 +169,7 @@ export class TimeTrialScreen extends Screen {
       players: [
         { playerIndex: 0, driverId: tt.driverId, teamId: tt.teamId, setup: loadSetup(layout.id), assists: { ...this.profile.assists }, startCompound: null },
       ],
-      roster: standardRoster(layout.id),
+      roster: standardRoster(),
       aiCount: null,
       gridOrder: null,
       playerStartPosition: null,

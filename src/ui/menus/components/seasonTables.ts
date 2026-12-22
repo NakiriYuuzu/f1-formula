@@ -2,7 +2,7 @@
  * Season tables shared by Driver Career and My Team: driver / constructor standings and the season calendar.
  */
 import { findLayout } from '../../../meta/options';
-import { CALENDAR_2025 } from '../../../data/championship2025';
+import { CALENDAR_2023 } from '../../../data/filmSeason';
 import { driverName, identColor, rosterDrivers, type Roster } from '../../../meta/roster';
 import type { SeasonSummary } from '../../../meta/career';
 import { driverStandings, isSprintRound, teamStandings, type CalendarRound, type RoundRecord, type SeasonSettings } from '../../../meta/season';
@@ -96,8 +96,8 @@ export function calendarList(
     calendar.map((round, i) => {
       const layout = findLayout(round.layoutId);
       const rec = results[i];
-      const event = calendar.length === CALENDAR_2025.length && CALENDAR_2025[i]?.id === round.layoutId ? CALENDAR_2025[i] : undefined;
-      const mine = rec?.classification.find((e) => e.driverId === playerId || (event && playerId === 'colapinto' && e.driverId === 'doohan'));
+      const event = calendar.length === CALENDAR_2023.length && CALENDAR_2023[i]?.id === round.layoutId ? CALENDAR_2023[i] : undefined;
+      const mine = rec?.classification.find((e) => e.driverId === playerId);
       const status = rec
         ? mine
           ? mine.disqualified === true

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import type { Livery } from '../src/core/types';
 import { cloneLivery, identColor } from '../src/meta/roster';
 import { parseRosterPack, ROSTER_PACK_FORMAT } from '../src/meta/rosterPack';
-import { REAL_GRID } from '../src/data/realGrid';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { TEAMS } from '../src/data/teams';
 import { LIVERY_PATTERNS, sanitizeLivery } from '../src/meta/guards';
 import { BODY_V0, carbonZones, FIN_U0, paintLiveryCanvas, swatchColors } from '../src/render/car/atlas';
@@ -244,7 +244,7 @@ describe('2026 layouts', () => {
   };
 
   test('every team of both rosters runs a 2026 layout with bare carbon, and at least 55 % of the bodywork stays painted', () => {
-    for (const team of [...TEAMS, ...REAL_GRID.teams]) {
+    for (const team of [...TEAMS, ...FILM_GRID.teams]) {
       const pattern = team.livery.pattern ?? 'classic';
       const zones = carbonZones(carDims(), pattern);
       expect(zones.length).toBeGreaterThan(0);
@@ -308,11 +308,11 @@ describe('team identity colours', () => {
   };
   const distance = (a: string, b: string): number => Math.hypot(...oklab(a).map((v, i) => v - oklab(b)[i]!));
 
-  test('the white / silver real teams share a primary, but every team of each roster has its own HUD colour', () => {
-    // why the real grid needs `ident`: Haas, Cadillac and Racing Bulls run the same white
-    const real = (id: string): Livery => REAL_GRID.teams.find((t) => t.id === id)!.livery;
-    expect(distance(real('haas').primary, real('cadillac').primary)).toBeLessThan(0.02);
-    for (const teams of [TEAMS, REAL_GRID.teams]) {
+  test('the black teams share a primary, but every team of each roster has its own HUD colour', () => {
+    // why the film grid needs `ident`: Mercedes, Haas and APXGP run the same black
+    const real = (id: string): Livery => FILM_GRID.teams.find((t) => t.id === id)!.livery;
+    for (const id of ['mercedes', 'apxgp']) expect(distance(real('haas').primary, real(id).primary)).toBeLessThan(0.05);
+    for (const teams of [TEAMS, FILM_GRID.teams]) {
       for (let i = 0; i < teams.length; i++) {
         for (let j = i + 1; j < teams.length; j++) {
           const a = teams[i]!;

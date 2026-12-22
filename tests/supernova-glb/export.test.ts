@@ -7,7 +7,7 @@ import { CORNERS, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
 import { exportModels } from '../../tools/supernova/export';
 import { buildCircuit } from '../../src/supernova/circuit/scenery';
 import { buildCar } from '../../src/supernova/car';
-import { REAL_GRID } from '../../src/data/realGrid';
+import { FILM_GRID } from '../../src/data/filmGrid';
 
 async function load(path: string) {
   const data = await Bun.file(path).arrayBuffer();
@@ -84,10 +84,10 @@ test('each team GLB retains its own geometry, paint and named parts alongside on
 test('real cars and track round-trip with distinct bodywork and movable scenery assemblies', async () => {
   const out = await mkdtemp(join(import.meta.dir, 'fixture-'));
   try {
-    await exportModels(out, { teams: REAL_GRID.teams, buildCar, buildCircuit });
+    await exportModels(out, { teams: FILM_GRID.teams, buildCar, buildCircuit });
     expect(await readdir(out)).toHaveLength(12);
     const shapes = new Set();
-    for (const team of REAL_GRID.teams) {
+    for (const team of FILM_GRID.teams) {
       const { scene } = await load(join(out, `${team.id}.glb`));
       const pod = scene.getObjectByName('sidepod-left');
       if (!(pod instanceof Mesh)) throw Error(`Missing sidepod: ${team.id}`);

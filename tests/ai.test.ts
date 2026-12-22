@@ -31,7 +31,7 @@ import { createWorld, stepWorld } from '../src/race/index';
 import { createCarSpec, maxCornerSpeed } from '../src/physics/index';
 import { DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
-import { REAL_GRID } from '../src/data/realGrid';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { getLayout } from '../src/data/tracks/index';
 import type { SessionConfig } from '../src/core/types';
 
@@ -80,8 +80,8 @@ describe('createAIState', () => {
   });
 
   test('driver traits: one-lap pace, tyres, starts', () => {
-    const real = (id: string) => REAL_GRID.drivers.find((d) => d.id === id)!;
-    for (const d of [...REAL_GRID.drivers, ...DRIVERS]) {
+    const real = (id: string) => FILM_GRID.drivers.find((d) => d.id === id)!;
+    for (const d of [...FILM_GRID.drivers, ...DRIVERS]) {
       const st = driverStyle(d);
       for (const v of [st.oneLap, st.tyres, st.starts, st.nerves]) expect(Math.abs(v)).toBeLessThanOrEqual(1);
     }

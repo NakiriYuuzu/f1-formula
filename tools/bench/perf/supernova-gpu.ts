@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { create, globals } from 'webgpu';
 import { PNG } from 'pngjs';
-import { REAL_GRID } from '../../../src/data/realGrid';
+import { FILM_GRID } from '../../../src/data/filmGrid';
 import { buildModels } from '../../../src/supernova/assets';
 import { createRenderer } from '../../../src/supernova/renderer';
 import { VERTEX_FLOATS } from '../../../src/supernova/mesh';
@@ -26,7 +26,7 @@ const errors: string[] = [];
 device.addEventListener('uncapturederror', e => errors.push(e.error.message));
 const models = buildModels();
 console.log(adapter.info.vendor, adapter.info.architecture, 'teams', models.teams.length, 'masts', models.lamps.length / 3);
-assert.equal(models.teams.length, REAL_GRID.teams.length);
+assert.equal(models.teams.length, FILM_GRID.teams.length);
 assert.equal(models.lamps.length, 28 * 3);
 const target = device.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 const buffer = device.createBuffer({size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
@@ -87,7 +87,7 @@ try {
   const render = (team: number, camera: Camera, night = false, dt = 0) => draw(target, simulation.cars,
     { team, camera, wet: simulation.wet, night, dt, time: simulation.ticks / 120 });
   const shots: Buffer[] = [];
-  for (const [i, team] of REAL_GRID.teams.entries()) {
+  for (const [i, team] of FILM_GRID.teams.entries()) {
     render(i, 'front');
     const photo = await capture(team.id);
     assert.equal(difference(photo, photo), 0);

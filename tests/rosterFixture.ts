@@ -10,7 +10,7 @@ export function useFictionalRoster(): void {
   setRosterPack(null);
 }
 
-/** The game's default: the built-in F1 grid (10 teams / 20 cars). */
+/** The game's default: the film season's grid (11 teams / 22 cars). */
 export function useRealGrid(): void {
   resetRosterPackCache();
   setLocalRosterPack(null);

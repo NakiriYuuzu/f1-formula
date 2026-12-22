@@ -653,7 +653,7 @@ describe('results', () => {
       expect(last.points).toBe(0);
       for (let i = 0; i < 19; i++) {
         const row = result.rows[i];
-        expect(row.points).toBe(POINTS_TABLE[i] ?? 0);
+        expect(row.points).toBe((POINTS_TABLE[i] ?? 0) + (row.fastestLap && i < 10 ? 1 : 0));
         expect(row.status).toBe('finished');
         if (i === 0) expect(row.gapText).toMatch(/^\d+:\d{2}\.\d{3}$/);
         else expect(row.gapText).toMatch(/^(\+\d+\.\d{3}|\+\d+ 圈)$/);
@@ -740,7 +740,8 @@ describe('results', () => {
       expect(finished).toHaveLength(19);
       expect(finished[0]?.lapsCompleted).toBe(20);
       for (const row of result.rows) {
-        expect(row.points).toBe(row.status === 'finished' ? (POINTS_TABLE[row.position - 1] ?? 0) : 0);
+        const fastest = row.fastestLap && row.position <= 10 ? 1 : 0;
+        expect(row.points).toBe(row.status === 'finished' ? (POINTS_TABLE[row.position - 1] ?? 0) + fastest : 0);
         // the projected mandatory stop is part of the time, not a penalty
         expect(row.penaltySec).toBe(0);
       }

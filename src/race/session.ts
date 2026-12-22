@@ -5,7 +5,7 @@
  */
 import type { CarEntry, WorldState } from '../core/types';
 import { setCarHeld } from '../physics/index';
-import { monacoTyreRule, tyreSetsUsed } from '../data/championship2025';
+import { monacoTyreRule, tyreSetsUsed } from '../data/filmSeason';
 import { clockLeft, runClock } from './raceClock';
 import { finishPosition } from './classification';
 import { applyTimePenalty, ILLEGAL_PASS_PENALTY } from './legality';

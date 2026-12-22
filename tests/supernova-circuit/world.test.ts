@@ -12,17 +12,16 @@ import { SceneData } from '../../src/supernova/pose';
 
 const neutral = { steer: 0, throttle: 0, brake: 0 };
 
-test('the extra layouts include the current and previous calendars, without altering the legacy registry', () => {
+test('the extra layouts include the 2023 calendar and later venues, without altering the legacy registry', () => {
   const ids = new Set(circuits.map(c => c.id));
   expect(circuits).toHaveLength(40);
   expect(ids.size).toBe(40);
-  expect(circuits.filter(c => !c.classic)).toHaveLength(25);
-  expect(circuits.find(c => c.id === 'sepang')?.classic).toBe(true);
+  expect(circuits.filter(c => !c.classic)).toHaveLength(22);
   expect(REAL_TRACK_DEFS).toHaveLength(13);
   for (const id of [...REAL_TRACK_DEFS.map(t => t.id), 'melbourne', 'jeddah', 'miami', 'montreal', 'imola',
     'barcelona', 'spielberg', 'hungaroring', 'zandvoort', 'madrid', 'baku', 'mexico-city', 'lusail']) {
     expect(ids.has(id)).toBe(true);
-    if (id !== 'sepang') expect(circuits.find(c => c.id === id)?.classic).toBe(false);
+    expect(circuits.find(c => c.id === id)?.classic).toBe(['sepang', 'shanghai', 'imola', 'madrid'].includes(id));
   }
   expect(() => buildLayout('missing')).toThrow('未知賽道');
 });

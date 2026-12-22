@@ -29,7 +29,7 @@ export function difficulty01(difficulty: number): number {
 /** Pace skill the pace terms are anchored to: the best possible driver. */
 const PACE_TOP = 1;
 /**
- * A generational talent — pace above ELITE_PACE (Verstappen; the rest of the 2026 grid tops out at 0.965) — finds a
+ * A generational talent — pace above ELITE_PACE (Verstappen; the rest of the grid tops out at 0.965) — finds a
  * little grip and drive others do not: ELITE_PERF × its pace beyond ELITE_PACE on the physics performanceScale (power
  * fully, grip at 60 %), on top of the lateral / braking factors, so the edge stands at every difficulty, also where those
  * factors reach the limit. Pace 1: +0.18 % — simulated qualifying ≈ 0.4 % ahead of Antonelli at every difficulty (0.33 %

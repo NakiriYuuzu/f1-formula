@@ -267,7 +267,8 @@ for (const sprint of [false, true]) {
   });
 }
 
-for (const [sprint, laps, expected] of [[false, 2, 6], [false, 10, 13], [false, 20, 19], [false, 30, 25], [true, 9, 0], [true, 10, 8]] as const) {
+// The winner also has the fastest lap: one point from half distance on, none in a sprint.
+for (const [sprint, laps, expected] of [[false, 2, 6], [false, 10, 13], [false, 19, 13], [false, 20, 20], [false, 30, 26], [true, 9, 0], [true, 10, 8]] as const) {
   test(`6.5/6.6: ${sprint ? 'sprint' : 'GP'} flagged at ${laps} laps pays ${expected}, based on scheduled distance`, () => {
     const w = race('monza', sprint);
     for (let i = 0; i < laps - 2; i++) cross(w);
@@ -279,6 +280,23 @@ for (const [sprint, laps, expected] of [[false, 2, 6], [false, 10, 13], [false, 
     expect(buildSessionResult(w).rows[0].points).toBe(expected);
   });
 }
+
+test('the fastest lap pays one point, to a driver classified in the top ten only', () => {
+  const w = race();
+  for (const [i, car] of w.cars.entries()) {
+    car.status = 'finished';
+    car.timing.finishTime = 5000 + i;
+    car.timing.lapsCompleted = w.config.laps;
+  }
+  const points = (carId: number) => {
+    w.session.fastestLap = { carId, time: 80, lap: 9 };
+    return buildSessionResult(w).rows.map((r) => r.points).slice(0, 11);
+  };
+  expect(points(9)).toEqual([25, 18, 15, 12, 10, 8, 6, 4, 2, 2, 0]);
+  expect(points(10)).toEqual([25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0]);
+  w.cars[4].penalties.disqualified = true;
+  expect(points(4)).toEqual([25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0]);
+});
 
 test('6.5(b): a partially neutralised lap does not count as a second green lap', () => {
   const w = race();

@@ -1,4 +1,5 @@
 import type { Biome, BuiltTrack } from '../../core/types';
+import { SEASON_CIRCUITS } from '../../data/filmSeason';
 import { REAL_TRACK_DEFS } from '../../data/tracks';
 import { buildTrack } from '../../track/build';
 import { smoothClosed } from '../../track/signal';
@@ -39,9 +40,7 @@ export const extras = [
 
 export type SurveyId = typeof extras[number][0];
 
-const calendar = ['melbourne', 'shanghai', 'suzuka', 'bahrain', 'jeddah', 'miami', 'montreal', 'monaco', 'barcelona',
-  'spielberg', 'silverstone', 'spa', 'hungaroring', 'zandvoort', 'monza', 'madrid', 'baku', 'singapore',
-  'cota', 'mexico-city', 'interlagos', 'las-vegas', 'lusail', 'yas-marina', 'imola'];
+const calendar = SEASON_CIRCUITS.map(event => event.id);
 const entries = [...REAL_TRACK_DEFS.map(({ id, name }) => ({ id, name })), ...extras.map(([id, , name]) => ({ id, name }))];
 export const circuits = [...calendar, ...entries.map(e => e.id).filter(id => !calendar.includes(id))].map(id => {
   const entry = entries.find(e => e.id === id);

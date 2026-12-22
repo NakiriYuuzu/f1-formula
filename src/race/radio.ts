@@ -5,7 +5,7 @@
  */
 import type { CarEntry, WorldState } from '../core/types';
 import { formatLapTime } from '../core/math';
-import { monacoTyreRule, tyreSetsUsed } from '../data/championship2025';
+import { monacoTyreRule, tyreSetsUsed } from '../data/filmSeason';
 import { emit, fin, isHuman } from './events';
 
 /** Minimum seconds between two routine messages to the same car. */

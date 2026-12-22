@@ -1,11 +1,11 @@
 /**
  * Settings → 名單 tab: shows the active roster (imported pack, the player's local public/rosters/default.json, the
- * season's grid or the fictional roster), imports a pack, switches to one of the others (meta/rosterPack.ts). Hidden
+ * film season's grid or the fictional roster), imports a pack, switches to one of the others (meta/rosterPack.ts). Hidden
  * while a session is paused (the running session keeps the roster it was built with).
  */
+import { FILM_GRID } from '../../../data/filmGrid';
 import {
   activeRosterPack,
-  defaultRosterPack,
   localRosterPack,
   parseRosterPackText,
   rosterSource,
@@ -26,14 +26,13 @@ const FICTIONAL = '原創名單（虛構車隊）';
 const SOURCE_LABEL: Record<RosterSource, string> = {
   imported: '匯入的名單',
   local: '本機名單（public/rosters/default.json）',
-  default: '內建真實名單',
+  default: '內建名單（2023 年車隊與 APXGP）',
   builtin: FICTIONAL,
 };
 
 export function rosterTab(host: Host, rerender: () => void): HTMLElement {
   const pack = activeRosterPack();
   const source = rosterSource();
-  const fallback = defaultRosterPack();
   const local = localRosterPack();
   const teams = rosterTeams();
   const drivers = rosterDrivers();
@@ -89,7 +88,7 @@ export function rosterTab(host: Host, rerender: () => void): HTMLElement {
       '名單檔',
       h('p', {
         class: 'nvm-note',
-        text: `預設使用「${fallback.name}」的真實車隊與車手。也可以匯入你自備的名單檔（.json），取代大獎賽、計時賽、生涯、我的車隊與雙人分割畫面的車隊和車手；匯入的名單只存在這台電腦的瀏覽器。「新星之路」固定使用原創名單。`,
+        text: `預設使用「${FILM_GRID.name}」：2023 年的十支真實車隊與電影車隊 APXGP。也可以匯入你自備的名單檔（.json），取代大獎賽、計時賽、生涯、我的車隊與雙人分割畫面的車隊和車手；匯入的名單只存在這台電腦的瀏覽器。「新星之路」固定使用原創名單。`,
       }),
       h('p', { class: 'nvm-note', text: '生涯與我的車隊會依名單分開存檔，切換名單不會刪除另一邊的進度。' }),
       errEl,
@@ -100,10 +99,10 @@ export function rosterTab(host: Host, rerender: () => void): HTMLElement {
         button({ label: '匯入名單檔…', onClick: () => input.click() }),
         source !== 'default'
           ? button({
-              label: `改用「${fallback.name}」`,
+              label: `改用「${FILM_GRID.name}」`,
               onClick: () => {
                 useDefaultRosterPack();
-                host.toast(`已改用預設名單：${fallback.name}`, 'good');
+                host.toast(`已改用預設名單：${FILM_GRID.name}`, 'good');
                 rerender();
               },
             })

@@ -242,7 +242,7 @@ export function raceOptionsEditor(
         },
         description: formats.includes('sprint') ? SPRINT_WEEKEND_DESCRIPTION : undefined,
       }).el,
-    qualifying: () => cycler<QualifyingType>({ label: '排位形式', options: opts(QUALIFYING_TYPES, QUALI_LABEL), value: value.qualifying, onChange: set('qualifying'), description: '單圈排位只計 1 個計時圈；短排位最多 3 個；三階段排位每節重新計時，前 15 名、前 10 名依序晉級，未晉級時自動模擬剩餘節次。' }).el,
+    qualifying: () => cycler<QualifyingType>({ label: '排位形式', options: opts(QUALIFYING_TYPES, QUALI_LABEL), value: value.qualifying, onChange: set('qualifying'), description: '單圈排位只計 1 個計時圈；短排位最多 3 個；三階段排位每節重新計時，22 車依序剩 16 車、10 車（20 車為 15、10 車），未晉級時自動模擬剩餘節次。' }).el,
     raceFormat: () =>
       cycler<RaceFormatChoice>({
         label: '比賽形式',
@@ -305,12 +305,12 @@ export function seasonSettingsEditor(initial: SeasonSettings, onChange: (s: Seas
   const sprint = toggle('衝刺賽週末', value.sprintWeekends, (v) => {
     value = { ...value, sprintWeekends: v };
     onChange({ ...value });
-  }, '真實賽曆共 6 站：上海、邁阿密、斯帕、奧斯汀、英特拉格斯、盧賽爾。衝刺排位賽 → 衝刺賽 → 排位賽 → 正賽，兩場分別排位與計分。原創與隨機賽曆為第 3、6、9 站。');
+  }, '2023 年賽曆共 6 站：巴庫、斯皮爾堡、斯帕、盧賽爾、奧斯汀、英特拉格斯。衝刺排位賽 → 衝刺賽 → 排位賽 → 正賽，兩場分別排位與計分。原創與隨機賽曆為第 3、6、9 站。');
   const calendar = cycler<CalendarKind>({
     label: '賽曆',
     options: [
       { value: 'random', label: '隨機賽曆（12 站）' },
-      { value: 'real', label: '真實賽曆（24 站）' },
+      { value: 'real', label: '2023 年賽曆（22 站）' },
       { value: 'original', label: '原創賽道（10 站）' },
     ],
     value: value.calendar,
@@ -318,7 +318,7 @@ export function seasonSettingsEditor(initial: SeasonSettings, onChange: (s: Seas
       value = { ...value, calendar: v };
       onChange({ ...value });
     },
-    description: '隨機賽曆每季從所有賽道（真實與原創、正向與反向）抽出 12 站，每次建立都不同；真實賽曆依賽季順序行駛真實賽道的正向佈局；進行中的賽季不變，下一季起生效',
+    description: '隨機賽曆每季從所有賽道（真實與原創、正向與反向）抽出 12 站，每次建立都不同；2023 年賽曆依當年順序行駛真實賽道的正向佈局；進行中的賽季不變，下一季起生效',
   });
   const rules = rulesEditor(value.rules, (r) => {
     value = { ...value, rules: r };

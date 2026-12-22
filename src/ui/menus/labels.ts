@@ -22,7 +22,7 @@ import type {
 import type { PartGroup } from '../../meta/development';
 import type { AssistPreset, LapsChoice, QualifyingType, RaceFormatChoice, TimeOfDayChoice, WeatherChoice, WeekendFormat, WeekendStep } from '../../meta/options';
 import { resolveLaps } from '../../meta/options';
-import { CALENDAR_2025 } from '../../data/championship2025';
+import { CALENDAR_2023 } from '../../data/filmSeason';
 import { isSprintRound, type CalendarRound, type SeasonSettings } from '../../meta/season';
 
 export const WEATHER_LABEL: Record<WeatherChoice, string> = {
@@ -89,8 +89,8 @@ export const FORMAT_LABEL: Record<WeekendFormat, string> = {
 
 export function seasonRoundLabel(save: { calendar: CalendarRound[]; results: readonly unknown[]; settings: SeasonSettings }): string {
   const index = save.results.length;
-  const event = CALENDAR_2025[index];
-  if (!event || event.id !== save.calendar[index]?.layoutId || save.calendar.length !== CALENDAR_2025.length) {
+  const event = CALENDAR_2023[index];
+  if (!event || event.id !== save.calendar[index]?.layoutId || save.calendar.length !== CALENDAR_2023.length) {
     return FORMAT_LABEL[save.settings.format];
   }
   const sprint = isSprintRound(save.settings, index, save.calendar);

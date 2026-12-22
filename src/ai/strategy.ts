@@ -18,7 +18,7 @@ import { DRY_COMPOUNDS } from '../core/defaults';
 import { clamp, clamp01 } from '../core/math';
 import { COMPOUND_PARAMS, fuelPerKm, wearGrip, wetGrip } from '../physics/index';
 import { predictWetness } from '../race/weather';
-import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../data/championship2025';
+import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../data/filmSeason';
 import { BURN_FACTOR, FILL_MARGIN, FILL_RESERVE_LAPS, fuelFor, fuelTank } from '../race/endurance';
 import { forwardDistance } from '../track/track';
 import { estimatedPace } from './traffic';

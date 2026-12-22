@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ControlInput, PlayerIndex, SessionConfig, WorldState } from '../src/core/types';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
-import { REAL_GRID } from '../src/data/realGrid';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { getLayout } from '../src/data/tracks/index';
 import { angleDiff } from '../src/core/math';
 import { decodeFrame, encodeFrame } from '../src/app/replay';
@@ -40,7 +40,7 @@ import {
 const RACERS = DRIVERS.filter((d) => d.teamId !== '');
 
 // (a full online grid: 18 AI + 4 players)
-const REAL_RACERS = REAL_GRID.drivers.filter((d) => d.teamId !== '');
+const REAL_RACERS = FILM_GRID.drivers.filter((d) => d.teamId !== '');
 
 function config(layoutId: string, humans: PlayerIndex[] = [0, 1], laps = 3, cars = 6): SessionConfig {
   const racers = cars > RACERS.length ? REAL_RACERS : RACERS;
@@ -58,7 +58,7 @@ function config(layoutId: string, humans: PlayerIndex[] = [0, 1], laps = 3, cars
     aiDifficulty: 80,
     players: humans.map((pi) => ({ playerIndex: pi, driverId: ids[pi]!.id, teamId: ids[pi]!.teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } })),
     grid: ids.map((d, i) => ({ driverId: d.id, teamId: d.teamId, playerIndex: (humans.includes(i as PlayerIndex) ? i : -1) as -1 | PlayerIndex, startCompound: 'medium' })),
-    teams: cars > RACERS.length ? REAL_GRID.teams : TEAMS,
+    teams: cars > RACERS.length ? FILM_GRID.teams : TEAMS,
     drivers: racers,
     rules: { ...DEFAULT_RULES, safetyCar: 'off' },
     seed: 11,

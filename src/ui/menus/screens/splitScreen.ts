@@ -7,7 +7,7 @@ import { DEFAULT_RULES } from '../../../core/defaults';
 import { filterLayouts, TRACK_FILTERS, TRACK_FILTER_LABEL, type TrackFilter } from '../../../meta/circuits';
 import { findLayout, LAPS_CHOICES, listLayouts, resolveLaps, WEATHER_CHOICES, type LapsChoice, type WeatherChoice } from '../../../meta/options';
 import type { ProfileSave, SeatChoice } from '../../../meta/prefs';
-import { driverName, roundSeat, standardRoster, type Roster } from '../../../meta/roster';
+import { driverName, resolveSeat, standardRoster, type Roster } from '../../../meta/roster';
 import { loadProfile, loadSetup, saveProfile } from '../../../meta/save';
 import { MAX_SPLIT_AI, type SessionRequest } from '../../../meta/sessionBuilder';
 import { aeroWakeRow, assistPresetCycler, raceControlRows } from '../components/editors';
@@ -195,9 +195,9 @@ export class SplitScreenSetupScreen extends Screen {
       if (label) label.textContent = text;
     };
     const sp = this.profile.split;
-    const roster = standardRoster(sp.layoutId);
-    sp.p1 = roundSeat(roster, sp.p1, sp.p2.driverId);
-    sp.p2 = roundSeat(roster, sp.p2, sp.p1.driverId);
+    const roster = standardRoster();
+    sp.p1 = resolveSeat(roster, sp.p1, sp.p2.driverId);
+    sp.p2 = resolveSeat(roster, sp.p2, sp.p1.driverId);
     set(this.p1Btn, this.seatLabel(roster, sp.p1));
     set(this.p2Btn, this.seatLabel(roster, sp.p2));
   }
@@ -230,7 +230,7 @@ export class SplitScreenSetupScreen extends Screen {
       new TeamSelectScreen(this.host, {
         title: '雙人分割畫面',
         kicker: `P${index + 1} 選擇車手`,
-        roster: standardRoster(sp.layoutId),
+        roster: standardRoster(),
         initial: mine,
         pickDriver: true,
         excludeDriverId: other.driverId,
@@ -274,7 +274,7 @@ export class SplitScreenSetupScreen extends Screen {
         { playerIndex: 0, driverId: sp.p1.driverId, teamId: sp.p1.teamId, setup: { ...setup }, assists: { ...this.profile.assists }, startCompound: null },
         { playerIndex: 1, driverId: sp.p2.driverId, teamId: sp.p2.teamId, setup: setupP2, assists: { ...sp.p2Assists }, startCompound: null },
       ],
-      roster: standardRoster(layout.id),
+      roster: standardRoster(),
       aiCount: sp.aiCount,
       gridOrder: null,
       playerStartPosition: null,

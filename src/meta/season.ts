@@ -1,5 +1,5 @@
 /**
- * Season bookkeeping shared by Driver Career and My Team: the calendar (real 2025-order circuits, the original
+ * Season bookkeeping shared by Driver Career and My Team: the calendar (the 2023 world calendar, the original
  * 10 rounds = 5 layouts forward + 5 reverse, or a seeded random draw from every layout), per-round race records, points (POINTS_TABLE) and driver / constructor standings with countback tie-breaks.
  */
 import type {
@@ -15,7 +15,7 @@ import type {
   WeatherKind,
 } from '../core/types';
 import { DEFAULT_RULES, POINTS_TABLE, SPRINT_POINTS } from '../core/defaults';
-import { CALENDAR_2025 } from '../data/championship2025';
+import { CALENDAR_2023 } from '../data/filmSeason';
 import { nextRandom, type RngState } from '../core/math';
 import { asRecord, bool, int, isRecord, oneOf, sanitizeRules, str } from './guards';
 import {
@@ -55,8 +55,8 @@ export type CalendarKind = 'real' | 'original' | 'random';
 export const CALENDAR_KINDS: readonly CalendarKind[] = ['real', 'original', 'random'];
 
 /** Circuits of the real calendar in order, and its sprint venues. */
-export const REAL_CALENDAR_ORDER: readonly string[] = CALENDAR_2025.map((r) => r.id);
-export const REAL_SPRINT_VENUES: readonly string[] = CALENDAR_2025.filter((r) => r.sprintLaps > 0).map((r) => r.id);
+export const REAL_CALENDAR_ORDER: readonly string[] = CALENDAR_2023.map((r) => r.id);
+export const REAL_SPRINT_VENUES: readonly string[] = CALENDAR_2023.filter((r) => r.sprint).map((r) => r.id);
 
 export interface CalendarRound {
   layoutId: string;
@@ -76,7 +76,7 @@ function seededWeather(rng: RngState): WeatherChoice {
   return 'heavyRain';
 }
 
-/** Forward layouts of the registered real circuits in 2025 calendar order (unregistered ids are skipped). */
+/** Forward layouts of the registered real circuits in 2023 calendar order (unregistered ids are skipped). */
 export function realCalendarLayouts<T extends LayoutLike>(layouts: readonly T[]): T[] {
   const out: T[] = [];
   for (const defId of REAL_CALENDAR_ORDER) {
@@ -119,7 +119,7 @@ function randomCalendarPool(layouts: readonly LayoutLike[], rng: RngState): Layo
 /**
  * Original calendar: 10 rounds: 5 forward layouts + 5 reverse layouts in a seeded order where the same circuit never runs twice in a
  * row (when avoidable). Missing layouts are filled by cycling the available ones; no layouts → empty calendar.
- * kind 'real' = forward layouts of the registered real circuits in 2025 order (falls back to the original logic
+ * kind 'real' = forward layouts of the registered real circuits in 2023 order (falls back to the original logic
  * when none is registered). kind 'random' = see randomCalendarPool (every registered layout is a candidate).
  */
 export function createCalendar(seed: number, layouts: readonly LayoutLike[], kind: CalendarKind = 'real'): CalendarRound[] {
@@ -426,7 +426,7 @@ export interface SeasonSettings {
   format: WeekendFormat;
   qualifying: QualifyingType;
   rules: SessionRules;
-  /** sprint weekends: real calendar = the 2025 sprint venues, original / random calendar = rounds 3, 6 and 9 */
+  /** sprint weekends: real calendar = the 2023 sprint venues, original / random calendar = rounds 3, 6 and 9 */
   sprintWeekends: boolean;
   /** which circuits the calendar of a NEW season uses (stored calendars are never rewritten) */
   calendar: CalendarKind;
@@ -523,7 +523,7 @@ export function roundRequest(a: RoundRequestArgs): SessionRequest {
     mode: a.mode,
     kind: a.kind,
     layoutId: a.round.layoutId,
-    raceLaps: resolveLaps(a.settings.laps, CALENDAR_2025.find((r) => r.id === a.round.layoutId)?.laps ?? a.fullLaps),
+    raceLaps: resolveLaps(a.settings.laps, a.fullLaps),
     weather: a.round.weather,
     timeOfDay: 'auto',
     aiDifficulty: a.settings.aiDifficulty,

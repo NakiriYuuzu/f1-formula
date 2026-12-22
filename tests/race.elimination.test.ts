@@ -140,7 +140,7 @@ describe('a 20-car elimination race', () => {
       expect(row.gapText).toBe('淘汰');
       expect(row.status).toBe('retired');
     }
-    expect(result.rows.map((row) => row.points).slice(0, 10)).toEqual([25, 18, 15, 12, 10, 8, 6, 4, 2, 1]);
+    expect(result.rows.map((row) => row.points - (row.fastestLap && row.position <= 10 ? 1 : 0)).slice(0, 10)).toEqual([25, 18, 15, 12, 10, 8, 6, 4, 2, 1]);
     expect(w.session.elimination!.out).toEqual(r.outs.map((o) => o.carId));
     // fuelled for the longest race the countdown allows: no car ran dry
     expect(r.fuel).toBeGreaterThan(1);
@@ -219,7 +219,7 @@ describe('elimination rules', () => {
     const rows = buildSessionResult(r.world).rows;
     const n = out.length;
     expect(rows.slice(0, n + 1).map((row) => row.carId)).toEqual([winner, ...[...out].reverse()]);
-    expect(rows.slice(1, n + 1).map((row) => row.points)).toEqual(POINTS_TABLE.slice(1, n + 1));
+    expect(rows.slice(1, n + 1).map((row) => row.points - (row.fastestLap ? 1 : 0))).toEqual(POINTS_TABLE.slice(1, n + 1));
     // the retirements after them, the late one included, without points
     const rest = rows.slice(n + 1);
     expect(rest.map((row) => row.carId)).toContain(broken);

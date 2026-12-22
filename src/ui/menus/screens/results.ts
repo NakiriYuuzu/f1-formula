@@ -227,7 +227,8 @@ export class ResultsScreen extends Screen {
     if (!fl) return null;
     const row = this.d.result.rows.find((r) => r.carId === fl.carId);
     const dr = row ? this.driver(row.driverId) : undefined;
-    return `最快圈：${dr ? driverName(dr) : '—'}　${formatLapTime(fl.time)}（第 ${fl.lap} 圈）`;
+    const point = this.d.result.kind === 'race' && !this.d.result.sprint ? '・前 10 名完賽加 1 分' : '';
+    return `最快圈：${dr ? driverName(dr) : '—'}　${formatLapTime(fl.time)}（第 ${fl.lap} 圈）${point}`;
   }
 
   // ───────────────────────────── navigation ─────────────────────────────

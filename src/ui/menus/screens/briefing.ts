@@ -4,7 +4,7 @@
  */
 import type { SessionConfig } from '../../../core/types';
 import { COMPOUND_INFO } from '../../../core/defaults';
-import { monacoTyreRule } from '../../../data/championship2025';
+import { monacoTyreRule } from '../../../data/filmSeason';
 import { formatLapTime } from '../../../core/math';
 import type { SessionContext } from '../../../meta/context';
 import { detectAssistPreset, findLayout, type WeekendStep } from '../../../meta/options';

@@ -1,14 +1,13 @@
 /**
  * Rosters: which teams and drivers take part in an event. Builds the standard field (the active roster pack — by
- * default the built-in F1 grid — or the 10 fictional teams; see rosterPack.ts), the career field (custom 'player' driver replaces a team's
+ * default the film season's grid — or the 10 fictional teams; see rosterPack.ts), the career field (custom 'player' driver replaces a team's
  * second driver) and the My Team field (extra team 'myteam').
  * All functions return fresh deep copies so persisted / static data is never aliased.
  */
 import type { DriverDef, Livery, TeamDef } from '../core/types';
-import { CALENDAR_2025 } from '../data/championship2025';
 import { DRIVERS, TEAMS } from '../data/teams';
 import type { SeatChoice } from './prefs';
-import { activeRosterPack, uses2025Grid } from './rosterPack';
+import { activeRosterPack } from './rosterPack';
 
 export const PLAYER_DRIVER_ID = 'player';
 export const MY_TEAM_ID = 'myteam';
@@ -16,8 +15,6 @@ export const MY_TEAM_ID = 'myteam';
 export interface Roster {
   teams: TeamDef[];
   drivers: DriverDef[];
-  /** The main menu requests a field before quick race resolves its track. */
-  season?: 2025;
 }
 
 /** Custom driver identity chosen in the career / My Team wizards. */
@@ -68,13 +65,13 @@ export function cloneRoster(r: Roster): Roster {
 }
 
 /** Teams of the active roster (roster pack, else the fictional teams). Read-only: clone before changing. */
-export function rosterTeams(layoutId?: string): readonly TeamDef[] {
-  return activeRosterPack(layoutId)?.teams ?? TEAMS;
+export function rosterTeams(): readonly TeamDef[] {
+  return activeRosterPack()?.teams ?? TEAMS;
 }
 
 /** Drivers (race drivers + reserves) of the active roster. Read-only: clone before changing. */
-export function rosterDrivers(layoutId?: string): readonly DriverDef[] {
-  return activeRosterPack(layoutId)?.drivers ?? DRIVERS;
+export function rosterDrivers(): readonly DriverDef[] {
+  return activeRosterPack()?.drivers ?? DRIVERS;
 }
 
 /** Reserve / free-agent drivers (career & My Team driver market). */
@@ -95,35 +92,15 @@ function buildRoster(sourceTeams: readonly TeamDef[], sourceDrivers: readonly Dr
 }
 
 /** The active roster's teams with their race drivers. */
-export function standardRoster(layoutId?: string): Roster {
-  const pack = activeRosterPack(layoutId);
-  if (!pack) return builtinRoster();
-  const roster = buildRoster(pack.teams, pack.drivers);
-  if (uses2025Grid()) roster.season = 2025;
-  return roster;
+export function standardRoster(): Roster {
+  return buildRoster(rosterTeams(), rosterDrivers());
 }
 
-/** Follow a selected driver through transfers, or the same Alpine seat if its driver left the grid. */
-export function roundSeat(roster: Roster, seat: SeatChoice, exclude?: string): SeatChoice {
-  if (roster.season !== 2025) return seat;
+/** A saved seat in this roster: its driver, else the other one of its team, else the first free driver. */
+export function resolveSeat(roster: Roster, seat: SeatChoice, exclude?: string): SeatChoice {
   const available = roster.drivers.filter((d) => d.id !== exclude);
-  const driver = available.find((d) => d.id === seat.driverId)
-    ?? available.find((d) => d.teamId === seat.teamId && (d.id === 'doohan' || d.id === 'colapinto'))
-    ?? available.find((d) => d.teamId === seat.teamId)
-    ?? available[0];
+  const driver = available.find((d) => d.id === seat.driverId) ?? available.find((d) => d.teamId === seat.teamId) ?? available[0];
   return driver ? { teamId: driver.teamId, driverId: driver.id } : seat;
-}
-
-/** The opening and final lineups cover every 2025 entrant, including both sides of the seat swaps. */
-export function seasonNumbers(replacingAt?: string): Set<number> {
-  const taken = new Set<number>();
-  const layouts = uses2025Grid() ? [CALENDAR_2025[0].id, CALENDAR_2025.at(-1)?.id] : [undefined];
-  for (const layoutId of layouts) {
-    const roster = standardRoster(layoutId);
-    const replaced = roster.teams.find((team) => team.id === replacingAt)?.driverIds[1];
-    for (const number of usedNumbers(roster, replaced ? [replaced] : [])) taken.add(number);
-  }
-  return taken;
 }
 
 /** The 10 fictional teams with their 20 race drivers, whatever pack is active (story mode). */

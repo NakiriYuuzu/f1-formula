@@ -1,4 +1,4 @@
-/** The session a benchmark scenario plays: a 5-lap race of 20 cars, fixed seed, no incidents, player on the scenario's grid slot. */
+/** The session a benchmark scenario plays: a 5-lap race of the 22 cars of the default grid, fixed seed, no incidents, player on the scenario's grid slot. */
 import type { SessionConfig } from '../../core/types';
 import type { SessionContext } from '../../meta/context';
 import { buildQuickStart, buildSessionConfig } from '../../meta/sessionBuilder';

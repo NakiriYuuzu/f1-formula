@@ -14,7 +14,7 @@ http://127.0.0.1:5173/?bench=1&quality=low&dpr=1,2&autorun=1     only low, at pi
 | --- | --- | --- |
 | `bench` | | `1` turns the mode on |
 | `quality` | `low,medium,high,ultra` | tiers to run, in this order |
-| `scenario` | the four below | `grid-monza` (20 cars on the standing grid, day), `pack-spa` (mid-pack after 28 s, day), `rain-spa` (the same in heavy rain), `night-singapore` (street circuit, night). `stop-spa` is only run when named: dry tyres in heavy rain, so the whole field pits after lap 1 and every pit crew works next to the camera (the timed window starts at 189 s, as the player passes the pit lane; `runup=` moves it) |
+| `scenario` | the four below | `grid-monza` (22 cars on the standing grid, day; results from before the film grid had 20), `pack-spa` (mid-pack after 28 s, day), `rain-spa` (the same in heavy rain), `night-singapore` (street circuit, night). `stop-spa` is only run when named: dry tyres in heavy rain, so the whole field pits after lap 1 and every pit crew works next to the camera (the timed window starts at 189 s, as the player passes the pit lane; `runup=` moves it) |
 | `dpr` | `device` | pixel ratios to run, e.g. `1,2`; `device` is the display's own. The tier's `maxPixelRatio` still caps it |
 | `size` | `1280x720` | canvas CSS size, fixed whatever the window is |
 | `scale` | `1` | the resolution-scale setting (0.5 to 1) |
@@ -27,7 +27,7 @@ http://127.0.0.1:5173/?bench=1&quality=low&dpr=1,2&autorun=1     only low, at pi
 | `hold` | `0` | load the first scenario, run its warm-up, then stop on the frame (for screenshots) |
 | `autorun` | `0` | start without pressing the button |
 
-Adaptive resolution is locked at 100 %, the player's saved quality is never read or written, and the 20-car session,
+Adaptive resolution is locked at 100 %, the player's saved quality is never read or written, and the 22-car session,
 seed, grid slot and autopilot are the same on every machine.
 
 ## What a frame is

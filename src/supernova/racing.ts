@@ -1,6 +1,6 @@
 import { Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { BuiltTrack, RacingLineMode, TeamDef, ViewSpec } from '../core/types';
-import { REAL_GRID } from '../data/realGrid';
+import { FILM_GRID } from '../data/filmGrid';
 import { axleGeometry } from '../physics/spec';
 import type { RaceScene, RaceSceneOptions } from '../render/RaceScene';
 import { CameraRig, type RigContext } from '../render/cameras';
@@ -58,7 +58,7 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
   const cars: RaceMeshes['cars'] = new Map();
   const bodies = new Map<string, { car: Mesh; helmet: Part[] }>();
   for (const entry of opts.cars) {
-    const team: TeamDef = { ...REAL_GRID.teams[0], id: entry.teamId ?? entry.teamShort, livery: entry.livery };
+    const team: TeamDef = { ...FILM_GRID.teams[0], id: entry.teamId ?? entry.teamShort, livery: entry.livery };
     const key = JSON.stringify([team.id, team.livery]);
     let body = bodies.get(key);
     if (!body) {
@@ -85,7 +85,7 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
     cars.set(entry.carId, { car: body.car, decals });
   }
   if (opts.ghost) {
-    const ghost = { ...REAL_GRID.teams[0], id: opts.cars[0]?.teamId ?? REAL_GRID.teams[0].id,
+    const ghost = { ...FILM_GRID.teams[0], id: opts.cars[0]?.teamId ?? FILM_GRID.teams[0].id,
       livery: { primary: '#bfeaff', secondary: '#5fb8ff', accent: '#ffffff' } };
     cars.set(-1, { car: pack(buildCar(ghost, false)) });
   }

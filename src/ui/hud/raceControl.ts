@@ -8,7 +8,7 @@
 import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, WorldState } from '../../core/types';
 import { AttrSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
 import { fin, formatSeconds } from './labels';
-import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../../data/championship2025';
+import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../../data/filmSeason';
 
 /** How long the green flag stays up after a neutralisation ends (s). */
 export const GREEN_FLAG_SECONDS = 3;

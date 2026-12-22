@@ -1,4 +1,4 @@
-import { REAL_GRID } from '../data/realGrid';
+import { FILM_GRID } from '../data/filmGrid';
 import { buildCar, buildNumbers } from './car';
 import { buildLayout, circuits } from './circuit/catalog';
 import type { City } from './circuit/city';
@@ -10,7 +10,7 @@ export function buildModels(id = 'coast', includeCars = true, city?: City): Mode
   const lights: number[] = [];
   const layout = id === 'coast' ? undefined : buildLayout(id);
   const track = pack(layout ? buildWorld(layout, 'practice', lights, city) : buildCircuit(lights), true);
-  const teams: Models['teams'] = !includeCars ? [] : REAL_GRID.teams.map(entry => {
+  const teams: Models['teams'] = !includeCars ? [] : FILM_GRID.teams.map(entry => {
     const team = entry.id !== 'red-bull' ? entry : { ...entry, livery: {
       ...entry.livery, primary: '#151d36', parts: { halo: '#161820', frontWing: '#131723', rearFlap: '#10131a' },
     } };

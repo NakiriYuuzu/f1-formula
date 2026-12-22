@@ -5,7 +5,7 @@
 import type { Assists, CarSetup, SessionRules } from '../core/types';
 import { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { emptyStats, sanitizeStats, type ProfileStats } from './achievements';
-import { CALENDAR_2025 } from '../data/championship2025';
+import { FILM_ROUNDS } from '../data/filmSeason';
 import { asRecord, bool, int, oneOf, sanitizeAssists, sanitizeRules, sanitizeSetup, str } from './guards';
 import {
   AI_DIFFICULTY_MAX,
@@ -27,7 +27,7 @@ import {
   type WeatherChoice,
   type WeekendFormat,
 } from './options';
-import { DEFAULT_PLAYER_DRIVER, DEFAULT_PLAYER_TEAM, MAX_SPLIT_AI } from './sessionBuilder';
+import { DEFAULT_P2_DRIVER, DEFAULT_PLAYER_DRIVER, DEFAULT_PLAYER_TEAM, MAX_SPLIT_AI } from './sessionBuilder';
 
 export interface SeatChoice {
   teamId: string;
@@ -82,7 +82,7 @@ export interface ProfileSave {
 }
 
 export function defaultProfile(): ProfileSave {
-  const layoutId = CALENDAR_2025[0].id;
+  const layoutId = FILM_ROUNDS[0].id;
   return {
     assists: { ...DEFAULT_ASSISTS },
     onboarded: false,
@@ -110,7 +110,7 @@ export function defaultProfile(): ProfileSave {
       aiCount: 6,
       aiDifficulty: 70,
       p1: { teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_PLAYER_DRIVER },
-      p2: { teamId: 'aurora', driverId: 'lindqvist' },
+      p2: { teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_P2_DRIVER },
       p2Assists: { ...DEFAULT_ASSISTS },
       rules: { ...DEFAULT_RULES },
     },

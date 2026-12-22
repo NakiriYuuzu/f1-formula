@@ -1,12 +1,12 @@
 /**
  * Roster packs: teams / drivers that replace the built-in fictional roster for every mode except the story (新星之路
- * keeps the fictional roster). The default pack is the season's grid (data/grid2025.ts); the player can also import a
+ * keeps the fictional roster). The default pack is the film season's grid (data/filmGrid.ts); the player can also import a
  * JSON file, choose the local pack (their own public/rosters/default.json, when present) or the fictional roster.
  * Strict validation with zh-TW messages, persistence (record 'rosterPack') and the active-pack switch read by
  * meta/roster.ts.
  */
 import type { DriverDef, LiveryFinish, LiveryParts, TeamDef } from '../core/types';
-import { grid2025 } from '../data/grid2025';
+import { FILM_GRID } from '../data/filmGrid';
 import { asRecord, isHexColor, isRecord, LIVERY_PATTERNS, num, oneOf, sanitizeDriver, str } from './guards';
 import type { PowerUnitOption } from './myTeam';
 import { readRecord, removeRecord, writeRecord } from './storage';
@@ -279,20 +279,10 @@ export function rosterSource(): RosterSource {
 }
 
 /** The pack in use, or null for the fictional roster. */
-export function activeRosterPack(layoutId?: string): RosterPack | null {
+export function activeRosterPack(): RosterPack | null {
   const source = rosterSource();
-  if (source === 'default') return defaultRosterPack(layoutId);
+  if (source === 'default') return FILM_GRID;
   return source === 'imported' ? storedPack() : source === 'local' ? localPack : null;
-}
-
-/** Only the built-in grid changes entries between rounds. */
-export function uses2025Grid(): boolean {
-  return rosterSource() === 'default';
-}
-
-/** The season's grid. */
-export function defaultRosterPack(layoutId = ''): RosterPack {
-  return grid2025(layoutId);
 }
 
 /** The player's own public/rosters/default.json, or null without one. It applies only once chosen. */
@@ -345,6 +335,6 @@ export function resetRosterPackCache(): void {
 
 /** Save-slot suffix: careers / My Team seasons of a roster pack are kept apart from the built-in ones. */
 export function rosterSaveSuffix(): string {
-  if (uses2025Grid()) return '@2025';
+  if (rosterSource() === 'default') return '@film';
   return activeRosterPack() ? '@custom' : '';
 }
