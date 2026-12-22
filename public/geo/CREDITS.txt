@@ -51,4 +51,4 @@ Building heights where the map has none (buildings.bin.gz)
 - The models are scaled to the mapped heights around them. All other heights are estimates, marked as such in the file.
 
 Ground colour (ground.webp)
-- Contains modified Copernicus Sentinel data. Sentinel-2 cloudless mosaic from the Copernicus Data Space Ecosystem, as tiles from Mapterhorn.
+- Contains modified Copernicus Sentinel data 2025. Sentinel-2 cloudless mosaic of July to September 2025 from the Copernicus Data Space Ecosystem, as tiles from Mapterhorn.

@@ -62,7 +62,7 @@ export const GEO_CREDITS: GeoCredit[] = [
   {
     title: '地面影像',
     heading: 'Ground colour (ground.webp)',
-    notices: ['Contains modified Copernicus Sentinel data. Sentinel-2 cloudless mosaic from the Copernicus Data Space Ecosystem, as tiles from Mapterhorn.'],
+    notices: ['Contains modified Copernicus Sentinel data 2025. Sentinel-2 cloudless mosaic of July to September 2025 from the Copernicus Data Space Ecosystem, as tiles from Mapterhorn.'],
   },
 ];
 
