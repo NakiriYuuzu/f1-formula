@@ -1,0 +1,148 @@
+import { describe, expect, test } from 'bun:test';
+import { buildLayout } from '../src/supernova/circuit/catalog';
+import { COVER, decodeBuildings, decodeGrid, gunzip, SIZE } from '../src/geo/codec';
+import { hasGeo, loadGeo } from '../src/geo';
+import meta from '../src/geo/meta.json';
+
+const zigzag = (v: number) => { v = v << 16 >> 16; return (v << 1 ^ v >> 15) & 0xffff; };
+const planes = (words: number[]) => [...words.map(w => w >> 8), ...words.map(w => w & 255)];
+const u16 = (values: number[]) => values.flatMap(v => [v & 255, v >> 8]);
+const u32 = (values: number[]) => values.flatMap(v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24]);
+
+function encodeGrid(steps: Uint16Array) {
+  const at = (row: number, column: number) => row < 0 || column < 0 ? 0 : steps[row * SIZE + column];
+  return new Uint8Array(planes(Array.from(steps, (v, i) => {
+    const row = Math.floor(i / SIZE), column = i % SIZE;
+    return zigzag(v - at(row, column - 1) - at(row - 1, column) + at(row - 1, column - 1));
+  })));
+}
+
+describe('codec', () => {
+  test('a height grid survives its predictor, over the whole uint16 range', () => {
+    const steps = Uint16Array.from({ length: SIZE * SIZE }, (_, i) =>
+      i % 97 === 0 ? 65535 : i % 89 === 0 ? 0 : Math.round(3000 + 2500 * Math.sin(i / 700)));
+    const heights = decodeGrid(encodeGrid(steps), -27, .1);
+    let worst = 0;
+    for (let i = 0; i < steps.length; i++) worst = Math.max(worst, Math.abs(heights[i] - (-27 + steps[i] * .1)));
+    expect(worst).toBeLessThan(.001);
+    expect(() => decodeGrid(new Uint8Array(10), 0, 1)).toThrow();
+  });
+
+  test('buildings keep courtyards, undersides and footprints on opposite edges of the ring', () => {
+    // In 0.2 m steps from the centre. The jump between the two outlines is wider than a signed 16-bit word.
+    const rings = [[[-19000, -19000], [-18900, -19000], [-18900, -18900]], [[-18950, -18980], [-18940, -18980], [-18940, -18960]],
+      [[19000, 19000], [19100, 19000], [19100, 19100], [19000, 19100]]];
+    const dx: number[] = [], dz: number[] = [];
+    let start = [0, 0];
+    for (const ring of rings) {
+      let last = start;
+      for (const p of ring) { dx.push(p[0] - last[0]); dz.push(p[1] - last[1]); last = p; }
+      start = ring[0];
+    }
+    const bytes = new Uint8Array([...'GB01'].map(c => c.charCodeAt(0)).concat(u32([2, 3, 10]), [2, 1], [0, 4], [2, 8], [1, 0],
+      u16([3, 3, 4]), u16([1470, 45]), u16([0, 35]), planes(dx.map(zigzag)), planes(dz.map(zigzag))));
+    const [court, roof] = decodeBuildings(bytes, 100, -50);
+    expect(court).toMatchObject({ height: 147, base: 0, source: 'survey', kind: 'apartments', roof: 'flat' });
+    expect(court.holes).toHaveLength(1);
+    expect(court.ring[0]).toBeCloseTo(100 - 3800, 3);
+    expect(court.holes[0][5]).toBeCloseTo(-50 - 18960 * .2, 3);
+    expect(roof).toMatchObject({ height: 4.5, base: 3.5, source: 'estimate', kind: 'roof', holes: [] });
+    expect(roof.ring[7]).toBeCloseTo(-50 + 19100 * .2, 3);
+    expect(() => decodeBuildings(bytes.slice(0, -1), 0, 0)).toThrow();
+  });
+
+  test('a body that the server has already unpacked is left alone', async () => {
+    const plain = new Uint8Array([0, 0, 31, 139, 7]);
+    expect(await gunzip(plain)).toEqual(plain);
+    expect(await gunzip(new Uint8Array(Bun.gzipSync(plain)))).toEqual(plain);
+  });
+});
+
+const base = new URL('../public/', import.meta.url).href;
+
+for (const id of Object.keys(meta)) {
+  test(`${id}: finite, continuous, flat on water, and level with the lap`, async () => {
+    const geo = await loadGeo(id, base);
+    const { near, far, water, meta: { centre: [cx, cz], seaLevel, offset } } = geo;
+    // Nodes read back exactly, and the ring change has no step.
+    expect(geo.heightAt(near.x0 + 400 * 10, near.z0 + 300 * 10)).toBeCloseTo(near.heights[300 * SIZE + 400], 4);
+    expect(geo.heightAt(far.x0 + 20 * 80, far.z0 + 700 * 80)).toBeCloseTo(far.heights[700 * SIZE + 20], 4);
+    for (const [dx, dz] of [[3840, 0], [-3840, 900], [100, -3840], [3520, 3520]]) {
+      expect(Math.abs(geo.heightAt(cx + dx * .9999, cz + dz * .9999) - geo.heightAt(cx + dx * 1.0001, cz + dz * 1.0001))).toBeLessThan(1);
+    }
+    expect(Number.isFinite(geo.heightAt(cx + 1e6, cz - 1e6))).toBe(true);
+    expect(geo.canopyAt(cx + 5000, cz)).toBe(0);
+
+    let wet = 0;
+    for (const body of water.polygons) {
+      expect(body.ring.length).toBeGreaterThanOrEqual(6);
+      if (body.kind === 'sea') expect(body.level).toBe(seaLevel);
+    }
+    const levels = new Set(water.polygons.map(body => Math.round(body.level * 10)));
+    for (let i = 0; i < near.cover.length; i++) {
+      if (near.cover[i] !== COVER.water) continue;
+      wet++;
+      if (!levels.has(Math.round(near.heights[i] * 10))) throw Error(`Water node ${i} at ${near.heights[i]} is on no body's level`);
+      if (geo.canopy[i]) throw Error('Trees on water');
+    }
+    expect(wet).toBeGreaterThan(100);
+    for (const stream of water.rivers) {
+      expect(stream.level).toHaveLength(stream.line.length / 2);
+      expect(stream.level.every((y, i) => i === 0 || y <= stream.level[i - 1])).toBe(true);
+    }
+
+    expect(geo.buildings.length).toBeGreaterThan(500);
+    for (const { ring, height, base: under, source, kind, roof } of geo.buildings) {
+      if (!(height > under && height < 400 && source && kind && roof && ring.length >= 6)) throw Error('Bad building');
+      if (Math.max(Math.abs(ring[0] - cx), Math.abs(ring[1] - cz)) > 4200) throw Error('Building outside the ring');
+    }
+    expect(geo.roads.length).toBeGreaterThan(100);
+    expect(geo.roads.every(r => r.kind && r.width > 0 && r.line.length >= 4 && r.line.every(Number.isFinite))).toBe(true);
+
+    // The offset puts the land at the height of the lap: half of it lies above the profile, half below.
+    const track = buildLayout(id);
+    const above = Array.from(track.px, (x, i) => geo.heightAt(x, track.pz[i]) - offset > track.py[i]).filter(Boolean).length;
+    expect(above / track.count).toBeGreaterThan(.45);
+    expect(above / track.count).toBeLessThan(.55);
+    // Map data does not stand on the road: at most a few footbridges and tunnels cross the centre line.
+    const inside = (ring: Float32Array, x: number, z: number) => {
+      let odd = false;
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        if (ring[i + 1] > z !== ring[j + 1] > z && x < ring[i] + (ring[j] - ring[i]) * (z - ring[i + 1]) / (ring[j + 1] - ring[i + 1])) odd = !odd;
+      }
+      return odd;
+    };
+    const standing = geo.buildings.filter(b => b.base < 4 && track.px.some((x, i) => i % 3 === 0
+      && Math.abs(x - b.ring[0]) < 200 && Math.abs(track.pz[i] - b.ring[1]) < 200 && inside(b.ring, x, track.pz[i])));
+    expect(standing.length).toBeLessThan(6);
+  }, 30000);
+}
+
+// Elevations from the map, not from the terrain sources.
+test.each([
+  ['monaco', 'Mont Gros', 686, 1356, -3175], ['monaco', 'Tête de Chien', 573, -1887, 611], ['monaco', 'Mont de la Bataille', 620, -2043, -1454],
+  ['spa', 'Malchamps', 576, -3576, -3275], ['spa', 'Mont des Brumes', 534, -3405, 719],
+  ['singapore', 'Fort Canning', 48, -1282, -306], ['singapore', "Pearl's Hill", 45, -2022, 697],
+] as const)('%s: %s stands at %d m', async (id, _name, height, x, z) => {
+  const geo = await loadGeo(id, base);
+  let top = -Infinity;
+  for (let dx = -40; dx <= 40; dx += 10) for (let dz = -40; dz <= 40; dz += 10) top = Math.max(top, geo.heightAt(x + dx, z + dz));
+  expect(Math.abs(top - height)).toBeLessThan(5);
+}, 30000);
+
+test('Monaco harbour is level sea without boats, and the far ring falls away with the Earth', async () => {
+  const geo = await loadGeo('monaco', base);
+  for (let x = -150; x <= 100; x += 7) for (let z = 130; z <= 330; z += 7) {
+    if (geo.coverAt(x, z) === COVER.water) expect(geo.heightAt(x, z)).toBeLessThan(1.5);
+  }
+  expect(geo.heightAt(20, 200)).toBe(0);
+  expect(geo.coverAt(20, 200)).toBe(COVER.water);
+  expect(geo.coverAt(20000, 20000)).toBe(COVER.water);
+  expect(geo.heightAt(21, 30000)).toBeCloseTo(-61, -1);
+});
+
+test('a circuit without data is refused before any request', async () => {
+  expect(hasGeo('coast')).toBe(false);
+  expect(hasGeo('toString')).toBe(false);
+  await expect(loadGeo('coast', 'https://invalid.example/')).rejects.toThrow('coast');
+});

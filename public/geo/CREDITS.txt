@@ -1,0 +1,33 @@
+Terrain, land cover, buildings, water and roads around each circuit, written by tools/supernova/bake-geo.py.
+src/geo/meta.json names the terrain survey used for each circuit.
+
+Terrain (near.bin.gz, far.bin.gz)
+Mapterhorn https://mapterhorn.com/attribution, tiles https://tiles.mapterhorn.com/{z}/{x}/{y}.webp
+Resampled, water levelled, buildings and trees filtered out of GLO-30. National surveys in it:
+  Service public de Wallonie, Relief de la Wallonie - MNT 2021-2022, CC BY 4.0
+  Institut national de l'information géographique et forestière (IGN), LiDAR HD and RGE ALTI,
+    Licence Ouverte / Open Licence 2.0
+  Distant ground also holds the other surveys listed on the Mapterhorn page for the region.
+Elsewhere produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+provided under COPERNICUS by the European Union and ESA; all rights reserved.
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use
+of the Copernicus WorldDEM-30.
+
+Land cover (cover.bin.gz)
+© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
+consortium. CC BY 4.0. https://esa-worldcover.org/ Classes merged; water redrawn from the map data below.
+
+Canopy height (canopy.bin.gz)
+High Resolution Canopy Height Maps v2, Meta and World Resources Institute (WRI). CC BY 4.0.
+https://registry.opendata.aws/dataforgood-fb-forests/ Resampled, buildings and water removed.
+
+Buildings, water and roads (buildings.bin.gz, water.json, roads.json)
+© OpenStreetMap contributors https://www.openstreetmap.org/copyright, Microsoft ML Buildings, and the other sources
+listed at https://docs.overturemaps.org/attribution/, from Overture Maps Foundation https://overturemaps.org/
+These three files are derived databases available under the Open Database License 1.0 (ODbL):
+https://opendatacommons.org/licenses/odbl/1-0/ They are distributed in full in this directory.
+Building heights at Monaco: IGN, LiDAR HD, Licence Ouverte / Open Licence 2.0.
+Heights without a mapped source are estimates, marked as such in the file.
+
+Ground colour (ground.webp)
+Sentinel-2 mosaic served by Mapterhorn. Contains modified Copernicus Sentinel data.
