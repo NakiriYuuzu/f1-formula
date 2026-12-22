@@ -16,6 +16,7 @@ import { createWorld, stepWorld } from '../src/race/index';
 import { CLEAN_AIR, DIRTY_FRONT, TOW_DRAG, aeroWake } from '../src/race/wake';
 import { wakeIndicator } from '../src/ui/hud/telemetry';
 import { useFictionalRoster } from './rosterFixture';
+import { levelRoad } from './wheelRoadFixture';
 
 function world(kind: 'race' | 'quali' = 'race', aeroWake?: boolean): WorldState {
   const { config } = buildQuickStart({ kind, layoutId: 'isola-verde', laps: 3, seed: 7, safetyCar: 'off' });
@@ -40,7 +41,7 @@ function pair(w: WorldState, ds: number, lat = 0, vB = 60): { a: CarEntry; b: Ca
   return { a, b };
 }
 
-// written against the fictional field (data/teams.ts); the game's default is the 2026 F1 grid
+// written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('aero wake', () => {
@@ -78,7 +79,7 @@ describe('aero wake', () => {
   test('physics: the tow raises the speed down a straight; the AI plans slower corners in dirty air', () => {
     const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP);
     const env = (wake?: AeroWake): PhysicsEnv => ({
-      surface: 'asphalt',
+      wheelRoad: levelRoad(),
       wetness: 0,
       rubber: 0,
       trackTemp: 35,

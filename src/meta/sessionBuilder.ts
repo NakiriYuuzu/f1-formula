@@ -27,7 +27,7 @@ import type {
 } from '../core/types';
 import { COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { clamp, nextRandom, type RngState } from '../core/math';
-import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
+import { CALENDAR_2025 } from '../data/championship2025';
 import type { MenuHome, SessionContext, WeekendPlan } from './context';
 import { SAFETY_CAR_SETTINGS, sanitizeAssists, sanitizeRules, sanitizeSetup } from './guards';
 import { developmentStrength } from './development';
@@ -248,7 +248,7 @@ export function autoCompound(weather: WeatherKind, kind: SessionKind): TireCompo
 
 /** 2025 dry sprint qualifying starts on medium, medium and soft respectively. */
 export function sprintQualifyingTyre(req: SessionRequest): TireCompound | null {
-  if (!isSupernova2025() || req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
+  if (req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
   if (req.step === 'sq1' || req.step === 'sq2') return 'medium';
   return req.step === 'sq3' ? 'soft' : null;
 }
@@ -263,7 +263,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
   const seed = normalizeSeed(req.seed);
   const kind = req.kind;
   const choiceIds = req.players.map((p) => p.driverId);
-  const roster = normalizeRoster(req.roster.teams.length > 0 ? req.roster : isSupernova2025() ? standardRoster(layout.id) : standardRoster(), choiceIds);
+  const roster = normalizeRoster(req.roster.teams.length > 0 ? req.roster : standardRoster(layout.id), choiceIds);
   const players = resolvePlayers(req.players, roster);
   const playerIds = players.map((p) => p.driverId);
 
@@ -458,14 +458,15 @@ export function requestForKind(base: SessionRequest, step: WeekendStep, qualifyi
   return {
     ...base,
     kind,
-    ...(isSupernova2025() ? { step, seed: stepSeed(base.seed, step) } : {}),
+    step,
+    seed: stepSeed(base.seed, step),
     sprint: step === 'sprint',
     gridOrder: kind === 'race' ? (qualifyingOrder ?? base.gridOrder) : isSegment(step) ? qualifyingOrder : null,
   };
 }
 
 export function weekendRequest(plan: WeekendPlan, step: WeekendStep): SessionRequest {
-  const sprint = isSupernova2025() && (step === 'sprint' || isSprintQualifying(step));
+  const sprint = step === 'sprint' || isSprintQualifying(step);
   return requestForKind(plan.request, step, sprint ? plan.sprintQualifyingOrder ?? null : plan.qualifyingOrder);
 }
 
@@ -492,7 +493,7 @@ export function afterQualifying(
 
 /** Rebuild a request from an existing config (when no weekend plan was carried). */
 export function requestFromConfig(config: SessionConfig): SessionRequest {
-  const event = isSupernova2025() ? CALENDAR_2025.find((r) => r.id === config.layoutId) : undefined;
+  const event = CALENDAR_2025.find((r) => r.id === config.layoutId);
   const raceLaps = config.sprint ? (event?.sprintLaps === config.laps ? event.laps : config.laps * 3) : config.laps;
   return {
     mode: config.mode,
@@ -624,7 +625,7 @@ function quickRules(params: QuickStartParams): SessionRules {
 /** Build a ready-to-start session for `?quick=...` URLs. Throws only when no layout is registered. */
 export function buildQuickStart(params: QuickStartParams): { config: SessionConfig; ctx: SessionContext } {
   const spec = QUICK[params.kind] ?? QUICK.race;
-  const layout = layoutOrDefault(params.layoutId ?? (isSupernova2025() ? CALENDAR_2025[0].id : ''));
+  const layout = layoutOrDefault(params.layoutId ?? CALENDAR_2025[0].id);
   const weather: WeatherChoice =
     typeof params.weather === 'string' && (WEATHER_CHOICES as readonly string[]).includes(params.weather)
       ? (params.weather as WeatherChoice)
@@ -656,7 +657,7 @@ export function buildQuickStart(params: QuickStartParams): { config: SessionConf
     rules: quickRules(params),
     seed: normalizeSeed(params.seed ?? Date.now()),
     players,
-    roster: isSupernova2025() ? standardRoster(layout.id) : standardRoster(),
+    roster: standardRoster(layout.id),
     aiCount: params.kind === 'split' ? 8 : null,
     gridOrder: null,
     playerStartPosition: null,

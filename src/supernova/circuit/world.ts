@@ -1,6 +1,5 @@
 import { Color, Float32BufferAttribute, Mesh, type Group } from 'three';
 import type { BuiltTrack } from '../../core/types';
-import { isSupernova2025 } from '../../data/championship2025';
 import { Rng } from '../../render/core/canvas';
 import { Disposer } from '../../render/core/disposer';
 import { qualityProfile } from '../../render/core/quality';
@@ -270,7 +269,8 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
   return all.flatMap(m => m.parts);
 }
 
-export function buildWorld(track: BuiltTrack, lamps: number[] = [], city?: City, teamColors: string[] = []): Part[] {
+/** `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit. */
+export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: number[] = [], city?: City, teamColors: string[] = []): Part[] {
   const { biome, street, timeOfDay } = track.def;
   const ctx: SceneryContext = {
     track, frame: new TrackFrame(track), biome, street, timeOfDay, geometryOnly: true,
@@ -284,7 +284,7 @@ export function buildWorld(track: BuiltTrack, lamps: number[] = [], city?: City,
   const terrain = buildTerrain(ctx);
   const landmarks = buildLandmarks(ctx, plan, terrain.heightAtXZ);
   const ground = new Color(GROUND_STYLES[biome].base).getHex();
-  const racing = isSupernova2025();
+  const racing = use === 'race';
   return [...scenery(terrain.group, ground), ...scenery(landmarks, ground),
     ...buildCity(ctx, terrain.heightAtXZ, city?.buildings ?? []), ...pavement(track, ctx.frame, ground, racing),
     ...surroundings(ctx, terrain.heightAtXZ, lamps, racing, city),

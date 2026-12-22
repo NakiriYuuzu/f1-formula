@@ -43,19 +43,19 @@ const IDENTITY: PlayerIdentity = {
   helmet: { primary: '#ff5a1f', secondary: '#ffffff', accent: '#111111' },
 };
 
-// written against the fictional field (data/teams.ts); the game's default is the 2026 F1 grid
+// written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('real calendar', () => {
-  test('forward layouts of registered real circuits in 2025 order; unregistered ids are skipped', () => {
+  test('forward layouts of registered real circuits in calendar order; unregistered ids are skipped', () => {
     const cal = createCalendar(7, WITH_REAL, 'real');
     expect(cal.map((r) => r.layoutId)).toEqual(['shanghai', 'suzuka', 'bahrain', 'spa', 'monza']);
     expect(cal.every((r) => !r.layoutId.endsWith('-rev'))).toBe(true);
     expect(realCalendarLayouts(WITH_REAL).map((l) => l.id)).toEqual(cal.map((r) => r.layoutId));
   });
 
-  test('all twelve ids in the declared 2025 order', () => {
-    expect(REAL_CALENDAR_ORDER).toHaveLength(12);
+  test('all 24 ids in the declared order', () => {
+    expect(REAL_CALENDAR_ORDER).toHaveLength(24);
     const all = REAL_CALENDAR_ORDER.flatMap((id) => fake(id, true)).reverse();
     expect(createCalendar(1, all, 'real').map((r) => r.layoutId)).toEqual([...REAL_CALENDAR_ORDER]);
   });
@@ -76,24 +76,25 @@ describe('real calendar', () => {
     expect(cal.every((r) => /^[a-e](-rev)?$/.test(r.layoutId))).toBe(true);
   });
 
-  test('default kind is the original calendar; calendars longer than 10 rounds survive sanitising', () => {
-    expect(createCalendar(1, WITH_REAL)).toHaveLength(SEASON_ROUNDS);
+  test('default kind is the real calendar; calendars longer than 10 rounds survive sanitising', () => {
+    expect(createCalendar(1, WITH_REAL)).toEqual(createCalendar(1, WITH_REAL, 'real'));
     const long = REAL_CALENDAR_ORDER.map((layoutId) => ({ layoutId, weather: 'clear' }));
-    expect(sanitizeCalendar(long)).toHaveLength(12);
+    expect(sanitizeCalendar(long)).toHaveLength(24);
   });
 });
 
 describe('sprint venues', () => {
-  const on = { ...DEFAULT_SEASON_SETTINGS, sprintWeekends: true };
+  const on = DEFAULT_SEASON_SETTINGS;
+  const venues = ['shanghai', 'miami', 'spa', 'cota', 'interlagos', 'lusail'];
   const all = REAL_CALENDAR_ORDER.flatMap((id) => fake(id, true));
   const real = createCalendar(1, all, 'real');
 
-  test('real calendar: shanghai, spa, cota, interlagos', () => {
-    expect(REAL_SPRINT_VENUES).toEqual(['shanghai', 'spa', 'cota', 'interlagos']);
+  test('real calendar: the six sprint venues', () => {
+    expect(REAL_SPRINT_VENUES).toEqual(venues);
     const idx = real.map((_, i) => i).filter((i) => isSprintRound(on, i, real));
-    expect(idx.map((i) => real[i]?.layoutId)).toEqual(['shanghai', 'spa', 'cota', 'interlagos']);
-    expect(seasonWeekend(on, 0, real)).toEqual(['qualifying', 'sprint', 'race']);
-    expect(seasonWeekend(on, 1, real)).toEqual(['qualifying', 'race']);
+    expect(idx.map((i) => real[i]?.layoutId)).toEqual(venues);
+    expect(seasonWeekend(on, 0, real)).toEqual(['fp1', 'fp2', 'fp3', 'qualifying', 'race']);
+    expect(seasonWeekend(on, 1, real)).toEqual(['fp1', 'sprintQualifying', 'sprint', 'qualifying', 'race']);
   });
 
   test('original calendar: rounds 3 / 6 / 9', () => {
@@ -103,8 +104,8 @@ describe('sprint venues', () => {
     expect(isSprintRound(on, 2)).toBe(true);
   });
 
-  test('off by default', () => {
-    expect(real.some((_, i) => isSprintRound(DEFAULT_SEASON_SETTINGS, i, real))).toBe(false);
+  test('none when switched off', () => {
+    expect(real.some((_, i) => isSprintRound({ ...on, sprintWeekends: false }, i, real))).toBe(false);
   });
 });
 
@@ -169,16 +170,16 @@ describe('random calendar', () => {
   });
 });
 
-describe('season settings calendar & old saves', () => {
+describe('season settings calendar & saves', () => {
   test('new seasons default to the real calendar', () => {
     expect(DEFAULT_SEASON_SETTINGS.calendar).toBe('real');
     expect(sanitizeSeasonSettings({ ...DEFAULT_SEASON_SETTINGS }).calendar).toBe('real');
   });
 
-  test('settings without the field (old saves) become original; junk too', () => {
-    expect(sanitizeSeasonSettings({}).calendar).toBe('original');
-    expect(sanitizeSeasonSettings(undefined).calendar).toBe('original');
-    expect(sanitizeSeasonSettings({ calendar: 'nope' }).calendar).toBe('original');
+  test('settings without the field, and junk, become the real calendar; a choice is kept', () => {
+    expect(sanitizeSeasonSettings({}).calendar).toBe('real');
+    expect(sanitizeSeasonSettings(undefined).calendar).toBe('real');
+    expect(sanitizeSeasonSettings({ calendar: 'nope' }).calendar).toBe('real');
     expect(sanitizeSeasonSettings({ calendar: 'original' }).calendar).toBe('original');
   });
 
@@ -190,11 +191,9 @@ describe('season settings calendar & old saves', () => {
     expect(orig.calendar).toHaveLength(SEASON_ROUNDS);
   });
 
-  test('old career save keeps its stored 10-round calendar and is original', () => {
+  test('a career keeps its stored 10-round original calendar', () => {
     const career = createCareer(IDENTITY, 'kestrel', { ...DEFAULT_SEASON_SETTINGS, calendar: 'original' }, 4, ORIGINALS);
-    const { calendar: _drop, ...oldSettings } = career.settings;
-    const stored = JSON.parse(JSON.stringify({ ...career, settings: oldSettings }));
-    const back = sanitizeCareer(stored, WITH_REAL);
+    const back = sanitizeCareer(JSON.parse(JSON.stringify(career)), WITH_REAL);
     expect(back?.settings.calendar).toBe('original');
     expect(back?.calendar).toEqual(career.calendar);
     expect(back?.calendar).toHaveLength(SEASON_ROUNDS);
@@ -232,9 +231,8 @@ describe('season settings calendar & old saves', () => {
     const save = createMyTeam(draft, 3, WITH_REAL);
     expect(save.calendar.map((r) => r.layoutId)).toEqual(['shanghai', 'suzuka', 'bahrain', 'spa', 'monza']);
     expect(startNextMyTeamSeason(save, 9, WITH_REAL).calendar).toHaveLength(5);
-    const { calendar: _c, ...old } = save.settings;
-    const back = sanitizeMyTeam(JSON.parse(JSON.stringify({ ...save, settings: old, calendar: [] })), ORIGINALS);
-    expect(back?.settings.calendar).toBe('original');
+    const back = sanitizeMyTeam(JSON.parse(JSON.stringify({ ...save, calendar: [] })), ORIGINALS);
+    expect(back?.settings.calendar).toBe('real');
     expect(back?.calendar).toHaveLength(SEASON_ROUNDS);
   });
 });

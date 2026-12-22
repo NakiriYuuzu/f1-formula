@@ -85,7 +85,7 @@ export class ResultsScreen extends Screen {
       h(
         'div',
         { class: race ? 'nvm-results__col' : 'nvm-wide' },
-        heading(this.title, `${ctx.returnTo === 'championship' ? '2025 錦標賽' : ctx.returnTo === 'online' ? '線上多人' : MODE_LABEL[result.mode]}・${layout ? layout.displayName : result.layoutId}・${weatherLabel(result.weather)}`),
+        heading(this.title, `${ctx.returnTo === 'championship' ? '錦標賽' : ctx.returnTo === 'online' ? '線上多人' : MODE_LABEL[result.mode]}・${layout ? layout.displayName : result.layoutId}・${weatherLabel(result.weather)}`),
         banner,
         notes.length > 0 ? h('ul', { class: 'nvm-notes' }, notes.map((n) => h('li', { text: n }))) : null,
         scrollRegion(this.table()),
@@ -126,7 +126,7 @@ export class ResultsScreen extends Screen {
 
   private buildPodium(): ShowroomCar[] {
     return [...this.d.result.rows]
-      .filter((r) => (r.classified ?? (r.status !== 'retired' || r.eliminated)) && r.disqualified !== true && r.position >= 1)
+      .filter((r) => (r.status !== 'retired' || r.eliminated) && r.disqualified !== true && r.position >= 1)
       .sort((a, b) => a.position - b.position)
       .slice(0, 3)
       .map((r) => {
@@ -146,8 +146,7 @@ export class ResultsScreen extends Screen {
           const timeText = r.position === 1 && r.time !== null && r.status !== 'retired' ? formatLapTime(r.time) : r.gapText || STATUS_TEXT[r.status] || '—';
           const pts = pointsForRow(r, result.sprint === true);
           return {
-            position: r.disqualified ? 'DSQ' : r.classified === false ? 'NC'
-              : r.status === 'retired' && !r.eliminated && !r.classified ? 'DNF' : String(r.position),
+            position: r.disqualified ? 'DSQ' : r.status === 'retired' && !r.eliminated ? 'DNF' : String(r.position),
             driverId: r.driverId,
             teamId: r.teamId,
             carId: r.carId,

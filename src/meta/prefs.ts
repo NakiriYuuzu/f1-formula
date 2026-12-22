@@ -5,7 +5,7 @@
 import type { Assists, CarSetup, SessionRules } from '../core/types';
 import { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { emptyStats, sanitizeStats, type ProfileStats } from './achievements';
-import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
+import { CALENDAR_2025 } from '../data/championship2025';
 import { asRecord, bool, int, oneOf, sanitizeAssists, sanitizeRules, sanitizeSetup, str } from './guards';
 import {
   AI_DIFFICULTY_MAX,
@@ -82,7 +82,7 @@ export interface ProfileSave {
 }
 
 export function defaultProfile(): ProfileSave {
-  const layoutId = isSupernova2025() ? CALENDAR_2025[0].id : '';
+  const layoutId = CALENDAR_2025[0].id;
   return {
     assists: { ...DEFAULT_ASSISTS },
     onboarded: false,

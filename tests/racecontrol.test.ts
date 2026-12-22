@@ -77,7 +77,7 @@ function run(world: WorldState, track: BuiltTrack, maxSec: number, until?: (w: W
 
 const finite = (w: WorldState): boolean => w.cars.every((c) => Number.isFinite(c.phys.x) && Number.isFinite(c.phys.z) && Number.isFinite(c.phys.speed));
 
-// written against the fictional field (data/teams.ts); the game's default is the 2026 F1 grid
+// written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('safety car', () => {
@@ -132,7 +132,7 @@ describe('safety car', () => {
     expect(world.session.control.mode).toBe('green');
     // the safety car is in the pit lane (or already gone) and leaves the scene shortly after
     expect(!world.session.control.safetyCar.onTrack || world.race.scPitDist >= 0).toBe(true);
-    expect(world.session.control.drsLockUntilLap).toBe(world.session.leaderLap + 2);
+    expect(world.session.control.drsLockUntilLap).toBe(world.session.leaderLap + 1);
     expect(world.session.drsEnabled).toBe(false);
     run(world, track, 20);
     expect(world.session.control.safetyCar.onTrack).toBe(false);

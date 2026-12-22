@@ -9,7 +9,7 @@ import { pack, type Models } from './mesh';
 export function buildModels(id = 'coast', includeCars = true, city?: City): Models {
   const lights: number[] = [];
   const layout = id === 'coast' ? undefined : buildLayout(id);
-  const track = pack(layout ? buildWorld(layout, lights, city) : buildCircuit(lights), true);
+  const track = pack(layout ? buildWorld(layout, 'practice', lights, city) : buildCircuit(lights), true);
   const teams: Models['teams'] = !includeCars ? [] : REAL_GRID.teams.map(entry => {
     const team = entry.id !== 'red-bull' ? entry : { ...entry, livery: {
       ...entry.livery, primary: '#151d36', parts: { halo: '#161820', frontWing: '#131723', rearFlap: '#10131a' },

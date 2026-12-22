@@ -74,7 +74,7 @@ const frame = (time: number, cars: CarRenderState[]): RenderFrame => ({
   weather: { kind: 'lightRain', rain: 0.4, wetness: 0.3 },
 });
 
-// written against the fictional field (data/teams.ts); the game's default is the 2026 F1 grid
+// written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('FixedStepClock', () => {

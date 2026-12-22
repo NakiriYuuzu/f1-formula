@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { CALENDAR_2025, isSupernova2025, setSupernova2025 } from '../../src/data/championship2025';
+import { CALENDAR_2025 } from '../../src/data/championship2025';
 
-const previousMode = isSupernova2025();
-setSupernova2025(true);
 const { grid2025 } = await import('../../src/data/grid2025');
 const { REAL_GRID } = await import('../../src/data/realGrid');
 const { DEFAULT_ASSISTS, DEFAULT_SETUP } = await import('../../src/core/defaults');
@@ -17,11 +15,10 @@ const { quickRacePlan } = await import('../../src/meta/quickRace');
 const { buildSessionConfig, validateSessionConfig } = await import('../../src/meta/sessionBuilder');
 const { loadCareer, saveCareer } = await import('../../src/meta/save');
 const { getStore, MemoryStore, setStore } = await import('../../src/meta/storage');
-const { designForTeam, BASE_DESIGN } = await import('../../src/render/car/designs');
+const { designForTeam } = await import('../../src/render/car/designs');
 const { HostLobby } = await import('../../src/net/lobby');
 const { defaultLobbySettings, setLobbyLayout } = await import('../../src/ui/menus/screens/online');
 const { showroomCarFor } = await import('../../src/ui/menus/showroom');
-setSupernova2025(previousMode);
 
 const oldStore = getStore();
 const identity = { firstName: '測試', lastName: '車手', abbr: 'TST', number: 88, nationality: 'TWN', helmet: { primary: '#123456', secondary: '#ffffff', accent: '#000000' } };
@@ -30,7 +27,6 @@ const calendar = CALENDAR_2025.map(({ id }) => ({ layoutId: id, weather: 'clear'
 const completed = (count: number) => calendar.slice(0, count).map(({ layoutId }) => ({ layoutId, weather: 'clear' as const, classification: [], fastestLapDriverId: null }));
 
 beforeEach(() => {
-  setSupernova2025(true);
   setStore(new MemoryStore());
   resetRosterPackCache();
 });
@@ -38,7 +34,6 @@ afterEach(() => {
   setDefaultRosterPack(null);
   setStore(oldStore);
   resetRosterPackCache();
-  setSupernova2025(previousMode);
 });
 
 test('24 published rounds, 20 unique race entries each, correct numbers and both transfer boundaries', () => {
@@ -145,7 +140,7 @@ test('online host broadcasts valid round seats, including a team takeover and an
   expect(host.state.roster.drivers).toHaveLength(20);
 });
 
-test('story, personal default, import, fictional selection, 2026 mode and its saves remain separate', () => {
+test('story, personal default, import and fictional selection remain separate, and the saves stay', () => {
   expect(storyRoster(STORY_TEAM_ID).teams.map((t) => t.id)).toEqual(builtinRoster().teams.map((t) => t.id));
   saveCareer(createCareer(identity, 'sauber', DEFAULT_SEASON_SETTINGS, 1, []));
   setDefaultRosterPack(REAL_GRID);
@@ -157,12 +152,6 @@ test('story, personal default, import, fictional selection, 2026 mode and its sa
   expect(standardRoster('monza')).toEqual(builtinRoster());
   setDefaultRosterPack(null);
   useDefaultRosterPack();
-  setSupernova2025(false);
-  expect(activeRosterPack('imola')).toBe(REAL_GRID);
-  expect(designForTeam('sauber')).toBe(BASE_DESIGN);
-  expect(standardRoster().drivers.find((d) => d.id === 'norris')?.number).toBe(1);
-  expect(loadCareer()).toBeNull();
-  saveCareer(createCareer(identity, 'audi', DEFAULT_SEASON_SETTINGS, 2, []));
-  setSupernova2025(true);
+  expect(activeRosterPack('imola')).toEqual(grid2025('imola'));
   expect(loadCareer()?.teamId).toBe('sauber');
 });

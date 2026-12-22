@@ -9,7 +9,7 @@
  */
 import type { Assists, SessionRules } from '../../../core/types';
 import { DEFAULT_RULES } from '../../../core/defaults';
-import { CALENDAR_2025, isSupernova2025 } from '../../../data/championship2025';
+import { CALENDAR_2025 } from '../../../data/championship2025';
 import { FORMAT_LABEL, RACE_FORMAT_LABEL, SAFETY_CAR_LABEL, WEATHER_LABEL, difficultyLabel, eliminationLabel, enduranceLabel, lapsLabel } from '../labels';
 import {
   DEFAULT_ELIMINATION_INTERVAL,
@@ -742,8 +742,7 @@ export class LobbyScreen extends Screen {
 
 /** Default lobby settings for a new room. */
 export function defaultLobbySettings(): LobbySettings {
-  const opening = isSupernova2025() ? findLayout(CALENDAR_2025[0].id) : null;
-  const layout = opening ?? listLayouts()[0];
+  const layout = findLayout(CALENDAR_2025[0].id) ?? listLayouts()[0];
   return {
     layoutId: layout?.id ?? 'monza',
     laps: resolveLaps('l5', layout?.fullLaps ?? 50),

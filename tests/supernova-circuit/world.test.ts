@@ -28,7 +28,7 @@ test('the extra layouts include the current and previous calendars, without alte
 });
 
 test('practice scenery keeps the park lakes, marina and both Madrid footbridges distinct from the original Suzuka wheel', () => {
-  const parts = (id: string) => buildWorld(buildLayout(id)).map(p => p.name);
+  const parts = (id: string) => buildWorld(buildLayout(id), 'practice').map(p => p.name);
   expect(parts('melbourne').filter(n => n.endsWith('-lake:water'))).toHaveLength(2);
   expect(parts('miami').some(n => n.endsWith('-marina:water'))).toBe(true);
   expect(parts('madrid').filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
@@ -71,7 +71,7 @@ for (const { id } of circuits) {
 
 test('Baku concrete walls stay outside both roadways along the shared boulevard', () => {
   const t = buildLayout('baku');
-  const walls = buildWorld(t).find(p => p.name === 'Concrete barriers')!;
+  const walls = buildWorld(t, 'practice').find(p => p.name === 'Concrete barriers')!;
   const pos = walls.geometry.attributes.position;
   let clearance = Infinity;
   for (let i = 0; i < pos.count; i++) {
@@ -84,7 +84,7 @@ test('Baku concrete walls stay outside both roadways along the shared boulevard'
 test('no lighting mast on the lower road pierces the Suzuka bridge', () => {
   const t = buildLayout('suzuka');
   const frame = new TrackFrame(t);
-  const masts = buildWorld(t).filter(p => p.assembly?.startsWith('Mast-'));
+  const masts = buildWorld(t, 'practice').filter(p => p.assembly?.startsWith('Mast-'));
   expect(masts.length).toBeGreaterThan(0);
   for (const mast of masts) {
     const pos = mast.geometry.attributes.position;
@@ -110,7 +110,7 @@ test('Suzuka contact stays on the correct level on both sides of the crossover',
 
 test('the Spa road, kerb, mirror plane and starting suspension agree with the elevation profile', () => {
   const t = buildLayout('spa');
-  const parts = buildWorld(t);
+  const parts = buildWorld(t, 'practice');
   const road = parts.filter(p => p.finish === 'asphalt' || p.finish === 'kerb').map(p => new Mesh(p.geometry, new MeshBasicMaterial()));
   for (const mesh of road) {
     const n = mesh.geometry.attributes.normal;

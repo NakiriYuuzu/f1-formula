@@ -1,5 +1,5 @@
 import type { RealCircuitInfo, TrackDef } from '../core/types';
-import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
+import { CALENDAR_2025 } from '../data/championship2025';
 import { getTrackDef, hasLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../data/tracks';
 import { smoothClosed } from '../track/signal';
 import { sampleClosedSpline } from '../track/spline';
@@ -180,9 +180,9 @@ function racePoints({ id, points, width }: ReturnType<typeof surveyGeometries>[n
   return points.map(p => ({ ...p, x: p.x * scale, z: p.z * scale }));
 }
 
-/** Called once before importing the shared App. The standalone practice catalogue remains independent. */
+/** Called once at boot, before the App starts. The standalone practice page keeps its own catalogue. */
 export function installSeasonTracks(): void {
-  if (!isSupernova2025() || circuits.every(({ id }) => hasLayout(id))) return;
+  if (circuits.every(({ id }) => hasLayout(id))) return;
   const calendarIds = new Set(CALENDAR_2025.map(event => event.id));
   const defs = new Map(REAL_TRACK_DEFS.map(def => [def.id, def]));
   for (const geometry of surveyGeometries()) {

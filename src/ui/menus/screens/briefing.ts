@@ -44,7 +44,7 @@ export class BriefingScreen extends Screen {
     super(host, { layout: 'panel', className: 'nvm-briefing' });
     this.request = structuredClone(request);
     // time trial: mode and session share one label (avoid '計時賽・計時賽')
-    const modeLabel = ctx.returnTo === 'championship' ? '2025 錦標賽' : ctx.returnTo === 'online' ? '線上多人' : MODE_LABEL[request.mode];
+    const modeLabel = ctx.returnTo === 'championship' ? '錦標賽' : ctx.returnTo === 'online' ? '線上多人' : MODE_LABEL[request.mode];
     const sessionLabel = kindLabel(request.kind, request.sprint, ctx.step);
     this.title = modeLabel === KIND_LABEL[request.kind] ? modeLabel : `${modeLabel}・${sessionLabel}`;
     const layout = findLayout(request.layoutId);

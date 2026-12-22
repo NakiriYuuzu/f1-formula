@@ -10,7 +10,6 @@ import '../tokens.css';
 import './menus.css';
 import type { SessionConfig, SessionResult, Settings, WorldState } from '../../core/types';
 import { GAME_TITLE, GAME_TITLE_ZH } from '../../core/defaults';
-import { isSupernova2025 } from '../../data/championship2025';
 import { getLayout } from '../../data/tracks';
 import { extractGhost, simulateLapTimes } from '../../race';
 import type { MenuHome, SessionContext } from '../../meta/context';
@@ -135,11 +134,10 @@ export class MenuSystem implements Host {
     this.stageEl = h('main', { class: 'nvm-stage' });
     this.loadingText = h('p', { class: 'nvm-loading__text' });
     this.loadingTip = h('p', { class: 'nvm-loading__tip', attrs: { hidden: true } });
-    const title = isSupernova2025() ? 'SUPERNOVA' : GAME_TITLE;
     this.loadingEl = h(
       'div',
       { class: 'nvm-loading', attrs: { hidden: true, role: 'status' } },
-      h('div', { class: 'nvm-loading__card' }, h('div', { class: 'nvm-loading__bar' }, h('i')), h('span', { class: 'nvm-loading__brand', text: title }), this.loadingText, this.loadingTip),
+      h('div', { class: 'nvm-loading__card' }, h('div', { class: 'nvm-loading__bar' }, h('i')), h('span', { class: 'nvm-loading__brand', text: GAME_TITLE }), this.loadingText, this.loadingTip),
     );
     this.container = h(
       'div',
@@ -148,7 +146,7 @@ export class MenuSystem implements Host {
       h(
         'header',
         { class: 'nvm-top' },
-        h('span', { class: 'nvm-brand' }, h('b', { class: 'nvm-brand__mark', text: isSupernova2025() ? 'S' : 'N' }), h('span', { class: 'nvm-brand__name', text: title }), h('span', { class: 'nvm-brand__zh', text: isSupernova2025() ? '2025 賽季' : GAME_TITLE_ZH })),
+        h('span', { class: 'nvm-brand' }, h('b', { class: 'nvm-brand__mark', text: 'N' }), h('span', { class: 'nvm-brand__name', text: GAME_TITLE }), h('span', { class: 'nvm-brand__zh', text: GAME_TITLE_ZH })),
         this.backEl,
         this.crumbEl,
       ),

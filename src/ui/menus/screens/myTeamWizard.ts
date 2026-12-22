@@ -3,7 +3,6 @@
  * owner-driver identity → power unit → teammate signing from the reserves → season settings & budget summary.
  */
 import type { Assists, DriverDef } from '../../../core/types';
-import { isSupernova2025 } from '../../../data/championship2025';
 import {
   createMyTeam,
   powerUnitOption,
@@ -68,7 +67,7 @@ export class MyTeamWizardScreen extends Screen {
         helmet: { primary: '#ff5a1f', secondary: '#f4f1e8', accent: '#111214', pattern: 'classic' },
       },
       teammateId: reserves[0]?.id ?? '',
-      settings: { ...DEFAULT_SEASON_SETTINGS, calendar: isSupernova2025() ? 'real' : 'random', rules: { ...DEFAULT_SEASON_SETTINGS.rules } },
+      settings: { ...DEFAULT_SEASON_SETTINGS, rules: { ...DEFAULT_SEASON_SETTINGS.rules } },
     };
     this.assists = { ...loadProfile().assists };
     this.stepsEl = h('div', { class: 'nvm-steps' });

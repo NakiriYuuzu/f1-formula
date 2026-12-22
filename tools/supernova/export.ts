@@ -119,7 +119,7 @@ if (import.meta.main) {
     const { buildLayout } = await import('../../src/supernova/circuit/catalog');
     const { buildWorld } = await import('../../src/supernova/circuit/world');
     const layout = buildLayout(trackId);
-    circuit = () => buildWorld(layout);
+    circuit = () => buildWorld(layout, 'practice');
   }
   await exportModels(outDir, { teams: REAL_GRID.teams, buildCar, buildCircuit: circuit }, teamId);
 }

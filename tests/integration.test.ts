@@ -222,9 +222,9 @@ function endAndClassify(world: WorldState, track: BuiltTrack, kind: SessionKind)
 describe('every mode / kind runs through the App flow', () => {
   beforeEach(useRealGrid);
 
-  test('grand prix race (22 cars of the default 2026 grid): lights, launch with scripted throttle, standings, mid-race and final results', () => {
+  test('grand prix race (20 cars of the default grid): lights, launch with scripted throttle, standings, mid-race and final results', () => {
     const config = buildSessionConfig(gpRequest('race', 'porto-lumen'));
-    expect(config.grid.length).toBe(22);
+    expect(config.grid.length).toBe(20);
     const { world, track, events } = exerciseSession(config);
     const types = new Set(events.map((e) => e.type));
     expect(types.has('lightsOn')).toBe(true);
@@ -244,7 +244,7 @@ describe('every mode / kind runs through the App flow', () => {
     expect(isSessionOver(world)).toBe(true);
     const result = buildSessionResult(world);
     expect(result.rows.find((r) => r.carId === player.id)?.status).toBe('retired');
-    expect(result.rows.filter((r) => r.status === 'finished').length).toBe(21);
+    expect(result.rows.filter((r) => r.status === 'finished').length).toBe(19);
   });
 
   test('grand prix qualifying (reverse layout)', () => {
@@ -301,7 +301,7 @@ describe('every mode / kind runs through the App flow', () => {
     expectResult(world, 'race');
   });
 
-  test('my team weekend: qualifying then race with the 12th team', () => {
+  test('my team weekend: qualifying then race with the 11th team', () => {
     const mate = reserveDrivers()[0]!;
     const team = createMyTeam(
       {
@@ -320,10 +320,10 @@ describe('every mode / kind runs through the App flow', () => {
     const q = exerciseSession(quali);
     endAndClassify(q.world, q.track, 'qualifying');
     const race = buildSessionConfig(myTeamRequest(team, 'race', 50, PLAYER, null)!);
-    expect(race.teams.length).toBe(12);
-    expect(race.grid.length).toBe(24);
+    expect(race.teams.length).toBe(11);
+    expect(race.grid.length).toBe(22);
     const { world } = exerciseSession(race);
-    expect(new Set(world.cars.map((c) => c.pit.boxS)).size).toBe(12);
+    expect(new Set(world.cars.map((c) => c.pit.boxS)).size).toBe(11);
     expectResult(world, 'race');
   });
 

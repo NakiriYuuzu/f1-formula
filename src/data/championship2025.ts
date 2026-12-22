@@ -40,15 +40,6 @@ export const CALENDAR_2025: readonly ChampionshipEvent[] = [
   round('yas-marina', '12-07', 58),
 ];
 
-// The two Vite entries run in separate documents. Opt in before importing the shared game.
-let enabled = false;
-export function setSupernova2025(value: boolean) { enabled = value; }
-export function isSupernova2025() { return enabled; }
-
-export function uses2025Rules(_config: object) {
-  return enabled;
-}
-
 export function tyreSetsUsed(car: CarEntry): number {
   return 1 + car.pit.stops + car.race.restartSets;
 }
@@ -56,10 +47,10 @@ export function tyreSetsUsed(car: CarEntry): number {
 /** Qatar Race Director’s Event Notes v3 §29. Laps behind SC and VSC also use the set. */
 export function qatarSetDue(world: WorldState, car: CarEntry): boolean {
   const cfg = world.config;
-  return uses2025Rules(cfg) && cfg.layoutId === 'lusail' && cfg.kind === 'race' && !cfg.raceFormat &&
+  return cfg.layoutId === 'lusail' && cfg.kind === 'race' && !cfg.raceFormat &&
     car.timing.lap - car.race.setFirstLap + 1 >= 25 && car.timing.lap < world.session.totalLaps;
 }
 
 export function monacoTyreRule(config: { layoutId: string }) {
-  return uses2025Rules(config) && config.layoutId === 'monaco';
+  return config.layoutId === 'monaco';
 }

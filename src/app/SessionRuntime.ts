@@ -23,7 +23,6 @@ import type {
   WorldState,
 } from '../core/types';
 import { SIM_DT } from '../core/defaults';
-import { isSupernova2025 } from '../data/championship2025';
 import { smoothFrame } from '../supernova/motion';
 import { clamp01 } from '../core/math';
 import type { AudioEngine } from '../audio/index';
@@ -248,7 +247,7 @@ export class SessionRuntime {
     if (!this.pausedFlag || this.online === 'client') {
       const steps = this.clock.advance(timing.simDt ?? dt);
       const controls = this.pausedFlag ? [null, null] : this.readControls();
-      if (steps > 0) this.simulate(steps, controls, isSupernova2025() && !timing.background);
+      if (steps > 0) this.simulate(steps, controls, !timing.background);
       else this.holdOneShots(controls);
     }
     this.dispatchEvents();

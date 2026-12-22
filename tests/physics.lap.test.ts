@@ -17,6 +17,7 @@ import { TEAMS } from '../src/data/teams';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { worldToLocal } from '../src/core/math';
 import type { CarPhysicsState, PhysicsEnv, TireCompound } from '../src/core/types';
+import { levelRoad } from './wheelRoadFixture';
 
 /** [length (m), curvature (1/m, + = right)] */
 type Segment = [number, number];
@@ -80,7 +81,7 @@ function driveLaps(compound: TireCompound, laps: number): LapResult {
   const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP);
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, compound, 100, spec);
   const env: PhysicsEnv = {
-    surface: 'asphalt',
+    wheelRoad: levelRoad(),
     wetness: 0,
     rubber: 0.5,
     trackTemp: 35,

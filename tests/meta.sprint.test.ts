@@ -154,7 +154,7 @@ describe('race-control rules', () => {
     expect(defaultProfile().split.rules).toEqual(DEFAULT_RULES);
     const s = sanitizeSeasonSettings({ rules: oldRules });
     expect(s.rules).toEqual(DEFAULT_RULES);
-    expect(s.sprintWeekends).toBe(false);
+    expect(s.sprintWeekends).toBe(true);
     const saved = sanitizeProfile({ gp: { rules: { ...oldRules, safetyCar: 'reduced', formationLap: true } } });
     expect(saved.gp.rules.safetyCar).toBe('reduced');
     expect(saved.gp.rules.formationLap).toBe(true);
@@ -167,12 +167,13 @@ describe('race-control rules', () => {
 });
 
 describe('sprint weekend', () => {
-  test('format and queue: qualifying → sprint → race', () => {
+  test('format and queue: practice, sprint qualifying, sprint, qualifying, race', () => {
     expect(WEEKEND_FORMATS).toContain('sprint');
-    expect(weekendSessions('sprint')).toEqual(['qualifying', 'sprint', 'race']);
+    expect(weekendSessions('sprint')).toEqual(['fp1', 'sprintQualifying', 'sprint', 'qualifying', 'race']);
     expect(weekendSessions('qualiRace')).toEqual(['qualifying', 'race']);
-    expect(withSprint(['practice', 'qualifying', 'race'])).toEqual(['practice', 'qualifying', 'sprint', 'race']);
-    expect(withSprint(['qualifying', 'sprint', 'race'])).toEqual(['qualifying', 'sprint', 'race']);
+    expect(withSprint(weekendSessions('full'))).toEqual(weekendSessions('sprint'));
+    expect(withSprint(['race'])).toEqual(['sprint', 'race']);
+    expect(withSprint(weekendSessions('sprint'))).toEqual(weekendSessions('sprint'));
   });
 
   test('sprint laps = max(2, round(raceLaps / 3))', () => {
@@ -236,20 +237,21 @@ describe('sprint weekend', () => {
 });
 
 describe('career sprint rounds', () => {
-  test('rounds 3, 6 and 9 are sprint weekends only when enabled', () => {
-    const on = { ...DEFAULT_SEASON_SETTINGS, sprintWeekends: true };
+  test('rounds 3, 6 and 9 are sprint weekends unless switched off', () => {
+    const on = DEFAULT_SEASON_SETTINGS;
+    const off = { ...on, sprintWeekends: false };
     const sprintIdx = Array.from({ length: 10 }, (_, i) => i).filter((i) => isSprintRound(on, i));
     expect(sprintIdx).toEqual([2, 5, 8]);
-    expect(Array.from({ length: 10 }, (_, i) => i).some((i) => isSprintRound(DEFAULT_SEASON_SETTINGS, i))).toBe(false);
-    expect(seasonWeekend(on, 2)).toEqual(['qualifying', 'sprint', 'race']);
-    expect(seasonWeekend(on, 1)).toEqual(['qualifying', 'race']);
-    expect(seasonWeekend({ ...on, format: 'full' }, 5)).toEqual(['practice', 'qualifying', 'sprint', 'race']);
-    expect(seasonWeekend(DEFAULT_SEASON_SETTINGS, 2)).toEqual(['qualifying', 'race']);
+    expect(Array.from({ length: 10 }, (_, i) => i).some((i) => isSprintRound(off, i))).toBe(false);
+    expect(seasonWeekend(on, 2)).toEqual(['fp1', 'sprintQualifying', 'sprint', 'qualifying', 'race']);
+    expect(seasonWeekend(on, 1)).toEqual(['fp1', 'fp2', 'fp3', 'qualifying', 'race']);
+    expect(seasonWeekend({ ...on, format: 'qualiRace' }, 5)).toEqual(['sprintQualifying', 'sprint', 'qualifying', 'race']);
+    expect(seasonWeekend(off, 2)).toEqual(weekendSessions('full'));
   });
 
   test('season settings never keep the sprint format and persist the toggle', () => {
     expect(sanitizeSeasonSettings({ format: 'sprint' }).format).toBe(DEFAULT_SEASON_SETTINGS.format);
-    expect(sanitizeSeasonSettings({ sprintWeekends: true }).sprintWeekends).toBe(true);
+    expect(sanitizeSeasonSettings({ sprintWeekends: false }).sprintWeekends).toBe(false);
   });
 
   test('sprint points join the round record and the standings; the round does not advance', () => {

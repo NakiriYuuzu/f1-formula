@@ -99,5 +99,5 @@ export function recordChampionship({ result, ctx, config }: ProgressInput): stri
     save.step = ctx.weekendQueue[0];
   }
   if (!writeRecord(KEY, save)) return '瀏覽器無法儲存，錦標賽進度只保留到關閉頁面為止。';
-  return `2025 錦標賽已儲存・已完成 ${save.results.length} / ${CALENDAR_2025.length} 站`;
+  return `錦標賽已儲存・已完成 ${save.results.length} / ${CALENDAR_2025.length} 站`;
 }

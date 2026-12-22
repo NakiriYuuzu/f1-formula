@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { SIM_DT } from '../../src/core/defaults';
 import type { WorldState } from '../../src/core/types';
-import { isSupernova2025, setSupernova2025 } from '../../src/data/championship2025';
 import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../../src/data/tracks';
 import { buildQuickStart } from '../../src/meta/sessionBuilder';
 import { buildRenderFrame, buildSessionResult, createWorld, forceIncident, snapshotWorld, stepWorld } from '../../src/race';
@@ -16,10 +15,9 @@ import { applyMirrorToWorld, mirrorView } from '../../src/net/mirror';
 import { circuits } from '../../src/supernova/circuit/catalog';
 import { installSeasonTracks } from '../../src/supernova/seasonTracks';
 
-const enabled = isSupernova2025(), defs = [...REAL_TRACK_DEFS], practice = [...circuits];
-beforeAll(() => { setSupernova2025(true); installSeasonTracks(); });
+const defs = [...REAL_TRACK_DEFS], practice = [...circuits];
+beforeAll(() => installSeasonTracks());
 afterAll(() => {
-  setSupernova2025(enabled);
   setRealTrackDefs(defs);
   circuits.splice(0, circuits.length, ...practice);
 });

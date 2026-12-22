@@ -585,10 +585,9 @@ export interface AeroWake {
 }
 
 export interface PhysicsEnv {
-  surface: SurfaceKind;
   pitSpeedLimit?: number; // m/s
-  /** Per-corner road samples for the native 2025 game. */
-  wheelRoad?: WheelRoad;
+  /** road under each wheel */
+  wheelRoad: WheelRoad;
   /** water on track 0..1 */
   wetness: number;
   /** track rubber-in 0..1 (slight grip gain) */
@@ -1120,8 +1119,6 @@ export interface ResultRow {
   penaltyServedSec?: number;
   /** disqualified (black flag, tyre rule): classified last, no points; undefined = false */
   disqualified?: boolean;
-  /** Full-length 2025 classification by laps completed, independently of taking the flag. */
-  classified?: boolean;
   /** elimination race: out by the countdown (status 'retired', yet classified at its place); undefined = false */
   eliminated?: boolean;
   points: number;

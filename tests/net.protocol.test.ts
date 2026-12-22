@@ -39,7 +39,7 @@ import {
 
 const RACERS = DRIVERS.filter((d) => d.teamId !== '');
 
-// (a full online grid: 18 AI + 4 players, the real 2026 grid)
+// (a full online grid: 18 AI + 4 players)
 const REAL_RACERS = REAL_GRID.drivers.filter((d) => d.teamId !== '');
 
 function config(layoutId: string, humans: PlayerIndex[] = [0, 1], laps = 3, cars = 6): SessionConfig {
@@ -247,7 +247,7 @@ describe('snapshots', () => {
     // 14 bytes to spare in the frame: each car's motion (6 bytes) is paid for by its wheel spin in one byte and its impact
     // in two, not four each; the safety car's motion is a car's (6)
     expect(snap.byteLength).toBe(1136);
-    expect(own.byteLength).toBe(466);
+    expect(own.byteLength).toBe(754);
     expect(snap.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     expect(own.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     // both at 30 Hz: well under 50 KB/s (the JSON-and-float32 format took about 110 KB/s)

@@ -1,6 +1,5 @@
 import type { Biome, BuiltTrack } from '../../core/types';
-import { isSupernova2025 } from '../../data/championship2025';
-import { getLayout, hasLayout, REAL_TRACK_DEFS } from '../../data/tracks';
+import { REAL_TRACK_DEFS } from '../../data/tracks';
 import { buildTrack } from '../../track/build';
 import { smoothClosed } from '../../track/signal';
 import { sampleClosedSpline } from '../../track/spline';
@@ -75,13 +74,12 @@ export function surveyGeometries() {
   return extras.map(fromSurvey);
 }
 
+/** A circuit of the practice page. The game drives getLayout() of data/tracks. */
 export function buildLayout(id: string): BuiltTrack {
-  if (isSupernova2025() && hasLayout(id)) return getLayout(id);
   const original = REAL_TRACK_DEFS.find(d => d.id === id);
   if (original) return buildTrack(original);
   const survey = extras.find(([key]) => key === id);
   if (!survey) throw Error(`未知賽道：${id}`);
-  // Standalone practice retains its original one-lap defaults outside the shared game.
   return buildTrack({ ...fromSurvey(survey), location: survey[2], country: survey[1].slice(0, 2).toUpperCase(),
     timeOfDay: 'day', fullLaps: 1, sectors: [1 / 3, 2 / 3], drsZones: [],
     pit: { side: 'right', entry: .952, exit: .048, box: .99 }, description: '公開中心線與 SRTM 估算高程' });

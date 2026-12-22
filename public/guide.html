@@ -191,7 +191,7 @@
         <li><a href="#tyres">輪胎</a></li>
         <li><a href="#pit">進站</a></li>
         <li><a href="#ers">ERS 與 Overtake</a></li>
-        <li><a href="#drs">DRS／直線模式</a></li>
+        <li><a href="#drs">DRS</a></li>
         <li><a href="#wake">吸尾流與髒空氣</a></li>
         <li><a href="#rivals">AI 對手怎麼開</a></li>
         <li><a href="#weather">天氣與雨戰</a></li>
@@ -265,7 +265,7 @@
       <tr><td>油門／煞車</td><td><kbd>W</kbd>／<kbd>S</kbd>（或 <kbd>↑</kbd>／<kbd>↓</kbd>）</td><td><kbd>RT</kbd>／<kbd>LT</kbd>（類比）</td></tr>
       <tr><td>轉向</td><td><kbd>A</kbd>／<kbd>D</kbd>（或 <kbd>←</kbd>／<kbd>→</kbd>）</td><td>左搖桿</td></tr>
       <tr><td>升檔／降檔</td><td><kbd>E</kbd>／<kbd>Q</kbd></td><td><kbd>RB</kbd>／<kbd>LB</kbd></td></tr>
-      <tr><td>DRS／直線模式</td><td><kbd>空白鍵</kbd></td><td><kbd>A</kbd></td></tr>
+      <tr><td>DRS</td><td><kbd>空白鍵</kbd></td><td><kbd>A</kbd></td></tr>
       <tr><td>Overtake 加力（按住）</td><td><kbd>左 Shift</kbd></td><td><kbd>L3</kbd></td></tr>
       <tr><td>切換 ERS 模式</td><td><kbd>X</kbd></td><td><kbd>X</kbd></td></tr>
       <tr><td>切換鏡頭</td><td><kbd>C</kbd></td><td><kbd>Y</kbd></td></tr>
@@ -320,7 +320,7 @@
       <tr><td class="nowrap">變速箱</td><td>自動</td><td>自動</td><td>手動</td><td>手動時要自己用 <kbd>E</kbd>／<kbd>Q</kbd> 換檔。</td></tr>
       <tr><td class="nowrap">行車線</td><td>完整</td><td>僅彎道</td><td>關</td><td>地面引導線：綠＝加速、黃＝滑行、紅＝煞車。</td></tr>
       <tr><td class="nowrap">ERS 輔助</td><td>開</td><td>開</td><td>關</td><td>依電量自動切換 ERS 模式（電量高用飛馳圈、低就關閉回充），不會自動選「超車」。</td></tr>
-      <tr><td class="nowrap">DRS 輔助</td><td>開</td><td>關</td><td>關</td><td>DRS／直線模式可用時自動打開。</td></tr>
+      <tr><td class="nowrap">DRS 輔助</td><td>開</td><td>關</td><td>關</td><td>DRS 可用時自動打開。</td></tr>
       <tr><td class="nowrap">安全車限速</td><td>開</td><td>開</td><td>開</td><td>安全車期間自動把你壓在排隊速度（切油門＋輕煞車），不會超越前車或安全車。HUD 會顯示「安全車限速中 — 禁止超車」。</td></tr>
     </tbody>
   </table></div>
@@ -371,43 +371,29 @@
 
   <h3 id="ers">ERS 與 Overtake 加力</h3>
   <div class="tbl"><table>
-    <thead><tr><th>ERS 模式</th><th>2025 輸出</th><th>2026 輸出</th><th>回充</th></tr></thead>
+    <thead><tr><th>ERS 模式</th><th>輸出</th><th>回充</th></tr></thead>
     <tbody>
-      <tr><td>關閉</td><td>0%</td><td>0%</td><td>油門回充最多</td></tr>
-      <tr><td>中等</td><td>55%</td><td>40%</td><td>一般</td></tr>
-      <tr><td>飛馳圈</td><td>85%</td><td>70%</td><td>較少</td></tr>
-      <tr><td>超車</td><td>100%</td><td>100%</td><td>不回充</td></tr>
+      <tr><td>關閉</td><td>0%</td><td>油門回充最多</td></tr>
+      <tr><td>中等</td><td>55%</td><td>一般</td></tr>
+      <tr><td>飛馳圈</td><td>85%</td><td>較少</td></tr>
+      <tr><td>超車</td><td>100%</td><td>不回充</td></tr>
     </tbody>
   </table></div>
   <ul>
     <li>電池 4 MJ。煞車、滑行、油門都會回充；按 <kbd>X</kbd> 循環切換模式。</li>
-    <li><strong>2025 規則</strong>：按住加力鍵（<kbd>左 Shift</kbd>）隨時等同 100% ERS 輸出。</li>
-    <li><strong>2026 規則</strong>：通過控制線時落後另一台車 <strong>1.0 秒內</strong>，下一圈按住加力鍵可在目前模式上再多 50 個百分點（例如飛馳圈 70% → 120%，上限 150%）。練習、排位、計時賽隨時可用。</li>
+    <li>按住加力鍵（<kbd>左 Shift</kbd>）等同 100% ERS 輸出。虛擬安全車、安全車、紅旗期間不能用。</li>
     <li>加力需要電量大於 0 且油門超過 10%。</li>
   </ul>
   <div class="callout tip"><div class="tag">TIP</div><p>防守時把電留給出彎後的長直線；攻擊時先用「中等」跟住，進入直線再切「超車」或按住加力鍵。</p></div>
 
-  <h3 id="drs">DRS（2025）／直線模式（2026）</h3>
-  <div class="grid2">
-    <div class="card">
-      <h4>DRS（2025 規則）</h4>
-      <ul>
-        <li>正賽在領先者開始<strong>第 3 圈</strong>後開放。</li>
-        <li>通過偵測點時落後前車 <strong>≤ 1.0 秒</strong>，才能在該 DRS 區使用。</li>
-        <li>踩煞車超過 10% 或離開區域就自動關閉。</li>
-        <li>練習、排位、計時賽可自由使用。</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h4>直線模式（2026 規則）</h4>
-      <ul>
-        <li>熄燈後所有車都能在 DRS 區打開（前後翼同時打開）。</li>
-        <li>側向超過 1.0 g 會自動回到彎道模式，低於 0.6 g 才能再開。</li>
-        <li>極速增加比 DRS 更多，但前後下壓同時變小。</li>
-      </ul>
-    </div>
-  </div>
-  <p>共通限制：賽道積水超過 40% 時全面停用；虛擬安全車、安全車、紅旗期間停用，<strong>恢復綠旗後 2 圈內</strong>也不能用。</p>
+  <h3 id="drs">DRS</h3>
+  <ul>
+    <li>正賽在領先者開始<strong>第 2 圈</strong>後開放。</li>
+    <li>通過偵測點時落後前車<strong>不到 1.0 秒</strong>，才能在該 DRS 區使用。</li>
+    <li>踩煞車超過 10% 或離開區域就自動關閉。</li>
+    <li>練習、排位、計時賽可自由使用。</li>
+  </ul>
+  <p>共通限制：賽道積水超過 40% 時全面停用；虛擬安全車、安全車、紅旗期間停用，<strong>恢復綠旗後要再過一次終點線</strong>才能用。</p>
 
   <h3 id="wake">吸尾流與髒空氣</h3>
   <ul>
@@ -433,7 +419,7 @@
     <li>天氣：晴天、陰天、小雨、大雨、動態天氣。動態天氣會在比賽中變化 1–2 次，工程師會先用無線電預告。</li>
     <li><strong>換胎時機</strong>：積水約 30–60% 時半雨胎最快，60% 以上換全雨胎；光頭胎在全溼賽道只剩約 55% 抓地。</li>
     <li>雨胎在乾地會磨得非常快（半雨胎約 3.5 倍、全雨胎約 4.5 倍），賽道一乾就要換回光頭胎。</li>
-    <li>積水超過 40% 時 DRS／直線模式停用。</li>
+    <li>積水超過 40% 時 DRS 停用。</li>
     <li>賽道膠層會在乾地慢慢累積（抓地最多 +3%），下雨會洗掉。</li>
   </ul>
 
@@ -472,7 +458,6 @@
   <ul>
     <li><strong>單圈</strong>：36 個佈局（18 條賽道 × 正反向）平均每圈比預設快 <strong>3.69 秒</strong>。各圖專用最佳設定平均快 3.77 秒，所以綜合設定平均只慢 0.08 秒。</li>
     <li><strong>最吃虧的賽道</strong>：摩納哥（正向 +0.42、反向 +0.36 秒），其他賽道都在 0.26 秒以內。</li>
-    <li><strong>2026 規則也適用</strong>：平均每圈快 3.19 秒（各圖最佳是 3.20 秒），36 個佈局全都比預設快。</li>
     <li><strong>極速</strong>：平均只少約 8 km/h（2–11 km/h），例如蒙札 342 → 333 km/h。</li>
     <li><strong>長跑</strong>：中性胎、開磨耗跑 8 圈，在蒙札、銀石、摩納哥都比預設快 17–47 秒，而且輪胎磨耗少約 15–18%（例：銀石 35.1% → 29.0%）。</li>
   </ul>
@@ -570,10 +555,10 @@
 
   <h3 id="setup-method">測試方法</h3>
   <ul class="small">
-    <li>用遊戲本身的物理與 AI 控制器做無頭模擬：AI 難度 110、乾地晴天、軟胎，關閉輪胎磨耗與賽道界線，單車跑 2 圈飛馳圈取最快一圈，2025 規則。</li>
+    <li>用遊戲本身的物理與 AI 控制器做無頭模擬：AI 難度 110、乾地晴天、軟胎，關閉輪胎磨耗與賽道界線，單車跑 2 圈飛馳圈取最快一圈。</li>
     <li>各圖最佳設定：7 項設定逐項搜尋（前翼 30–50、尾翼 0–50、差速器 10–100%、煞車平衡 50–70%、其他 1–11），重複到不再變動。相差 0.05 秒以內視為一樣快，優先選尾翼較高、差速器與煞車平衡較接近預設的穩定組合。</li>
     <li>綜合設定：固定前翼 50、懸吊 11、車身高度 1、胎壓 1，尾翼 8 種 × 差速器 5 種 × 煞車平衡 3 種共 120 組，在 36 個佈局全部跑過，選平均損失小、而且全速域平衡值都大於 1 的組合。</li>
-    <li>另外用 2026 規則，以及 8 圈長跑（中性胎、開磨耗）複驗。數據對應 2026 年 10 月的遊戲版本，物理或 AI 更新後可能會變。</li>
+    <li>另外用 8 圈長跑（中性胎、開磨耗）複驗。數據對應 2026 年 10 月的遊戲版本，物理或 AI 更新後可能會變。</li>
   </ul>
 </section>
 
@@ -618,7 +603,7 @@
     <li>全場排隊跟車、<strong>禁止超車</strong>。開著「安全車限速」輔助時會自動幫你維持隊伍速度。</li>
     <li><strong>領先車也不能超越安全車</strong>：安全車接到領先車之後，領先車超到它前面會被警告，10 秒內沒退回就<strong>罰 5 秒</strong>。</li>
     <li>現場清理完畢、隊伍成形後（未滿 10 圈的比賽至少 40 秒；10 圈以上至少讓領先車跑 2 圈），宣布「安全車本圈進站」並關燈。只有離維修道入口還有至少 4 成圈的距離時才會在本圈宣布，否則延到下一圈，所以你一定有準備時間。</li>
-    <li>安全車駛入維修道後，由領先車控制節奏，<strong>通過終點線才恢復綠旗</strong>。綠旗後 2 圈禁用 DRS／直線模式。</li>
+    <li>安全車駛入維修道後，由領先車控制節奏，<strong>通過終點線才恢復綠旗</strong>。綠旗後要再過一次終點線才開放 DRS。</li>
   </ol>
 
   <h3 id="red">紅旗</h3>
@@ -750,7 +735,7 @@
   <h3 id="rctips">實戰技巧</h3>
   <div class="grid2">
     <div class="card"><h4>安全車時進站</h4><p>全場都慢下來時，進站損失的時間比綠旗少。安全車一出，如果輪胎已經磨了一半，馬上按 <kbd>B</kbd>。</p></div>
-    <div class="card"><h4>重新起跑抓時機</h4><p>「本圈進站」後跟緊前車，安全車進維修道後由領先車決定何時加速；終點線前就是起跑點。綠旗後 2 圈沒有 DRS，靠尾流與加力。</p></div>
+    <div class="card"><h4>重新起跑抓時機</h4><p>「本圈進站」後跟緊前車，安全車進維修道後由領先車決定何時加速；終點線前就是起跑點。綠旗後第一圈沒有 DRS，靠尾流與加力。</p></div>
     <div class="card"><h4>黃旗只看自己的計時段</h4><p>禁止超車只限你目前所在、有黃旗的計時段。過了那一段就可以重新攻擊。</p></div>
     <div class="card"><h4>超車被警告就馬上讓</h4><p>收到「請讓回位置」時，鬆油門讓對方過去就解除；拖到 10 秒就是 5 秒罰時。</p></div>
     <div class="card"><h4>撞車後先別停</h4><p>如果車還能開，盡量把車開回賽道、離開事故現場；停在路面上 12 秒會變成 VSC。</p></div>
@@ -772,7 +757,6 @@
       <tr><td><code>layout</code></td><td>賽道代號，加上 <code>-rev</code> 為反向（見下表）</td><td><code>porto-lumen</code></td></tr>
       <tr><td><code>laps</code></td><td>1–200</td><td>3</td></tr>
       <tr><td><code>weather</code></td><td><code>clear</code>、<code>overcast</code>、<code>lightRain</code>、<code>heavyRain</code>、<code>dynamic</code></td><td><code>clear</code></td></tr>
-      <tr><td><code>reg</code></td><td><code>2025</code>、<code>2026</code></td><td><code>2025</code></td></tr>
       <tr><td><code>ai</code></td><td>AI 難度 0–110</td><td>85</td></tr>
       <tr><td><code>seed</code></td><td>任意整數</td><td>目前時間</td></tr>
       <tr><td><code>sc</code></td><td>事故頻率：<code>off</code>、<code>reduced</code>、<code>standard</code>、<code>increased</code></td><td><code>standard</code></td></tr>
@@ -805,8 +789,8 @@
 <pre><code># 摩納哥 10 圈，事故頻率「增加」：練習安全車與重新起跑
 http://127.0.0.1:5173/?quick=race&amp;layout=monaco&amp;laps=10&amp;sc=increased
 
-# 斯帕動態天氣、2026 規則、AI 100：練習雨戰換胎時機
-http://127.0.0.1:5173/?quick=race&amp;layout=spa&amp;laps=10&amp;weather=dynamic&amp;reg=2026&amp;ai=100
+# 斯帕動態天氣、AI 100：練習雨戰換胎時機
+http://127.0.0.1:5173/?quick=race&amp;layout=spa&amp;laps=10&amp;weather=dynamic&amp;ai=100
 
 # 鈴鹿反向的衝刺賽，先跑暖胎圈
 http://127.0.0.1:5173/?quick=race&amp;layout=suzuka-rev&amp;laps=9&amp;sprint=1&amp;formation=1

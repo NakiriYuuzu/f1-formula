@@ -67,7 +67,6 @@
 | F1 25 功能 | 本作對應 | 負責 |
 |---|---|---|
 | 2025 賽季賽車、10 隊 20 車手 | 預設 2026 F1 真實陣容 11 隊 22 位車手 + 6 位候補（data/realGrid.ts）；原創名單 10 支虛構車隊、20 位車手 + 6 位候補（data/teams.ts） | 已提供 |
-| 2026 賽季包：較小較輕的新車、主動空力、Overtake 模式 | `regulation: '2026'`：尺寸/重量/動力分配改變；直線模式（主動空力，前後翼同時開）取代 DRS；1 秒內可用 Overtake 加力 | physics / race / render |
 | 新物理與操控 | 動態自行車模型 + 簡化 Pacejka 輪胎、空力下壓、重量轉移近似 | physics |
 | 賽道（含 LiDAR 掃描重建） | 5 條原創賽道，程式化建模（高度起伏、路緣石、碎石區、護欄、看台、維修區） | track / render |
 | 反向賽道 | 每條賽道皆可反向（共 10 種佈局） | track |
@@ -83,7 +82,7 @@
 | 頒獎台與過場 | 3D 頒獎台場景、開賽燈號 | render / menus |
 | 天氣與動態天氣 | 晴/陰/小雨/大雨、動態變化、賽道積水與乾燥、雨滴與水霧 | race / render |
 | 輪胎（軟/中/硬/半雨/全雨） | 配方抓地、磨耗、溫度窗口、溼地交叉點 | physics |
-| ERS / DRS | ERS 四種模式 + 電池；DRS 偵測點 1 秒規則、第 3 圈起開放、雨天停用 | physics / race |
+| ERS / DRS | ERS 四種模式 + 電池；DRS 偵測點 1 秒規則、第 2 圈起開放、雨天停用 | physics / race |
 | 進站 | MFD 指定換胎；真實 F1 規則：引道不限速、限速線之間 80 km/h，玩家手動開維修道並按限速器（超速正賽 +5 秒），只有停進維修格自動；「進站自動駕駛」輔助與 AI 走完整自動駕駛；停站 2–3.5 秒、修好所有受損部位（彎掉的懸吊只能拉回到 25% 的輕微彎曲、無法完全修好，依修復量多停最多 10 秒；懸吊撞斷的車開不進維修站；AI 懸吊彎過 50% 會進站修）| race / hud |
 | 罰則 | 賽道界線警告（3 次 → +5 秒）、碰撞損傷 | race |
 | 排位 | 單圈排位（One-shot）/ 短排位（3 圈）；AI 成績模擬；決定發車順序 | race / menus |
@@ -173,17 +172,17 @@
 
 ### 6.2 physics
 - 動態自行車模型（前後軸側向力用簡化 Pacejka，含下壓力增加的法向力、前後空力平衡、簡化縱向重量轉移、低速（< 3 m/s）
-  平滑混入運動學模型以避免奇異）；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（2025：120 kW、4 MJ、煞車回收；
-  模式 none/medium/hotlap/overtake；2026：350 kW 電能、ICE 降低、`overtakeHeld` 且 `overtakeAvailable` 時額外輸出）；
-  DRS / 主動空力開啟時降阻（2026 同時降低下壓力）；煞車或離開區域即關閉；`drsAssist` 自動開。
+  平滑混入運動學模型以避免奇異）；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
+  模式 none/medium/hotlap/overtake；`overtakeHeld` 且 `overtakeAvailable` 時 100% 輸出）；
+  DRS 開啟時降阻；煞車或離開區域即關閉；`drsAssist` 自動開。
 - 輔助：轉向輔助（高速降低轉角 + 反打穩定）、煞車輔助（`assistTargetSpeed`）、ABS、TC（off/medium/full）、自排、限速器（80 km/h）。
 - 輪胎：配方基礎抓地（soft 1.0 / medium 0.975 / hard 0.95 / inter / wet）、磨耗（rules 可關；軟胎約 15–20 圈、中性 25–30、硬胎 35–45）、
   溫度窗口（過冷/過熱降抓地）、溼地：光頭胎在 wetness 1 時 ~0.55，半雨胎 0.3–0.6 最佳，全雨胎 > 0.6 最佳；草地/碎石低抓地 + 高阻力；路緣石略低抓地。
 - 損傷：前翼損傷降低前軸下壓、尾翼降低後軸；`damageMultiplier` 0 時無損傷。
 - 油料：質量影響加速；`fuelPerKm` ≈ 0.33 kg/km。
-- 尺寸：2025 長 5.6 m、寬 2.0 m、軸距 3.6 m、乾重 800 kg；2026 長 5.4 m、寬 1.9 m、軸距 3.4 m、乾重 770 kg。
+- 尺寸：長 5.6 m、寬 2.0 m、軸距 3.6 m、乾重 800 kg。
 - 碰撞：護欄（推回、移除法向速度、摩擦減速、回傳衝量）、車對車（兩圓近似或 OBB，衝量交換、無穿透）。
-- 測試（`tests/physics.test.ts`）：直線極速（2025 無 DRS）320–345 km/h、DRS +8–18 km/h；0–100 km/h 2.4–3.4 s（TC full）；
+- 測試（`tests/physics.test.ts`）：直線極速（無 DRS）320–345 km/h、DRS +8–18 km/h；0–100 km/h 2.4–3.4 s（TC full）；
   300→100 km/h 煞車距離 < 120 m；右轉向使車往右（yaw 遞減）；100 m 半徑穩態轉彎可達 ≥ 2.8 g；
   隨機輸入 60 秒無 NaN；靜止不漂移；溼地抓地符合上述；磨耗率符合；ERS 電量不超出 0..1。
 
@@ -192,7 +191,7 @@
   依圈數加油、AI 狀態、維修區位置（各隊 box 位置）。
 - `stepWorld`：燈號（5 燈每秒 1 盞 → 隨機 0.5–2.5 s 熄燈；熄燈前車輛鎖定但可轉速），每步：投影 → AI/玩家輸入 → physics →
   護欄/車對車碰撞（含損傷與事件）→ 計時（圈、計時段、最佳、個人/全場紫綠判定）→ 名次與差距（以檢查點時間估算）→
-  DRS（正賽第 3 圈起；偵測點落後前車 < 1.0 s；雨天 wetness > 0.4 停用；練習/排位/計時賽自由使用；2026 主動空力全員可用、Overtake 依 1 秒規則）→
+  DRS（正賽第 2 圈起；偵測點落後前車 < 1.0 s；雨天 wetness > 0.4 停用；練習/排位/計時賽自由使用）→
   賽道界線（四輪越界於彎道 → 警告並作廢單圈；3 次後每次 +5 s）→ 維修道自動駕駛（入口→車道→停站→出口，限速，換胎/修翼）→
   天氣演進（預報、雨量、積水滯後、乾燥）→ 方格旗與完賽 → 無線電訊息事件（中文原創）。
 - AI：沿 `racingLine` + `speedProfile` 的 pure-pursuit 轉向與速度追蹤（依難度/技能/輪胎/天氣/燃油調整）、超車（側移 2.5–3.5 m 並保持）、
@@ -215,7 +214,7 @@
   閒置時在車庫前排成兩列，隊車進維修道時就位，停站時依時間軸頂車（車身抬高）→ 拆胎 → 裝胎 → 放車，放行時退開；離維修區 420 m 外隱藏。
 - 行車線顯示（off/corners/full，綠→黃→紅依加減速）。
 - 車模（程式化，全部 three geometry；合併同材質以降低 draw call）：所有比賽都畫成 2026 規格車（1.90 m 寬、3.40 m 軸距、
-  前 280／後 375 mm 18 吋胎；規則年份只決定翼片行為：2025 只有尾翼 DRS，2026 前後翼都會切直線模式）。單體殼、鼻錐、
+  前 280／後 375 mm 18 吋胎；只有尾翼 DRS 會動）。單體殼、鼻錐、
   三片式前翼（主翼 + 兩片主動襟翼）+ 端板、前後懸吊連桿、輪胎（側壁配方色環 + 2026 配方色方格旗紋）+ 開放式輪輻輪圈（無輪蓋，可見煞車碟，
   煞車時碟片發紅光）、側箱、引擎蓋 + 鯊魚鰭、進氣口、Halo、車手頭盔（隊色）、底板 + 擴散器 + 側箱前的三片式內導板（內偏 15°）、
   三片式尾翼（主翼 + 兩片可動襟翼、頂部致動器整流罩、雙鵝頸支柱，無梁翼）、雨燈（雨天閃爍，含尾翼端板與車尾側燈）、後視鏡、
@@ -276,7 +275,7 @@
   簽約候補車手；評分固定為基礎車 + 動力單元）、劇情 6 章 + 挑戰賽 6 個（StoryObjective）、計時賽紀錄 + 幽靈、成就 12 項。
 - 零件級研發 `meta/development.ts`（車手生涯與我的車隊共用，規格見 `docs/plans/phase1-rnd.md`）：10 個零件各 0–5 級，每級一個研發專案
   （站數、成功率、失敗只得一半效果；每隊同時 2 個）；所有 AI 車隊依車隊積分榜分配的預算整季研發；正賽後 `advanceDevelopment` 推進，
-  下一季保留。各隊已達成的效果經 `SessionConfig.development` 傳入 `createCarSpec(team, setup, regulation, parts)`（`race/world.ts` 實車與
+  下一季保留。各隊已達成的效果經 `SessionConfig.development` 傳入 `createCarSpec(team, setup, parts)`（`race/world.ts` 實車與
   `race/qualiSim.ts` 排位模擬／AI 配速都用），全部 0 級時規格與沒有研發時逐欄位相同。
 - 週末流程：排位結果 → 依成績（AI 用 `race.simulateLapTimes`）排發車順序 → 正賽。
 
@@ -301,7 +300,7 @@
   全螢幕用 `fullscreenApi`：標準 API → webkit 前綴（iPad Safari）→ 沒有（iPhone Safari）；手機進入全螢幕後嘗試鎖定橫向（瀏覽器支援時）。
   `public/manifest.webmanifest`（`display: fullscreen`、`orientation: any`）與 `index.html` 的 apple／mobile web-app meta 讓 iPhone 從主畫面開啟時沒有瀏覽器介面；沒有 service worker。
 - 測試掛鉤：`window.render_game_to_text()`（JSON：模式、節次、玩家車位置/速度/檔位/名次/圈數、前後車、燈號、天氣；註明座標系）、
-  `window.advanceTime(ms)`（以 SIM_DT 決定性推進並渲染一次）；URL 快速啟動：`?quick=race|quali|practice|tt|split&layout=<id>&laps=N&weather=<kind>&reg=2025|2026`。
+  `window.advanceTime(ms)`（以 SIM_DT 決定性推進並渲染一次）；URL 快速啟動：`?quick=race|quali|practice|tt|split&layout=<id>&laps=N&weather=<kind>`。
 
 ### 6.9 手機與平板（觸控與版面的契約）
 - **桌機不變**：主要指標為 fine 的裝置用鍵盤、滑鼠或手把操作時，畫面與行為和加入觸控前相同。這時只有 `html[data-device="desktop"]` 與 `html[data-input-mode]`（`keyboard` 或 `gamepad`），

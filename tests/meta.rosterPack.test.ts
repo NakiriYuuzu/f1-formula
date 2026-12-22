@@ -1,5 +1,5 @@
 /**
- * Roster packs (meta/rosterPack.ts): validation, the built-in 2026 F1 grid as the default pack, the active-roster switch
+ * Roster packs (meta/rosterPack.ts): validation, the built-in F1 grid as the default pack, the active-roster switch
  * for every mode except the story, persistence, separate career / My Team save slots, and an 11-team pack + My Team =
  * 12 teams / 24 cars with 12 distinct pit boxes. The personal default pack (public/rosters/default.json, git-ignored) is
  * checked when present.
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import type { DriverDef, TeamDef } from '../src/core/types';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP } from '../src/core/defaults';
+import { grid2025 } from '../src/data/grid2025';
 import { REAL_GRID } from '../src/data/realGrid';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout, LAYOUTS } from '../src/data/tracks/index';
@@ -165,12 +166,13 @@ describe('built-in 2026 grid', () => {
 });
 
 describe('active roster', () => {
-  test('the 2026 grid by default; a pack replaces the standard field, reserves and power units; fictional on request', () => {
+  test('the built-in grid by default; a pack replaces the standard field, reserves and power units; fictional on request', () => {
+    const grid = grid2025('');
     expect(rosterSource()).toBe('default');
-    expect(activeRosterPack()).toBe(REAL_GRID);
-    expect(standardRoster().teams.map((t) => t.id)).toEqual(REAL_GRID.teams.map((t) => t.id));
-    expect(standardRoster().drivers.length).toBe(22);
-    expect(powerUnitOptions().map((p) => p.id)).toEqual(REAL_GRID.powerUnits.map((p) => p.id));
+    expect(activeRosterPack()).toEqual(grid);
+    expect(standardRoster().teams.map((t) => t.id)).toEqual(grid.teams.map((t) => t.id));
+    expect(standardRoster().drivers.length).toBe(20);
+    expect(powerUnitOptions().map((p) => p.id)).toEqual(grid.powerUnits.map((p) => p.id));
 
     const pack = okPack(11);
     setRosterPack(pack);
@@ -211,9 +213,9 @@ describe('active roster', () => {
     // a default pack shares the roster-pack save slot
     saveCareer(createCareer(IDENTITY, 'team-4', DEFAULT_SEASON_SETTINGS, 4, LAYOUTS));
     expect(loadCareer()?.teamId).toBe('team-4');
-    // without the player's own file the default is the built-in 2026 grid again
+    // without the player's own file the default is the built-in grid again
     setDefaultRosterPack(null);
-    expect(activeRosterPack()).toBe(REAL_GRID);
+    expect(activeRosterPack()).toEqual(grid2025(''));
   });
 
   test('the pack persists and is read back after a reload', () => {
@@ -228,8 +230,8 @@ describe('active roster', () => {
     // a later version that no longer validates (here: tampered team count)
     setRosterPack({ ...okPack(3), teams: [] });
     resetRosterPackCache();
-    expect(activeRosterPack()).toBe(REAL_GRID);
-    expect(rosterTeams()).toBe(REAL_GRID.teams);
+    expect(activeRosterPack()).toEqual(grid2025(''));
+    expect(rosterTeams()).toEqual(grid2025('').teams);
   });
 
   test('careers of the fictional roster and of a pack are kept in separate slots', () => {

@@ -29,6 +29,7 @@ import { aiCarTeam } from '../src/ai/index';
 import { predictLapTime } from '../src/race/qualiSim';
 import { CAR_PARTS } from '../src/meta/development';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
+import { levelRoad } from './wheelRoadFixture';
 import { forwardX, forwardZ, nextRandom, rightX, rightZ, worldToLocal } from '../src/core/math';
 import type {
   Assists,
@@ -47,7 +48,7 @@ const kmh = (v: number): number => v * 3.6;
 
 function makeEnv(assists: Partial<Assists> = {}): PhysicsEnv {
   return {
-    surface: 'asphalt',
+    wheelRoad: levelRoad(),
     wetness: 0,
     rubber: 0,
     trackTemp: 35,
@@ -495,8 +496,9 @@ describe('stability', () => {
           steer: nextRandom(rng) * 2 - 1,
           overtakeHeld: nextRandom(rng) < 0.3,
         });
-        env.surface = surfaces[Math.floor(nextRandom(rng) * surfaces.length)] ?? 'asphalt';
+        const surface = surfaces[Math.floor(nextRandom(rng) * surfaces.length)] ?? 'asphalt';
         env.wetness = nextRandom(rng);
+        env.wheelRoad = levelRoad(surface, env.wetness);
         env.assistTargetSpeed = nextRandom(rng) < 0.5 ? nextRandom(rng) * 80 : null;
         env.assists.abs = nextRandom(rng) < 0.5;
         car.drs.available = nextRandom(rng) < 0.5;
@@ -615,7 +617,7 @@ describe('tyres', () => {
       car.vz = 50;
       car.gear = 5;
       const env = makeEnv();
-      env.surface = surface;
+      env.wheelRoad = levelRoad(surface);
       run(car, spec, makeInput(), env, 1);
       return car.speed;
     };

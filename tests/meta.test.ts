@@ -389,7 +389,7 @@ describe('sessionBuilder', () => {
   test('weekend formats and next-session requests', () => {
     expect(weekendSessions('raceOnly')).toEqual(['race']);
     expect(weekendSessions('qualiRace')).toEqual(['qualifying', 'race']);
-    expect(weekendSessions('full')).toEqual(['practice', 'qualifying', 'race']);
+    expect(weekendSessions('full')).toEqual(['fp1', 'fp2', 'fp3', 'qualifying', 'race']);
     const order = ['varga', 'hsu'];
     const next = requestForKind(gpRequest('qualifying'), 'race', order);
     expect(next.kind).toBe('race');
@@ -951,6 +951,38 @@ describe('save', () => {
     expect(back?.driver.id).toBe(PLAYER_DRIVER_ID);
     const repaired = sanitizeCareer({ ...career, calendar: 'broken' }, SYNTH_LAYOUTS);
     expect(repaired?.calendar).toEqual(createCalendar(5, SYNTH_LAYOUTS));
+  });
+
+  test('the earlier games: settings, setups and achievements carry over; careers and records start again', () => {
+    const store = new MemoryStore();
+    setStore(store);
+    const envelope = (data: unknown): string => JSON.stringify({ schema: 1, savedAt: '', data });
+    const career = createCareer(IDENTITY, 'aurora', DEFAULT_SEASON_SETTINGS, 5, SYNTH_LAYOUTS);
+    const ghost = { layoutId: 'koyo-hills', lapTime: 90, driverId: 'hsu', teamId: 'nordlys', dt: 0.05, samples: [1, 0.5, -2, 0.1, 2, 0.5, -3, 0.2] };
+    saveCareer(career);
+    saveGhost(ghost);
+    expect(loadCareer()).not.toBeNull();
+    expect(loadGhost('koyo-hills')).not.toBeNull();
+    saveCareer(null);
+    const names = { settings: { ...DEFAULT_SETTINGS, fov: 81 }, achievements: { unlocked: { rdMaxed: 'd' } }, career, 'ghost:koyo-hills': ghost };
+    const old = new Map<string, string>();
+    for (const scope of ['', 'supernova-2025:']) for (const [name, data] of Object.entries(names)) old.set(storageKey(name, scope), envelope(data));
+    old.set(storageKey('settings', ''), envelope({ ...DEFAULT_SETTINGS, fov: 72 }));
+    old.set(storageKey('setups', ''), envelope({ 'porto-lumen': { ...DEFAULT_SETUP, rearWing: 10 } }));
+    const fresh = new MemoryStore();
+    for (const [key, value] of old) fresh.setItem(key, value);
+    setStore(fresh);
+
+    expect(loadSettings().fov).toBe(81); // the newer of the two games
+    expect(loadSetup('porto-lumen').rearWing).toBe(10);
+    expect(loadAchievements().unlocked.rdMaxed).toBe('d');
+    expect(loadCareer()).toBeNull();
+    expect(loadGhost('koyo-hills')).toBeNull();
+    // this game's own copy wins from then on, and the earlier games' data is left as it was
+    saveSettings({ ...loadSettings(), fov: 66 });
+    saveCareer(null);
+    expect(loadSettings().fov).toBe(66);
+    for (const [key, value] of old) expect(fresh.getItem(key)).toBe(value);
   });
 
   test('ghost storage validates and compacts samples', () => {

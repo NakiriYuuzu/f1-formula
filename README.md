@@ -22,7 +22,7 @@
 
 ### 正賽進站和賽會指令
 
-[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?quick=race&layout=monza&laps=3&reg=2025)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘 2025 分站為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
+[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/f1-formula-supernova/?quick=race&layout=monza&laps=3)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘 2025 分站為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
 
 每支車隊有 16 人維修組。追車視角在停穩時切到維修格，離開時恢復。車組等罰秒服完才開始作業。HUD 會顯示正在處理的部位和剩餘時間。支援前翼、尾翼、底板、指定輪位的懸吊及換胎。損壞過重而退賽的車不能靠進站復活。2025 正賽不加油。
 
@@ -70,7 +70,6 @@ bun run tools/supernova/export.ts /tmp/supernova-ferrari ferrari --track=monaco 
 
 - **9 個主選單項目**：大獎賽、計時賽（幽靈車 + 本機排行）、車手生涯（真實賽曆 12 站或原創賽道 10 站）、我的車隊（第 11 隊、研發與資金）、
   新星之路（6 章劇情 + 6 個挑戰賽）、雙人分割畫面、設定、成就（12 項）、製作名單。
-- **兩種規則年份**：2025 規則（DRS）與 2026 規則（車更小更輕、直線模式主動空力、Overtake 加力）。
 - **駕駛模擬**：動態自行車模型、5 種輪胎配方（磨耗、溫度、溼地）、ERS 4 種模式、DRS、動態天氣與積水、進站、賽道界線罰則、車損、回溯、賽後重播、6 種鏡頭。
 - **介面**：全部為繁體中文；滑鼠、鍵盤、Gamepad 與觸控皆可操作節次（手把可操作暫停選單）。手機（橫向）與平板可以用觸控玩，見下方「手機與平板」。
 - **背景音樂**：一首即時合成的原創曲；也可在「設定 → 音效」改用自己的本機音樂檔，或把自己的音樂檔放進 `public/music/`
@@ -104,7 +103,7 @@ bun run typecheck  # 只做型別檢查
 | 油門／煞車 | W／S（或 ↑／↓） | ↑／↓ | RT／LT |
 | 轉向 | A／D（或 ←／→） | ←／→ | 左搖桿 |
 | 升檔／降檔 | E／Q | .／, | RB／LB |
-| DRS／直線模式 | 空白鍵 | / | A |
+| DRS | 空白鍵 | / | A |
 | Overtake 加力（按住） | 左 Shift | 右 Shift | L3 |
 | 切換 ERS 模式 | X | ; | X |
 | 切換鏡頭 | C | \ | Y |
@@ -127,7 +126,7 @@ bun run typecheck  # 只做型別檢查
 
 - **方向**：手機只能橫向玩。手機轉成直向時，畫面蓋上「請將手機轉為橫向」並自動暫停（線上比賽照常進行）。平板直向、橫向都可以；iPad 的窄視窗（Slide Over、三分之一寬的 Split View）也算平板，不會出現轉向提示。
 - **選單**：直接點選。觸控時不顯示按鍵提示，返回用頁首右側的「返回」。預覽後再選的清單（賽道、車隊、車手）點第一下預覽、再點同一項才選定。
-- **比賽中**：左上是系統列（暫停、鏡頭、MFD、Box、回溯），左下與右下各一個拇指區。油門與煞車在右下，按住就踩，和鍵盤一樣漸進踩到底；一根拇指可以從煞車滑到油門，不必抬起。DRS／直線模式、升降檔、限速器只在用得到時出現。ERS 模式與進站選項在 MFD 裡點選。完整清單在「暫停 → 操作說明」的「觸控」頁，也見 [`docs/FEATURES.md`](docs/FEATURES.md) 第 3.12 節。
+- **比賽中**：左上是系統列（暫停、鏡頭、MFD、Box、回溯），左下與右下各一個拇指區。油門與煞車在右下，按住就踩，和鍵盤一樣漸進踩到底；一根拇指可以從煞車滑到油門，不必抬起。DRS、升降檔、限速器只在用得到時出現。ERS 模式與進站選項在 MFD 裡點選。完整清單在「暫停 → 操作說明」的「觸控」頁，也見 [`docs/FEATURES.md`](docs/FEATURES.md) 第 3.12 節。
 - **轉向方式**（「設定 → 操控與按鍵 → 轉向方式」，比賽中可從暫停選單的「設定」切換）：
   - **拖曳**（預設）：手指在左下區域落下的位置是搖桿中心，左右拖曳轉向。
   - **體感**：像轉方向盤一樣，在螢幕平面上左右轉動裝置。螢幕與地平線平行就是直行，不必校正。煞車移到左下，右下只剩油門。螢幕往後躺得太平時轉向逐漸失效，並顯示「請將裝置立起」。
@@ -155,7 +154,7 @@ bun run typecheck  # 只做型別檢查
 在網址加上參數就能跳過選單直接開賽（測試用）：
 
 ```text
-http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&reg=2026&ai=90
+http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&ai=90
 ```
 
 | 參數 | 可用值 | 預設 |
@@ -164,7 +163,6 @@ http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&r
 | `layout` | 真實賽道：`shanghai`、`suzuka`、`bahrain`、`monaco`、`silverstone`、`spa`、`monza`、`singapore`、`cota`、`interlagos`、`las-vegas`、`yas-marina`、`sepang`；原創賽道：`porto-lumen`、`mirage-sands`、`highland-ridge`、`koyo-hills`、`isola-verde`；加上 `-rev` 為反向 | 第一個佈局（`porto-lumen`） |
 | `laps` | 1–200 | 3 |
 | `weather` | `clear`、`overcast`、`lightRain`、`heavyRain`、`dynamic` | `clear` |
-| `reg` | `2025`、`2026` | `2025` |
 | `ai` | 0–110 | 85 |
 | `seed` | 任意整數（同一個種子 + 相同輸入 = 相同結果） | 目前時間 |
 | `sc` | 正賽事故頻率（黃旗、虛擬安全車、安全車）：`off`（關閉）、`reduced`（減少）、`standard`（標準）、`increased`（增加） | `standard` |

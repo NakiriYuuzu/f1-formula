@@ -10,7 +10,7 @@ import { buildQuickStart } from '../src/meta/sessionBuilder';
 import { buildRenderFrame, buildSessionResult, createWorld, isSessionOver, stepWorld } from '../src/race/index';
 import { useFictionalRoster } from './rosterFixture';
 
-// written against the fictional field (data/teams.ts); the game's default is the 2026 F1 grid
+// written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('practice / qualifying field', () => {

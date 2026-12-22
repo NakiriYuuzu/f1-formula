@@ -4,13 +4,13 @@
  */
 import { resetRosterPackCache, setDefaultRosterPack, setRosterPack, useDefaultRosterPack } from '../src/meta/rosterPack';
 
-/** The fictional roster of data/teams.ts (10 teams / 20 cars, story mode); the game's default is the 2026 F1 grid. */
+/** The fictional roster of data/teams.ts (10 teams / 20 cars, story mode); the game's default is the real grid. */
 export function useFictionalRoster(): void {
   resetRosterPackCache();
   setRosterPack(null);
 }
 
-/** The game's default: the built-in 2026 F1 grid (11 teams / 22 cars). */
+/** The game's default: the built-in F1 grid (10 teams / 20 cars). */
 export function useRealGrid(): void {
   resetRosterPackCache();
   setDefaultRosterPack(null);

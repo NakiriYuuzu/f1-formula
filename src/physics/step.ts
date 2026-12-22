@@ -19,9 +19,9 @@ import {
   FUEL_PER_JOULE,
 } from './powertrain';
 import { FRONT_SLIP_CAP_SPEED, FRONT_SLIP_STEER_CAP, NOMINAL_FUEL_KG, STEER_RATE, steerAngleForInput } from './spec';
-import { SURFACE_DRAG_DECEL, SURFACE_GRIP, tyreGrip, updateTyre } from './tyres';
+import { tyreGrip, updateTyre } from './tyres';
 
-/** Chassis sub-steps per simulation step (1/240 s at SIM_DT) for stiff low-speed tyre dynamics. */
+/** Fewest chassis sub-steps per simulation step (1/240 s at SIM_DT) for stiff low-speed tyre dynamics. */
 export const SUBSTEPS = 2;
 
 const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
@@ -115,10 +115,8 @@ function holdStep(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, inp: Saf
   car.impact = decayImpact(car.impact, dt);
   car.internal.accelLong = 0;
   car.internal.accelLat = 0;
-  if (env.wheelRoad) {
-    const state = car.internal.suspension ??= initialSuspension(car, spec, env.wheelRoad, 0);
-    for (let i = 0; i < 4; i++) state.wheels[i].water = env.wheelRoad.patches[i].water;
-  }
+  const state = car.internal.suspension ??= initialSuspension(car, spec, env.wheelRoad, 0);
+  for (let i = 0; i < 4; i++) state.wheels[i].water = env.wheelRoad.patches[i].water;
   updateTyre(car.tire, { slipPower: 0, slipIntensity: 0, speed: 0 }, env.trackTemp, env.wetness, spec.tyreHeatScale, 0, 0, dt);
 }
 
@@ -137,7 +135,6 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   const h = Math.min(dt, 0.05);
   const saved = { x: num(car.x), y: num(car.y), z: num(car.z), yaw: wrapAngle(num(car.yaw)) };
   sanitizeState(car, spec);
-  if (!env.wheelRoad && car.internal.suspension) delete car.internal.suspension;
 
   const inp = sanitizeInput(input);
   if (input.limiterToggle) car.limiter = !car.limiter;
@@ -209,20 +206,16 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
 
   // grip
   const wet = clamp01(num(env.wetness));
-  const surface = env.surface;
-  const contacts = env.wheelRoad && raceContacts(car, spec, env.wheelRoad, wet, body.u);
-  const surfaceGrip = contacts ? 1 : surface === 'kerb' ? spec.kerbGrip : (SURFACE_GRIP[surface] ?? 1);
+  const contacts = raceContacts(car, spec, env.wheelRoad, wet, body.u);
   const tyre = tyreGrip(car.tire.compound, car.tire.wear, car.tire.temp, wet);
   const mu =
     spec.baseMu *
     spec.tyreGripScale *
     tyre *
-    surfaceGrip *
     (1 + 0.03 * clamp01(num(env.rubber))) *
     (1 + (perf - 1) * 0.6) *
     (1 - SUSPENSION_GRIP_LOSS * clamp01(num(dmg.suspension)));
   const diffUndersteer = 1 - 0.04 * (spec.diffLock - 0.5) * inp.throttle;
-  const surfaceDecel = contacts ? 0 : (SURFACE_DRAG_DECEL[surface] ?? 0) * clamp(Math.abs(body.u) / 20, 0.15, 1);
 
   const params: ChassisParams = {
     contacts,
@@ -232,7 +225,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     drive: drive.force,
     brakeForce,
     engineBrake,
-    extraResist: mass * (surfaceDecel + (broken ? BROKEN_DRAG_DECEL : 0)) + harvest.coastDrag,
+    extraResist: mass * (broken ? BROKEN_DRAG_DECEL : 0) + harvest.coastDrag,
     dragArea,
     clFront,
     clRear,
@@ -246,7 +239,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
 
   const out = createChassisOut();
   let slipPower = 0;
-  const steps = contacts ? Math.max(SUBSTEPS, Math.ceil(h * 240)) : SUBSTEPS;
+  const steps = Math.max(SUBSTEPS, Math.ceil(h * 240));
   const hs = h / steps;
   for (let i = 0; i < steps; i++) {
     chassisSubstep(body, spec, params, hs, out);
@@ -287,14 +280,8 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   car.slipAngleRear = out.alphaRear * dyn;
   car.slipRatio = out.slipRatio * (Math.abs(body.u) > 1 ? 1 : 0);
   car.lockup = damp(car.lockup, Math.max(out.lockFront, out.lockRear), 15, h);
-  if (contacts) {
-    const [fl, fr] = contacts.state.wheels;
-    car.wheelSpin = ((fl.spin + fr.spin) / 2) % TAU;
-  } else {
-    car.wheelSpin = (car.wheelSpin + (body.u / spec.wheelRadius) * (1 + 0.6 * it.spin) * (1 - car.lockup) * h) % TAU;
-    car.pitch = damp(car.pitch, clamp(0.006 * car.gLong, -0.035, 0.035), 8, h);
-    car.roll = damp(car.roll, clamp(-0.005 * car.gLat, -0.03, 0.03), 8, h);
-  }
+  const [fl, fr] = contacts.state.wheels;
+  car.wheelSpin = ((fl.spin + fr.spin) / 2) % TAU;
   car.impact = decayImpact(car.impact, h);
   car.throttle = inp.throttle;
   car.brake = inp.brake;

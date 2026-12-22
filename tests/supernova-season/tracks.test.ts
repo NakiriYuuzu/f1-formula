@@ -1,10 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
-import { CALENDAR_2025, isSupernova2025, setSupernova2025 } from '../../src/data/championship2025';
+import { CALENDAR_2025 } from '../../src/data/championship2025';
 
-const previousMode = isSupernova2025();
-setSupernova2025(true);
 const { installSeasonTracks } = await import('../../src/supernova/seasonTracks');
-const { circuits, buildLayout } = await import('../../src/supernova/circuit/catalog');
+const { circuits } = await import('../../src/supernova/circuit/catalog');
 const { REAL_TRACK_DEFS, TRACK_DEFS, LAYOUTS, getLayout, getTrackDef, hasLayout, setRealTrackDefs } = await import('../../src/data/tracks');
 const previousDefs = [...REAL_TRACK_DEFS];
 const previousPractice = [...circuits];
@@ -12,7 +10,6 @@ const originalSingapore = getTrackDef('singapore');
 const oldSingapore = structuredClone(originalSingapore);
 installSeasonTracks();
 afterAll(() => {
-  setSupernova2025(previousMode);
   setRealTrackDefs(previousDefs);
   circuits.splice(0, circuits.length, ...previousPractice);
 });
@@ -33,7 +30,7 @@ const lengths = [5278, 5451, 5807, 5412, 6174, 5412, 4909, 3337, 4657, 4361, 432
 const zones = [4, 2, 1, 3, 3, 3, 1, 1, 2, 3, 3, 2, 2, 2, 2, 2, 2, 4, 2, 3, 2, 2, 1, 2];
 const night = new Set(['bahrain', 'jeddah', 'singapore', 'las-vegas', 'lusail']);
 
-test('one 2025 catalogue, with no duplicate practice options or changes to the legacy definitions', () => {
+test('one catalogue, with no duplicate practice options or changes to the installed definitions', () => {
   installSeasonTracks();
   expect(originalSingapore).toEqual(oldSingapore);
   expect(REAL_TRACK_DEFS).toHaveLength(40);
@@ -68,7 +65,7 @@ test('all 24 full-distance Grands Prix use the scheduled race distance, light an
 });
 
 for (const { id, name } of circuits) {
-  test(`${id}: both directions pass the real track validator and share practice geometry`, () => {
+  test(`${id}: both directions pass the real track validator`, () => {
     const def = getTrackDef(id);
     expect(def.name).toBe(name);
     expect(def.fullLaps).toBeGreaterThan(40);
@@ -79,7 +76,6 @@ for (const { id, name } of circuits) {
     const reverse = getLayout(`${id}-rev`);
     for (const track of [forward, reverse]) {
       expect(hasLayout(track.id)).toBeTrue();
-      expect(buildLayout(track.id)).toBe(track);
       expect(track.def).toBe(def);
       expect(checkBuiltTrack(track)).toEqual([]);
       expect(Math.abs(track.length / def.real!.length - 1)).toBeLessThan(.006);

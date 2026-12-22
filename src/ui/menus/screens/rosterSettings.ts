@@ -1,5 +1,5 @@
 /**
- * Settings → 名單 tab: shows the active roster (imported pack, default pack — the built-in 2026 F1 grid unless the
+ * Settings → 名單 tab: shows the active roster (imported pack, default pack — the built-in F1 grid unless the
  * player has public/rosters/default.json — or the fictional roster), imports a pack, switches back to the default
  * pack or to the fictional roster (meta/rosterPack.ts). Hidden while a session is paused (the running session keeps
  * the roster it was built with).

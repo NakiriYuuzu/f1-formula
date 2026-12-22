@@ -1,7 +1,7 @@
 /**
  * Optional personal default roster pack: `public/rosters/default.json`, the player's own file (git-ignored). Read once
- * at boot before the menus start; it replaces the built-in 2026 F1 grid as the default pack (meta/rosterPack.ts).
- * Missing or invalid → the built-in 2026 F1 grid, the game starts anyway.
+ * at boot before the menus start; it replaces the built-in F1 grid as the default pack (meta/rosterPack.ts).
+ * Missing or invalid → the built-in F1 grid, the game starts anyway.
  */
 import { parseRosterPackText, setDefaultRosterPack } from '../meta/rosterPack';
 

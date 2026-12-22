@@ -1,14 +1,12 @@
 /**
  * Roster packs: teams / drivers that replace the built-in fictional roster for every mode except the story (新星之路
- * keeps the fictional roster). The default pack is the built-in 2026 F1 grid (data/realGrid.ts), or the player's own
+ * keeps the fictional roster). The default pack is the built-in 2025 F1 grid (data/grid2025.ts), or the player's own
  * public/rosters/default.json when present; the player can also import a JSON file or choose the fictional roster.
  * Strict validation with zh-TW messages, persistence (record 'rosterPack') and the active-pack switch read by
  * meta/roster.ts.
  */
 import type { DriverDef, LiveryFinish, LiveryParts, TeamDef } from '../core/types';
-import { isSupernova2025 } from '../data/championship2025';
 import { grid2025 } from '../data/grid2025';
-import { REAL_GRID } from '../data/realGrid';
 import { asRecord, isHexColor, isRecord, LIVERY_PATTERNS, num, oneOf, sanitizeDriver, str } from './guards';
 import type { PowerUnitOption } from './myTeam';
 import { readRecord, removeRecord, writeRecord } from './storage';
@@ -279,14 +277,14 @@ export function activeRosterPack(layoutId?: string): RosterPack | null {
   return storedPack() ?? (chosenBuiltin() ? null : defaultRosterPack(layoutId));
 }
 
-/** Only the built-in Supernova grid changes entries between rounds. */
+/** Only the built-in grid changes entries between rounds. */
 export function uses2025Grid(): boolean {
-  return isSupernova2025() && !localDefault && rosterSource() === 'default';
+  return !localDefault && rosterSource() === 'default';
 }
 
-/** A local default takes precedence over either edition's real grid. */
+/** A local default takes precedence over the built-in grid. */
 export function defaultRosterPack(layoutId = ''): RosterPack {
-  return localDefault ?? (isSupernova2025() ? grid2025(layoutId) : REAL_GRID);
+  return localDefault ?? grid2025(layoutId);
 }
 
 /** Whether the default pack is the player's own public/rosters/default.json. */
@@ -294,7 +292,7 @@ export function defaultRosterIsLocal(): boolean {
   return localDefault !== null;
 }
 
-/** Install the player's own default pack (boot), or null = the built-in 2026 F1 grid. */
+/** Install the player's own default pack (boot), or null = the built-in 2025 F1 grid. */
 export function setDefaultRosterPack(pack: RosterPack | null): void {
   localDefault = pack;
 }

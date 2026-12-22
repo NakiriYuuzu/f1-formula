@@ -23,7 +23,6 @@
 import type { BuiltTrack, CarEntry, CarSpec, DamageState, RaceControlMode, WorldState } from '../core/types';
 import { G, clamp, damp, forwardX, forwardZ, lerp, moveToward, randRange, smoothstep, wrapAngle } from '../core/math';
 import { fitTyres, isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
-import { uses2025Rules } from '../data/championship2025';
 import {
   forwardDistance,
   isInPitZone,
@@ -94,8 +93,8 @@ const BOX_HANDBACK = 14;
 const PATH_GAIN = 0.3;
 const PATH_SLOPE = 0.5;
 const PATH_YAW_RATE = 2;
-/** Speed (m/s) above the pit limit that counts as speeding (≈ 2 km/h). */
-const PIT_SPEED_TOLERANCE = 0.6;
+/** Speed (m/s) above the pit limit that counts as speeding (0.05 km/h). */
+const PIT_SPEED_TOLERANCE = 0.05 / 3.6;
 /** Race time penalty (s) for speeding in the pit lane. */
 export const PIT_SPEEDING_PENALTY = 5;
 
@@ -547,8 +546,7 @@ export function stepManualPit(world: WorldState, track: BuiltTrack, car: CarEntr
   pit.phase = d < lineIn ? 'entry' : d < lineOut ? 'lane' : 'exit';
   if (pit.phase === 'exit') p.limiter = false;
 
-  const tolerance = uses2025Rules(world.config) ? .05 / 3.6 : PIT_SPEED_TOLERANCE;
-  if (pit.phase === 'lane' && !r.pitSpeeding && p.speed > tp.speedLimit + tolerance) {
+  if (pit.phase === 'lane' && !r.pitSpeeding && p.speed > tp.speedLimit + PIT_SPEED_TOLERANCE) {
     r.pitSpeeding = true;
     if (world.config.kind === 'race') applyTimePenalty(world, car, PIT_SPEEDING_PENALTY, '維修道超速');
     else radioPitSpeeding(world, car);
@@ -610,16 +608,12 @@ function startStop(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   r.pitRepair = repair > 0;
   const pen = car.penalties;
   const serve = world.config.kind === 'race' ? Math.max(0, fin(pen.timeSec) - fin(pen.servedSec)) : 0;
-  if (serve > 0) {
-    if (uses2025Rules(world.config)) jobs.unshift({ kind: 'penalty', seconds: serve });
-    else creditPenalty(world, car, serve);
-  }
+  if (serve > 0) jobs.unshift({ kind: 'penalty', seconds: serve });
   // an endurance race refuels: the stop lasts the longer of the tyre change and the fill, which end together
   const tyres = randRange(world.rng, 2.0, 3.5);
   const fuel = stopFill(world, track, car);
   if (fuel > 0) jobs.push({ kind: 'fuel', seconds: fuel });
   jobs.push({ kind: 'tyres', seconds: tyres });
-  if (!uses2025Rules(world.config)) jobs.length = 0;
   const duration = serve + Math.max(tyres, fuel) + repair;
   pit.timer = duration;
   r.pitStopTotal = duration;

@@ -32,7 +32,7 @@ import { kerbData, lineData } from '../ai/profile';
 
 /**
  * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (solo AI qualifying laps on
- * several layouts, teams, difficulties, weather and both regulations; residual ≈ ±0.6 %). Phase 2 refit (with
+ * several layouts, teams, difficulties and weather; residual ≈ ±0.6 %). Phase 2 refit (with
  * ERS_SHARE / POWER_SHARE / TRACTION_SHARE): best of 2 timed laps, 1920 runs — 20 layouts × 8 drivers (4 teams each
  * set) × difficulty 0–110 × dry / light rain / heavy rain × 2025 / 2026: residual rms 0.58 % (90 % within ±1 %,
  * extremes −2.0 / +1.9 %); fitted on 12 layouts / 4 drivers, the other 8 layouts / 4 drivers hold out at 0.57 % rms.

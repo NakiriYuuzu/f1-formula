@@ -1,31 +1,21 @@
 import { expect, test } from 'bun:test';
 import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
-import { isSupernova2025, setSupernova2025 } from '../../src/data/championship2025';
 import { pitLaneOffsetAt, pitWallRange, pitZoneLength } from '../../src/track/pit';
 import { poseAt, projectToTrack } from '../../src/track/project';
 import { indexAtS } from '../../src/track/loop';
 
-const previous = isSupernova2025();
-setSupernova2025(true);
 const { buildLayout } = await import('../../src/supernova/circuit/catalog');
 const { buildWorld } = await import('../../src/supernova/circuit/world');
 const { gridSlot } = await import('../../src/race/gridPark');
 const { BOX_SLOTS, BOX_SPACING } = await import('../../src/race/world');
-setSupernova2025(previous);
 
-function scene(id: string, racing: boolean) {
-  const enabled = isSupernova2025();
-  setSupernova2025(racing);
-  try {
-    const t = buildLayout(id);
-    return { t, parts: buildWorld(t) };
-  } finally {
-    setSupernova2025(enabled);
-  }
+function scene(id: string, use: 'race' | 'practice') {
+  const t = buildLayout(id);
+  return { t, parts: buildWorld(t, use) };
 }
 
 test('practice retains its original grid and garages without the race-only pit divider', () => {
-  const { parts } = scene('monaco', false);
+  const { parts } = scene('monaco', 'practice');
   const assemblies = new Set(parts.map(p => p.assembly));
   expect(assemblies.has('Grid-22')).toBe(true);
   expect(assemblies.has('Grid-23')).toBe(false);
@@ -35,7 +25,7 @@ test('practice retains its original grid and garages without the race-only pit d
 
 for (const id of ['monaco', 'suzuka', 'baku', 'singapore']) {
   test(`${id}: pit ramps, fast lane and all service positions are paved and unobstructed`, () => {
-    const { t, parts } = scene(id, true);
+    const { t, parts } = scene(id, 'race');
     const { side, entry, laneOffset, wallOffset, box } = t.pit;
     const material = new MeshBasicMaterial({ side: DoubleSide });
     const meshes = parts.map(p => Object.assign(new Mesh(p.geometry, material), { name: p.name }));

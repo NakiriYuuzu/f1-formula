@@ -444,7 +444,7 @@ describe('track limits', () => {
 
 describe('DRS rules', () => {
   test(
-    'race: closed before the leader starts lap 3, then only within 1.0 s of the car ahead at detection',
+    'race: closed before the leader starts lap 2, then only within 1.0 s of the car ahead at detection',
     () => {
       const track = getLayout('mirage-sands');
       const world = createWorld(config('mirage-sands', { laps: 3 }), track);
@@ -453,7 +453,7 @@ describe('DRS rules', () => {
       run(world, track, 600, {
         each: (w) => {
           for (const e of w.events) if (e.type === 'drsEnabled') enabledEvents++;
-          if (w.session.leaderLap < 3) {
+          if (w.session.leaderLap < 2) {
             expect(w.session.drsEnabled).toBe(false);
             expect(w.cars.every((c) => !c.phys.drs.available)).toBe(true);
             return;
@@ -466,7 +466,7 @@ describe('DRS rules', () => {
             const zone = track.drsZones[z];
             expect(inRangeS(track, c.phys.s, zone.activation, zone.end)).toBe(true);
             const mine = c.race.drsDetTimes[z];
-            const within = w.cars.some((o) => o !== c && o.race.drsDetTimes[z] < mine && mine - o.race.drsDetTimes[z] <= 1.0);
+            const within = w.cars.some((o) => o !== c && o.race.drsDetTimes[z] < mine && mine - o.race.drsDetTimes[z] < 1.0);
             expect(within).toBe(true);
           }
         },

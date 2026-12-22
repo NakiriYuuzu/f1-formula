@@ -5,7 +5,7 @@
  */
 import type { CarEntry, WorldState } from '../core/types';
 import { setCarHeld } from '../physics/index';
-import { monacoTyreRule, tyreSetsUsed, uses2025Rules } from '../data/championship2025';
+import { monacoTyreRule, tyreSetsUsed } from '../data/championship2025';
 import { clockLeft, runClock } from './raceClock';
 import { finishPosition } from './classification';
 import { applyTimePenalty, ILLEGAL_PASS_PENALTY } from './legality';
@@ -110,7 +110,7 @@ function restartLightsOut(world: WorldState): void {
   c.mode = 'green';
   c.since = world.time;
   c.reason = '';
-  c.drsLockUntilLap = s.leaderLap + (uses2025Rules(world.config) ? 1 : 2);
+  c.drsLockUntilLap = s.leaderLap + 1;
   world.race.greenAt = world.time;
   emit(world, { type: 'lightsOut' });
   emit(world, { type: 'raceControl', mode: 'green', previous, reason: '' });
@@ -127,7 +127,7 @@ function lightsOut(world: WorldState): void {
   s.phase = 'running';
   s.startTime = world.time;
   s.leaderLap = 1;
-  if (uses2025Rules(world.config) && !world.config.raceFormat) {
+  if (!world.config.raceFormat) {
     const duration = world.config.sprint ? 3600 : 7200;
     world.race.sporting = {
       clock: { dueAt: world.time + duration, held: null },
@@ -172,7 +172,7 @@ export function finishCar(world: WorldState, car: CarEntry, time: number): void 
   car.pit.requested = false;
   if (!s.finishOrder.includes(car.id)) s.finishOrder.push(car.id);
   if (s.kind === 'race') {
-    if (uses2025Rules(world.config) && car.flags.giveBack) {
+    if (car.flags.giveBack) {
       const other = world.cars[car.flags.giveBack.carId];
       if (other?.status === 'running' && other.pit.phase === 'none' && car.timing.progress > other.timing.progress) {
         applyTimePenalty(world, car, ILLEGAL_PASS_PENALTY, '安全車／黃旗期間超車，未在終點前讓回位置');
@@ -216,8 +216,7 @@ export function disqualify(world: WorldState, car: CarEntry, reason: string): vo
 export function mandatoryStopsDue(world: WorldState, car: CarEntry): number {
   const cfg = world.config;
   if (cfg.kind !== 'race' || !cfg.rules.mandatoryPitStop || cfg.sprint) return 0;
-  const wet = car.race.usedWetTyre || (!uses2025Rules(cfg) && world.race.maxWetness > 0.35);
-  const compounds = !wet && car.race.usedCompounds.length < 2 ? 1 : 0;
+  const compounds = !car.race.usedWetTyre && car.race.usedCompounds.length < 2 ? 1 : 0;
   return monacoTyreRule(cfg) ? Math.max(compounds, 3 - tyreSetsUsed(car)) : compounds;
 }
 

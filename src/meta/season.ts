@@ -15,7 +15,7 @@ import type {
   WeatherKind,
 } from '../core/types';
 import { DEFAULT_RULES, POINTS_TABLE, SPRINT_POINTS } from '../core/defaults';
-import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
+import { CALENDAR_2025 } from '../data/championship2025';
 import { nextRandom, type RngState } from '../core/math';
 import { asRecord, bool, int, isRecord, oneOf, sanitizeRules, str } from './guards';
 import {
@@ -54,25 +54,9 @@ const RANDOM_REVERSE_CHANCE = 0.3;
 export type CalendarKind = 'real' | 'original' | 'random';
 export const CALENDAR_KINDS: readonly CalendarKind[] = ['real', 'original', 'random'];
 
-/** The original game's 12 registered championship venues. */
-export const REAL_CALENDAR_ORDER: readonly string[] = [
-  'shanghai',
-  'suzuka',
-  'bahrain',
-  'monaco',
-  'silverstone',
-  'spa',
-  'monza',
-  'singapore',
-  'cota',
-  'interlagos',
-  'las-vegas',
-  'yas-marina',
-];
-
-export const REAL_SPRINT_VENUES: readonly string[] = ['shanghai', 'spa', 'cota', 'interlagos'];
-const order2025 = CALENDAR_2025.map((r) => r.id);
-const sprints2025 = CALENDAR_2025.filter((r) => r.sprintLaps > 0).map((r) => r.id);
+/** Circuits of the real calendar in order, and its sprint venues. */
+export const REAL_CALENDAR_ORDER: readonly string[] = CALENDAR_2025.map((r) => r.id);
+export const REAL_SPRINT_VENUES: readonly string[] = CALENDAR_2025.filter((r) => r.sprintLaps > 0).map((r) => r.id);
 
 export interface CalendarRound {
   layoutId: string;
@@ -95,7 +79,7 @@ function seededWeather(rng: RngState): WeatherChoice {
 /** Forward layouts of the registered real circuits in 2025 calendar order (unregistered ids are skipped). */
 export function realCalendarLayouts<T extends LayoutLike>(layouts: readonly T[]): T[] {
   const out: T[] = [];
-  for (const defId of isSupernova2025() ? order2025 : REAL_CALENDAR_ORDER) {
+  for (const defId of REAL_CALENDAR_ORDER) {
     const l = layouts.find((x) => x.defId === defId && !x.reverse);
     if (l) out.push(l);
   }
@@ -138,7 +122,7 @@ function randomCalendarPool(layouts: readonly LayoutLike[], rng: RngState): Layo
  * kind 'real' = forward layouts of the registered real circuits in 2025 order (falls back to the original logic
  * when none is registered). kind 'random' = see randomCalendarPool (every registered layout is a candidate).
  */
-export function createCalendar(seed: number, layouts: readonly LayoutLike[], kind: CalendarKind = isSupernova2025() ? 'real' : 'original'): CalendarRound[] {
+export function createCalendar(seed: number, layouts: readonly LayoutLike[], kind: CalendarKind = 'real'): CalendarRound[] {
   if (layouts.length === 0) return [];
   if (kind === 'real') {
     const real = realCalendarLayouts(layouts);
@@ -191,7 +175,6 @@ export interface RoundEntry {
   gridPosition: number;
   points: number;
   status: CarStatus;
-  classified?: boolean;
   /** disqualified (black flag / tyre rule): unclassified, no win / podium / countback credit */
   disqualified?: boolean;
 }
@@ -214,7 +197,7 @@ export interface PendingSprint {
 /** Points of a result row: the runtime's value when valid, else the points table by position (finishers only). */
 export function pointsForRow(row: ResultRow, sprint = false): number {
   if (typeof row.points === 'number' && Number.isFinite(row.points) && row.points >= 0) return row.points;
-  if (row.disqualified || !(row.classified ?? (row.status !== 'retired' || row.eliminated))) return 0;
+  if (row.disqualified || (row.status === 'retired' && !row.eliminated)) return 0;
   return (sprint ? SPRINT_POINTS : POINTS_TABLE)[row.position - 1] ?? 0;
 }
 
@@ -229,7 +212,6 @@ export function recordSprint(result: SessionResult): RoundEntry[] {
       gridPosition: r.gridPosition,
       points: pointsForRow(r, true),
       status: r.status,
-      ...(r.classified !== undefined ? { classified: r.classified } : {}),
       ...(r.disqualified === true ? { disqualified: true } : {}),
     }));
 }
@@ -248,7 +230,7 @@ export function attachSprint(record: RoundRecord, pending: PendingSprint | null 
 export function standingsRecords(save: { results: RoundRecord[]; pendingSprint?: PendingSprint | null; calendar: CalendarRound[] }): RoundRecord[] {
   const { results, pendingSprint, calendar } = save;
   const round = calendar[results.length];
-  if (!isSupernova2025() || !round || pendingSprint?.round !== results.length) return results;
+  if (!round || pendingSprint?.round !== results.length) return results;
   return [...results, {
     layoutId: round.layoutId, weather: round.weather === 'dynamic' ? 'overcast' : round.weather,
     classification: [], fastestLapDriverId: null, sprint: pendingSprint.entries,
@@ -269,7 +251,6 @@ export function recordRace(result: SessionResult): RoundRecord {
       gridPosition: r.gridPosition,
       points: pointsForRow(r),
       status: r.status,
-      ...(r.classified !== undefined ? { classified: r.classified } : {}),
       ...(r.disqualified === true ? { disqualified: true } : {}),
     })),
     fastestLapDriverId: fastest ? fastest.driverId : null,
@@ -301,9 +282,8 @@ function emptyEntry(id: string): StandingEntry {
   return { id, points: 0, wins: 0, podiums: 0, best: 0, finishes: [] };
 }
 
-/** The original save format predates distance-based classification. */
 export function classifiedFinish(entry: RoundEntry): boolean {
-  return (entry.classified ?? entry.status !== 'retired') && entry.disqualified !== true && entry.position >= 1;
+  return entry.status !== 'retired' && entry.disqualified !== true && entry.position >= 1;
 }
 
 /** Sprint points only: sprint wins / podiums are not counted. */
@@ -408,7 +388,6 @@ function sanitizeEntries(v: unknown): RoundEntry[] {
       gridPosition: int(e.gridPosition, 0, 30, 0),
       points: int(e.points, 0, 50, 0),
       status: oneOf(e.status, CAR_STATUSES, 'finished'),
-      ...(typeof e.classified === 'boolean' ? { classified: e.classified } : {}),
       ...(e.disqualified === true ? { disqualified: true } : {}),
     });
   }
@@ -471,11 +450,9 @@ export function isSprintRound(
   calendar: readonly Pick<CalendarRound, 'layoutId'>[] = [],
 ): boolean {
   if (!settings.sprintWeekends) return false;
-  const venues = isSupernova2025() ? order2025 : REAL_CALENDAR_ORDER;
-  if (calendar.length > 0 && calendar.every((r) => venues.includes(defIdOfLayout(r.layoutId)))) {
+  if (calendar.length > 0 && calendar.every((r) => REAL_CALENDAR_ORDER.includes(defIdOfLayout(r.layoutId)))) {
     const round = calendar[roundIndex];
-    const sprints = isSupernova2025() ? sprints2025 : REAL_SPRINT_VENUES;
-    return round !== undefined && sprints.includes(defIdOfLayout(round.layoutId));
+    return round !== undefined && REAL_SPRINT_VENUES.includes(defIdOfLayout(round.layoutId));
   }
   return SPRINT_ROUNDS.includes(roundIndex + 1);
 }
@@ -487,7 +464,7 @@ export function seasonWeekend(
   calendar: readonly Pick<CalendarRound, 'layoutId'>[] = [],
   pendingSprint?: PendingSprint | null,
 ): WeekendStep[] {
-  if (isSupernova2025() && pendingSprint?.round === roundIndex) {
+  if (pendingSprint?.round === roundIndex) {
     return weekendSessions(settings.format === 'raceOnly' ? 'raceOnly' : 'qualiRace');
   }
   const steps = weekendSessions(settings.format);
@@ -499,11 +476,11 @@ export const SEASON_FORMATS: readonly WeekendFormat[] = WEEKEND_FORMATS.filter((
 
 export const DEFAULT_SEASON_SETTINGS: SeasonSettings = {
   aiDifficulty: 80,
-  get laps(): LapsChoice { return isSupernova2025() ? 'p100' : 'l5'; },
-  get format(): WeekendFormat { return isSupernova2025() ? 'full' : 'qualiRace'; },
-  get qualifying(): QualifyingType { return isSupernova2025() ? 'knockout' : 'oneShot'; },
-  get rules() { return { ...DEFAULT_RULES, mandatoryPitStop: isSupernova2025() }; },
-  get sprintWeekends() { return isSupernova2025(); },
+  laps: 'p100',
+  format: 'full',
+  qualifying: 'knockout',
+  rules: { ...DEFAULT_RULES, mandatoryPitStop: true },
+  sprintWeekends: true,
   calendar: 'real',
 };
 
@@ -518,8 +495,7 @@ export function sanitizeSeasonSettings(v: unknown): SeasonSettings {
     qualifying: oneOf(r.qualifying, QUALIFYING_TYPES, d.qualifying),
     rules: sanitizeRules(r.rules, d.rules),
     sprintWeekends: bool(r.sprintWeekends, d.sprintWeekends),
-    // saves without the field predate the real calendar: their calendar stays the original one
-    calendar: oneOf(r.calendar, CALENDAR_KINDS, isSupernova2025() ? 'real' : 'original'),
+    calendar: oneOf(r.calendar, CALENDAR_KINDS, d.calendar),
   };
 }
 
@@ -547,7 +523,7 @@ export function roundRequest(a: RoundRequestArgs): SessionRequest {
     mode: a.mode,
     kind: a.kind,
     layoutId: a.round.layoutId,
-    raceLaps: resolveLaps(a.settings.laps, (isSupernova2025() ? CALENDAR_2025.find((r) => r.id === a.round.layoutId)?.laps : undefined) ?? a.fullLaps),
+    raceLaps: resolveLaps(a.settings.laps, CALENDAR_2025.find((r) => r.id === a.round.layoutId)?.laps ?? a.fullLaps),
     weather: a.round.weather,
     timeOfDay: 'auto',
     aiDifficulty: a.settings.aiDifficulty,

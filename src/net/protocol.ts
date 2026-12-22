@@ -28,12 +28,10 @@ import type {
 } from '../core/types';
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
 import { TAU, wrapAngle } from '../core/math';
-
-import { isSupernova2025 } from '../data/championship2025';
 import type { Wheel } from '../supernova/contract';
 
-// Don't match different circuits or prediction solvers across the two game entries.
-export const PROTOCOL_VERSION = isSupernova2025() ? 10 : 9;
+/** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
+export const PROTOCOL_VERSION = 11;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 

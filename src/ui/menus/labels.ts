@@ -22,7 +22,7 @@ import type {
 import type { PartGroup } from '../../meta/development';
 import type { AssistPreset, LapsChoice, QualifyingType, RaceFormatChoice, TimeOfDayChoice, WeatherChoice, WeekendFormat, WeekendStep } from '../../meta/options';
 import { resolveLaps } from '../../meta/options';
-import { CALENDAR_2025, isSupernova2025 } from '../../data/championship2025';
+import { CALENDAR_2025 } from '../../data/championship2025';
 import { isSprintRound, type CalendarRound, type SeasonSettings } from '../../meta/season';
 
 export const WEATHER_LABEL: Record<WeatherChoice, string> = {
@@ -83,14 +83,14 @@ export const MODE_LABEL: Record<GameMode, string> = {
 export const FORMAT_LABEL: Record<WeekendFormat, string> = {
   raceOnly: '只有正賽',
   qualiRace: '排位＋正賽',
-  full: isSupernova2025() ? '完整週末（含自由練習）' : '練習＋排位＋正賽',
+  full: '完整週末（含自由練習）',
   sprint: '衝刺賽週末',
 };
 
 export function seasonRoundLabel(save: { calendar: CalendarRound[]; results: readonly unknown[]; settings: SeasonSettings }): string {
   const index = save.results.length;
   const event = CALENDAR_2025[index];
-  if (!isSupernova2025() || !event || event.id !== save.calendar[index]?.layoutId || save.calendar.length !== CALENDAR_2025.length) {
+  if (!event || event.id !== save.calendar[index]?.layoutId || save.calendar.length !== CALENDAR_2025.length) {
     return FORMAT_LABEL[save.settings.format];
   }
   const sprint = isSprintRound(save.settings, index, save.calendar);
@@ -106,9 +106,8 @@ export const eliminationLabel = (interval: number): string => `淘汰賽・每 $
 export const enduranceLabel = (minutes: number): string => `耐力賽・${minutes} 分鐘`;
 
 /** Format hint shown under the weekend-format selector. */
-export const SPRINT_WEEKEND_DESCRIPTION = isSupernova2025()
-  ? '自由練習 → 衝刺排位賽 → 衝刺賽 → 排位賽 → 正賽。兩場分別排位，衝刺賽前 8 名得分，無強制進站。'
-  : '衝刺賽週末：排位 → 衝刺賽（約 1/3 賽程、前 8 名計分、無強制進站）→ 正賽；衝刺賽與正賽都依排位順序發車';
+export const SPRINT_WEEKEND_DESCRIPTION =
+  '自由練習 → 衝刺排位賽 → 衝刺賽 → 排位賽 → 正賽。兩場分別排位，衝刺賽前 8 名得分，無強制進站。';
 
 export const QUALI_LABEL: Record<QualifyingType, string> = { oneShot: '單圈排位', short: '短排位（3 圈）', knockout: '三階段淘汰排位' };
 

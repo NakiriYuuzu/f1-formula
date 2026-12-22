@@ -1,7 +1,7 @@
 /**
  * Bootstrap: global styles, the error overlay (uncaught errors / unhandled rejections), the device watcher (the html
- * device attributes before the first paint), a WebGL 2 capability check, the optional default roster pack, then the
- * App (menus, sessions, replays) on the #game canvas with #ui-root for DOM layers.
+ * device attributes before the first paint), a WebGL 2 capability check, the season's circuits, the optional default
+ * roster pack, then the App (menus, sessions, replays) on the #game canvas with #ui-root for DOM layers.
  */
 import './ui/tokens.css';
 import './ui/app.css';
@@ -9,6 +9,7 @@ import { App } from './app/App';
 import { loadDefaultRoster } from './app/defaultRoster';
 import { DeviceWatcher } from './app/device';
 import { installErrorOverlay, reportError, showFatal } from './app/errorOverlay';
+import { installSeasonTracks } from './supernova/seasonTracks';
 
 /** True when this browser can create a WebGL 2 context (probe canvas, released right away). */
 function supportsWebGL2(): boolean {
@@ -36,6 +37,7 @@ async function boot(): Promise<void> {
     showFatal('您的瀏覽器不支援 WebGL 2', '新星方程式 25 需要 WebGL 2 才能顯示 3D 畫面。請改用最新版的 Chrome、Edge、Firefox 或 Safari，並確認已啟用硬體加速。');
     return;
   }
+  installSeasonTracks();
   await loadDefaultRoster();
   try {
     new App(canvas, uiRoot, device).start();

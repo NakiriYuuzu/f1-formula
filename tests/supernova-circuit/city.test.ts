@@ -20,7 +20,7 @@ test('mapped Melbourne replaces placeholder lakes, excludes trees on occupied ce
   const track = buildLayout('melbourne');
   const x = track.px[0], z = track.pz[0];
   const obstruction: Footprint = [200, x - 3, z - 3, x + 3, z - 3, x + 3, z + 3, x - 3, z + 3];
-  const parts = buildWorld(track, [], {
+  const parts = buildWorld(track, 'practice', [], {
     buildings: [obstruction, ...await city('melbourne')], occupied: new Uint8Array(512 * 512).fill(1),
   });
   expect(parts.some(p => p.name.endsWith('-lake:water') || p.finish === 'leaves')).toBe(false);

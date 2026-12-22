@@ -1,8 +1,6 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { GridEntry, SessionConfig, WeatherKind } from '../../src/core/types';
-import { setSupernova2025 } from '../../src/data/championship2025';
 
-setSupernova2025(true);
 const { DEFAULT_RULES, DEFAULT_SETUP, DEFAULT_ASSISTS, SIM_DT } = await import('../../src/core/defaults');
 const { buildRenderFrame, COAST_INPUT, createWorld, predictHumanStep, snapshotWorld, stepWorld } = await import('../../src/race');
 const { DRIVERS, TEAMS } = await import('../../src/data/teams');
@@ -12,9 +10,6 @@ const { FlashbackBuffer } = await import('../../src/app/flashback');
 const { encodeFrame, decodeFrame, ReplayRecorder, sampleClip } = await import('../../src/app/replay');
 const { encodeOwnState, decodeOwnState, ownStateExtras, ONE_PACKET_BYTES } = await import('../../src/net/protocol');
 const track = buildLayout('monza');
-setSupernova2025(false);
-beforeEach(() => setSupernova2025(true));
-afterEach(() => setSupernova2025(false));
 
 const gas = { ...COAST_INPUT, throttle: 1, brake: 0 };
 const stop = { ...COAST_INPUT, brake: 1 };
@@ -80,7 +75,7 @@ test('race launch uses one displacement, the shared gears, ERS, fuel and wear, w
   expect(wheels).toEqual(saved);
   const replay = decodeFrame(frame.time, encodeFrame(frame), null, 0);
   expect(replay.cars[0].wheelSpin).toBeCloseTo(frame.cars[0].wheelSpin);
-  expect(replay.cars[0].wheels).toBeUndefined(); // unchanged online and legacy frame format
+  expect(replay.cars[0].wheels).toBeUndefined(); // the encoded frame carries no wheels
   const recorder = new ReplayRecorder(10, 2);
   const sc = { x: 0, y: 1, z: 2, yaw: 0, pitch: .1, speed: 33, wheelSpin: 12, lightsOn: true };
   recorder.maybeRecord(1, () => ({ ...frame, safetyCar: sc }));
@@ -194,13 +189,4 @@ test('ABS releases the front wheels while unaided braking locks them', () => {
   expect(buildRenderFrame(w, track).cars[0].wheels![0].slip).toBeGreaterThan(-0.15);
   expect(buildRenderFrame(locked, track).cars[0].wheels![0].slip).toBeCloseTo(-1);
   expect(locked.cars[0].phys.lockup).toBeGreaterThan(0.8);
-});
-
-test('legacy entry keeps the original state and frame shape', () => {
-  setSupernova2025(false);
-  const w = launch();
-  for (let i = 0; i < 360; i++) stepWorld(w, track, [gas], SIM_DT);
-  expect(w.cars[0].phys.speed).toBeGreaterThan(20);
-  expect(w.cars[0].phys.internal).not.toHaveProperty('suspension');
-  expect(buildRenderFrame(w, track).cars[0]).not.toHaveProperty('wheels');
 });

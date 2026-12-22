@@ -8,7 +8,6 @@ import { capability, carGripScale, targetSpeedAt } from '../ai/index';
 import { fuelPerKm } from '../physics/index';
 import type { WheelRoad } from '../physics/types';
 import { clamp01, forwardX, forwardZ } from '../core/math';
-import { isSupernova2025 } from '../data/championship2025';
 import { projectToTrack, sampleAt } from '../track/track';
 import { kerbRise } from '../supernova/circuit/route';
 import { WATER } from '../supernova/contract';
@@ -67,9 +66,8 @@ export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): P
     assistTargetSpeed = targetSpeedAt(track, cap, p.s, p.speed);
   }
   return {
-    surface: car.phys.surface,
     pitSpeedLimit: track.pit.speedLimit,
-    ...(isSupernova2025() ? { wheelRoad: wheelRoad(track, car, clamp01(fin(w.wetness))) } : {}),
+    wheelRoad: wheelRoad(track, car, clamp01(fin(w.wetness))),
     wetness: fin(w.wetness),
     rubber: fin(w.rubber),
     trackTemp: fin(w.trackTemp, 30),

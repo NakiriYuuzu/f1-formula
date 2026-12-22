@@ -1,14 +1,18 @@
 /**
  * Low-level persistence: localStorage when usable, otherwise an in-memory store (bun tests, private browsing,
- * disabled storage). Every key is `${STORAGE_PREFIX}v${SCHEMA_VERSION}:<name>` and every value is a JSON
+ * disabled storage). Every key is `${STORAGE_PREFIX}${SCOPE}v${SCHEMA_VERSION}:<name>` and every value is a JSON
  * envelope `{ schema, savedAt, data }`. Missing, unparsable or other-schema data reads as `undefined`.
  * Nothing in this module throws.
  */
 import { STORAGE_PREFIX } from '../core/defaults';
-import { isSupernova2025 } from '../data/championship2025';
 import { isRecord } from './guards';
 
 export const SCHEMA_VERSION = 1;
+/** Namespace of this rule set: careers and records of the earlier games start over (their keys stay, unread). */
+const SCOPE = 'film:';
+/** Records that belong to the player, not to a rule set: read from the earlier games until this one saves its own. */
+const CARRIED: ReadonlySet<string> = new Set(['settings', 'onlinePrefs', 'profile', 'setups', 'onlineSetups', 'achievements']);
+const EARLIER_SCOPES = ['supernova-2025:', ''];
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -60,8 +64,7 @@ export function setStore(next: KeyValueStore | null): void {
   overlay.clear();
 }
 
-export function storageKey(name: string): string {
-  const scope = isSupernova2025() ? 'supernova-2025:' : '';
+export function storageKey(name: string, scope = SCOPE): string {
   return `${STORAGE_PREFIX}${scope}v${SCHEMA_VERSION}:${name}`;
 }
 
@@ -77,7 +80,8 @@ function readRaw(key: string): string | null {
 
 /** Data stored under `name`, or undefined when missing / corrupt / written by another schema version. */
 export function readRecord(name: string): unknown {
-  const raw = readRaw(storageKey(name));
+  const scopes = CARRIED.has(name) ? [SCOPE, ...EARLIER_SCOPES] : [SCOPE];
+  const raw = scopes.reduce<string | null>((found, scope) => found ?? readRaw(storageKey(name, scope)), null);
   if (raw === null) return undefined;
   try {
     const parsed: unknown = JSON.parse(raw);

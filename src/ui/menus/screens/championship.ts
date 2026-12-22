@@ -14,7 +14,7 @@ import { CalendarScreen } from './calendar';
 import { StandingsScreen } from './standings';
 
 export class ChampionshipScreen extends Screen {
-  readonly title = '2025 錦標賽';
+  readonly title = '錦標賽';
 
   constructor(host: Host) {
     super(host, { layout: 'panel', className: 'nvm-briefing' });

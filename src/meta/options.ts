@@ -14,7 +14,7 @@ import type {
   WeatherKind,
 } from '../core/types';
 import { ASSIST_PRESETS } from '../core/defaults';
-import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
+import { CALENDAR_2025 } from '../data/championship2025';
 import { LAYOUTS, TRACK_DEFS } from '../data/tracks';
 import { eliminationFormat, enduranceFormat } from '../race/index';
 
@@ -96,7 +96,7 @@ export function isSprintQualifying(step: WeekendStep | undefined): boolean {
 }
 
 export function expandQualifying(steps: readonly WeekendStep[], type: QualifyingType): WeekendStep[] {
-  if (!isSupernova2025() || type !== 'knockout') return [...steps];
+  if (type !== 'knockout') return [...steps];
   return steps.flatMap<WeekendStep>((step) => {
     if (step === 'qualifying') return ['q1', 'q2', 'q3'];
     if (step === 'sprintQualifying') return ['sq1', 'sq2', 'sq3'];
@@ -112,16 +112,16 @@ export function weekendSessions(format: WeekendFormat): WeekendStep[] {
     case 'qualiRace':
       return ['qualifying', 'race'];
     case 'full':
-      return isSupernova2025() ? ['fp1', 'fp2', 'fp3', 'qualifying', 'race'] : ['practice', 'qualifying', 'race'];
+      return ['fp1', 'fp2', 'fp3', 'qualifying', 'race'];
     case 'sprint':
-      return isSupernova2025() ? ['fp1', 'sprintQualifying', 'sprint', 'qualifying', 'race'] : ['qualifying', 'sprint', 'race'];
+      return ['fp1', 'sprintQualifying', 'sprint', 'qualifying', 'race'];
   }
 }
 
 /** The same weekend with a sprint race inserted before the race (no-op when it already has one). */
 export function withSprint(steps: readonly WeekendStep[]): WeekendStep[] {
   if (steps.includes('sprint')) return [...steps];
-  if (isSupernova2025() && steps.includes('qualifying') && steps.includes('race')) {
+  if (steps.includes('qualifying') && steps.includes('race')) {
     const weekend = steps.filter((step) => step !== 'fp2' && step !== 'fp3');
     weekend.splice(weekend.indexOf('qualifying'), 0, 'sprintQualifying', 'sprint');
     return weekend;
@@ -132,14 +132,14 @@ export function withSprint(steps: readonly WeekendStep[]): WeekendStep[] {
 
 /** Scheduled distance at 100%; shorter and custom races use the original scaling. */
 export function sprintLaps(raceLaps: number, layoutId?: string): number {
-  const event = isSupernova2025() && CALENDAR_2025.find((r) => r.id === layoutId);
-  if (event && event.sprintLaps && raceLaps === event.laps) return event.sprintLaps;
+  const event = CALENDAR_2025.find((r) => r.id === layoutId);
+  if (event?.sprintLaps && raceLaps === event.laps) return event.sprintLaps;
   const n = Number.isFinite(raceLaps) ? raceLaps : 3;
   return Math.max(2, Math.round(n / 3));
 }
 
 export type QualifyingType = 'oneShot' | 'short' | 'knockout';
-export const QUALIFYING_TYPES: readonly QualifyingType[] = isSupernova2025() ? ['oneShot', 'short', 'knockout'] : ['oneShot', 'short'];
+export const QUALIFYING_TYPES: readonly QualifyingType[] = ['oneShot', 'short', 'knockout'];
 
 /** Practice length (s). */
 export const PRACTICE_TIME_LIMIT = 15 * 60;

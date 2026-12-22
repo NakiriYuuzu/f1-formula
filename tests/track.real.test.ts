@@ -48,7 +48,7 @@ function stadium(r: number, w: number, bump = 0): TrackDef {
   return { ...street, id: 'bad-stadium', width: w, points: pts.map((p) => ({ ...p, y: p.y ?? 0, width: w })), real: { ...street.real!, length: 1 } };
 }
 
-// written against the fictional field (data/teams.ts); the game's default is the 2026 F1 grid
+// written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('validator: fixtures and registered real circuits', () => {

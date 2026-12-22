@@ -8,6 +8,7 @@ import type { Assists, ControlInput, PhysicsEnv } from '../src/core/types';
 import { TEAMS } from '../src/data/teams';
 import { stepDigitalSteer } from '../src/input/smoothing';
 import { createCarPhysics, createCarSpec, stepCarPhysics } from '../src/physics/index';
+import { levelRoad } from './wheelRoadFixture';
 
 const team = TEAMS.find((t) => t.id === 'nordlys') ?? TEAMS[0];
 const input = (throttle: number, brake: number, steer: number): ControlInput => ({
@@ -28,7 +29,7 @@ function maxBodySlip(kmh: number, throttle: number, brake: number, steer: number
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'medium', 20, spec);
   car.tire.temp = 92;
   const env: PhysicsEnv = {
-    surface: 'asphalt',
+    wheelRoad: levelRoad(),
     wetness: 0,
     rubber: 0.3,
     trackTemp: 30,

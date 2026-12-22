@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test';
-import { CALENDAR_2025, setSupernova2025 } from '../../src/data/championship2025';
+import { CALENDAR_2025 } from '../../src/data/championship2025';
 import type { SessionContext } from '../../src/meta/context';
 import { REAL_TRACK_DEFS, getLayout, setRealTrackDefs } from '../../src/data/tracks';
 import { circuits } from '../../src/supernova/circuit/catalog';
@@ -9,7 +9,7 @@ import { afterQualifying, buildQuickStart, buildSessionConfig, classifyQualifyin
 import { driverStandings, recordRace, teamStandings } from '../../src/meta/season';
 import { defaultProfile } from '../../src/meta/prefs';
 import { resetRosterPackCache, setRosterPack } from '../../src/meta/rosterPack';
-import { MemoryStore, readRecord, setStore, writeRecord } from '../../src/meta/storage';
+import { MemoryStore, setStore } from '../../src/meta/storage';
 import { applyWeekendProgress } from '../../src/ui/menus/flow';
 import { buildSessionResult, createWorld, stepWorld } from '../../src/race';
 import { SIM_DT } from '../../src/core/defaults';
@@ -19,7 +19,6 @@ import { finishCar, mandatoryStopsDue } from '../../src/race/session';
 const original = [...REAL_TRACK_DEFS];
 const practice = [...circuits];
 beforeEach(() => {
-  setSupernova2025(true);
   installSeasonTracks();
   setStore(new MemoryStore());
   resetRosterPackCache();
@@ -27,25 +26,17 @@ beforeEach(() => {
 afterAll(() => {
   setStore(null);
   resetRosterPackCache();
-  setSupernova2025(false);
   setRealTrackDefs(original);
   circuits.splice(0, circuits.length, ...practice);
 });
 
-test('2025 is isolated from legacy saves, and a custom roster cannot replace championship seats', () => {
+test('the season opens in Melbourne, and a custom roster cannot replace championship seats', () => {
   expect(defaultProfile().gp.layoutId).toBe('melbourne');
   expect(buildQuickStart({ kind: 'race' }).config.layoutId).toBe('melbourne');
-  setSupernova2025(false);
-  writeRecord('profile', { old: true });
-  setSupernova2025(true);
-  expect(readRecord('profile')).toBeUndefined();
-  writeRecord('profile', { old: false });
   setRosterPack(null);
   const ctx = championshipSession(loadChampionship());
   expect(ctx.plan.request.roster.drivers.map(d => d.id)).toContain('doohan');
   expect(ctx.plan.request.roster.drivers).toHaveLength(20);
-  setSupernova2025(false);
-  expect(readRecord('profile')).toEqual({ old: true });
 });
 
 test('reload after every session: all 180 stages, independent grids, no duplicate score or fastest lap bonus', () => {
@@ -131,7 +122,7 @@ test('Monaco: three sets even in rain, and two dry compounds unless the car ran 
   expect(mandatoryStopsDue(w, w.cars[4])).toBe(0);
 });
 
-test('full distances: 90% rounded down ranks a late retirement above a short-distance finisher', () => {
+test('a race classifies the cars that took the flag, whatever distance a retired car covered', () => {
   for (const [laps, sprint, points] of [[56, false, 18], [19, true, 7]] as const) {
     const { config } = buildQuickStart({ kind: 'race', layoutId: 'shanghai', seed: 1, laps: 56, sprint });
     const w = createWorld(config, getLayout('shanghai'));
@@ -141,8 +132,8 @@ test('full distances: 90% rounded down ranks a late retirement above a short-dis
       car.timing.lapsCompleted = i === 0 ? laps : Math.max(0, Math.floor(.9 * laps) - i + 1);
     }
     const result = buildSessionResult(w);
-    expect(result.rows[1]).toMatchObject({ status: 'retired', classified: true, points });
-    expect(result.rows[2]).toMatchObject({ status: 'finished', classified: false, points: 0 });
+    expect(result.rows[1]).toMatchObject({ carId: 2, status: 'finished', points });
+    expect(result.rows.slice(2).every(r => r.status === 'retired' && r.points === 0)).toBe(true);
     if (!sprint) expect(driverStandings([recordRace(result)], [])[1]).toMatchObject({ points, podiums: 1 });
   }
 });

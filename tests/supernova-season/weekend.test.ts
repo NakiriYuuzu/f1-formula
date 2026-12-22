@@ -1,9 +1,8 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import type { SessionConfig } from '../../src/core/types';
 import type { SessionContext } from '../../src/meta/context';
-import { CALENDAR_2025, setSupernova2025 } from '../../src/data/championship2025';
+import { CALENDAR_2025 } from '../../src/data/championship2025';
 
-setSupernova2025(true);
 const { DEFAULT_ASSISTS, DEFAULT_SETUP } = await import('../../src/core/defaults');
 const { getLayout } = await import('../../src/data/tracks');
 const { createWorld, buildSessionResult, simulateLapTimes } = await import('../../src/race');
@@ -34,7 +33,6 @@ beforeEach(() => {
 });
 afterAll(() => {
   setStore(null);
-  setSupernova2025(false);
 });
 
 test('both season modes: 24 forward races and six scheduled sprints, including after rollover', () => {

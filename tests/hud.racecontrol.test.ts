@@ -206,7 +206,8 @@ describe('FlagStack', () => {
     const all = pills(root);
     const [blackOrange] = all;
     const [penalty, mandatory] = all.slice(-2);
-    const world = { cars: [], session: { kind: 'race', control: { mode: 'green' } } } as unknown as WorldState;
+    const config = { kind: 'race', layoutId: 'monza', rules: { mandatoryPitStop: true } };
+    const world = { cars: [], config, session: { kind: 'race', control: { mode: 'green' } } } as unknown as WorldState;
     const flagged = {
       ...car({ blackOrange: { crossingsLeft: 1 }, mandatoryStop: true }),
       penalties: { timeSec: 10, servedSec: 5 },

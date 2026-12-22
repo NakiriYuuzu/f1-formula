@@ -1,6 +1,5 @@
 import { Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { BuiltTrack, RacingLineMode, TeamDef, ViewSpec } from '../core/types';
-import { isSupernova2025 } from '../data/championship2025';
 import { REAL_GRID } from '../data/realGrid';
 import { axleGeometry } from '../physics/spec';
 import type { RaceScene, RaceSceneOptions } from '../render/RaceScene';
@@ -95,7 +94,7 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
 }
 
 function trackMesh(track: BuiltTrack, lamps: number[], city?: City, teamColors?: string[]): Mesh {
-  const parts = buildWorld(track, lamps, city, teamColors).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
+  const parts = buildWorld(track, 'race', lamps, city, teamColors).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
   const home = poseAt(track, 0, 0);
   const at = localFrame(home.x, home.z, home.yaw);
   for (let i = 0; i < 5; i++) {
@@ -157,7 +156,6 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
 
 export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions):
 Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'>> {
-  if (!isSupernova2025()) throw Error('請先啟用 Supernova 2025。');
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
