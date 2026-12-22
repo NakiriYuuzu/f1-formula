@@ -12,6 +12,7 @@ import type { RaceView } from '../../pose';
 import type { FrameView, LayerFactory } from '../layer';
 import { uniformStruct } from '../uniform';
 import { createBits } from './bits';
+import { createFinale } from './finale';
 import { createMarks } from './marks';
 import { createProps, loosePieces } from './props';
 import { createPuffs, smallSize } from './puffs';
@@ -55,9 +56,9 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
   const uniform = device.createBuffer({ label: 'effects', size: FX.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const values = new Float32Array(FX.floats);
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
-  const [puffs, bits, marks, weather, props] = await Promise.all([
+  const [puffs, bits, marks, weather, props, finale] = await Promise.all([
     createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx), createWeather(gpu, fx),
-    wreck && createProps(gpu, { furniture, wreck, signals, loose }),
+    wreck && createProps(gpu, { furniture, wreck, signals, loose }), racing && createFinale(gpu, track, data.frame, fx),
   ]);
 
   /** Under the roof of a tunnel it does not rain. */
@@ -122,6 +123,7 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
         puffs.upload();
         bits.upload(view);
         marks.upload();
+        finale?.update(view);
       }
       describe(view);
       props?.update(view, data.frame.subarray(FRAME.eye));
@@ -134,11 +136,11 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
       shadow(pass, view, sees) { props?.draw.shadow(pass, view, sees); },
       mirror(pass, view, sees) { props?.draw.mirror(pass, view, sees); },
       opaque(pass, view, sees) { props?.draw.opaque(pass, view, sees); bits.opaque(pass); },
-      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); weather.transparent(pass, falling); },
+      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass); weather.transparent(pass, falling); },
       air(pass, view) { puffs.compose(pass, view); },
     },
     dispose() {
-      for (const part of [puffs, bits, marks, weather, props]) part?.dispose();
+      for (const part of [puffs, bits, marks, weather, props, finale]) part?.dispose();
       uniform.destroy();
     },
   };

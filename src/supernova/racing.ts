@@ -24,8 +24,8 @@ import { buildHelmet } from './car/cockpit';
 import { DETAILS } from './car/geometry';
 import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
 import { livery } from './car/livery';
-import { Batch, frame as localFrame } from './circuit/geometry';
 import { furnish } from './circuit/furniture';
+import { startLights } from './circuit/propMeshes';
 import { sites } from './circuit/sites';
 import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
@@ -103,12 +103,9 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
 function trackMesh(track: BuiltTrack, lamps: number[], city?: City, teamColors?: string[]): Mesh {
   const parts = buildWorld(track, 'race', lamps, city, teamColors).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
   const home = poseAt(track, 0, 0);
-  const at = localFrame(home.x, home.z, home.yaw);
-  for (let i = 0; i < 5; i++) {
-    const lens = new Batch('起跑燈', 0x440507, .25, 'start');
-    lens.box(...at((2 - i) * .8, home.y + 5.6, -.25), .4, .34, .08, home.yaw);
-    lens.flush();
-    parts.push({ ...lens.parts[0], startLight: i + 1 });
+  for (const light of startLights()) {
+    light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
+    parts.push(light);
   }
   return pack(parts, true);
 }

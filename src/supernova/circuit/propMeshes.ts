@@ -147,6 +147,22 @@ function vehicle(): { truck: Part[]; boom: Part[] } {
   return { truck: [...parts, ...rows([dark, glass, light, steel, stripe, red])], boom: [...boom, ...rows([hook, yellow])] };
 }
 
+/** The five columns over the line. The grid looks at -Z: the two lower lamps of a column light red one column after the other. */
+export function startLights(): Part[] {
+  const housing = new Batch('Start light housing', 0x14171a, .55), clamp = new Batch('Start light clamps', 0x59636b, .45, undefined, .5), parts: Part[] = [];
+  for (let i = 0; i < 5; i++) {
+    const x = (2 - i) * .86;
+    housing.box(x, 5.28, 0, .74, 1.62, .5);
+    clamp.box(x, 6.1, 0, .3, .1, .62);
+    for (let row = 0; row < 4; row++) {
+      const y = 4.72 + .375 * row, red = row < 2, off = red ? 0x3a0406 : row === 2 ? 0x2c1c04 : 0x062411;
+      parts.push({ ...part('lamp', rod([x, y, -.24], [x, y, -.285], .145, .115, 20), { color: off, roughness: .22, ...red && { finish: 'start' } }), ...red && { startLight: i + 1 } },
+        part('visor', turn([[0, .165], [.24, .165], [.24, .178], [0, .178]], 14, -Math.PI * .5, Math.PI).rotateY(Math.PI / 2).translate(x, y, -.24), { color: 0x14171a, roughness: .7 }));
+    }
+  }
+  return [...rows([housing, clamp]), ...parts];
+}
+
 export type PropName = typeof SEGMENTS[number] | 'pole' | 'cloth' | 'board' | 'panel' | 'mast' | 'stand' | 'block' | 'truck' | 'boom' | `marker${Board['metres']}` | `foam${Board['metres']}-${number}`;
 
 export function propMeshes(): Map<PropName, Mesh> {

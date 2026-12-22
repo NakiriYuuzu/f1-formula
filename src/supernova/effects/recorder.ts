@@ -190,11 +190,11 @@ export class EffectsRecorder {
   }
 
   /** Flakes of carbon and paint that stay on the road. */
-  private splinters(at: Place, [x, y, z]: Vec3, count: number, wide: number) {
+  private splinters(at: Place, [x, y, z]: Vec3, count: number, wide: number, aside = (speed: number) => speed * this.spread()) {
     const paint = this.paint(at.id);
     for (let n = Math.round(count); n > 0; n--) {
       const bare = !paint || this.random() < .6, shade = .6 + .6 * this.random(), [r, g, b] = bare ? CARBON : paint;
-      this.fragment(at, x + wide * this.spread(), y + .2 * this.random(), z + wide * this.spread(), .15 + .65 * this.random(), .8 + 4.6 * this.random() ** 2, 5 * this.spread(),
+      this.fragment(at, x + wide * this.spread(), y + .2 * this.random(), z + wide * this.spread(), .15 + .65 * this.random(), .8 + 4.6 * this.random() ** 2, aside(5),
         { kind: BIT.shard, size: .014 + .06 * this.random() ** 3, drag: .5 + .8 * this.random(), bounce: .3 }, [r * shade, g * shade, b * shade]);
     }
   }
@@ -241,8 +241,10 @@ export class EffectsRecorder {
     const face = Math.abs(wall - Math.abs(track!.pit.wallOffset)) < .01 && outside === track!.pit.side ? .24 : .015;
     const reach = outside * (wall - face), x = m.x + right[0] * (reach - hit.lateral) + way[0] * along, z = m.z + right[2] * (reach - hit.lateral) + way[2] * along;
     const strength = smoothstep(3, 25, at.speed), y = hit.height + .3 + .2 * this.random();
-    for (let n = this.births(420 * strength); n > 0; n--) this.spark(at, x, y + .25 * this.spread(), z, hit.height, .35 + .55 * this.random(), .2 + 3 * this.random() ** 2, -outside * 3 * this.random());
-    for (let n = this.births(46 * strength); n > 0; n--) this.puff(at, x, y, z, hit.height, .25 + .3 * this.random(), .3 + this.random(), -outside * (.3 + this.random()),
+    // Off the barrier, seen from the car: positive is to its left.
+    const off = -outside * (right[0] * at.cos - right[2] * at.sin);
+    for (let n = this.births(420 * strength); n > 0; n--) this.spark(at, x, y + .25 * this.spread(), z, hit.height, .35 + .55 * this.random(), .2 + 3 * this.random() ** 2, off * (.4 + 3 * this.random()));
+    for (let n = this.births(46 * strength); n > 0; n--) this.puff(at, x, y, z, hit.height, .25 + .3 * this.random(), .3 + this.random(), off * (.3 + this.random()),
       { life: .8 + 1.4 * this.random(), size: .2, growth: 1.1, drag: 2.4, rise: .1, look: LOOK.billow }, CONCRETE, .4 * strength);
     const { scar } = trace, here: Vec3 = [x, hit.height + .42 + .1 * Math.sin(m.x + m.z), z];
     if (Math.abs(towards) >= .03 || !scar) trace.scar = { at: here, along: scar?.along ?? 0 };
@@ -375,9 +377,10 @@ export class EffectsRecorder {
     // What flies off still has some of the speed from before the hit, but none into what was hit.
     const vx = (now[0] + before[0]) / 2, vz = (now[2] + before[2]) / 2, into = Math.min(0, vx * away[0] + vz * away[1]) - 1.5;
     const fling = { ...at, vx: vx - into * away[0], vy: now[1], vz: vz - into * away[1] };
+    const push = away[0] * at.cos - away[1] * at.sin, aside = (speed: number) => Math.abs(push) > .3 ? Math.sign(push) * speed * this.random() : speed * this.spread();
     for (let n = Math.min(150, Math.round(impulse / 60)); n > 0; n--) this.spark(fling, x + .4 * this.spread(), m.y + .1 + .5 * this.random(), z + .4 * this.spread(), m.y,
-      .15 + .7 * this.random(), 1 + 5 * this.random() ** 2, 4.5 * this.spread());
-    if (impulse > 900) this.splinters(fling, [x, m.y + .2, z], 5 + 70 * hard, .5);
+      .15 + .7 * this.random(), 1 + 5 * this.random() ** 2, aside(4.5));
+    if (impulse > 900) this.splinters(fling, [x, m.y + .2, z], 5 + 70 * hard, .25, aside);
     // Carbon dust, and the dust of what was hit.
     for (let n = Math.round(4 + 26 * hard); n > 0; n--) {
       const black = this.random() < .45, shade = .8 + .4 * this.random(), base = black ? CARBON : CONCRETE;

@@ -90,11 +90,14 @@ struct Trail {
     }
     case SCAR: {
       // Paint and carbon rubbed off along the wall, and the bare concrete under it.
-      let lines = noise(vec2f(x * 17 + 3 * noise(vec2f(in.at.y * .4, 5)), in.at.y * .5));
-      let broken = noise(vec2f(in.at.y * 2.3, x * 6));
-      cover = (1 - smoothstep(.55, 1, abs(x) + .5 * (noise(vec2f(in.at.y * .9, 3 * sign(x))) - .3))) * in.strength * smoothstep(.3, .75, lines + .35 * broken);
+      // The side bounces on it: smears of uneven height that start and end, with single scratches running out of them.
+      let height = x + .55 * (noise(vec2f(in.at.y * .35, 5)) - .5) + .2 * (noise(vec2f(in.at.y * 1.7, 11)) - .5);
+      let touch = smoothstep(.28, .62, noise(vec2f(in.at.y * .55, 2)) * .65 + .35 * noise(vec2f(in.at.y * 2.6, 17)));
+      let smear = (1 - smoothstep(.15, .75, abs(height + .15))) * touch * (.35 + .65 * noise(vec2f(height * 7, in.at.y * .9))) * (.55 + .45 * grain);
+      let scratch = smoothstep(.74, .8, noise(vec2f(height * 23, in.at.y * .22 + 3))) * smoothstep(.35, .6, noise(vec2f(in.at.y * .8, floor(height * 9) * 7.3)));
+      cover = (1 - smoothstep(.7, 1, abs(x))) * in.strength * min(1, 1.15 * smear + .6 * scratch);
       s.n = in.across;
-      s.base = mix(vec3f(.025), vec3f(.34, .33, .31), smoothstep(.62, .7, noise(vec2f(x * 29, in.at.y * .8 + 9))));
+      s.base = mix(vec3f(.03, .029, .028), vec3f(.36, .35, .33), smoothstep(.6, .7, noise(vec2f(height * 13, in.at.y * .6 + 9))) * (1 - .7 * smear));
       s.rough = .9;
     }
     default: {
