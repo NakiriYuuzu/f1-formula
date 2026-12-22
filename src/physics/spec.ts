@@ -205,14 +205,11 @@ export function powerCurve(spec: CarSpec, rpm: number): number {
   return clamp(1 - 0.5 * over * over, 0, 1);
 }
 
-/** Steering assist: extra overall lock reduction on top of the stronger speed scaling. */
-export const STEER_ASSIST_SCALE = 0.9;
-
-/** Lock reduction with speed: full lock at rest, down to STEER_LOCK_FLOOR of it (assist: stronger + 0.9 overall). */
+/** Lock reduction with speed: full lock at rest, down to STEER_LOCK_FLOOR of it (assist: sooner). */
 export function steerSpeedScale(speed: number, steeringAssist = false): number {
   const ref = steeringAssist ? STEER_SPEED_REF_ASSIST : STEER_SPEED_REF;
   const v = Math.abs(finiteOr(speed, 0)) / ref;
-  return (steeringAssist ? STEER_ASSIST_SCALE : 1) * (STEER_LOCK_FLOOR + (1 - STEER_LOCK_FLOOR) / (1 + v * v));
+  return STEER_LOCK_FLOOR + (1 - STEER_LOCK_FLOOR) / (1 + v * v);
 }
 
 /** Wheel angle (rad, + right) commanded by a steer input at a speed (before the rate limit). */

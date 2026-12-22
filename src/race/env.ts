@@ -15,8 +15,8 @@ import { damageMultiplier } from './contact';
 import { fin, isHuman } from './events';
 import { aeroWake } from './wake';
 
-/** Fractions of the car's capability the braking assist plans with. */
-const ASSIST_LAT = 0.9;
+/** Fractions of the car's limits the braking assist plans with: what is left is for a driver who misses the line. */
+const ASSIST_LAT = 0.82;
 const ASSIST_BRAKE = 0.82;
 
 /** Fuel burn multiplier (≤ 1) that lets the remaining fuel reach the end of the race (an endurance race refuels instead). */
