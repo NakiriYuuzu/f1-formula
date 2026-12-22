@@ -16,6 +16,16 @@ struct Surface {
   coat: bool, // clear coat over the base
   pixel: vec2f,
 }
+// What hills far beyond the shadow map leave of the sun. See hills.wgsl for the map.
+fn pastHills(p: vec3f) -> f32 {
+  if (f.land.z == 0) { return 1; }
+  let place = p.xz - f.land.xy;
+  let near = all(abs(place * f.land.z) < vec2f(.48));
+  let hill = textureSampleLevel(horizon, linearSampler, place * select(f.land.w, f.land.z, near) + .5, select(1, 0, near), 0);
+  // Towers rise into the light that the ground below them has lost.
+  let steepest = hill.x - max(0, p.y - hill.z - 3) * hill.y;
+  return smoothstep(-.006, .006, f.sun.y / max(length(f.sun.xz), .001) - steepest);
+}
 fn visibility(p: vec3f, n: vec3f) -> f32 {
   let pos = f.lightClip * vec4f(p + n * .035, 1);
   let uv = pos.xy * vec2f(.5, -.5) + .5;
@@ -27,7 +37,7 @@ fn visibility(p: vec3f, n: vec3f) -> f32 {
     + textureSampleCompareLevel(shadowMap, shadowSampler, uv - r, d)
     + textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(r.x, -r.y), d)
     + textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(-r.x, r.y), d);
-  return mix(.25 * light, 1, fade);
+  return mix(.25 * light, 1, fade) * pastHills(p);
 }
 fn fresnel(f0: vec3f, cosine: f32) -> vec3f { return f0 + (1 - f0) * pow(1 - saturate(cosine), 5); }
 fn direct(n: vec3f, v: vec3f, l: vec3f, base: vec3f, f0: vec3f, rough: f32) -> vec3f {

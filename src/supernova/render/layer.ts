@@ -120,7 +120,7 @@ export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' 
   fragment: string;
   input: GPUBindGroupLayout;
 }
-export type LightingInput = 'shadowMap' | 'reflection' | 'surroundings' | 'dome';
+export type LightingInput = 'shadowMap' | 'reflection' | 'surroundings' | 'dome' | 'horizon';
 
 /** The device with everything the layers share. */
 export interface SceneGpu {
@@ -135,6 +135,8 @@ export interface SceneGpu {
   /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */
   readonly skylight: GPUBuffer;
   readonly dome: GPUTexture;
+  /** How high the hills towards the sun stand, for wgsl/light.wgsl: near land, horizon. layers/terrain.ts fills it. */
+  readonly horizon: GPUTexture;
   /** Photographed ground, one layer per kind, for wgsl/tiles.wgsl. layers/terrain.ts fills both. */
   readonly tiles: GPUTexture;
   readonly tileRelief: GPUTexture;

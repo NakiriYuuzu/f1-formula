@@ -16,12 +16,14 @@ declare global {
 /** Reversed: near 1, far 0. */
 export const DEPTH = 'depth32float';
 export const SHADOW_DEPTH = 'depth24plus';
+/** Edge of the map of what the hills hide of the sun. */
+const HORIZON = 512;
 /** Linear light, before exposure and tone mapping. */
 export const HDR = 'rgba16float';
 
 const visible: GPUDepthStencilState = { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' };
 const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
-const LIT = { shadowMap: 'texture_depth_2d', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', dome: 'texture_2d<f32>' };
+const LIT = { shadowMap: 'texture_depth_2d', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', dome: 'texture_2d<f32>', horizon: 'texture_2d_array<f32>' };
 
 /** `uniforms` and `poses` are written by the frame graph before a view is submitted. */
 export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GPUBuffer, poses: GPUBuffer) {
@@ -61,9 +63,10 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
   });
   const none = empty.bind({});
+  const horizon = device.createTexture({ label: 'hills', size: [HORIZON, HORIZON, 2], format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const tiles = groundTiles(device, 'rgba8unorm-srgb'), tileRelief = groundTiles(device, 'rgba8unorm');
   const gpu: SceneGpu = {
-    device, tier, lighting, air, poses, skylight, dome, tiles, tileRelief,
+    device, tier, lighting, air, poses, skylight, dome, horizon, tiles, tileRelief,
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive }: PipelineOptions) {
@@ -87,5 +90,5 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       return pass;
     },
   };
-  return { gpu, none, dispose() { for (const resource of [skylight, dome, tiles, tileRelief]) resource.destroy(); } };
+  return { gpu, none, dispose() { for (const resource of [skylight, dome, horizon, tiles, tileRelief]) resource.destroy(); } };
 }

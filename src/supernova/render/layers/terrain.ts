@@ -2,9 +2,12 @@ import { CANOPY_FROM } from '../../circuit/ground';
 import { CLIMATES, LAND as KINDS, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
 import { bindings } from '../bindings';
 import { uploadImage } from '../images';
+import { setFrame } from '../frame';
 import type { FrameView, LayerFactory, Sees, Stage } from '../layer';
 import { GROUND_TILES, LIGHTING } from '../shaders';
 import { uniformStruct } from '../uniform';
+import heightsSource from '../wgsl/heights.wgsl?raw';
+import hillsSource from '../wgsl/hills.wgsl?raw';
 import terrainSource from '../wgsl/terrain.wgsl?raw';
 
 const LAND = uniformStruct('Land', {
@@ -17,11 +20,14 @@ const LAND = uniformStruct('Land', {
   colours: 'array<vec4f, 9>', // of the kinds of land in the order of LAND, then of the verge
   tiles: 'vec4f',
 });
+const SWEEP = uniformStruct('Sweep', { sun: 'vec2f', row: 'f32', size: 'f32' });
+/** The shade of the hills is renewed when the sun has moved this far around (radians), over this many frames. */
+const DRIFT = .006, SLICES = 32;
 /** Pieces of ground one stage of one view may draw. */
 const MOST = 3000;
 
 /** The land around the lap from ../../circuit/ground.ts, in a quadtree of square pieces that all have ${PATCH} x ${PATCH} cells. */
-export const terrain: LayerFactory = async (gpu, { models }) => {
+export const terrain: LayerFactory = async (gpu, { models, data }) => {
   const photographs = Promise.all([uploadImage(gpu.device, gpu.tiles, 'ground.webp'), uploadImage(gpu.device, gpu.tileRelief, 'ground-relief.webp')]);
   if (!models.land || !models.layout) { await photographs; return { draw: {}, dispose() {} }; }
   const { device, tier } = gpu, { data: ground, maps } = models.land;
@@ -48,10 +54,16 @@ export const terrain: LayerFactory = async (gpu, { models }) => {
     cover: 'texture_2d_array<f32>', tint: 'texture_2d_array<f32>', roads: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', mapSampler: 'sampler',
   });
   const module = gpu.module('terrain', gpu.lighting.wgsl, LAND.wgsl, materials.wgsl,
-    `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};`, LIGHTING, GROUND_TILES, terrainSource);
+    `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};`, LIGHTING, GROUND_TILES, heightsSource, terrainSource);
   const pipeline = (stage: Stage, vertex: string, fragment: string) => gpu.pipeline(stage, { label: fragment, module, vertex, fragment, groups: [materials.layout],
     primitive: { cullMode: 'back' }, buffers: [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] });
   const [solid] = await Promise.all([pipeline('opaque', 'ground', 'terrain'), photographs]);
+
+  // The hills between every place and the sun.
+  const sweeps = bindings(device, 2, 'hills', { land: 'uniform Land', besideHeights: 'texture_2d<u32>', ringHeights: 'texture_2d_array<u32>', sweep: 'uniform Sweep', horizon: 'texture_storage_2d_array<rgba16float, write>' });
+  const shade = await gpu.compute({ label: 'hills', entry: 'hills', groups: [sweeps.layout],
+    module: gpu.module('hills', LAND.wgsl, SWEEP.wgsl, sweeps.wgsl, `const LEVELS = ${LEVELS}u;`, heightsSource, hillsSource) });
+  const sweep = device.createBuffer({ label: 'hills', size: SWEEP.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
   // Where every level starts, in nodes of its own from the corner of the horizon.
   const { corridor, near, far } = ground, spacing = corridor.step;
@@ -79,12 +91,35 @@ export const terrain: LayerFactory = async (gpu, { models }) => {
     tiles: gpu.tiles.createView(array), tileRelief: gpu.tileRelief.createView(array),
     mapSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: Math.min(4, tier.anisotropy) }) });
 
+  setFrame(data.frame, { land: [far.x0 + (far.width - 1) * far.step / 2, far.z0 + (far.depth - 1) * far.step / 2, 1 / ((near.width - 1) * near.step), 1 / ((far.width - 1) * far.step)] });
+  const shades = sweeps.bind({ land: { buffer: uniform }, besideHeights: besideHeights.createView({ dimension: '2d' }), ringHeights: ringHeights.createView(array),
+    sweep: { buffer: sweep }, horizon: gpu.horizon.createView(array) });
+  let shaded = Infinity, slice = SLICES;
+  function before(encoder: GPUCommandEncoder, { first, sky: { light: [x, , z] } }: FrameView) {
+    if (!first) return;
+    const angle = Math.atan2(z, x), turned = Math.abs(Math.atan2(Math.sin(angle - shaded), Math.cos(angle - shaded)));
+    // A small turn goes unseen while it spreads over the map. Another time of day, or the moon after the sun, does not.
+    const whole = !(turned < 5 * DRIFT);
+    if (slice === SLICES && turned > DRIFT) slice = 0;
+    if (whole) slice = 0;
+    if (slice === SLICES) return;
+    if (!slice) shaded = angle;
+    const size = gpu.horizon.width, rows = whole ? size : size / SLICES;
+    device.queue.writeBuffer(sweep, 0, new Float32Array([Math.cos(shaded), Math.sin(shaded), slice * rows, size]));
+    const pass = gpu.computePass(encoder, 'hills');
+    pass.setPipeline(shade);
+    pass.setBindGroup(2, shades);
+    pass.dispatchWorkgroups(size / 8, rows / 8, 2);
+    pass.end();
+    slice = whole ? SLICES : slice + 1;
+  }
+
   const row = PATCH + 1, cells = Array.from({ length: PATCH * PATCH }, (_, k) => Math.floor(k / PATCH) * row + k % PATCH);
   const triangles = new Uint16Array(cells.flatMap(a => [a, a + row, a + row + 1, a, a + row + 1, a + 1]));
   const index = device.createBuffer({ label: 'land', size: triangles.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(index, 0, triangles);
   const stages: Stage[] = ['opaque'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-  held.push(uniform, index, pieces);
+  held.push(uniform, sweep, index, pieces);
   const list = new Float32Array(MOST * 4);
 
   /** The pieces a stage sees, the near ones first. */
@@ -125,6 +160,7 @@ export const terrain: LayerFactory = async (gpu, { models }) => {
     pass.drawIndexed(triangles.length, count);
   }
   return {
+    before,
     draw: { opaque: (pass, view, sees) => draw(pass, view, sees, 'opaque', solid) },
     dispose() { for (const resource of held) resource.destroy(); },
   };

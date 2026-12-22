@@ -38,7 +38,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
     const mirror = target('mirror', w, h, HDR), mirrorDepth = target('mirror', w, h, DEPTH);
     const views = { depth: depth.createView(), scene: scene.createView(), reflection: mirror.createView(), mirrorDepth: mirrorDepth.createView() };
-    const lit = { shadowMap: shadowMap.createView(), reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView() };
+    const lit = { shadowMap: shadowMap.createView(), reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView(),
+      horizon: gpu.horizon.createView({ dimension: '2d-array' }) };
     const glow = post.targets(views.scene, width, height);
     return {
       ...views, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
