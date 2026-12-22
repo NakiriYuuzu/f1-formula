@@ -20,7 +20,7 @@ A job is `circuit[:time[:weather[:camera[:moment]]]]`.
 | time | `day`, `dusk`, `night`, or a local clock time such as `20h45`, which moves the sun there | the circuit's own |
 | weather | `clear`, `overcast`, `lightRain`, `heavyRain` | `clear` |
 | camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `aerial` (130 m up) and `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car) | `chase` |
-| moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop) | `28s` |
+| moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop). After a time or a distance, a mistake of the followed car that the AI does not make, by the real physics: `28s+lock` (all wheels locked), `+slide` (full throttle and steering), `+off` (off the road to the right); the picture is 1.7 s into it | `28s` |
 
 The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at night, yas-marina at dusk, suzuka and zandvoort, each clear and in heavy rain, from `chase`, `trackside` and `aerial`: 48 jobs.
 

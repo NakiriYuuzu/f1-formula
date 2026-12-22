@@ -119,7 +119,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
 /** The plank hangs this far over the road at rest, as car/floor.ts builds it (m). It touches ahead of the front of its skids and at its tail. */
 const STATIC_HEIGHT = .04, SKIDS = [1.1, -1.35];
 /** The lap has no bumps of its own: some places, the same for every car, rise by up to BUMP metres. */
-const CELL = 7, BUMP = .034, BUMPY = .075;
+const CELL = 13, BUMP = .036, BUMPY = .1;
 
 export function hash(a: number, b: number, c: number) {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 1, 0x27d4eb2f);

@@ -6,7 +6,7 @@
  * Births fall on a fixed grid of race time, whatever the frame rate, and every random number comes from car, tick and count.
  */
 import type { Biome, BuiltTrack } from '../../core/types';
-import { angleDiff, smoothstep } from '../../core/math';
+import { angleDiff, clamp01, smoothstep } from '../../core/math';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 import { Ring } from './ring';
 import { blend, hash, momentOf, strike, wheelWork, type Axles, type Moment, type WheelWork } from './work';
@@ -24,14 +24,14 @@ export const PUFF_LIFE = 5, BIT_LIFE = 2.5, WET_LIFE = 7;
 export const PUFF_FLOATS = 24, BIT_FLOATS = 20, MARK_FLOATS = 20;
 /** Looks of a puff: rows of the sprites that wgsl/billow.wgsl makes. */
 export const LOOK = { billow: 0, mist: 1 } as const;
-export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3 } as const;
+export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4 } as const;
 export const MARK = { rubber: 0, soil: 1, gravel: 2, dirt: 3, wet: 4 } as const;
 
 type Colour = readonly [number, number, number];
-const SMOKE: Colour = [.8, .81, .84], WATER: Colour = [.9, .92, .94], CARBON: Colour = [.035, .033, .032];
+const SMOKE: Colour = [.76, .8, .86], WATER: Colour = [.9, .92, .94], CARBON: Colour = [.035, .033, .032];
 const GRAVEL: Colour = [.52, .41, .28];
 /** Bare ground under the grass. */
-const SOIL: Record<Biome, Colour> = {
+export const SOIL: Record<Biome, Colour> = {
   temperate: [.2, .14, .085], autumn: [.21, .135, .075], tropical: [.25, .115, .06], coastal: [.38, .31, .21], desert: [.56, .42, .27], city: [.23, .18, .13],
 };
 const TURF: Colour = [.075, .12, .025];
@@ -47,7 +47,7 @@ interface Trace {
   marks: (Point | undefined)[];
   tracks: (Point | undefined)[];
 }
-interface Point { x: number; y: number; z: number; sx: number; sz: number; strength: number; kind: number; along: number }
+interface Point { x: number; y: number; z: number; sx: number; sz: number; strength: number; kind: number; along: number; way?: [x: number, z: number] }
 
 export class EffectsRecorder {
   readonly puffs: Ring;
@@ -65,7 +65,7 @@ export class EffectsRecorder {
 
   constructor(private readonly track?: BuiltTrack, private readonly axles?: Axles, marks = 16384) {
     this.puffs = new Ring(24576, PUFF_FLOATS, 3);
-    this.bits = new Ring(8192, BIT_FLOATS, 3);
+    this.bits = new Ring(16384, BIT_FLOATS, 3);
     this.marks = new Ring(marks, MARK_FLOATS, 16);
     this.tracks = new Ring(8192, MARK_FLOATS, 16);
     this.soil = SOIL[track?.def.biome ?? 'coastal'];
@@ -163,6 +163,12 @@ export class EffectsRecorder {
         { life: .35 + .65 * this.random(), size: .13, growth: rear ? 1.25 : .9, drag: 3.6, rise: -1.2, look: LOOK.mist },
         WATER, .3 * amount);
     }
+    for (let n = this.births((rear ? 90 : 46) * amount); n > 0; n--) {
+      const high = this.random();
+      this.bit(at, w.x - w.dx * .3 + at.cos * w.half * this.spread(), w.y + .04 + .4 * high, w.z - w.dz * .3 - at.sin * w.half * this.spread(), w.y,
+        .1 + .3 * this.random(), (1 + 6 * high) * fast, side * 2.2 * this.random() + .6 * this.spread(), .25 + .45 * this.random(),
+        { kind: BIT.drop, size: .004 + .005 * this.random() ** 2, drag: 2.4, bounce: .05 }, WATER);
+    }
   }
 
   /** The mist that the air behind the car rolls up and leaves hanging. */
@@ -201,7 +207,7 @@ export class EffectsRecorder {
       const turf = !gravel && this.random() < .55, base = turf ? TURF : dust, shade = (.6 + .7 * this.random()) * (gravel ? 1 : .8) * (1 - .4 * wet);
       const lift = this.random();
       this.bit(at, w.x - w.dx * .2 + side(), w.y + .05, w.z - w.dz * .2, w.y, .08 + .5 * this.random(), 1.2 + 5.5 * lift * lift, 2.4 * this.spread(), .9 + 1.1 * this.random(),
-        { kind: gravel ? BIT.stone : BIT.clod, size: gravel ? .008 + .02 * this.random() ** 2 : .012 + .035 * this.random() ** 2, drag: gravel ? .25 : .8, bounce: gravel ? .3 : .08 },
+        { kind: gravel ? BIT.stone : BIT.clod, size: gravel ? .01 + .028 * this.random() ** 2 : .016 + .045 * this.random() ** 2, drag: gravel ? .25 : .8, bounce: gravel ? .3 : .08 },
         [base[0] * shade, base[1] * shade, base[2] * shade]);
     }
   }
@@ -220,9 +226,9 @@ export class EffectsRecorder {
   /** Titanium skids on the road: a shower that streams back under the car, low and white-hot. */
   private sparks(at: Place, m: Moment, skid: number, strength: number) {
     const x = m.x + at.sin * skid, z = m.z + at.cos * skid, ground = m.y + m.grade * skid;
-    for (let n = this.births(620 * strength); n > 0; n--) {
+    for (let n = this.births(1500 * strength); n > 0; n--) {
       const left = .16 * this.spread(), lift = this.random();
-      this.bit(at, x + at.cos * left, ground + .02, z - at.sin * left, ground, .28 + .55 * this.random(), .35 + 3.1 * lift * lift * lift, 3.2 * this.spread() * this.random(),
+      this.bit(at, x + at.cos * left, ground + .02, z - at.sin * left, ground, .25 + .6 * this.random(), .4 + 4.4 * lift * lift * lift, 4.6 * this.spread() * this.random(),
         .16 + .75 * this.random() ** 2, { kind: BIT.spark, size: .006 + .006 * this.random(), drag: 1.5, bounce: .42 }, [1, .62 + .2 * this.random(), .3]);
     }
     if (this.random() < strength) this.bit(at, x, ground + .02, z, ground, .8, 0, 0, .07, { kind: BIT.flash, size: 1.5, drag: 0, bounce: 0 }, [1, .6, .25]);
@@ -230,7 +236,7 @@ export class EffectsRecorder {
   private crash(at: Place, m: Moment, impulse: number) {
     const x = m.x + at.sin * 1.4, z = m.z + at.cos * 1.4;
     for (let n = Math.min(90, Math.round(impulse / 60)); n > 0; n--) {
-      this.bit(at, x + .8 * this.spread(), m.y + .15 + .4 * this.random(), z + .8 * this.spread(), m.y, .3 + .5 * this.random(), 1 + 5 * this.random(), 6 * this.spread(),
+      this.bit(at, x + .8 * this.spread(), m.y + .15 + .4 * this.random(), z + .8 * this.spread(), m.y, .15 + .5 * this.random(), 1 + 4 * this.random(), 3.5 * this.spread(),
         .25 + .8 * this.random() ** 2, { kind: BIT.spark, size: .006 + .006 * this.random(), drag: 1.2, bounce: .4 }, [1, .55 + .2 * this.random(), .25]);
     }
   }
@@ -240,24 +246,30 @@ export class EffectsRecorder {
     if (soft) trace.dirt[i] = Math.min(1, trace.dirt[i] + speed * DT / 4);
     else trace.dirt[i] *= Math.exp(-speed * DT / 16);
     const grounded = w.power > 0 || speed > .5;
-    const rubber = smoothstep(12, 130, heat) * (1 - .75 * wet);
+    // Any tyre at its limit leaves a little: that is how a braking zone turns black.
+    const rubber = clamp01((heat - 5) / 75) * (1 - .75 * wet);
     let kind: number = MARK.rubber, strength = rubber;
     if (w.kind === 'grass') { kind = MARK.soil; strength = .5 + .5 * w.gross; }
     else if (w.kind === 'gravel') { kind = MARK.gravel; strength = .7 + .3 * w.gross; }
     else if (trace.dirt[i] * .8 > rubber) { kind = MARK.dirt; strength = trace.dirt[i] * .8; }
-    trace.marks[i] = this.draw(this.marks, trace.marks[i], w, kind, grounded ? strength : 0, soft ? .8 : .6, born, 0);
-    trace.tracks[i] = this.draw(this.tracks, trace.tracks[i], w, MARK.wet, soft || !grounded ? 0 : Math.min(1, wet * 1.6) * smoothstep(2, 9, speed), 3.2, born, WET_LIFE);
+    trace.marks[i] = this.draw(this.marks, trace.marks[i], w, kind, grounded ? strength : 0, 4, born, 0);
+    trace.tracks[i] = this.draw(this.tracks, trace.tracks[i], w, MARK.wet, soft || !grounded ? 0 : Math.min(1, wet * 1.6) * smoothstep(2, 9, speed), 5, born, WET_LIFE);
   }
   private draw(ring: Ring, last: Point | undefined, w: WheelWork, kind: number, strength: number, step: number, born: number, life: number): Point | undefined {
     if (strength < .04 && !(last && last.strength >= .04)) return;
     if (last && last.kind !== kind) last = undefined;
     const dx = last ? w.x - last.x : w.dx, dz = last ? w.z - last.z : w.dz, length = Math.hypot(dx, dz);
-    if (last && length < step && Math.abs(strength - last.strength) < .3) return last;
+    if (last) {
+      if (length < .3) return last;
+      // One stretch as long as it goes straight on and stays as strong.
+      last.way ??= [dx / length, dz / length];
+      if (length < step && Math.abs(dx * last.way[1] - dz * last.way[0]) < .04 && Math.abs(strength - last.strength) < .15 && strength >= .04) return last;
+    }
     // Across the way it moved, as wide as the patch is seen from there: a tyre that slides sideways draws its length.
     const nx = length > 1e-4 ? dz / length : w.dz, nz = length > 1e-4 ? -dx / length : -w.dx;
     const turned = Math.abs(nx * w.dx + nz * w.dz), half = w.half * Math.sqrt(1 - turned * turned) + .11 * turned;
     const point: Point = { x: w.x, y: w.y, z: w.z, sx: nx * half, sz: nz * half, strength: strength < .04 ? 0 : strength, kind, along: (last?.along ?? 0) + (last ? length : 0) };
-    if (last && length < 6) {
+    if (last && length < 2 * step) {
       // The first stretch takes its width from where it goes.
       if (last.along === 0) { last.sx = point.sx; last.sz = point.sz; }
       ring.push([last.x, last.y, last.z, last.strength, point.x, point.y, point.z, point.strength, last.sx, last.sz, point.sx, point.sz,

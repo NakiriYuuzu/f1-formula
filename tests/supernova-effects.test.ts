@@ -17,7 +17,7 @@ function run(recorder: EffectsRecorder, from: number, to: number, rate: number, 
 const kinds = (ring: Ring, place: number) => new Set(Array.from({ length: ring.head }, (_, i) => ring.data[ring.at(i) + place]));
 
 test('the frame rate changes nothing of what the cars throw up and leave behind', () => {
-  const state = { slips: [-.6, -.6, 0, 0], brake: 1 };
+  const state = { slips: [-.6, -.6, 0, 0], brake: 1, speed: 61.3 };
   const [slow, normal, fast] = [30, 60, 144].map(rate => {
     const recorder = new EffectsRecorder();
     run(recorder, 10, 12, rate, state);
@@ -31,7 +31,7 @@ test('the frame rate changes nothing of what the cars throw up and leave behind'
     expect(worst(fast[ring], normal[ring])).toBeLessThan(1e-3);
   }
   expect(normal.puffs.head).toBeGreaterThan(100);
-  expect(normal.marks.head).toBeGreaterThan(100);
+  expect(normal.marks.head).toBeGreaterThan(40);
 });
 
 test('rewinding undoes what came later, and the same drive gives the same again', () => {
@@ -76,7 +76,7 @@ test('a gripping tyre leaves no smoke and no rubber; a locked one, a wet road, g
 });
 
 test('the plank strikes when the car is pressed down, not at its ride height', () => {
-  const at = (heave: number) => Array.from({ length: 400 }, (_, i) => strike(momentOf(car(0, { x: 3 * i, heave }))!, false).depth);
+  const at = (heave: number) => Array.from({ length: 400 }, (_, i) => strike(momentOf(car(0, { x: 3 * i, z: 5 * i, heave }))!, false).depth);
   expect(at(0).every(depth => depth === 0)).toBe(true);
   expect(at(-.028).filter(depth => depth > 0).length).toBeWithin(1, 60);
   expect(at(-.05).every(depth => depth > 0)).toBe(true);

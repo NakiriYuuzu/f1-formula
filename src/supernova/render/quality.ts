@@ -27,13 +27,16 @@ export interface RenderTier {
   /** smoke, dust and spray: metres up to which every puff is drawn, and the size of their picture relative to the view */
   puffReach: number;
   puffScale: number;
+  /** stretches of tyre mark that a race keeps, and the distance they are drawn at (m) */
+  marks: number;
+  markReach: number;
 }
 
 const TIERS: Record<QualityLevel, RenderTier> = {
-  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .25, probeSize: 128, cloudWidth: 2048, domeSize: 128, anisotropy: 2, bloomLevels: 4, sharpen: 0, puffReach: 14, puffScale: .25 },
-  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .5, probeSize: 256, cloudWidth: 3072, domeSize: 256, anisotropy: 4, bloomLevels: 5, sharpen: .4, puffReach: 25, puffScale: .33 },
-  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, mirrorScale: .5, probeSize: 256, cloudWidth: 4096, domeSize: 256, anisotropy: 8, bloomLevels: 6, sharpen: .5, puffReach: 40, puffScale: .4 },
-  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 4096, mirrorScale: .75, probeSize: 512, cloudWidth: 6144, domeSize: 512, anisotropy: 16, bloomLevels: 6, sharpen: .5, puffReach: 70, puffScale: .5 },
+  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .25, probeSize: 128, cloudWidth: 2048, domeSize: 128, anisotropy: 2, bloomLevels: 4, sharpen: 0, puffReach: 14, puffScale: .25, marks: 8192, markReach: 120 },
+  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .5, probeSize: 256, cloudWidth: 3072, domeSize: 256, anisotropy: 4, bloomLevels: 5, sharpen: .4, puffReach: 25, puffScale: .33, marks: 16384, markReach: 200 },
+  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, mirrorScale: .5, probeSize: 256, cloudWidth: 4096, domeSize: 256, anisotropy: 8, bloomLevels: 6, sharpen: .5, puffReach: 40, puffScale: .4, marks: 32768, markReach: 300 },
+  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 4096, mirrorScale: .75, probeSize: 512, cloudWidth: 6144, domeSize: 512, anisotropy: 16, bloomLevels: 6, sharpen: .5, puffReach: 70, puffScale: .5, marks: 65536, markReach: 450 },
 };
 
 export interface GraphicsSettings { quality: QualityLevel; shadows: boolean; antialias: boolean }

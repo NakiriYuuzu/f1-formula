@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { sceneOptionsFor } from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
-import type { CameraMode, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
+import type { CameraMode, ControlInput, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
 import { FILM_GRID } from '../../../src/data/filmGrid';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
@@ -26,6 +26,9 @@ const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'tracksid
 const SKYWARD = /^sky(\d+)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
 const WARM = 60;
+/** Mistakes the AI does not make, by the real physics without driving aids. They begin at the moment, STUNT seconds before the first frame. */
+const STUNTS: Record<string, Partial<ControlInput>> = { lock: { brake: 1 }, slide: { throttle: 1, steer: .55 }, off: { throttle: .35, steer: .16 } };
+const STUNT = .7;
 /** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
 const FOLLOWED = 9;
 
@@ -71,7 +74,9 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
   assert(CAMERAS.includes(camera) || SKYWARD.test(camera), `${name}: camera is one of ${CAMERAS}, or sky and a compass bearing like sky270`);
-  assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  assert(/^(\d+(\.\d+)?[sm](\+\w+)?|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  const [, stunt] = moment.split('+');
+  assert(!stunt || STUNTS[stunt], `${name}: after a + comes one of ${Object.keys(STUNTS)}`);
   return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
 });
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
@@ -165,10 +170,12 @@ function invite(frame: RenderFrame, track: ReturnType<typeof getLayout>, target:
 }
 
 /** Runs the race up to the moment and records the frames to draw. Cameras and runs share one recording. */
-function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
+function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
+  const [moment, stunt] = when.split('+');
   const track = getLayout(id);
   const world = createWorld(session(id, timeOfDay, weather, cars), track);
-  const step = () => { stepWorld(world, track, [], SIM_DT); world.events.length = 0; };
+  const input = { throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...STUNTS[stunt] };
+  const step = () => { stepWorld(world, track, [input], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
   const value = parseFloat(moment);
   const until = (reached: (frame: RenderFrame) => boolean) => {
@@ -190,6 +197,12 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
       const beyond = projectToTrack(track, car.x, car.z, undefined, car.y).s - value;
       return (beyond + track.length) % track.length < 5;
     });
+  }
+  if (stunt) {
+    const car = world.cars.find(c => c.id === target)!;
+    car.playerIndex = 0;
+    car.assists = { ...car.assists, steering: false, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
+    for (let i = Math.round(STUNT / SIM_DT); i > 0; i--) step();
   }
   const recorded = Array.from({ length: WARM + frames }, () => {
     step();
