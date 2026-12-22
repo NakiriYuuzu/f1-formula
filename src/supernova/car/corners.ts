@@ -33,9 +33,12 @@ export function corners(design: CarDesign = BASE_DESIGN, p?: Paints, q: Detail =
     ];
     moving('wheel', 'slick', turn([...wall, ...wall.slice().reverse().map(([x, r]): [number, number] => [-x, r])], around), RUBBER, true);
     const face = (profile: Profile, steps = around, start = 0, arc = 2 * Math.PI) => turn(profile, steps, start, arc);
+    // the rim behind the cover, seen past the brake drum from inside
+    const [bead, bore] = wall[0];
+    moving('wheel', 'rim-barrel', face([[-bead, bore], [h - 0.036, bore - 0.006], [h - 0.036, 0.001]]), matte);
     // wheel cover: a shallow dish with the brake cooling slots around it
-    moving('wheel', 'cover', face(!q.full ? [[h - 0.012, 0.234], [h - 0.026, 0.16], [h - 0.033, 0.001]]
-      : [[h - 0.012, 0.226], [h - 0.017, 0.214], [h - 0.024, 0.18], [h - 0.031, 0.12], [h - 0.034, 0.075], [h - 0.034, 0.044]]), cover);
+    moving('wheel', 'cover', face(!q.full ? [[h - 0.033, 0.001], [h - 0.026, 0.16], [h - 0.012, 0.234]]
+      : [[h - 0.034, 0.044], [h - 0.034, 0.075], [h - 0.031, 0.12], [h - 0.024, 0.18], [h - 0.017, 0.214], [h - 0.012, 0.226]]), cover);
     if (!q.far) {
       const band = (low: number, high: number, start: number, arc: number, lift = 0.0014) => {
         const at = (r: number) => {
@@ -46,8 +49,8 @@ export function corners(design: CarDesign = BASE_DESIGN, p?: Paints, q: Detail =
       };
       for (let i = 0; i < 2; i++) moving('wheel', `compound-${i}`, band(0.284, 0.309, i * Math.PI + 0.35, 1.5), gold);
       moving('wheel', 'compound-ring', band(0.2535, 0.257, 0, 2 * Math.PI), gold);
-      if (q.full) moving('wheel', 'rim-lip', face([[h - 0.011, 0.2325], [h - 0.0105, 0.2255], [h - 0.0145, 0.221]]), gunmetal);
-      moving('wheel', 'lock-nut', face([[h - 0.034, 0.046], [h - 0.012, 0.041], [h - 0.006, 0.036], [h - 0.006, 0.019], [h - 0.03, 0.017], [h - 0.03, 0.001]], q.n(20, 10, 6)),
+      if (q.full) moving('wheel', 'rim-lip', face([[h - 0.0145, 0.221], [h - 0.0105, 0.2255], [h - 0.011, 0.2325]]), gunmetal);
+      moving('wheel', 'lock-nut', face([[h - 0.03, 0.001], [h - 0.03, 0.017], [h - 0.006, 0.019], [h - 0.006, 0.036], [h - 0.012, 0.041], [h - 0.034, 0.046]], q.n(20, 10, 6)),
         front ? { ...gold, color: 0xc33b2e } : { ...gold, color: 0x2d63c0 });
       const slots = q.n(9, 5, 0);
       for (let i = 0; i < slots; i++) {

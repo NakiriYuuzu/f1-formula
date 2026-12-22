@@ -185,13 +185,16 @@ function volume(points: Point[], tri: number[]): number {
   return v;
 }
 
+/** Outlines left open in the first and last ring; null closes that end. */
+export type Openings = [first: Point[] | null, last: Point[] | null];
+
 export interface GridOptions {
   /** each row is a ring */
   ring?: boolean;
   /** the last row joins the first */
   loop?: boolean;
-  /** close the first and last ring; a closed solid is turned outwards by itself */
-  caps?: boolean;
+  /** close the first and last ring, each around an opening if one is given; a closed solid is turned outwards by itself */
+  caps?: boolean | Openings;
   /** open surfaces: the side the light sees, one direction or one per point */
   facing?: Point | ((p: Point) => Point);
   flip?: boolean;
@@ -219,9 +222,20 @@ export function grid(rows: Point[][], options: GridOptions = {}): BufferGeometry
   let tri = gridTriangles(rows, options);
   const solid = options.ring && (options.caps || options.loop);
   if (options.caps) {
-    const w = rows[0].length;
-    for (const [row, turn] of [[0, true], [rows.length - 1, false]] as const) {
+    const w = rows[0].length, [first, last] = options.caps === true ? [null, null] : options.caps;
+    for (const [row, turn, opening] of [[0, true, first], [rows.length - 1, false, last]] as const) {
       const c = points.length, start = row * w;
+      if (opening) {
+        const [ring, hole] = [rows[row], opening].map(list => list.map(([x, y]) => new Vector2(x, y)));
+        points.push(...opening);
+        // these faces run anticlockwise whichever way the ring does
+        const back = ShapeUtils.area(ring) < 0 !== turn;
+        for (const face of ShapeUtils.triangulateShape(ring, [hole])) {
+          const [i, j, k] = face.map(v => v < w ? start + v : c + v - w);
+          tri.push(i, back ? k : j, back ? j : k);
+        }
+        continue;
+      }
       const sum = rows[row].reduce((p, q) => add(p, q), [0, 0, 0] as Point);
       points.push([sum[0] / w, sum[1] / w, sum[2] / w]);
       for (let j = 0; j < w; j++) {
@@ -283,7 +297,7 @@ export interface LoftOptions {
   around: number;
   /** half section from the top centre to the bottom centre, completed on the other side */
   symmetric?: boolean;
-  caps?: boolean;
+  caps?: boolean | Openings;
 }
 
 /** Interpolated section ring at z. */
@@ -416,7 +430,7 @@ export function rod(from: Point, to: Point, base: number, tip = base, sides = 8)
   return grid([ring(from, base), ring(to, tip)], { ring: true, caps: true, crease: 0.5 });
 }
 
-/** Profile [x, radius] turned about the x axis. */
+/** Profile [x, radius] turned about the x axis. With x to the right and the radius up, the visible side is on the right of the way it runs. */
 export function turn(profile: [x: number, radius: number][], steps: number, start = 0, arc = 2 * Math.PI, crease?: number): BufferGeometry {
   const full = arc > 6.28;
   const rows = Array.from({ length: steps + (full ? 0 : 1) }, (_, i) => {
@@ -448,8 +462,10 @@ export function box(center: Point, size: Point): BufferGeometry {
 /** Flat plate: outline in (z, y) at x, given a thickness. */
 export function plate(x: number, thickness: number, zy: [number, number][]): BufferGeometry {
   const outline = zy.map(([z, y]) => new Vector2(z, y));
+  // the faces come out anticlockwise, so the rim must run that way too
+  if (ShapeUtils.isClockWise(outline)) outline.reverse();
   const faces = ShapeUtils.triangulateShape(outline, []), n = zy.length;
-  const points: Point[] = [...zy.map(([z, y]): Point => [x + thickness / 2, y, z]), ...zy.map(([z, y]): Point => [x - thickness / 2, y, z])];
+  const points = [thickness / 2, -thickness / 2].flatMap(half => outline.map((p): Point => [x + half, p.y, p.x]));
   const tri = faces.flat();
   tri.push(...faces.flatMap(([a, b, c]) => [a + n, c + n, b + n]));
   for (let i = 0; i < n; i++) {

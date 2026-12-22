@@ -8,7 +8,7 @@ import { buildCar, buildNumbers, lodAt, TRIANGLES } from '../../src/supernova/ca
 import { noseNumber } from '../../src/supernova/car/body';
 import { rearNumber } from '../../src/supernova/car/aero';
 import { buildHelmet } from '../../src/supernova/car/cockpit';
-import { DETAILS } from '../../src/supernova/car/geometry';
+import { DETAILS, plate } from '../../src/supernova/car/geometry';
 import { livery } from '../../src/supernova/car/livery';
 import { CORNERS, FLAP_HINGE, STEERING, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
 
@@ -59,6 +59,19 @@ function checkMesh({ name, geometry: g, group }: Part): void {
     normal.fromBufferAttribute(n, j).add(a.fromBufferAttribute(n, k)).add(c.fromBufferAttribute(n, l));
     if (!(face.dot(normal) > 0)) throw new Error(`${name}: degenerate or inverted triangle ${i / 3}`);
   }
+}
+
+/** Mean direction of a part's faces, weighted by area. */
+function facing({ geometry: g }: Part): Vector3 {
+  const sum = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3();
+  let area = 0;
+  for (let i = 0; i < triangles(g) * 3; i += 3) {
+    const [p, q, r] = [a, b, c].map((v, k) => v.fromBufferAttribute(g.getAttribute('position'), g.index?.getX(i + k) ?? i + k));
+    const face = q.sub(p).cross(r.sub(p));
+    sum.add(face);
+    area += face.length();
+  }
+  return sum.divideScalar(area);
 }
 
 for (const { team, parts } of grid) {
@@ -123,6 +136,19 @@ for (const { team, parts } of grid) {
     });
   });
 
+  test(`${team.id}: at every level the intake and the tailpipe are dark openings and the wheels show their outer side`, () => {
+    for (const lod of ['full', 'mid', 'far'] as const) {
+      const car = buildCar(team, false, lod);
+      const along = (x: number, y: number, from: number) => firstBodyHit(car, new Vector3(x, y, -1), new Vector3(x, y, from));
+      for (const [x, y] of [[0, 0.9], [0.03, 0.89], [-0.04, 0.88], [0.02, 0.86], [-0.05, 0.93]]) expect(along(x, y, -0.05), lod).toBe('airbox');
+      for (const [x, y] of [[0, 0.503], [0.03, 0.505], [-0.02, 0.51], [0.01, 0.55]]) expect(along(x, y, -2.6), lod).toBe('exhaust-throat');
+      const outer = car.filter(p => p.group === 'wheel' && /-(cover|lock-nut|rim-lip|compound-\d)$/.test(p.name));
+      expect(outer).toHaveLength({ full: 20, mid: 16, far: 4 }[lod]);
+      for (const part of outer) expect(facing(part).x * Math.sign(CORNERS[part.corner!].x), part.name).toBeGreaterThan(0.4);
+      for (const name of ['exhaust-throat', 'exhaust-lip']) expect(facing(named(car, name)).z, name).toBeLessThan(0);
+    }
+  });
+
   test(`${team.id}: design-specific surfaces, cooling and team paint overrides`, () => {
     const design = REAL_TEAM_DESIGNS[team.id];
     const { primary, secondary, parts: overrides }: TeamDef['livery'] = team.livery;
@@ -162,8 +188,7 @@ test('all eleven cars have distinct physical profiles and paint layouts, without
 });
 
 // Check sight lines against the triangles themselves, with back-face culling and no renderer.
-function firstBodyHit(parts: Part[], target: Vector3): string {
-  const eye = new Vector3(0, 1.95, -6.5);
+function firstBodyHit(parts: Part[], target: Vector3, eye = new Vector3(0, 1.95, -6.5)): string {
   const ray = new Ray(eye, target.clone().sub(eye).normalize());
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
   let depth = Infinity, name = '';
@@ -212,6 +237,14 @@ test('shared cars have no numbers; both seats get distinct, visible marks for al
     expect(firstBodyHit(base, bounds(lamp).getCenter(new Vector3()))).toBe(lamp.name);
   }
   expect(glyphs.size).toBe(22);
+});
+
+test('a plate faces outwards whichever way its outline is drawn', () => {
+  const outline: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  for (const zy of [outline, outline.slice().reverse()]) {
+    const g = plate(0, 0.1, zy), p = g.getAttribute('position'), n = g.getAttribute('normal');
+    for (let i = 0; i < p.count; i++) expect(p.getX(i) * n.getX(i) + (p.getY(i) - 0.5) * n.getY(i) + (p.getZ(i) - 0.5) * n.getZ(i)).toBeGreaterThan(0);
+  }
 });
 
 test('APXGP is black with a gold nose, a gold line along the pods and a gold spine; its drivers wear their own helmets', () => {

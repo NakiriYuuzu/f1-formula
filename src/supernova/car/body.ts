@@ -124,16 +124,12 @@ function cover({ cover: { saddle } }: CarDesign): Station[] {
   });
 }
 
+/** Centre height of the tailpipe. */
+const EXHAUST = 0.503;
+
 function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   const { cover: { serrated }, airbox: size } = design;
   const stations = cover(design);
-  const parts = paint('power-cover', loft(sparse(stations, q), { along: q.n(4, 2, 1), around: q.n(4, 2, 1), symmetric: true }), p.engineCover, [
-    ...p.blocks('cover'),
-    // mouth of the intake and the tailpipe opening
-    { within: [(_x, _y, z) => z + 0.3, (x, y) => 0.09 - Math.hypot(x / size, y - 0.886)], finish: null },
-    { within: [(_x, _y, z) => -2.2 - z, (x, y) => 0.06 - Math.hypot(x, y - 0.503)], finish: null },
-    ...(q.full ? [seam(-0.62, p.engineCover), seam(-1.72, p.engineCover)] : []),
-  ]);
   // intake snorkel over the driver's head: outer skin, lip, then the dark duct
   const ring = (z: number, k: number, back = 0): Point[] => Array.from({ length: q.n(32, 14, 8) }, (_, i): Point => {
     const a = 2 * Math.PI * i / q.n(32, 14, 8), s = Math.sin(a), c = Math.cos(a);
@@ -142,11 +138,20 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
     return [size * k * 0.108 * round(c) * (1 - 0.13 * s), y, z + back * (y - 0.886)];
   });
   const outer = [ring(-0.38, 0.8), ring(-0.31, 0.97), ring(-0.24, 1.035), ring(-0.17, 1.035, 0.16), ring(-0.135, 1, 0.2), ring(-0.127, 0.95, 0.2), ring(-0.132, 0.9, 0.2)];
-  const duct = [ring(-0.132, 0.9, 0.2), ring(-0.2, 0.83, 0.1), ring(-0.36, 0.6)];
-  parts.push(
+  const duct = [ring(-0.132, 0.9, 0.2), ring(-0.19, 0.76), ring(-0.36, 0.5), ring(-0.36, 0)];
+  // the front face lets the duct in; at a distance the tailpipe is a stub on the closed tail
+  const tail = q.full ? Array.from({ length: 24 }, (_, i): Point => [0.066 * Math.cos(Math.PI * i / 12), EXHAUST + 0.066 * Math.sin(Math.PI * i / 12), -2.26]) : null;
+  const skin = loft(sparse(stations, q), { along: q.n(4, 2, 1), around: q.n(4, 2, 1), symmetric: true, caps: [tail, ring(-0.19, 0.78)] });
+  const pipe = q.n(24, 12, 6);
+  const parts = [
+    ...paint('power-cover', skin, p.engineCover, [
+      ...p.blocks('cover'), ...(q.full ? [seam(-0.62, p.engineCover), seam(-1.72, p.engineCover)] : []),
+    ]),
     ...paint('ram-scoop', grid(outer, { ring: true, facing: ([x, y]) => [x, y - 0.886, 0] }), p.airbox, []),
     part('airbox', grid(duct, { ring: true, facing: ([x, y]) => [-x, 0.886 - y, 0] }), dark),
-  );
+    part('exhaust-throat', turnZ(q.full ? [[0.062, -2.33], [0.058, -2.14], [0, -2.12]] : [[0.062, -2.33], [0, -2.28]], pipe), dark),
+    part('exhaust-lip', turnZ(q.full ? [[0.072, -2.2], [0.07, -2.33], [0.066, -2.336], [0.062, -2.33]] : [[0.072, -2.2], [0.062, -2.33]], pipe), alloy),
+  ];
   // shark fin
   const crest = design.cover.fin;
   const edge: [number, number][] = [[-0.62, 0.968], [-0.9, 0.958], [-1.3, 0.944], [-1.7, 0.93], [-1.95, 0.916], [-2.06, 0.89], [-2.1, 0.84], [-2.11, 0.62]];
@@ -166,9 +171,7 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   if (!q.full) return parts;
   parts.push(
     ...pair('camera-lens', oval([0.066, 1.017, -0.224], [0.011, 0.009, 0.006], 10), glass),
-    part('exhaust-throat', turnZ([[0.012, -2.12], [0.058, -2.14], [0.062, -2.33]]), dark),
-    part('exhaust-lip', turnZ([[0.062, -2.33], [0.066, -2.336], [0.07, -2.33], [0.072, -2.2]]), alloy),
-    ...pair('wastegate', turnZ([[0.02, -2.24], [0.022, -2.3], [0.026, -2.3], [0.027, -2.22]], 0.086, 0.44), gunmetal),
+    ...pair('wastegate', turnZ([[0.027, -2.22], [0.026, -2.3], [0.022, -2.3], [0.02, -2.24]], pipe, 0.086, 0.44), gunmetal),
   );
   if (serrated) {
     for (let i = 0; i < 6; i++) {
@@ -183,7 +186,7 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   return parts;
 }
 
-function turnZ(profile: [r: number, z: number][], x = 0, y = 0.503, steps = 24) {
+function turnZ(profile: [r: number, z: number][], steps: number, x = 0, y = EXHAUST) {
   const g = turn(profile.map(([r, z]) => [z, r]), steps);
   // the turned axis becomes +z
   const pos = g.getAttribute('position'), nor = g.getAttribute('normal');
