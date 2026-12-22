@@ -36,8 +36,13 @@ export interface Grid {
 }
 
 export interface WaterBody {
+  /** A sloping river is cut into reaches, one body each, that step down its course. */
   kind: 'sea' | 'lake' | 'river' | 'pool';
-  /** The whole body is flat at this height. The terrain is exactly this high at every node inside, pools excepted. */
+  /**
+   * The whole body is flat at this height. The terrain is exactly this high at every node inside, to the edge of the near
+   * ring. Within 150 m of the lap it is blended towards the road, as the land there is. Pools are not cut into the
+   * terrain and hold the height of the real ground: put them on the ground as it is drawn.
+   */
   level: number;
   /** Open rings, x and z alternating. */
   ring: number[];
@@ -48,7 +53,7 @@ export interface Stream {
   kind: string;
   width: number;
   line: number[];
-  /** Height at each vertex, never rising downstream. */
+  /** Height at each vertex, never rising downstream. Beside the lap blended like WaterBody.level. */
   level: number[];
 }
 
@@ -68,6 +73,7 @@ export interface Road {
 
 export interface Geo {
   meta: GeoMeta;
+  /** 7.7 km across. Over its last 320 m the land runs into the far ring, so that the two meet at its edge. */
   near: Grid;
   /** 61 km across. Its ground curves down with the Earth beyond the near ring. */
   far: Grid;
@@ -84,8 +90,6 @@ export interface Geo {
 }
 
 const NEAR = 10, FAR = 80, HALF = SIZE >> 1;
-/** The near ring gives way to the far ring over its last cells. */
-const SEAM = 32;
 const metas: Record<string, GeoMeta | undefined> = table;
 
 export const hasGeo = (id: string) => Object.hasOwn(metas, id);
@@ -129,11 +133,8 @@ export async function loadGeo(id: string, base: string): Promise<Geo> {
     roads: roads.roads.map(([kind, width, flags, ...line]) =>
       ({ kind: roads.classes[kind], width, bridge: (flags & 1) > 0, tunnel: (flags & 2) > 0, line })),
     heightAt(x, z) {
-      const u = (x - cx) / NEAR, v = (z - cz) / NEAR;
-      const inner = Math.min(1, (HALF - Math.max(Math.abs(u), Math.abs(v))) / SEAM);
-      const close = inner > 0 ? bilinear(near.heights, u + HALF, v + HALF) : 0;
-      return inner >= 1 ? close : close * Math.max(0, inner)
-        + bilinear(far.heights, (x - cx) / FAR + HALF, (z - cz) / FAR + HALF) * (1 - Math.max(0, inner));
+      const [grid, step] = Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= HALF * NEAR ? [near, NEAR] : [far, FAR];
+      return bilinear(grid.heights, (x - cx) / step + HALF, (z - cz) / step + HALF);
     },
     coverAt(x, z) {
       const [grid, step] = Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= HALF * NEAR ? [near, NEAR] : [far, FAR];

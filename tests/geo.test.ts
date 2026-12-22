@@ -95,7 +95,7 @@ test('the credits name every source, with the notices of GLO-30, and the text fi
 });
 
 for (const id of Object.keys(meta)) {
-  test(`${id}: finite, continuous, flat on water, and level with the lap`, async () => {
+  test(`${id}: finite, continuous, flat on water that neither cuts a trench nor hangs over its bank, and level with the lap`, async () => {
     const geo = await loadGeo(id, base);
     const { near, far, water, meta: { centre: [cx, cz], seaLevel, offset } } = geo;
     // Nodes read back exactly, and the ring change has no step.
@@ -118,8 +118,41 @@ for (const id of Object.keys(meta)) {
       wet++;
       if (!levels.has(Math.round(near.heights[i] * 10))) throw Error(`Water node ${i} at ${near.heights[i]} is on no body's level`);
       if (geo.canopy[i]) throw Error('Trees on water');
+      const row = Math.floor(i / SIZE), column = i % SIZE;
+      if (Math.abs(geo.heightAt(near.x0 + column * 10, near.z0 + row * 10) - near.heights[i]) > .001) throw Error('Land over water');
     }
     expect(wet).toBeGreaterThan(100);
+
+    // The far ring takes over at the edge without a step, except beside water, which keeps its level to the edge.
+    const flooded = (i: number) => near.cover[i] === COVER.water;
+    const place = (i: number) => [near.x0 + i % SIZE * 10, near.z0 + Math.floor(i / SIZE) * 10] as const;
+    let step = 0;
+    for (let n = 5; n < SIZE - 5; n++) for (const [i, out] of [[n, -SIZE], [n + SIZE * (SIZE - 1), SIZE], [n * SIZE, -1], [n * SIZE + SIZE - 1, 1]]) {
+      if (flooded(i)) {
+        expect(geo.heightAt(...place(i))).toBeCloseTo(near.heights[i], 4);
+        continue;
+      }
+      let dry = true;
+      for (let a = 0; a < 6; a++) for (let b = -5; b <= 5; b++) dry &&= !flooded(i - a * out + b * (Math.abs(out) === 1 ? SIZE : 1));
+      if (!dry) continue;
+      const [x, z] = place(i), far = 1 + 1e-7;
+      step = Math.max(step, Math.abs(geo.heightAt(x, z) - geo.heightAt(cx + (x - cx) * far, cz + (z - cz) * far)));
+    }
+    expect(step).toBeLessThan(.15);
+
+    // Trenches: the lowest land within 60 m of a shore stands far above its water. Montreal's quays and the gorge of
+    // Watkins Glen are real.
+    let shore = 0, trench = 0;
+    for (let row = 6; row < SIZE - 6; row++) for (let column = 6; column < SIZE - 6; column++) {
+      const i = row * SIZE + column;
+      if (!flooded(i) || flooded(i - 1) && flooded(i + 1) && flooded(i - SIZE) && flooded(i + SIZE)) continue;
+      let low = Infinity;
+      for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (!flooded(i + a * SIZE + b)) low = Math.min(low, near.heights[i + a * SIZE + b]);
+      if (low === Infinity) continue;
+      shore++;
+      if (low - near.heights[i] > 4) trench++;
+    }
+    expect(trench / shore).toBeLessThan(id === 'montreal' ? .08 : id === 'watkins-glen' ? .06 : .04);
     for (const stream of water.rivers) {
       expect(stream.level).toHaveLength(stream.line.length / 2);
       expect(stream.level.every((y, i) => i === 0 || y <= stream.level[i - 1])).toBe(true);
@@ -135,6 +168,27 @@ for (const id of Object.keys(meta)) {
 
     // The offset puts the land at the height of the lap: half of it lies above the profile, half below.
     const track = buildLayout(id);
+    // Land drawn blended from the road to the real ground over 150 m still holds in the water behind it.
+    let over = 0;
+    const seen = new Set<number>();
+    for (let k = 0; k < track.count; k++) {
+      const c = Math.round((track.px[k] - near.x0) / 10), r = Math.round((track.pz[k] - near.z0) / 10);
+      for (let a = -15; a <= 15; a++) for (let b = -15; b <= 15; b++) if (flooded((r + a) * SIZE + c + b)) seen.add((r + a) * SIZE + c + b);
+    }
+    for (const i of seen) for (const j of [i - 1, i + 1, i - SIZE, i + SIZE]) {
+      if (flooded(j)) continue;
+      const [x, z] = place(j);
+      let away = Infinity, at = 0;
+      for (let k = 0; k < track.count; k++) {
+        const d = Math.hypot(x - track.px[k], z - track.pz[k]);
+        if (d < away) { away = d; at = k; }
+      }
+      if (away > 150) continue;
+      const u = Math.max(0, (away - 10) / 140), s = u * u * (3 - 2 * u);
+      if (near.heights[i] > (track.py[at] + offset) * (1 - s) + near.heights[j] * s + .05) over++;
+    }
+    // One drain at Austin leaves its pond through a low bank.
+    expect(over).toBeLessThan(id === 'cota' ? 2 : 1);
     const above = Array.from(track.px, (x, i) => geo.heightAt(x, track.pz[i]) - offset > track.py[i]).filter(Boolean).length;
     expect(above / track.count).toBeGreaterThan(.45);
     expect(above / track.count).toBeLessThan(.55);
@@ -167,13 +221,38 @@ test.each([
   expect(Math.abs(summit(await loadGeo(id, base), x, z) - height)).toBeLessThan(5);
 }, 30000);
 
-// Filtered from a 30 m surface model: single hills miss by more, so the mean counts.
+// Filtered from a 30 m surface model: single hills miss by more than the mean may.
 test("Singapore's hills keep their height without their trees and buildings", async () => {
   const geo = await loadGeo('singapore', base);
   const hills = [[48, -1282, -306], [45, -2022, 697], [15, -2120, -191], [31, -2199, -1871], [29, -3352, -2702]];
   const missed = hills.map(([height, x, z]) => Math.abs(summit(geo, x, z) - height));
   expect(missed.reduce((a, b) => a + b) / hills.length).toBeLessThan(5);
+  expect(Math.max(...missed)).toBeLessThan(8);
 });
+
+// Every mapped hill in the near ring of a circuit on GLO-30, where that surface stands 0 to 10 m above the map's height.
+// Outside Singapore none of them had a say in the filter.
+test.each([
+  ['hungaroring', 262, 3687, 2418], ['hungaroring', 325, 3021, -168], ['hungaroring', 275, 97, 407], ['hungaroring', 247, 2250, 1432],
+  ['hungaroring', 243, -1547, -360], ['hungaroring', 185, -484, -1334], ['hungaroring', 326, 1098, -1385],
+  ['istanbul', 220, 2662, 1029], ['istanbul', 300, 2087, -2111], ['bahrain', 122, 2792, -672], ['bahrain', 115, 3427, 442],
+  ['jacarepagua', 270, -1430, -2634], ['jacarepagua', 454, -2522, -2368],
+] as const)('%s: a hill of %d m that the ground filter was not chosen on stands within 10 m of it', async (id, height, x, z) => {
+  expect(Math.abs(summit(await loadGeo(id, base), x, z) - height)).toBeLessThan(10);
+}, 30000);
+
+test('rivers fall with their valleys', async () => {
+  // Two places on one river: beside Barcelona's lap, on the Ingeringbach, and on the Santerno.
+  for (const [id, up, down, fall] of [['barcelona', [1522, -3737], [-777, 2387], 50], ['spielberg', [865, -1455], [2330, 540], 30],
+    ['imola', [-1489, 906], [1665, -652], 3]] as const) {
+    const { water } = await loadGeo(id, base);
+    const level = ([x, z]: readonly number[]) => {
+      const gap = (ring: number[]) => { let d = Infinity; for (let i = 0; i < ring.length; i += 2) d = Math.min(d, Math.hypot(ring[i] - x, ring[i + 1] - z)); return d; };
+      return water.polygons.filter(b => b.kind === 'river').reduce((a, b) => gap(a.ring) < gap(b.ring) ? a : b).level;
+    };
+    expect(level(up) - level(down), id).toBeGreaterThan(fall);
+  }
+}, 30000);
 
 test('Baku lies below the level of the ocean, beside a sea that does too', async () => {
   const geo = await loadGeo('baku', base);

@@ -8,6 +8,7 @@ Everything is in the centre line's survey metres (x east, z south), heights in m
 Formats: src/geo/codec.ts. Downloads stay in ~/.cache/f1-geo.
 """
 import gzip
+import heapq
 import json
 import math
 import struct
@@ -38,14 +39,18 @@ from geo_sources import (
     worldcover,
 )
 from PIL import Image
-from rasterio.features import rasterize
+from rasterio.features import rasterize, shapes
 from scipy import ndimage
+from scipy.sparse import coo_array
+from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 from shapely.ops import substring
 
 HALF = SIZE // 2 * NEAR
-# Japan's survey needs its approval for this use, and the tiles hold it at every zoom: read GLO-30 from its own archive.
-UNCLEARED = {'suzuka'}
+# Read from GLO-30's own archive, because the tiles hold a survey at every zoom. Japan's needs its approval for this use.
+# Italy's TINITALY is wrong around Imola: a seventh of its bare ground lies over 4 m above the surface model, its Santerno
+# runs uphill, and it leaves the lap by 12 m (95%) where GLO-30 leaves it by 3 m.
+ARCHIVE = {'suzuka', 'imola'}
 LIDAR_BUILDINGS = {'monaco', 'paul-ricard', 'magny-cours'}
 SEA_LEVEL = {'baku': -27}
 # The national surveys in both rings of each circuit. A circuit cannot be baked from one without its credit.
@@ -67,7 +72,7 @@ def heights(frame, step, zoom, sea):
     """Mean of the terrain in each cell. The far ring lifts summits and ridges back towards their true height."""
     x, z = frame.nodes(step)
     offsets = [(i - 1) * step / 3 for i in range(3)]
-    read = (lambda x, z: glo30(frame, x, z)) if frame.key in UNCLEARED else (lambda x, z: sample(frame, 'terrain', zoom, x, z))
+    read = (lambda x, z: glo30(frame, x, z)) if frame.key in ARCHIVE else (lambda x, z: sample(frame, 'terrain', zoom, x, z))
     stack = np.stack([read(x + dx, z + dz) for dx in offsets for dz in offsets])
     # No tile at any zoom is open sea.
     stack = np.nan_to_num(stack, nan=sea)
@@ -155,12 +160,103 @@ def on_grid(grid, frame, points, step=NEAR):
     return ndimage.map_coordinates(grid, [(points[:, 1] - frame.z) / step + SIZE // 2, (points[:, 0] - frame.x) / step + SIZE // 2], order=1, mode='nearest')
 
 
-def bake_water(frame, ground, sea, lap, rough):
-    """Level water bodies cut into the ground grid, and the vector layer. Ground is changed in place."""
+def reaches(polygon, terrain, frame):
+    """A river cut across its course every 50 m, as (piece, terrain level), the level read over 150 m."""
+    step, length = 5, 50
+    west, north, east, south = polygon.bounds
+    corner = (step, 0, west - 4 * step, 0, step, north - 4 * step)
+    shape = int((south - north) / step) + 9, int((east - west) / step) + 9
+    cells = np.full(shape, -1)
+    row, column = np.nonzero(rasterize([polygon], shape, transform=corner, all_touched=True, dtype=np.uint8))
+    cells[row, column] = np.arange(len(row))
+    pairs = []
+    for down, right in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        beside = cells[row + down, column + right]
+        pairs.append(np.stack([np.arange(len(row)), beside, np.full(len(row), math.hypot(down, right) * step)])[:, beside >= 0])
+    a, b, metres = np.concatenate(pairs, 1)
+    a, b = a.astype(int), b.astype(int)
+    web = coo_array((metres, (a, b)), (len(row), len(row))).tocsr()
+    # The distance along the course from one of its ends.
+    along = dijkstra(web, False, int(np.argmax(dijkstra(web, False, 0))))
+    turn = (along / length).astype(int)
+    same = turn[a] == turn[b]
+    # An island or a confluence gives several pieces at one distance.
+    count, piece = connected_components(coo_array((metres[same], (a[same], b[same])), (len(row), len(row))), False)
+    heights = on_grid(terrain, frame, np.column_stack([corner[2] + (column + .5) * step, corner[5] + (row + .5) * step]))
+    values = [heights[piece == i] for i in range(count)]
+    beside = [{i} for i in range(count)]
+    for i, j in {*zip(piece[a[~same]].tolist(), piece[b[~same]].tolist())}:
+        beside[i].add(j)
+        beside[j].add(i)
+    levels = [float(np.percentile(np.concatenate([values[j] for j in near]), 20)) for near in beside]
+    # Every cell of the box belongs to the nearest piece, so the edges between them run straight across the water.
+    cells[row, column] = piece
+    nearest = ndimage.distance_transform_edt(cells < 0, return_distances=False, return_indices=True)
+    fields = [[] for _ in range(count)]
+    for field, i in shapes(cells[tuple(nearest)].astype(np.int32), transform=corner):
+        fields[int(i)].append(shapely.geometry.shape(field))
+    fields = shapely.coverage_simplify([shapely.MultiPolygon(f) for f in fields], 15)
+    return [(cut, level) for cut, level in zip(shapely.intersection(fields, polygon), levels) if cut.area > 0]
+
+
+def settle(shapes, levels, flows, wholes, seas, sea, square, near):
+    """
+    Water levels that never rise downstream. The way down is found by flooding from the sea and from the edge of the map.
+    Where the terrain is lower upstream in the same river, a bridge, a bank or a roof is in the way: the river cuts through.
+    Lakes keep their own level, and connected waters share one only when they are close to it already.
+    """
+    first, second = shapely.STRtree(shapes).query(shapes, 'dwithin', 1)
+    beside = [[] for _ in shapes]
+    for i, j in zip(first.tolist(), second.tolist()):
+        if i != j:
+            beside[i].append(j)
+    outlets = shapely.distance(np.array(shapes), square.exterior) < 1
+    below, order = {i: None for i in range(len(shapes)) if wholes[i] in seas or outlets[i]}, []
+    queue = [(levels[i], i) for i in below]
+    heapq.heapify(queue)
+    # Water without an outlet drains to its own lowest point.
+    for lowest in [None, *sorted(range(len(shapes)), key=lambda i: levels[i])]:
+        if lowest is not None and lowest not in below:
+            below[lowest] = None
+            queue.append((levels[lowest], lowest))
+        while queue:
+            level, i = heapq.heappop(queue)
+            order.append(i)
+            for j in beside[i]:
+                if j not in below:
+                    below[j] = i
+                    heapq.heappush(queue, (max(level, levels[j]), j))
+    out = list(levels)
+    for i in reversed(order):
+        down = below[i]
+        if down is not None and flows[down] and (wholes[i] == wholes[down] or out[down] - out[i] < near):
+            out[down] = min(out[down], max(sea, out[i]))
+    for i in order:
+        if below[i] is not None and wholes[i] not in seas:
+            step = out[i] - out[below[i]]
+            if -1 <= step < .5 if flows[i] else 0 <= step < near:
+                out[i] = out[below[i]]
+    return out
+
+
+def bake_water(frame, ground, terrain, sea, lap, road, rough):
+    """
+    Level water bodies cut into the ground grid, and the vector layer. Ground is changed in place. Terrain is the ground
+    before any filter, which would smear the banks over a river. Road is the height of the lap in the same frame.
+    """
     # Past the outermost nodes, so that they fall inside.
     reach = HALF + 2 * NEAR
     square = shapely.box(frame.x - reach, frame.z - reach, frame.x + reach, frame.z + reach)
     ocean, still, pools, streams = [], [], [], []
+    points = shapely.STRtree(shapely.points(lap))
+
+    def beside_road(shape, level):
+        """Land within 150 m of the lap is drawn blended towards the road, whose height is not that of the map. So is water."""
+        near = points.query(shape, 'dwithin', 150)
+        far = np.clip((shapely.distance(shape, points.geometries[near]) - 10) / 140, 0, 1)
+        lowered = min([level, *(road[near] - .5 + far * far * (3 - 2 * far) * (level - road[near] + .5))])
+        return max(lowered, min(level, sea))
+
     for geometry, tags in overture(frame, 'water', HALF):
         source = dict(tags.get('source_tags') or [])
         kind, clipped = tags['class'], geometry.intersection(square)
@@ -171,31 +267,36 @@ def bake_water(frame, ground, sea, lap, rough):
         elif tags['subtype'] == 'ocean':
             ocean += polygons(clipped)
         elif 'Polygon' in clipped.geom_type or clipped.geom_type == 'GeometryCollection':
-            still += [(p, 'river' if tags['subtype'] in ('river', 'stream', 'canal') else 'lake') for p in polygons(clipped)]
+            still += [(p, tags['subtype'] in ('river', 'stream', 'canal'), kind) for p in polygons(clipped)]
         elif 'LineString' in clipped.geom_type and not source.get('tunnel') and (tags.get('level') or 0) >= 0:
             streams.append((clipped, kind, source.get('width')))
     ocean = shapely.union_all(ocean)
-    bodies = [[p, 'sea', sea] for p in polygons(ocean) if not p.is_empty]
+    courses = shapely.union_all([line for line, *_ in streams])
+    parts = [(p, 'sea', sea, i) for i, p in enumerate(polygons(ocean)) if not p.is_empty]
+    seas = range(len(parts))
     taken = ocean
-    for polygon, kind in sorted(still, key=lambda s: -s[0].area):
+    for polygon, flows, kind in sorted(still, key=lambda s: -s[0].area):
+        # Some rivers are only 'water' on the map. A line runs down their length.
+        flows = flows or kind == 'water' and courses.intersection(polygon).length > .3 * polygon.length
         for part in polygons(polygon.difference(taken)):
             if part.area < 60:
                 continue
+            if flows:
+                parts += [(cut, 'river', level, len(parts)) for cut, level in reaches(part, terrain, frame)]
+                continue
             nodes = inside([part], NEAR, frame)
-            values = ground[nodes] if nodes.sum() > 4 else on_grid(ground, frame, part.exterior.coords)
-            level = float(np.percentile(values, 20))
-            bodies.append([part, kind, round(max(sea, level) if rough else level, 1)])
+            # GLO-30 itself holds water of a hectare. The filter would take off the trees around it.
+            under = terrain if rough and part.area > 1e4 else ground
+            values = under[nodes] if nodes.sum() > 4 else on_grid(under, frame, part.exterior.coords)
+            parts.append((part, 'lake', float(np.percentile(values, 20)), len(parts)))
         taken = taken.union(polygon)
-    # Connected waters share a level. A surface model shows the banks of a narrow one, lidar shows real weirs.
-    index = shapely.STRtree([b[0] for b in bodies])
-    waiting = list(range(len(bodies)))
-    while waiting:
-        i = waiting.pop(0)
-        for j in index.query(bodies[i][0], 'dwithin', 1):
-            step = bodies[j][2] - bodies[i][2]
-            if step > 0 and (rough or step < .5):
-                bodies[j][2] = bodies[i][2]
-                waiting.append(int(j))
+    lowered = lambda i, level: level if i in seas else beside_road(parts[i][0], level)
+    levels = [lowered(i, max(sea, p[2]) if rough else p[2]) for i, p in enumerate(parts)]
+    levels = settle([p[0] for p in parts], levels, [p[1] == 'river' for p in parts], [p[3] for p in parts], seas, sea, square, 3 if rough else .5)
+    reach = {}
+    for i, (shape, kind, _, whole) in enumerate(parts):
+        reach.setdefault((whole, kind, round(lowered(i, levels[i]), 1)), []).append(shape)
+    bodies = [(p, kind, level) for (_, kind, level), pieces in reach.items() for p in polygons(shapely.union_all(pieces))]
     # Excavations beside the sea, and pits that the ground filter leaves in a surface model, are dry land on the map.
     dry = np.full((SIZE, SIZE), rough)
     if not ocean.is_empty:
@@ -208,6 +309,11 @@ def bake_water(frame, ground, sea, lap, rough):
         ground[shore] = np.maximum(ground[shore], level + .3)
         ground[nodes] = level
         wet |= nodes
+    if rough:
+        # Trees taken off a valley by the filter must not leave its water on a dyke. The surface model is as high as land gets.
+        away, nearest = ndimage.distance_transform_edt(~wet, return_indices=True)
+        bank = ground[tuple(nearest)] + .3 - .03 * away * NEAR
+        ground[:] = np.where(wet, ground, np.maximum(ground, np.minimum(terrain, bank)))
     detail = shapely.LineString(lap).buffer(1500)
     simple = lambda g: shapely.simplify(g, .5 if g.intersects(detail) else 2)
     out = {'polygons': [], 'rivers': [], 'coastline': []}
@@ -226,7 +332,7 @@ def bake_water(frame, ground, sea, lap, rough):
                 continue
             line = shapely.segmentize(shapely.simplify(line, 1), 40)
             # Water only runs down the line, whatever bridges and banks do to the terrain beside it.
-            level = np.minimum.accumulate(on_grid(ground, frame, line.coords))
+            level = np.minimum.accumulate([beside_road(shapely.Point(p), v) for p, v in zip(line.coords, on_grid(ground, frame, line.coords))])
             try:
                 metres = float(str(width).split()[0])
             except ValueError:
@@ -465,6 +571,21 @@ def pack_grid(grid, base, step):
     return planes(zigzag(a - predicted))
 
 
+def join(ground, distant, wet, frame):
+    """
+    The near ring runs into the far one over its last 320 m. Its water stays level to the edge, between its own banks, and
+    the far nodes on it take its level. Both are changed in place.
+    """
+    middle, every = slice(SIZE // 2 - HALF // FAR, SIZE // 2 + HALF // FAR + 1), slice(None, None, FAR // NEAR)
+    distant[middle, middle] = np.where(wet[every, every], ground[every, every], distant[middle, middle])
+    x, z = frame.nodes(NEAR)
+    inward = HALF - np.maximum(abs(x - frame.x), abs(z - frame.z))
+    away = ndimage.distance_transform_edt(~wet)
+    fade = np.clip(1 - inward / 320, 0, 1) * np.clip((away - 2) / 3, 0, 1)
+    rim = on_grid(np.round(distant), frame, np.column_stack([x.ravel(), z.ravel()]), FAR).reshape(SIZE, SIZE)
+    ground += fade * (rim - ground)
+
+
 def curvature(frame):
     """How far the ground drops below the near ring's plane, with standard refraction."""
     x, z = frame.nodes(FAR)
@@ -476,12 +597,13 @@ def bake(key, track):
     frame, out = Frame(key), Path('public/geo') / key
     out.mkdir(parents=True, exist_ok=True)
     lap = np.column_stack([track['x'], track['z']])
-    zoom = 12 if key in UNCLEARED else finest(frame, 14)
+    zoom = 12 if key in ARCHIVE else finest(frame, 14)
     surveys = [name for name, survey in SURVEYS.items() if key in survey['near'] + survey['far']]
     if zoom > 12 and not any(key in SURVEYS[name]['near'] for name in surveys):
         sys.exit(f'{key}: credit the survey behind its terrain in src/geo/surveys.json (https://mapterhorn.com/attribution)')
     sea = SEA_LEVEL.get(key, 0)
-    ground, distant = heights(frame, NEAR, zoom, sea), heights(frame, FAR, 12, sea)
+    terrain, distant = heights(frame, NEAR, zoom, sea), heights(frame, FAR, 12, sea)
+    ground = terrain.copy()
     cover = np.vectorize(lambda c: COVER.get(c, 0), otypes=[np.uint8])(worldcover(frame, NEAR))
     far_codes = worldcover(frame, FAR)
     far_cover = np.vectorize(lambda c: COVER.get(c, WATER if c == 0 else 0), otypes=[np.uint8])(far_codes)
@@ -499,8 +621,11 @@ def bake(key, track):
         distant = bare_earth(distant, FAR, np.where(far_cover == FOREST, 12., 0), far_cover == BUILT)
         if np.ptp(track['y']) < 8:
             ground = level_venue(ground, lap, frame)
-    water, wet = bake_water(frame, ground, sea, lap, zoom == 12)
+    profile = np.array(track['y'])
+    road = profile + np.median(on_grid(ground, frame, lap) - profile)
+    water, wet = bake_water(frame, ground, terrain, sea, lap, road, zoom == 12)
     distant = np.where((far_cover == WATER) & (abs(distant - sea) < 4), sea, distant) - curvature(frame)
+    join(ground, distant, wet, frame)
     # The map decides what is water. Take the class of the nearest dry cell where the image disagrees.
     nearest = ndimage.distance_transform_edt((cover == WATER) | (cover == 0), return_distances=False, return_indices=True)
     cover = np.where((cover == WATER) | (cover == 0), cover[tuple(nearest)], cover)
@@ -522,7 +647,7 @@ def bake(key, track):
     image = sample(frame, 'imagery', 13, *np.meshgrid(frame.x + edge, frame.z + edge))
     Image.fromarray(np.nan_to_num(image).clip(0, 255).astype(np.uint8)).save(out / 'ground.webp', quality=80, method=6)
     # The lap's own profile stays as it is; the median difference puts the land around it at the same height.
-    difference = on_grid(ground, frame, lap) - np.array(track['y'])
+    difference = on_grid(ground, frame, lap) - profile
     offset = float(np.median(difference))
     entry = {
         'centre': [frame.x, frame.z], 'seaLevel': sea, 'offset': round(offset, 2),

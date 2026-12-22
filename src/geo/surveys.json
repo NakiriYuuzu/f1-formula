@@ -115,8 +115,8 @@
     "credit": "Istituto Nazionale di Geofisica e Vulcanologia (INGV), TINITALY, a digital elevation model of Italy with a 10 meters cell size (Version 1.1)",
     "licence": "CC BY 4.0",
     "url": "https://doi.org/10.13127/tinitaly/1.1",
-    "near": ["monza", "imola", "mugello"],
-    "far": ["monaco", "monza", "imola", "mugello"]
+    "near": ["monza", "mugello"],
+    "far": ["monaco", "monza", "mugello"]
   },
   "lu": {
     "credit": "Administration du cadastre et de la topographie Luxembourg, LiDAR 2019 - MNT",
