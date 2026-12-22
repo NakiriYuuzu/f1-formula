@@ -17,10 +17,12 @@ import { EffectsRecorder } from '../src/supernova/effects/recorder';
 import { LOAD, Recovery } from '../src/supernova/effects/recovery';
 import { Signals, SIGNAL } from '../src/supernova/effects/signals';
 import { along, tumble, type Ground, type Shape, type Thrown } from '../src/supernova/effects/tumble';
+import type { Moment } from '../src/supernova/effects/work';
 import { STAY, Wreckage } from '../src/supernova/effects/wreckage';
 import { pack } from '../src/supernova/mesh';
 import { installSeasonTracks } from '../src/supernova/seasonTracks';
 import { inRangeS } from '../src/track/loop';
+import { isInPitZone } from '../src/track/pit';
 import { barrierLimits, poseAt, projectToTrack } from '../src/track/project';
 
 const before = [...REAL_TRACK_DEFS];
@@ -90,7 +92,7 @@ test('cutting a car at its tears loses none of it, and every piece can come off'
   }
 });
 
-const flat = (x: number): Ground => ({ height: 0, normal: [0, 1, 0], room: 8 - x, away: [-1, 0] });
+const flat = (x: number): Ground => ({ height: 0, normal: [0, 1, 0], across: x, right: [1, 0], walls: [{ across: -8, slope: 0 }, { across: 8, slope: 0 }], high: 1.15 });
 const wing: Shape = { half: [.35, .1, .3], heavy: 7, bounce: .28, grip: .42 };
 const thrown: Thrown = { at: [0, .4, 0], turn: [0, 0, 0, 1], velocity: [6, 3, 30], spin: [8, 3, -5] };
 
@@ -108,6 +110,51 @@ test('what is thrown comes to rest on the ground, on this side of the barrier, a
     const [end, later] = [way.rest, way.rest + 30].map(t => along(way, t));
     expect(later).toEqual(end);
     expect(end.at[1]).toBeLessThan(size);
+  }
+});
+
+test('what flies over the barrier stays behind it, and what comes back at it from there stops at its other face', () => {
+  const wheel: Shape = { half: [.18, .36, .36], round: .36, heavy: 80, bounce: .55, grip: .8 };
+  for (const shape of [wing, wheel]) {
+    const over = tumble({ ...thrown, velocity: [22, 7, 30] }, shape, x => flat(x)), back = tumble({ ...thrown, at: [13, 1, 0], velocity: [-16, 1, 20] }, shape, x => flat(x)), size = Math.hypot(...shape.half);
+    let behind = false;
+    for (let t = 0; t <= over.rest; t += 1 / 60) {
+      const { at: [x, y] } = along(over, t);
+      if (x > 8 && !behind) { behind = true; expect(y).toBeGreaterThan(1.1); }
+      if (behind) expect(x).toBeGreaterThan(8);
+      expect(along(back, t).at[0]).toBeGreaterThan(8);
+    }
+    expect(behind).toBe(true);
+    expect(along(over, over.rest).at[1]).toBeLessThan(size);
+  }
+});
+
+test('a wheel that spins fast does not kick itself off the ground', () => {
+  const wheel: Shape = { half: [.18, .36, .36], round: .36, heavy: 80, bounce: .58, grip: .8 };
+  const way = tumble({ at: [0, .5, 0], turn: [0, 0, 0, 1], velocity: [0, 0, 60], spin: [150, 1, 1] }, wheel, x => flat(x));
+  for (let t = 0; t < 4; t += 1 / 60) expect(along(way, t).at[1]).toBeWithin(.1, .8);
+});
+
+test('no piece of a car that hits a barrier passes through it, wherever it bends', () => {
+  const mesh = pack(breakable(buildCar(FILM_GRID.teams[0], false, 'far'))), loose = new Map(PIECES.map(piece => [piece, loosen(mesh, piece)] as const));
+  for (let s = 100; s < track.length; s += 380) for (const side of [1, -1]) {
+    const limits = barrierLimits(track, s, side), at = poseAt(track, s, side > 0 ? limits.max - 2 : limits.min + 2), yaw = at.yaw - side * .4, wreck = new Wreckage(track, undefined, (_, piece) => loose.get(piece));
+    const heading = (angle: number, speed: number): [number, number, number] => [Math.sin(angle) * speed, 0, Math.cos(angle) * speed];
+    for (const piece of PIECES) wreck.shed(7, piece, 1, { ...at, yaw, grade: 0 } as Moment, heading(at.yaw, 38), heading(yaw, 55));
+    for (const { way } of wreck.scraps) {
+      let hint: number | undefined, inside = true, high = 0;
+      for (let t = 0; t <= way.rest; t += 1 / 60) {
+        const { at: [x, y, z] } = along(way, t), hit = projectToTrack(track, x, z, hint, y), wall = barrierLimits(track, hit.s, side), beyond = side > 0 ? hit.lateral - wall.max : wall.min - hit.lateral;
+        // The pit wall is not the last one, and another stretch of the lap has its own.
+        if (hint !== undefined && (Math.sign(hit.lateral) !== side || isInPitZone(track, hit.s) || Math.abs(hit.index - hint) > 40)) break;
+        hint = hit.index;
+        high = Math.max(high, y - hit.height);
+        if (Math.abs(beyond) < .6) continue;
+        if (beyond < 0 !== inside) expect(high).toBeGreaterThan(1.1);
+        inside = beyond < 0;
+        high = 0;
+      }
+    }
   }
 });
 

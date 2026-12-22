@@ -5,6 +5,7 @@
  */
 import type { BuiltTrack, RenderFrame } from '../../core/types';
 import { clamp } from '../../core/math';
+import { isInPitZone } from '../../track/pit';
 import { barrierLimits, poseAt, projectToTrack } from '../../track/project';
 import { isWheel, PIECE, type Loose } from '../car/pieces';
 import type { Furniture } from '../circuit/furniture';
@@ -18,6 +19,8 @@ export const STAY = 90;
 const LIFTED = .5;
 /** Most things lying about. */
 const MOST = 160;
+/** Height of a barrier, and of one with a fence on it, as circuit/world.ts builds them (m). */
+const WALL = 1.15, FENCED = 3.23;
 /** Half a car: ahead of its middle, and to the side (m). */
 const NOSE = 2.75, FLANK = 1;
 /** Pieces of a brake marker, and its size: width, height, thickness (m). */
@@ -91,23 +94,31 @@ export class Wreckage {
   private ground(hint?: number): GroundAt {
     const { track } = this;
     return (x, y, z) => {
-      const hit = projectToTrack(track, x, z, hint, y), limits = barrierLimits(track, hit.s, hit.lateral);
+      const hit = projectToTrack(track, x, z, hint, y);
       hint = hit.index;
-      const right = hit.lateral >= 0 ? 1 : -1, wall = right > 0 ? limits.max : -limits.min;
+      const [before, here, after] = [-1, 0, 1].map(d => {
+        const left = barrierLimits(track, hit.s + d, -Infinity), right = barrierLimits(track, hit.s + d, Infinity);
+        // The pit wall stands between the other two.
+        return right.max > left.max ? [left.min, left.max, right.max] : [left.min, left.max];
+      });
+      // At its ends the pit wall begins and stops: no slope there. The outside of a bend is longer than the road.
+      const even = before.length === after.length, reach = 2 * (1 - hit.lateral * track.curvature[hit.index]);
       const cos = Math.cos(hit.heading), sin = Math.sin(hit.heading);
       const slope = (poseAt(track, hit.s + 2, hit.lateral).y - poseAt(track, hit.s - 2, hit.lateral).y) / 4;
       const long = Math.hypot(1, slope);
       // The right-hand side of the road is (-cos, sin).
-      return { height: hit.height, normal: [-slope * sin / long, 1 / long, -slope * cos / long], room: wall - Math.abs(hit.lateral), away: [right * cos, -right * sin] };
+      return { height: hit.height, normal: [-slope * sin / long, 1 / long, -slope * cos / long], across: hit.lateral, right: [-cos, sin],
+        walls: here.map((across, i) => ({ across, slope: even ? clamp((after[i] - before[i]) / reach, -1, 1) : 0 })),
+        high: track.def.street || track.deck[hit.index] || isInPitZone(track, hit.s) ? FENCED : WALL };
     };
   }
 
-  private launch(owner: Scrap['owner'], piece: number, born: number, thrown: Thrown, shape: Shape, seed: number, hint?: number) {
+  private launch(owner: Scrap['owner'], piece: number, born: number, thrown: Thrown, shape: Shape, seed: number, hint?: number, from?: Vec3) {
     if (this.scraps.length >= MOST) {
       const first = this.scraps.find(scrap => scrap.until > born);
       if (first) first.until = born;
     }
-    const way = tumble(thrown, shape, this.ground(hint)), end = along(way, way.rest).at;
+    const way = tumble(thrown, shape, this.ground(hint), from), end = along(way, way.rest).at;
     const { s } = projectToTrack(this.track, end[0], end[2], hint, end[1]);
     this.scraps.push({ owner, piece, born, until: Infinity, way, end, shape, seed, sector: this.track.sectorStarts.findLastIndex(start => s >= start) });
   }
@@ -128,7 +139,7 @@ export class Wreckage {
     const axle = (forward * .9) / .36;
     const spin: Vec3 = wheel ? [cos * axle, s(3) * 2, -sin * axle] : [s(3) * roll, s(4) * roll, s(5) * roll];
     this.launch(id, piece, born, { at, turn, velocity: v, spin },
-      wheel ? { half: part.half, round: .36, heavy: 80, bounce: .58, grip: .8 } : { half: part.half, heavy: 7, bounce: .28, grip: .42 }, seed, hint);
+      wheel ? { half: part.half, round: .36, heavy: 80, bounce: .58, grip: .8 } : { half: part.half, heavy: 7, bounce: .28, grip: .42 }, seed, hint, [m.x, m.y, m.z]);
     return at;
   }
 
