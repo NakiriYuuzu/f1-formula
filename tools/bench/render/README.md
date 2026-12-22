@@ -42,7 +42,7 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 - `cpuMs`: the `render()` call, median per run. `loadMs`: `createRaceScene`, including this harness's slow image scaling, so it is not the game's loading time.
 - `machineLoad`: the one-minute load average before and after.
 
-Quote the fastest frame. Other processes add time, and the recorded frames are the same in every run. Eight runs of Spa and Monaco on an M2 Pro at load 47 to 77 had medians 29% and 20% apart, while the fastest frame of any three consecutive runs stayed within 1%.
+Quote the fastest frame of all runs. Other processes add time, and the recorded frames are the same in every run. On an M2 Pro at load 27 to 62, eight baseline jobs of 3 runs each were repeated with the same sources: the fastest frame moved by 5% or less in seven of them and by 11% in one, while the medians of single runs were up to 94% apart. So a change under about 10% needs more runs.
 
 Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
 
