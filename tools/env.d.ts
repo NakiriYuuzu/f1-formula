@@ -26,4 +26,5 @@ declare class URL {
 }
 interface ImportMeta {
   url: string;
+  main: boolean;
 }
