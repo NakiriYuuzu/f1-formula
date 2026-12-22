@@ -176,7 +176,8 @@ describe('a 20-car endurance race', () => {
 
 describe('the finish rule', () => {
   test('a lapped car and a car in the pit lane when the time is up take the flag at their own next crossing', () => {
-    const r = start({ cars: 9, minutes: 8, player: true });
+    // (the length puts the field about 20 s short of the pit entry as the time runs out)
+    const r = start({ cars: 9, minutes: 7.9, player: true });
     const me = getPlayerCarId(r.world, 0);
     // the player drives at a third of the throttle: lapped within the 8 minutes
     const slow = (w: WorldState): (ControlInput | null)[] => {
