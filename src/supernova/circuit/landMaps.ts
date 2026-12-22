@@ -6,6 +6,7 @@ import { smoothstep } from '../../core/math';
 import type { Biome } from '../../core/types';
 import { COVER, SIZE } from '../../geo';
 import { CANOPY_FROM, rough, SHOULDER, STEPS, TUBE_SINK, type Field, type GroundData } from './ground';
+import { layShores, SHORE_REACH } from './water';
 
 /** Tiles of public/supernova/ground.webp from top to bottom, as tools/supernova/ground-textures.py stacks them. */
 export const TILES = { turf: 0, meadow: 1, floor: 2, soil: 3, dirt: 4, sand: 5, rock: 6, paved: 7, gravel: 8, canopy: 9 } as const;
@@ -71,7 +72,7 @@ export interface LandMaps {
   step: [number, number];
   /** Beside the lap: slope in red and green, distance from the barrier, distance from local roads. */
   beside: Picture;
-  /** Of the near and the far ring: slope, 0, how open the place is to the sky. */
+  /** Of the near and the far ring: slope, distance from the shore over SHORE_REACH, how open the place is to the sky. */
   relief: Picture[];
   /** Mean colour of each kind of land in the order of LAND, linear. */
   colours: Colour[];
@@ -86,7 +87,7 @@ export interface LandMaps {
 const lean = (v: number) => Math.round(127.5 + 127.5 * Math.sign(v) * Math.sqrt(Math.min(1, Math.abs(v))));
 
 /** Repeats the last row and column, so that every mip level of the picture still covers all nodes. */
-function padded<T extends Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>>(values: T, width: number, depth: number, w: number, h: number, channels = 1): T {
+export function padded<T extends Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>>(values: T, width: number, depth: number, w: number, h: number, channels = 1): T {
   const out = new (values.constructor as { new (n: number): T })(w * h * channels);
   for (let j = 0; j < h; j++) {
     const row = Math.min(j, depth - 1) * width * channels;
@@ -94,7 +95,7 @@ function padded<T extends Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>>(va
   }
   return out;
 }
-function picture(data: Uint8Array<ArrayBuffer>, width: number, height: number, levels: number, channels = 4): Picture {
+export function picture(data: Uint8Array<ArrayBuffer>, width: number, height: number, levels: number, channels = 4): Picture {
   const mips = [data];
   for (let w = width, h = height; mips.length < levels; w >>= 1, h >>= 1) {
     const from = mips[mips.length - 1], a = w >> 1, b = h >> 1, to = new Uint8Array(a * b * channels);
@@ -106,7 +107,7 @@ function picture(data: Uint8Array<ArrayBuffer>, width: number, height: number, l
   }
   return { width, height, mips };
 }
-const mipsOf = (size: number) => Math.floor(Math.log2(size)) + 1;
+export const mipsOf = (size: number) => Math.floor(Math.log2(size)) + 1;
 
 /** Mean over a square of 2 r + 1 nodes. */
 function blurred(values: Float32Array, width: number, depth: number, r: number) {
@@ -163,7 +164,7 @@ function roadMap(roads: GroundData['roads'], x0: number, z0: number, step: numbe
 
 /** `photo`: public/geo/<id>/ground.webp, 768 x 768 RGBA. */
 export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<number>): LandMaps {
-  const { corridor, sunk, aside, near, far, scale } = ground, count = SIZE * SIZE;
+  const { corridor, sunk, aside, near, far, scale, shores } = ground, count = SIZE * SIZE;
   const { width, depth } = corridor;
   // Where the ground beside the lap lies in the near ring.
   const i0 = Math.round((corridor.x0 - near.x0) / near.step), j0 = Math.round((corridor.z0 - near.z0) / near.step);
@@ -172,9 +173,17 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
   const [open, closed] = CANOPY_FROM, trees = ground.canopy, forest = COVER.forest;
   const crowns = blurred(Float32Array.from(trees, (high, k) => ground.cover[0][k] === forest ? high : 0), SIZE, SIZE, 1), crown = (k: number) => crowns[k];
   const nearDrawn = Float32Array.from(near.heights), fineDrawn = Float32Array.from(corridor.heights);
+  // Under water lies a bed. The water itself is a sheet over it: waterMaps.ts.
+  layShores(nearDrawn, near, shores.near);
+  layShores(fineDrawn, corridor, shores.corridor, k => !aside[k], ground.walled);
   for (let k = 0; k < count; k++) {
-    const i = k % SIZE, j = Math.floor(k / SIZE), high = crown(k);
+    const i = k % SIZE, j = Math.floor(k / SIZE), high = crown(k) * smoothstep(2, 14, shores.near.shore[k]);
     if (high > 2) nearDrawn[k] += high * (.86 + .14 * rough(i * .83, j * .83)) * smoothstep(0, 32, Math.min(i, j, SIZE - 1 - i, SIZE - 1 - j));
+  }
+  // The rim of the near ring lies on the straight edges of the far one.
+  for (let n = 0; n < SIZE; n++) if (n % 8) for (const [first, along] of [[0, 1], [SIZE * (SIZE - 1), 1], [0, SIZE], [SIZE - 1, SIZE]]) {
+    const at = (m: number) => nearDrawn[first + m * along], from = n - n % 8;
+    nearDrawn[first + n * along] = at(from) + (at(from + 8) - at(from)) * (n % 8) / 8;
   }
   for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
     const k = j * width + i, d = aside[k];
@@ -182,7 +191,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     if (d < open) continue;
     const u = i / 4 + i0, v = j / 4 + j0, a = Math.min(SIZE - 2, Math.floor(u)), b = Math.min(SIZE - 2, Math.floor(v)), p = u - a, q = v - b, n = b * SIZE + a;
     const mean = (at: (k: number) => number) => (at(n) * (1 - p) + at(n + 1) * p) * (1 - q) + (at(n + SIZE) * (1 - p) + at(n + SIZE + 1) * p) * q;
-    const high = mean(crown);
+    const high = mean(crown) * smoothstep(2, 14, shores.corridor.shore[k]);
     if (high > 1) fineDrawn[k] += high * (.86 + .14 * rough(u * .83, v * .83) + .07 * rough(u * 1.9 + 7, v * 1.9)) * smoothstep(open, closed, d);
     // At its rim, exactly the coarser ground that goes on from there.
     const inner = Math.min(i, j, width - 1 - i, depth - 1 - j) / 8;
@@ -215,6 +224,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
   }
   // The far ring takes the ground of the near one where they overlap.
   const inner = drawn.pop()!, farDrawn = Float32Array.from(far.heights), offset = (SIZE - inner.width) / 2;
+  layShores(farDrawn, far, shores.far);
   for (let j = 0; j < inner.depth; j++) farDrawn.set(inner.values.subarray(j * inner.width, (j + 1) * inner.width), (j + offset) * SIZE + offset);
   for (const every of [1, 2, 4]) {
     const w = (SIZE - 1) / every + 1, out = new Float32Array(w * w);
@@ -267,9 +277,9 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     const around = blurred(values, SIZE, SIZE, r);
     return (k: number) => Math.round(255 * (1 - Math.min(.6, Math.max(0, 1.1 * (around[k] - values[k]) / (r * step)))));
   };
-  const zero = () => 0;
-  const reliefs = [relief(nearDrawn, SIZE, SIZE, near.step, zero, opening(nearDrawn, 5, near.step), RING, RING),
-    relief(farDrawn, SIZE, SIZE, far.step, zero, opening(farDrawn, 5, far.step), RING, RING)];
+  const shoreward = ({ shore }: { shore: Float32Array }, n: number) => (k: number) => Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, shore[k] / SHORE_REACH[n])));
+  const reliefs = [relief(nearDrawn, SIZE, SIZE, near.step, shoreward(shores.near, 0), opening(nearDrawn, 5, near.step), RING, RING),
+    relief(farDrawn, SIZE, SIZE, far.step, shoreward(shores.far, 1), opening(farDrawn, 5, far.step), RING, RING)];
 
   // Kinds of land. Steep ground shows its rock.
   const kinds: Partial<Record<number, Land>> = { [COVER.forest]: 'forest', [COVER.crop]: 'crop', [COVER.built]: 'built', [COVER.bare]: 'bare', [COVER.water]: 'water', [COVER.snow]: 'snow' };
@@ -281,12 +291,13 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     const own = climate.land[kind], seen = means?.[n];
     return seen ? own.map((v, c) => v ** (1 - TRUST[kind]) * Math.max(.01, seen[c] - HAZE[c]) ** TRUST[kind]) as Colour : own;
   });
+  const banks = ground.cover.map(classes => ashore(classes));
   const cover = [near, far].flatMap((field: Field, ring) => {
     const a = new Uint8Array(4 * count), b = new Uint8Array(4 * count);
     for (let k = 0; k < count; k++) {
-      const value = ground.cover[ring][k], land = kindOf(value), [x, z] = slope(field.heights, SIZE, SIZE, field.step, k);
+      const value = banks[ring][k], land = kindOf(value), [x, z] = slope(field.heights, SIZE, SIZE, field.step, k);
       const from = climate.crag * (ring ? .75 : 1) * (land === 'bare' || land === 'built' ? .8 : land === 'forest' ? 1.5 : 1);
-      const rock = land === 'water' ? 0 : smoothstep(from, from * 1.55, Math.hypot(x, z));
+      const rock = smoothstep(from, from * 1.55, Math.hypot(x, z));
       const set = (kind: Land, share: number) => { const n = LAND[kind]; (n < 4 ? a : b)[4 * k + n % 4] += Math.round(255 * share); };
       const green = ring ? 0 : lawn[k];
       if (value === COVER.wetland) { set('grass', .7); set('water', .3); } else { set(land, (1 - rock) * (1 - green)); if (green) set('grass', (1 - rock) * green); }
@@ -295,9 +306,24 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     return [a, b].map(data => picture(padded(data, SIZE, SIZE, RING, RING, 4), RING, RING, mipsOf(RING)));
   });
 
+  // Water in the photograph says nothing about the bed under it.
+  for (const [ring, data] of tints.entries()) for (let k = 0; k < count; k++) if (ground.cover[ring][k] === COVER.water) data.fill(Math.round(255 / TINT), 4 * k, 4 * k + 3);
   const tint = tints.map(data => picture(padded(data, SIZE, SIZE, RING, RING, 4), RING, RING, mipsOf(RING)));
   const roads = picture(roadMap(ground.roads, near.x0 * scale, near.z0 * scale, (SIZE - 1) * STEPS[1] / ROADS, ROADS, ROADS, .5), ROADS, ROADS, 6, 1);
   return { heights, base: [nearBase, farBase], step: [nearStep, farStep], beside, relief: reliefs, colours: colour, cover, tint, roads };
+}
+
+/** What grows on a shore goes on under the water for a few nodes. Beyond them the bed is bare. */
+function ashore(classes: Uint8Array) {
+  const out = Uint8Array.from(classes);
+  let rim: number[] = [];
+  for (let k = 0; k < out.length; k++) if (out[k] !== COVER.water) rim.push(k);
+  for (let pass = 0; pass < 3; pass++) {
+    const next: number[] = [];
+    for (const k of rim) for (const n of [k - 1, k + 1, k - SIZE, k + SIZE]) if (out[n] === COVER.water) { out[n] = out[k]; next.push(n); }
+    rim = next;
+  }
+  return out.map(value => value === COVER.water ? COVER.bare : value);
 }
 
 /** How far the photograph decides the differences within one kind of land. Roofs and streets seen from space are not on the ground. */

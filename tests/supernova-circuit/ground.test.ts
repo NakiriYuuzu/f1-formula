@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { TRACK_DEFS, getLayout } from '../../src/data/tracks';
-import { COVER, SIZE } from '../../src/geo';
+import { SIZE } from '../../src/geo';
 import { TrackFrame } from '../../src/render/track/trackFrame';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { distances, groundOf, SHOULDER } from '../../src/supernova/circuit/ground';
@@ -36,8 +36,9 @@ for (const id of tracks) test(`${id}: the ground meets the barriers, stays under
       const above = ground.heightAt(x, z) - track.py[i];
       feet++;
       highest = Math.max(highest, above);
-      // Beside water the barrier stands on a quay.
-      if (Math.abs(above) > .6 && ground.coverAt(x, z) !== COVER.water) off++;
+      // Beside water the barrier stands on a quay, which is a mesh of its own.
+      const quay = data.walled[Math.round((z - corridor.z0) / corridor.step) * corridor.width + Math.round((x - corridor.x0) / corridor.step)] < 4;
+      if (Math.abs(above) > .6 && !quay) off++;
     }
     for (const lateral of [0, -track.halfWidth[i], track.halfWidth[i], -.97 * frame.barrierL[i], .97 * frame.barrierR[i]]) {
       const [x, z] = place(lateral);

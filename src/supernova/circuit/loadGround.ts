@@ -5,9 +5,10 @@ import earth from './earth.json';
 import { layGround, type GroundData } from './ground';
 import { CLIMATES, mapLand, type LandMaps } from './landMaps';
 import { siteOf, standAt } from './site';
+import { mapWater, tonesOf, type WaterMaps } from './waterMaps';
 
 /** The ground of a circuit: what stands on it asks groundOf(data), the renderer draws the maps. */
-export interface Land { data: GroundData; maps: LandMaps }
+export interface Land { data: GroundData; maps: LandMaps; water: WaterMaps }
 
 /** Colours of the land from space. Scripts and tests have no canvas and go without. */
 async function photograph(url: string) {
@@ -30,7 +31,7 @@ export async function makeLand(track: BuiltTrack, base: string): Promise<Land> {
   const { ctx } = siteOf(track);
   const scale = hasGeo(id) ? earth[id as keyof typeof earth].length / track.length : 1;
   const data = layGround(track, geo, scale, { ...ctx, stands: (i, side) => standAt(ctx, i, side) });
-  return { data, maps: mapLand(data, CLIMATES[biome], photo) };
+  return { data, maps: mapLand(data, CLIMATES[biome], photo), water: mapWater(data, tonesOf(id, biome)) };
 }
 
 /** Survey, blending and maps take half a second: in a worker, where there is one. */

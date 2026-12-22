@@ -13,6 +13,8 @@ import type { TerrainEdit } from '../../render/track/context';
 import { applyEdits } from '../../render/track/terrain';
 import { TrackFrame } from '../../render/track/trackFrame';
 import { inRangeS } from '../../track/loop';
+import { layQuays, type Quay } from './quays';
+import { BODIES, fillPools, surveyWater, type Shores } from './water';
 
 /** Node spacing of the ground beside the lap, of the surveyed land around it and of the horizon (survey metres). */
 export const STEPS = [2.5, 10, 80] as const;
@@ -30,6 +32,8 @@ export const SHOULDER = 3;
 const BANK = 3.2, STREET_BANK = 1.5, BANK_LIMITS = [10, 150] as const;
 /** Under a bridge the ground stays clear of the deck by this much (m). */
 const DECK_CLEARANCE = 2;
+/** The distance from the barriers is known this far out (m), beyond the widest quay. */
+const WALLS = 25;
 /** Tunnel walls stand .9 m beyond the barriers, as in render/track/landmarks.ts. The ground dips under the road up to here, so that none of it slants into the tube (m). */
 const TUBE = 4.5;
 /** Depth of the drawn ground there, which also marks it (m). */
@@ -67,6 +71,11 @@ export interface GroundData {
   buildings: Building[];
   roads: Road[];
   water: Water;
+  /** Shores and levels of the water at the nodes of the three fields. */
+  shores: { corridor: Shores; near: Shores; far: Shores };
+  /** The built shores beside the lap, and the distance of its nodes from them (m, at most 255). */
+  quays: Quay[];
+  walled: Uint8Array<ArrayBuffer>;
 }
 
 export interface Ground {
@@ -266,12 +275,15 @@ export function layGround(track: BuiltTrack, geo: Geo, scale: number, { tunnels,
   }
 
   // Lakes and the sea keep their level right up to a wall beside the road.
-  const known = new Uint8Array(nodes), shift = new Float32Array(nodes), classes = geo.near.cover;
+  const known = new Uint8Array(nodes), shift = new Float32Array(nodes), classes = geo.near.cover, lap = new Float32Array(nodes).fill(WALLS);
   const surveyed = (k: number) => (j0 + (Math.floor(k / width) + 2 >> 2)) * SIZE + i0 + (k % width + 2 >> 2);
-  const wet = (k: number) => classes[surveyed(k)] === COVER.water;
+  for (let i = 0; i < count; i++) if (!frame.deck[i]) cover(i, () => WALLS, (k, side, lateral) => { lap[k] = Math.min(lap[k], lateral - frame.occupiedTo(i, side)); });
+  const survey = surveyWater(geo, near, far, scale), beside = survey.beside({ x0, z0, step, width, depth }, lap);
+  const wet = (k: number) => beside.shore[k] < 0 && beside.body[k] !== BODIES.pool;
+  for (let k = 0; k < SIZE * SIZE; k++) if (classes[k] === COVER.water && survey.near.shore[k] < 0) near.heights[k] = survey.near.level[k];
   for (let k = 0; k < nodes; k++) {
-    if (zone[k] === 1 && Math.abs(heights[k] - level[k]) < 8 && wet(k)) zone[k] = 0;
-    if (!zone[k] && wet(k)) { known[k] = 1; heights[k] = near.heights[surveyed(k)]; }
+    if (zone[k] === 1 && wet(k)) zone[k] = 0;
+    if (!zone[k] && wet(k)) { known[k] = 1; heights[k] = beside.level[k]; }
     if (zone[k]) { known[k] = 1; shift[k] = level[k] - heights[k]; }
   }
   // Beside a tunnel the ground keeps its own height too.
@@ -299,13 +311,16 @@ export function layGround(track: BuiltTrack, geo: Geo, scale: number, { tunnels,
   // A site may lie far above or below another part of the lap that passes it.
   for (const e of terrainEdits) for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
     const k = j * width + i, x = x0 + i * step, z = z0 + j * step;
-    if (zone[k] || Math.abs(x - e.cx) + Math.abs(z - e.cz) > 2 * (e.hx + e.hz + e.blend)) continue;
+    if (zone[k] || wet(k) || Math.abs(x - e.cx) + Math.abs(z - e.cz) > 2 * (e.hx + e.hz + e.blend)) continue;
     const change = applyEdits([e], x, z, heights[k]) - heights[k];
     heights[k] += change * smoothstep(0, Math.max(BANK_LIMITS[0], bank * Math.abs(change)), (outside[k] - 1) * step);
   }
   if (frame.hasDeck) for (let i = 0; i < count; i++) if (frame.deck[i]) {
     cover(i, () => 1, (k, _side, _lateral, height) => { heights[k] = Math.min(heights[k], height - DECK_CLEARANCE); });
   }
-  return { scale, sea: seaLevel - offset, corridor: { x0, z0, step, width, depth, heights }, sunk, aside, near, far,
+  fillPools(heights, beside, width, depth);
+  const data: Omit<GroundData, 'quays' | 'walled'> = { scale, sea: seaLevel - offset, corridor: { x0, z0, step, width, depth, heights }, sunk, aside, near, far,
+    shores: { corridor: { shore: beside.shore, level: beside.level, body: beside.body }, near: survey.near, far: survey.far },
     cover: [geo.near.cover, geo.far.cover], canopy: geo.canopy, buildings: geo.buildings, roads: geo.roads, water: geo.water };
+  return { ...data, ...layQuays(data, lap, !!track.def.street) };
 }
