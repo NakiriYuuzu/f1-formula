@@ -1,6 +1,6 @@
 /**
  * Contacts: barrier containment from barrierLimits (pit wall aware, both sides of it), car-vs-car collisions for
- * nearby pairs (skipped in the pit lane, for retired cars, on different levels of a grade-separated crossing and
+ * nearby pairs (skipped in the pit lane, for retired cars and those back in the garage, on different levels of a grade-separated crossing and
  * when rules.collisions is off), impact damage and the
  * rate-limited collision / damage events.
  */
@@ -8,7 +8,7 @@ import type { BuiltTrack, CarEntry, DamageState, TrackProjection, WorldState } f
 import { angleDiff, rightX, rightZ } from '../core/math';
 import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isFrontalContact } from '../physics/index';
 import { barrierLimits, isInPitStraight, projectToTrack, sameLevel } from '../track/track';
-import { applyProjection, emit, fin } from './events';
+import { applyProjection, emit, fin, inGarage } from './events';
 
 /** Impulse (N·s) above which a collision event is emitted. */
 export const COLLISION_EVENT_IMPULSE = 1200;
@@ -93,7 +93,8 @@ export function barrierContact(world: WorldState, track: BuiltTrack, car: CarEnt
 /** Contact point of the latest car-vs-car impulse (collideCars fills it). */
 const contactPoint = { x: 0, z: 0 };
 
-const collidable = (car: CarEntry): boolean => (car.status !== 'retired' || car.race.hazard) && car.pit.phase === 'none' && !car.race.netGhost;
+const collidable = (world: WorldState, car: CarEntry): boolean =>
+  (car.status !== 'retired' || car.race.hazard) && car.pit.phase === 'none' && !car.race.netGhost && !inGarage(world, car);
 
 /** Car-vs-car contacts for all close pairs (deterministic id order). */
 export function carContacts(world: WorldState, track: BuiltTrack): void {
@@ -102,10 +103,10 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
   const mult = damageMultiplier(world);
   for (let i = 0; i < cars.length; i++) {
     const a = cars[i];
-    if (!collidable(a)) continue;
+    if (!collidable(world, a)) continue;
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
-      if (!collidable(b)) continue;
+      if (!collidable(world, b)) continue;
       const dx = b.phys.x - a.phys.x;
       const dz = b.phys.z - a.phys.z;
       const reach = (a.spec.length + b.spec.length) * 0.5;

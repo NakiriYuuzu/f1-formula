@@ -18,6 +18,7 @@ import type { AIState } from './types';
 import { angleDiff, clamp, clamp01, damp, nextRandom } from '../core/math';
 import { tyreGrip } from '../physics/index';
 import { DRS_GAP } from '../race/drs';
+import { inGarage } from '../race/events';
 import { forwardDistance, inRangeS, sampleAt, signedDeltaS } from '../track/track';
 import { PATH_EDGE_MARGIN, SPEED_CAP, lineCurvatureAt } from './profile';
 
@@ -212,9 +213,10 @@ function halfSpan(track: BuiltTrack, car: CarEntry): number {
   return Number.isFinite(w) ? w : car.spec.width / 2;
 }
 
-/** Cars that other drivers must respect on track (not retired, not hidden in the pit lane). */
-export function isObstacle(track: BuiltTrack, car: CarEntry): boolean {
+/** Cars that other drivers must respect on track (not retired, not back in the garage, not hidden in the pit lane). */
+export function isObstacle(world: WorldState, track: BuiltTrack, car: CarEntry): boolean {
   if (car.status === 'retired') return car.race.hazard;
+  if (inGarage(world, car)) return false;
   if (car.pit.phase === 'none') return true;
   if (car.pit.phase === 'entry' || car.pit.phase === 'exit') {
     const hw = sampleAt(track, track.halfWidth, car.phys.s);
@@ -304,7 +306,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   let squeezedBy = false;
 
   for (const o of world.cars) {
-    if (o === car || !isObstacle(track, o)) continue;
+    if (o === car || !isObstacle(world, track, o)) continue;
     const op = o.phys;
     const ds = signedDeltaS(track, me.s, op.s);
     if (ds < -45 || ds > 150) continue;
@@ -423,7 +425,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   // up to running nose to nose with it
   if (ai.attackTimer > 0 && ahead?.id !== ai.attackTarget) {
     const rival = world.cars.find((o) => o.id === ai.attackTarget);
-    if (rival && rival !== car && isObstacle(track, rival)) {
+    if (rival && rival !== car && isObstacle(world, track, rival)) {
       const ds = signedDeltaS(track, me.s, rival.phys.s);
       const gap = ds - (myL + rival.spec.length) / 2;
       if (ds > 0 && gap < ATTACK_RANGE) {
@@ -684,7 +686,7 @@ function laneTaken(world: WorldState, track: BuiltTrack, car: CarEntry, lateral:
   const me = car.phys;
   const range = 15 + LANE_LOOK * vMe;
   for (const o of world.cars) {
-    if (o === car || !isObstacle(track, o)) continue;
+    if (o === car || !isObstacle(world, track, o)) continue;
     const ds = signedDeltaS(track, me.s, o.phys.s);
     if (ds <= 0 || ds > range) continue;
     const lo = Math.min(me.lateral, lateral);
@@ -720,7 +722,7 @@ function creditTrick(world: WorldState, track: BuiltTrack, car: CarEntry, dt: nu
   const ai = car.ai;
   ai.trickTimer = Math.max(0, ai.trickTimer - dt);
   const o = world.cars.find((c) => c.id === ai.trickTarget);
-  if (!o || o === car || !isObstacle(track, o)) {
+  if (!o || o === car || !isObstacle(world, track, o)) {
     ai.trickTimer = 0;
     return;
   }

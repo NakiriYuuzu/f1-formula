@@ -14,9 +14,11 @@ describe('the other cars as the guest draws them', () => {
       // while spinning (0.35 over the six), up to 0.17 slow; e48caa8, whose yaw turned with the path: 0.74–1.06 rad off
       // while spinning, 1.46 rad slow. With the tow at 0.22 the races run differently: 9c3e7ea then draws 0.29–0.41 (0.35
       // over the six, 0.41 on the spin at 37 s, this model 0.40 there and 0.21 over the six), so one spin is gated at
-      // 9c3e7ea's worst and the six at well under its mean
+      // 9c3e7ea's worst and the six at well under its mean. The moments are ones where the car spun comes to a stop
+      // (slowYawMax needs one) in the races the load-sensitive tyres give; over 24 spins (link seeds 9-12) the worst slow
+      // car is 0.17 rad off, but for one of 0.22 that the barrier it scrapes along turns five times
       const spinning: number[] = [];
-      for (const [seed, at] of [[9, 20], [9, 26], [9, 31], [9, 37], [9, 44], [11, 26]] as const) {
+      for (const [seed, at] of [[9, 16], [9, 26], [9, 33], [9, 38], [9, 44], [11, 33]] as const) {
         const r = spin(seed, at);
         spinning.push(r.spinYawMean);
         expect(r.spinYawMean).toBeLessThan(0.41);
@@ -57,8 +59,8 @@ describe('the other cars as the guest draws them', () => {
     'a car turned into the wall: never drawn past the barrier, no frame jumps, no further off the road than 9c3e7ea',
     () => {
       // 9c3e7ea: 4 frames more than 1 m further off the road than the host, one 3.84 m jump and 8 frames over 0.5 m;
-      // e48caa8: 30 frames, no jump
-      const r = wall(9, 20, 1.2);
+      // e48caa8: 30 frames, no jump. At 18 s: the car turned is at 74 m/s there, as theirs was at 20 s (71)
+      const r = wall(9, 18, 1.2);
       expect(r.pastBarrier).toBe(0);
       expect(r.jumpsOver50cm).toBe(0);
       expect(r.offRoad).toBeLessThanOrEqual(4);

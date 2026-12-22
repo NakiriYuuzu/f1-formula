@@ -225,7 +225,8 @@ describe('online lag', () => {
       // what that clock still owes (HostCallbacks.owed)
       const clock = new FixedStepClock(SIM_DT, ONLINE_MAX_SUBSTEPS, { maxFrameDt: ONLINE_MAX_FRAME_DT, maxBacklog: ONLINE_MAX_BACKLOG });
       const { world, net, host, guest, hostStep, guestStep } = race('monza', (since) => clock.owed(since));
-      const hitches = [20, 25, 30, 35, 40];
+      // from 33 s: through the first chicane the field touches, which no guest can predict
+      const hitches = [33, 38, 43, 48, 53];
       let delayBefore = 0;
       const corrections: number[] = [];
       let mark = -1;
@@ -234,7 +235,7 @@ describe('online lag', () => {
       const frames: number[] = [];
       let inFrame = 0;
       let wall = 0;
-      while (wall < 44) {
+      while (wall < 57) {
         if (hitches.length > 0 && wall >= hitches[0]!) {
           hitches.shift();
           if (delayBefore === 0) delayBefore = host.inputDelayOf(1);
