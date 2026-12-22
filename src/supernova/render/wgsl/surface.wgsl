@@ -111,8 +111,9 @@ fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, road: vec2f) -> f32 
   let streaks = noise(vec2f(lateral * 13., along * .11));
   let resolve = 1 - smoothstep(.024, .15, max(abs(k.du.x), abs(k.dv.x)));
   let racing = (1 - smoothstep(.72, 2.52, lane)) * (.29 + .16 * g.coarse) + rub * (.24 + .3 * (streaks - .5) * resolve);
-  let specks = smoothstep(.69, .88, g.micro) * smoothstep(1.65, 3.6, lane) * (1 - smoothstep(.006, .034, g.footprint));
-  (*s).base *= 1 - racing * .46 - specks * .69;
+  // Loose stones off the line. They fade before they are as small as a pixel, or they join into dashes.
+  let specks = smoothstep(.5, .95, g.micro) * smoothstep(1.65, 3.6, lane) * (1 - smoothstep(.003, .011, g.footprint));
+  (*s).base *= 1 - racing * .46 - specks * .3;
   (*s).rough -= racing * .19;
   return racing;
 }
