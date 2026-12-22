@@ -234,13 +234,14 @@ interface ReplayDetail {
   /** per car: the body's heave, then six fields of each wheel (NaN: a car without them) */
   wheels: Float32Array;
   safetyCar: RenderFrame['safetyCar'];
+  control: RenderFrame['raceControl'];
   work?: Record<number, CarRenderState['pitWork']>;
 }
 
 const DETAIL_FIELDS = 1 + 4 * 6;
 
 function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
-  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar) return;
+  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar && !frame.raceControl) return;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   let work: ReplayDetail['work'];
   frame.cars.forEach((car, i) => {
@@ -253,7 +254,7 @@ function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
       wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
     }
   });
-  return { wheels, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work };
+  return { wheels, safetyCar: frame.safetyCar && { ...frame.safetyCar }, control: frame.raceControl, work };
 }
 
 function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): RenderFrame {
@@ -261,6 +262,7 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   const first = clip.details?.[a], last = clip.details?.[b];
   const near = f < .5 ? first : last;
   if (!near) return frame;
+  frame.raceControl = near.control;
   const sc = first?.safetyCar, next = last?.safetyCar;
   if (sc && next) frame.safetyCar = {
     x: lerp(sc.x, next.x, f), y: lerp(sc.y, next.y, f), z: lerp(sc.z, next.z, f),

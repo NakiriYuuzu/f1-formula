@@ -32,6 +32,8 @@ export interface RaceView {
   seek: boolean;
   line: RacingLineMode;
   lit: number;
+  /** foam markers that lie in pieces (src/race/markers.ts) */
+  broken?: readonly number[];
   rain: number;
   wet: number;
   sky: Sky;

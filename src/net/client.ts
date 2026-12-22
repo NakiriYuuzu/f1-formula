@@ -349,6 +349,7 @@ export class ClientSession {
     const frame = this.hostFrame() ?? local;
     // where each stop is (the pit crews' clock): the snapshot leaves it out, the mirrored pit state has it
     if (frame !== local) {
+      if (frame.raceControl) frame.raceControl.brokenMarkers = local.raceControl?.brokenMarkers;
       for (const c of frame.cars) {
         const car = local.cars.find((l) => l.carId === c.carId);
         if (car?.pitService !== undefined) c.pitService = car.pitService;

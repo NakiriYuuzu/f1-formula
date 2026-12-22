@@ -52,6 +52,7 @@ import { CarEffects } from './fx/carEffects';
 import { ContactShadows } from './fx/contactShadows';
 import { DebrisFx } from './fx/debris';
 import { RainFx } from './fx/rain';
+import { FoamMarkers } from './track/foamMarkers';
 import type { MarshalPanels } from './track/marshalPanels';
 import { inTunnel, type SceneryContext } from './track/context';
 import { PitCrew } from './track/pitCrew';
@@ -159,6 +160,7 @@ export class RaceScene {
   private readonly safetyCar: SafetyCarModel;
   private readonly contactShadows: ContactShadows;
   private readonly marshals: MarshalPanels;
+  private readonly foam: FoamMarkers;
   private readonly crew: PitCrew;
   private effects: CarEffects;
   private readonly debris: DebrisFx;
@@ -325,6 +327,8 @@ export class RaceScene {
     // contact shadows keep the cars visually grounded (the sun's shadow often falls to the side)
     this.contactShadows = new ContactShadows(this.disposer, this.dims, opts.cars.length + 1, opts.timeOfDay);
     this.scene.add(this.contactShadows.group);
+    this.foam = new FoamMarkers(this.ctx.track, this.disposer);
+    this.scene.add(this.foam.mesh);
 
     // ── effects ──
     this.effects = new CarEffects(this.quality.smokeParticles, this.quality.sparkParticles, biome, this.dims);
@@ -652,6 +656,7 @@ export class RaceScene {
     else this.safetyCar.hide();
     this.contactShadows.update(frame.cars ?? [], frame.safetyCar);
     this.marshals.update(frame.raceControl, time);
+    this.foam.update(frame.raceControl?.brokenMarkers, time);
 
     this.gantry.setLights(frame.startLights?.lit ?? 0, frame.startLights?.out ?? true);
     this.effects.update(frame.cars ?? [], this.lastCamPos, wet, step);

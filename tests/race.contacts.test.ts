@@ -3,15 +3,17 @@
  * foam markers break once and leave debris; the stewards announce a contact and its outcome, and never add time.
  */
 import { describe, expect, test } from 'bun:test';
+import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { SIM_DT } from '../src/core/defaults';
 import type { GameEvent, SafetyCarSetting, WorldState } from '../src/core/types';
 import { RULEBOOK } from '../src/data/rulebook';
 import { getLayout } from '../src/data/tracks';
 import { buildQuickStart } from '../src/meta/sessionBuilder';
-import { buildSessionResult, createWorld, snapshotWorld } from '../src/race';
+import { buildRenderFrame, buildSessionResult, createWorld, snapshotWorld } from '../src/race';
 import { stepRaceControl } from '../src/race/control';
 import { breakMarkers, trackMarkers } from '../src/race/markers';
 import { noteContact, stepStewards } from '../src/race/stewards';
+import { MARKER_PIECES, MarkerField, type MarkerPiece } from '../src/render/track/markerPieces';
 import { controlLines } from '../src/ui/menus/screens/results';
 
 const track = getLayout('silverstone');
@@ -135,6 +137,36 @@ describe('foam markers', () => {
     stepRaceControl(off, track, SIM_DT);
     expect(off.session.control.brokenMarkers).toEqual([0]);
     expect(off.race.incidents).toHaveLength(0);
+  });
+
+  test('its pieces fly down the road, stay there, are back after a flashback, and a replay shows them', () => {
+    const places = trackMarkers(track);
+    const pieces: MarkerPiece[] = [];
+    const field = new MarkerField(places, (block, piece) => { pieces[block] = piece; });
+    expect(pieces).toHaveLength(places.length * MARKER_PIECES);
+    const whole = pieces.slice();
+    const reach = (): number => Math.max(...pieces.slice(0, MARKER_PIECES).map((p) => Math.hypot(p.x - places[0].x, p.z - places[0].z)));
+    expect(reach()).toBeLessThan(0.5);
+    expect(field.update([], 10, false)).toBe(false);
+    expect(field.update([0], 10, false)).toBe(true);
+    for (let t = 10; t < 13; t += 1 / 60) field.update([0], t, false);
+    expect(reach()).toBeGreaterThan(5);
+    expect(reach()).toBeLessThan(16); // BROKEN_RADIUS of layers/markers.ts
+    expect(field.update([0], 14, false)).toBe(false);
+    const landed = pieces.slice();
+    for (const p of landed.slice(0, MARKER_PIECES)) expect(p.y - places[0].y).toBeCloseTo(p.height / 2, 5);
+    field.update([], 5, true);
+    expect(pieces).toEqual(whole);
+    field.update([0], 60, true);
+    expect(pieces).toEqual(landed);
+
+    const w = race();
+    const recorder = new ReplayRecorder();
+    recorder.maybeRecord(0, () => buildRenderFrame(w, track));
+    w.session.control.brokenMarkers = [0];
+    recorder.maybeRecord(1, () => buildRenderFrame(w, track));
+    expect(sampleClip(recorder.toClip(), 0.2)?.raceControl?.brokenMarkers ?? []).toEqual([]);
+    expect(sampleClip(recorder.toClip(), 1)?.raceControl?.brokenMarkers).toEqual([0]);
   });
 });
 

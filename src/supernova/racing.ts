@@ -266,7 +266,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         draw(target, cars, {
           target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
-          line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
+          line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit, broken: frame.raceControl?.brokenMarkers,
           sky, wet, rain, time: frame.time,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
