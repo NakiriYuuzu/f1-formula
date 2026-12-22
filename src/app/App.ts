@@ -154,9 +154,11 @@ export class App {
     this.gr = new GameRenderer(canvas, this.settings);
     // the benchmark measures the WebGL tiers
     const preferred = this.bench ? undefined : raceView;
-    this.createRaceView = async (track, options) => (await preferred?.(track, options)) ?? new RaceScene(this.gr, track, options);
     // after the frame: the step re-applies the settings, which must not happen in the middle of a draw
-    this.gr.onStarved = () => queueMicrotask(() => this.stepAutoQuality());
+    const starved = (canvasSamples: number) => (): void => queueMicrotask(() => this.stepAutoQuality(canvasSamples));
+    this.createRaceView = async (track, options) =>
+      (await preferred?.(track, { ...options, onStarved: starved(0) })) ?? new RaceScene(this.gr, track, options);
+    this.gr.onStarved = starved(this.gr.canvasSamples);
     this.audio = new AudioEngine(this.settings);
     this.input = new InputManager(this.settings);
     const getSettings = (): Settings => this.settings;
@@ -778,8 +780,11 @@ export class App {
     return level;
   }
 
-  /** The race stays too slow at the lowest resolution: one tier down, kept for the next start. Only while the game owns the tier. */
-  private stepAutoQuality(): void {
+  /**
+   * The race stays too slow at the lowest resolution: one tier down, kept for the next start. Only while the game owns
+   * the tier. `canvasSamples`: MSAA of the canvas it is drawn on, which only a reload can change (none with WebGPU).
+   */
+  private stepAutoQuality(canvasSamples: number): void {
     if (this.bench || this.settings.qualityAuto !== true) return;
     const lower = lowerQuality(this.autoLevel);
     if (lower === null) return;
@@ -787,7 +792,7 @@ export class App {
     writeRecord('autoQuality', { gpu: autoRecordKey(this.gpu, this.bootForm), level: lower });
     this.menus.updateSettings({ ...this.settings, quality: lower });
     this.gr.resetAdaptiveResolution();
-    const msaa = canvasMsaaOutlivesStep(lower, this.gr.canvasSamples) ? '；重新整理頁面後會再關閉畫面邊緣的抗鋸齒' : '';
+    const msaa = canvasMsaaOutlivesStep(lower, canvasSamples) ? '；重新整理頁面後會再關閉畫面邊緣的抗鋸齒' : '';
     this.session?.notify('已自動調降畫質', `畫質：${QUALITY_LABEL[lower]}（設定中可關閉自動畫質）${msaa}`, 'warn');
   }
 

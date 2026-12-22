@@ -9,8 +9,12 @@ import type { RaceScene, RaceSceneCar, RaceSceneOptions } from '../render/RaceSc
 export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
   applySettings?(settings: Settings): void;
 };
+export interface RaceViewOptions extends RaceSceneOptions {
+  /** the race stays too slow even at the renderer's lowest resolution (or crawls): the owner may step the quality tier down */
+  onStarved?: () => void;
+}
 /** A race view of another renderer than App's own WebGL one; null = it cannot draw this race. */
-export type RaceViewFactory = (track: BuiltTrack, options: RaceSceneOptions) => Promise<RaceView | null>;
+export type RaceViewFactory = (track: BuiltTrack, options: RaceViewOptions) => Promise<RaceView | null>;
 
 export function sceneOptionsFor(world: WorldState): Omit<RaceSceneOptions, 'settings'> {
   const { config } = world;

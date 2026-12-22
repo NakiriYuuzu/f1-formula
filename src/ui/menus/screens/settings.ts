@@ -229,7 +229,7 @@ export class SettingsScreen extends Screen {
         level.el,
         slider({ label: '解析度比例', min: 0.5, max: 1, step: 0.05, value: s.resolutionScale, format: pct, onChange: (v) => this.patch({ resolutionScale: v }), description: '降低可提升效能' }).el,
         toggle('陰影', s.shadows, (v) => this.patch({ shadows: v })).el,
-        toggle('反鋸齒', s.antialias, (v) => this.patch({ antialias: v }), '重新整理頁面後生效').el,
+        toggle('反鋸齒', s.antialias, (v) => this.patch({ antialias: v }), '以 WebGL 繪製時，重新整理頁面後生效').el,
         toggle('顯示 FPS', s.showFps, (v) => this.patch({ showFps: v })).el,
       ),
       panel(

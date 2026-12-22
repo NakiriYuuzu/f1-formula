@@ -3,12 +3,12 @@
  * or a device and when the device is lost or the scene fails while the race loads.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { BuiltTrack } from '../src/core/types';
-import type { RaceSceneOptions } from '../src/render/RaceScene';
+import type { RaceViewOptions } from '../src/app/sceneCars';
+import type { BuiltTrack, RenderFrame } from '../src/core/types';
 import { webgpuRaceView } from '../src/supernova/raceView';
 
 const track = { def: { name: '測試賽道' } } as BuiltTrack;
-const options = { settings: { resolutionScale: 1 } } as RaceSceneOptions;
+const options = { settings: { resolutionScale: 1 } } as RaceViewOptions;
 
 type Racing = typeof import('../src/supernova/racing');
 type Scene = Awaited<ReturnType<Racing['createRaceScene']>>;
@@ -60,6 +60,26 @@ describe('the WebGPU race view', () => {
     view!.dispose();
     expect(onPage).toHaveLength(0);
     expect(disposed).toBe(1);
+  });
+
+  test('a race that stays slow asks for a lower quality tier, one that runs at 60 fps does not', async () => {
+    gpu(async () => ({ requestDevice: async () => device() }));
+    for (const [frameMs, asked] of [[16.6, 0], [30, 1], [150, 1]] as const) {
+      let starved = 0;
+      let drawn = 0;
+      const drawing = { ...scene(), render: () => { drawn++; } };
+      const view = (await webgpuRaceView(stage, racing(async () => drawing))(track, { ...options, onStarved: () => starved++ }))!;
+      let now = 1000;
+      const clock = spyOn(performance, 'now').mockImplementation(() => now);
+      // half a minute, or until it asks
+      for (let i = 0; i < 30_000 / frameMs && starved === 0; i++) {
+        now += frameMs;
+        view.render({} as RenderFrame, [], frameMs / 1000);
+      }
+      clock.mockRestore();
+      expect([frameMs, starved]).toEqual([frameMs, asked]);
+      expect(drawn).toBeGreaterThan(0);
+    }
   });
 
   test('is not there without WebGPU, an adapter or a device, and its code is not loaded without an adapter', async () => {

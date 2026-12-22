@@ -1,6 +1,7 @@
 import './raceView.css';
 import { reportError, showFatal } from '../app/errorOverlay';
 import type { RaceViewFactory } from '../app/sceneCars';
+import { AdaptiveResolution } from '../render/core/post';
 
 // Its own chunk: a browser without WebGPU never downloads it.
 const loadRacing = () => import('./racing');
@@ -49,6 +50,10 @@ export function webgpuRaceView(stage: HTMLCanvasElement, racing = loadRacing): R
       console.error('[formula-nova] WebGPU 無法載入賽道，改用 WebGL：', error);
       return null;
     }
+    // Judges the frame times as the WebGL edition does. The renderer sizes its own scene: this only tells when that has
+    // had time to help and did not.
+    const pace = new AdaptiveResolution();
+    let drawnAt = NaN;
     let live = true;
     void device.lost.then(({ reason }) => {
       if (live && reason !== 'destroyed') showFatal('WebGPU 連線中斷', '請重新載入頁面。');
@@ -56,6 +61,16 @@ export function webgpuRaceView(stage: HTMLCanvasElement, racing = loadRacing): R
     stage.after(canvas);
     return {
       ...view,
+      render(frame, views, dt) {
+        const now = performance.now();
+        pace.sample((now - drawnAt) / 1000);
+        drawnAt = now;
+        if (pace.starved) {
+          pace.reset();
+          options.onStarved?.();
+        }
+        view.render(frame, views, dt);
+      },
       applySettings(next) { Object.assign(settings, next); },
       dispose() { live = false; canvas.remove(); view.dispose(); },
     };

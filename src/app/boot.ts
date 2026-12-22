@@ -1,7 +1,7 @@
 /**
  * Bootstrap of the game: global styles, the error overlay (uncaught errors / unhandled rejections), the device watcher
  * (the html device attributes before the first paint), a WebGL 2 capability check, the WebGPU race view (none with
- * `?renderer=webgl`), the season's circuits, the player's own roster file, then the App (menus, sessions, replays) on the
+ * `?renderer=webgl`, nor for the benchmark: an open GPU device would weigh on the WebGL times), the season's circuits, the player's own roster file, then the App (menus, sessions, replays) on the
  * #game canvas with #ui-root for DOM layers.
  */
 import '../ui/tokens.css';
@@ -9,6 +9,7 @@ import '../ui/app.css';
 import { webgpuRaceView } from '../supernova/raceView';
 import { installSeasonTracks } from '../supernova/seasonTracks';
 import { App } from './App';
+import { parseBench } from './bench/benchSpec';
 import { DeviceWatcher } from './device';
 import { installErrorOverlay, reportError, showFatal } from './errorOverlay';
 import { loadLocalRoster } from './localRoster';
@@ -39,7 +40,8 @@ async function boot(): Promise<void> {
     showFatal('您的瀏覽器不支援 WebGL 2', '新星方程式 25 需要 WebGL 2 才能顯示 3D 畫面。請改用最新版的 Chrome、Edge、Firefox 或 Safari，並確認已啟用硬體加速。');
     return;
   }
-  const webgl = new URLSearchParams(window.location.search).get('renderer') === 'webgl';
+  const { search } = window.location;
+  const webgl = new URLSearchParams(search).get('renderer') === 'webgl' || parseBench(search) !== null;
   const raceView = webgl ? undefined : webgpuRaceView(canvas);
   installSeasonTracks();
   await loadLocalRoster();
