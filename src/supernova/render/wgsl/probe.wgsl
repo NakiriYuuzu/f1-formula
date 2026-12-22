@@ -15,7 +15,7 @@ struct ProbePoint {
 }
 @fragment fn probeLight(i: ProbePoint) -> @location(0) vec4f {
   let d = length(i.delta);
-  if (i.kind == ASPHALT || i.kind == GRASS || i.kind == KERB || i.kind == TERRAIN || i.delta.y < -.16 * d || d > 100) { discard; }
+  if (i.kind == ASPHALT || i.kind == GRASS || i.kind == KERB || i.kind == TERRAIN || i.kind == GRAVEL || i.kind == SAND || i.delta.y < -.16 * d || d > 100) { discard; }
   var c = i.color;
   if (i.kind == LEAVES) {
     let leaves = textureSampleLevel(oak, linearSampler, i.uv, 3);

@@ -356,7 +356,7 @@ export function buildTerrain(ctx: SceneryContext): TerrainParts {
 }
 
 /** Apply the landmark terrain edits (pads, basins, hillsides) to a height sample. */
-function applyEdits(edits: readonly TerrainEdit[], x: number, z: number, h: number): number {
+export function applyEdits(edits: readonly TerrainEdit[], x: number, z: number, h: number): number {
   let out = h;
   for (const e of edits) {
     const dx = x - e.cx;

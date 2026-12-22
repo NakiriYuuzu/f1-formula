@@ -3,7 +3,7 @@ import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
 import { imageTexture, uploadImage } from '../images';
 import type { LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
-import { FINISHES, LIGHTING } from '../shaders';
+import { FINISHES, GROUND_TILES, LIGHTING } from '../shaders';
 import contact from '../wgsl/contact.wgsl?raw';
 import cutout from '../wgsl/cutout.wgsl?raw';
 import mesh from '../wgsl/mesh.wgsl?raw';
@@ -20,13 +20,12 @@ const PROBE_REACH = 100;
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
   const { device } = gpu;
-  const satellite = imageTexture(device, 512, 1), tarmac = imageTexture(device, 1024, 11), oak = imageTexture(device, 512, 10);
-  const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), streets = imageTexture(device, 2048, 1, 2048, 'rgba8unorm');
-  const textures = { satellite, tarmac, oak, surfaceDetail, streets };
+  const tarmac = imageTexture(device, 1024, 11), oak = imageTexture(device, 512, 10), surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
+  const textures = { tarmac, oak, surfaceDetail };
   const materials = bindings(device, 2, 'materials', {
-    satellite: 'texture_2d<f32>', tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
+    tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
   });
-  const module = gpu.module('meshes', gpu.lighting.wgsl, materials.wgsl, FINISHES, LIGHTING, mesh, shadow, mirror, probe, surface, cutout, contact);
+  const module = gpu.module('meshes', gpu.lighting.wgsl, materials.wgsl, FINISHES, LIGHTING, GROUND_TILES, mesh, shadow, mirror, probe, surface, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups: [materials.layout], ...options });
   const [probed, shaded, shadedLeaves, mirrored, solid, holed, ghost, contactShade] = await Promise.all([
@@ -38,12 +37,10 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
     pipeline('cutout', 'scene', 'cutout'),
     pipeline('cutout', 'scene', 'ghost'),
     pipeline('transparent', 'chassisShadow', 'contactShade', { buffers: [] }),
-    data.satelliteId && uploadImage(device, satellite, `earth/${data.satelliteId}.jpg`),
-    data.satelliteId && uploadImage(device, streets, `city/${data.satelliteId}.png`),
     uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, oak, 'oak.webp'), uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ satellite: satellite.createView(), tarmac: tarmac.createView(), oak: oak.createView(),
-    surfaceDetail: surfaceDetail.createView(), streets: streets.createView() });
+  const group = materials.bind({ tarmac: tarmac.createView(), oak: oak.createView(), surfaceDetail: surfaceDetail.createView(),
+    tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);

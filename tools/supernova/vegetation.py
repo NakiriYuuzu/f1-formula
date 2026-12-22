@@ -1,20 +1,9 @@
-"""uv run --with pillow python tools/supernova/vegetation.py after import-satellite.ts."""
-import json
+"""uv run --with pillow python tools/supernova/vegetation.py"""
 from math import cos, sin
 from pathlib import Path
 from random import Random
 
 from PIL import Image, ImageDraw
-
-root = Path('public/supernova')
-# One bit per 32 m cell. This estimates dark vegetation, not individual tree locations.
-cover = {}
-for path in sorted((root / 'earth').glob('*.jpg')):
-    pixels = Image.open(path).resize((128, 128))
-    bits = ''.join('1' if g > b * 1.1 and g > r * 1.06 and g < 115 else '0'
-                   for r, g, b in pixels.get_flattened_data())
-    cover[path.stem] = f'{int(bits, 2):04096x}'
-Path('src/supernova/circuit/woodland.json').write_text(json.dumps(cover, indent=2) + '\n')
 
 # A branching broadleaf silhouette with sunlit and shaded leaf clusters.
 rng = Random(782)
@@ -43,4 +32,4 @@ for x, y in crowns:
         u, v = rng.gauss(x, 16), rng.gauss(y, 13)
         k = shade * rng.uniform(.65, 1.3) * (1 + (y - v) / 58)
         draw.ellipse((u, v, u + rng.uniform(3, 10), v + rng.uniform(2, 8)), (int(90*k), int(123*k), int(49*k)))
-image.crop((0, 100, 1024, 1024)).resize((512, 512), Image.Resampling.LANCZOS).save(root / 'oak.webp', quality=91)
+image.crop((0, 100, 1024, 1024)).resize((512, 512), Image.Resampling.LANCZOS).save(Path('public/supernova') / 'oak.webp', quality=91)

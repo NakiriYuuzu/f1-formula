@@ -1,11 +1,10 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mapbox-vector-tile>=2.2", "shapely>=2.1", "numpy>=2"]
+# dependencies = ["mapbox-vector-tile>=2.2", "shapely>=2.1", "numpy>=2", "requests"]
 # ///
 """uv run tools/supernova/registration.py [--projections FILE] [--earth FILE] [id...]
 
-Distance (m) from every centre line to the mapped roads in the tiles import-city.py has cached: raceway lines where
-the map has them, and roads of any class. "fit" is the rigid shift that would bring the lap closest to those lines,
+Distance (m) from every centre line to the mapped roads of OpenFreeMap: raceway lines where the map has them, and roads of any class. "fit" is the rigid shift that would bring the lap closest to those lines,
 which tells an anchor error from a real difference in route. Exits 1 when the anchor of any circuit is off.
 """
 import argparse
@@ -19,6 +18,7 @@ from pathlib import Path
 
 import mapbox_vector_tile
 import numpy as np
+import requests
 import shapely
 from shapely.affinity import affine_transform
 from shapely.geometry import shape
@@ -31,11 +31,26 @@ args = parser.parse_args()
 projections = json.loads(Path(args.projections).read_text())
 origins = json.loads(Path(args.earth).read_text())
 cache = Path.home() / '.cache' / 'formula-supernova' / 'vector'
+cache.mkdir(exist_ok=True, parents=True)
+client = requests.Session()
+client.headers.update({'User-Agent': 'circuit-scenery-import/1.0'})
+template = client.get('https://tiles.openfreemap.org/planet', timeout=20).json()['tiles'][0]
 world = math.pi * 6378137
 width = world * 2 / 2**14
 with tempfile.TemporaryDirectory() as temporary:
     subprocess.run(['bun', 'tools/supernova/lines.ts', f'{temporary}/lines.json'], check=True)
     lines = json.loads(Path(f'{temporary}/lines.json').read_text())
+
+
+def download(x, y):
+    path = cache / f'{x}-{y}.pbf'
+    if not path.exists():
+        response = client.get(template.format(z=14, x=x, y=y), timeout=25)
+        response.raise_for_status()
+        path.write_bytes(response.content)
+    data = path.read_bytes()
+    return mapbox_vector_tile.decode(gzip.decompress(data) if data.startswith(b'\x1f\x8b') else data,
+                                     default_options={'y_coord_down': True})
 
 
 def roads(key):
@@ -44,9 +59,7 @@ def roads(key):
     raceway, every = [], []
     for tx in range(int((left + min(line['x']) * p['scale']) / width), int((left + max(line['x']) * p['scale']) / width) + 1):
         for ty in range(int((top + min(line['z']) * p['scale']) / width), int((top + max(line['z']) * p['scale']) / width) + 1):
-            data = (cache / f'{tx}-{ty}.pbf').read_bytes()
-            tile = mapbox_vector_tile.decode(gzip.decompress(data) if data.startswith(b'\x1f\x8b') else data,
-                                             default_options={'y_coord_down': True})
+            tile = download(tx, ty)
             layer = tile.get('transportation', {'extent': 4096, 'features': []})
             k = width / layer['extent'] / p['scale']
             for f in layer['features']:

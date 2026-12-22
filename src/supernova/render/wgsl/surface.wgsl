@@ -1,4 +1,4 @@
-// The solid finishes of mesh.ts: tarmac, land, buildings, cars. Nothing here may discard.
+// The solid finishes of mesh.ts: tarmac, verges, buildings, cars. Nothing here may discard.
 
 // Screen-space slopes of the coordinates the textures use. Taken before any branch, where derivatives are defined.
 struct Slopes { dx: vec2f, dz: vec2f, du: vec2f, dv: vec2f, wall: vec2f, wallDx: vec2f, wallDy: vec2f }
@@ -25,23 +25,6 @@ fn surfaceOf(in: Fragment) -> Surface {
   return s;
 }
 
-fn land(s: ptr<function, Surface>) {
-  if (f.earth.z <= 0) { return; }
-  let offset = ((*s).p.xz * f.earth.w - f.earth.xy) * f.earth.z;
-  let photo = textureSampleLevel(satellite, linearSampler, offset + .5, 0).rgb;
-  let fade = 1 - smoothstep(.45, .5, max(abs(offset.x), abs(offset.y)));
-  let mask = textureSampleLevel(streets, linearSampler, offset + .5, 0).r;
-  let road = 1 - smoothstep(.12, .28, abs(mask - .5));
-  let water = smoothstep(.65, .93, mask) * fade;
-  var base = mix((*s).base, photo * 1.23, fade * .91);
-  base = mix(base, vec3f(.102, .105, .112), road * fade);
-  base = mix(base, vec3f(.013, .082, .091), water);
-  let waves = noise((*s).p.xz * vec2f(.28, .76) + f.time * .18);
-  (*s).n = normalize(mix((*s).n, vec3f((waves - .5) * .14, 1, (waves - .5) * .09), water));
-  (*s).rough = mix((*s).rough, .19, water);
-  (*s).base = base;
-  (*s).water = water;
-}
 fn concrete(s: ptr<function, Surface>, k: Slopes) {
   let grain = textureSampleGrad(surfaceDetail, tileSampler, k.wall / 4.5, k.wallDx / 4.5, k.wallDy / 4.5).b;
   (*s).base *= clamp(1 + (grain - .51) * 5, .43, 1.43);
@@ -83,13 +66,40 @@ fn ground(s: ptr<function, Surface>, k: Slopes) -> Ground {
   (*s).base *= .89 + .22 * g.coarse + .6 * grain;
   return g;
 }
-fn grass(s: ptr<function, Surface>, k: Slopes) {
+// Loose or growing ground of one kind, coloured by the mesh, as wgsl/terrain.wgsl draws the land that goes on behind it.
+fn laid(s: ptr<function, Surface>, k: Slopes, footprint: f32, layer: u32) -> Tile {
   let uv = (*s).p.xz;
-  let turf = textureSampleGrad(surfaceDetail, tileSampler, uv / 3.4, k.dx / 3.4, k.dz / 3.4).b;
-  let stripe = .91 + .09 * sin(dot(uv, vec2f(.74, .42)));
-  let dryness = noise(uv * .14);
-  let base = mix((*s).base * vec3f(1.09, .81, .94), vec3f(.21, .147, .059), .27 * dryness);
-  (*s).base = base * (stripe * (.84 + .26 * dryness) * clamp(.96 + (turf - .51) * 6., .41, 1.57));
+  let near = nearTile(footprint);
+  let tile = tileAt(layer, uv / TILE_SIZE, k.dx / TILE_SIZE, k.dz / TILE_SIZE);
+  let broad = broadTile(layer, uv, k.dx, k.dz);
+  let far = nearBroad(footprint);
+  (*s).base *= (.9 + .2 * noise(uv / 14)) * mix(vec3f(1), tile.tint, near * .85) * mix(vec3f(1), broad.tint, .6 * far);
+  let lean = tile.lean * near + broad.lean * .35 * far;
+  (*s).n = normalize((*s).n + vec3f(lean.x, 0, lean.y));
+  (*s).rough = .96;
+  (*s).metal = 0;
+  (*s).dielectric = .022;
+  return tile;
+}
+// `place`: metres from the tarmac or its kerb, metres along the lap. Without a lap its second part is below 1.
+fn grass(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f) {
+  let uv = (*s).p.xz;
+  let lap = place.y >= 1;
+  let tile = laid(s, k, footprint, TILE_TURF);
+  let beside = select(20., place.x, lap);
+  // Mowers go along the track, and earth shows where cars run wide.
+  (*s).base *= 1 + .1 * sin(beside * 1.7) * (1 - smoothstep(.4, 2, footprint));
+  let patches = noise(vec2f(place.y * .13, beside * .5)) + .5 * noise(uv * 1.3) + .35 * (tile.height - .5) * nearTile(footprint);
+  let worn = (1 - smoothstep(.05, .5 + 1.5 * noise(vec2f(place.y * .031, 5)), beside)) * smoothstep(.45, .95, patches);
+  let earth = vec3f(.135, .102, .067) * mix(1, dot(tile.tint, LUMA), .5);
+  (*s).base = mix((*s).base, earth, worn * .85);
+}
+// Raked along the lap, scattered where it meets the grass and the tarmac.
+fn gravel(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f) {
+  _ = laid(s, k, footprint, TILE_GRAVEL);
+  let furrow = sin(place.x * 9 + 2 * noise(vec2f(place.y * .21, place.x * .3)));
+  let seen = 1 - smoothstep(.06, .3, footprint);
+  (*s).base *= 1 + .08 * furrow * seen;
 }
 // Returns how much rubber the racing line has laid down.
 fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, road: vec2f) -> f32 {
@@ -144,8 +154,16 @@ fn solid(in: Fragment) -> vec3f {
       soak(&s, g, in.material.w, asphalt(&s, k, g, in.material.xy));
     }
     case KERB: { let g = ground(&s, k); soak(&s, g, in.material.w, 0); }
-    case GRASS: { _ = ground(&s, k); grass(&s, k); }
-    case TERRAIN: { land(&s); _ = ground(&s, k); }
+    case GRASS, GRAVEL, SAND: {
+      let g = Ground(noise(s.p.xz * .81), .5, max(length(k.dx), length(k.dz)));
+      switch (kind) {
+        case GRASS: { grass(&s, k, g.footprint, in.material.xy); }
+        case GRAVEL: { gravel(&s, k, g.footprint, in.material.xy); }
+        default: { _ = laid(&s, k, g.footprint, TILE_SAND); }
+      }
+      soak(&s, g, 1, 0);
+    }
+    case TERRAIN: { _ = laid(&s, k, max(length(k.dx), length(k.dz)), TILE_PAVED); }
     case BARRIER: { barrier(&s, k); }
     case FACADE: { facade(&s, k, in.material.xy); }
     case RUBBER: { tyre(&s, in.local); }

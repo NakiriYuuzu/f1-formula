@@ -52,6 +52,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   /** Culls against a matrix of the uniform. */
   function culler(matrix: 'clip' | 'lightClip'): Sees {
     const frustum = new Frustum().setFromProjectionMatrix(clip.fromArray(data.frame, FRAME[matrix]), WebGPUCoordinateSystem);
+    // The view has no far end: the mountains are 30 km away.
+    if (matrix === 'clip') frustum.planes[4].constant = Infinity;
     return ({ x, y, z }, radius) => frustum.intersectsSphere(bounds.set(bounds.center.set(x, y, z), radius));
   }
 
@@ -80,7 +82,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       glow: .035 + .045 * sky.night, saturation: 1.05 - .08 * +view.wet, contrast: .12 - .06 * +view.wet, key: sky.key });
     device.queue.writeBuffer(uniforms, 0, data.frame);
     device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
-    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, cars, focus, sky, view };
+    const eye = new Vector3().fromArray(data.frame, FRAME.eye);
+    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, cars, focus, eye, sky, view };
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();

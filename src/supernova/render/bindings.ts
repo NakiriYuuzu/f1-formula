@@ -17,6 +17,7 @@ function entry(type: string): Omit<GPUBindGroupLayoutEntry, 'binding'> {
     return { visibility, texture: { sampleType: 'depth', viewDimension: dimension(type), multisampled: type.includes('multisampled') } };
   }
   if (/^texture_(2d|2d_array|3d|cube)<f32>$/.test(type)) return { visibility, texture: { viewDimension: dimension(type) } };
+  if (/^texture_(2d|2d_array)<u32>$/.test(type)) return { visibility, texture: { sampleType: 'uint', viewDimension: dimension(type) } };
   throw Error(`Unknown binding type ${type}`);
 }
 
@@ -35,7 +36,7 @@ export interface Bindings<Name extends string> {
 }
 
 /**
- * Types are WGSL's: `texture_2d<f32>` (filterable), `texture_depth_2d`, `texture_storage_2d<rgba16float, write>`, `sampler`.
+ * Types are WGSL's: `texture_2d<f32>` (filterable), `texture_2d<u32>` (textureLoad only), `texture_depth_2d`, `texture_storage_2d<rgba16float, write>`, `sampler`.
  * A buffer names its access first: `uniform Frame`, `read array<Pose>`, `read_write array<Drop>`.
  */
 export function bindings<Name extends string>(device: GPUDevice, group: number, label: string, table: Record<Name, string>): Bindings<Name> {

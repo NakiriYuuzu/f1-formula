@@ -12,7 +12,7 @@ test('Frame offsets follow the WGSL uniform rules, and the struct names every fi
   expect([FRAME.eye, FRAME.time, FRAME.sun, FRAME.night]).toEqual([48, 51, 52, 55]);
   expect([FRAME.size, FRAME.wet, FRAME.dt, FRAME.cars]).toEqual([56, 58, 59, 60]);
   expect([FRAME.lamps, FRAME.roadPlane]).toEqual([64, 96]);
-  for (const field of ['eye', 'sun', 'probe', 'earth', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
+  for (const field of ['eye', 'sun', 'probe', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
   expect(FRAME_FLOATS % 4).toBe(0);
   for (const name of Object.keys(FRAME)) expect(FRAME_WGSL).toContain(`  ${name}: `);
   const data = new Float32Array(FRAME_FLOATS);

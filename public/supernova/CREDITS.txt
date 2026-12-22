@@ -1,19 +1,14 @@
-Buildings, transportation and water (city/*.json and city/*.png)
-OpenFreeMap https://openfreemap.org/ • © OpenMapTiles https://www.openmaptiles.org/
-Data from OpenStreetMap © OpenStreetMap contributors https://www.openstreetmap.org/copyright
-Local coordinates, simplified exterior rings and surface masks derived from vector tiles.
-This derived database is available under Open Database License 1.0 (ODbL):
-https://opendatacommons.org/licenses/odbl/1-0/
-The JSON and PNG data used in game are distributed in full in the adjacent city/ directory.
-
-Satellite imagery (earth/*.jpg) and derived vegetation estimates
-Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016).
-https://cloudless.eox.at/ • WMS https://tiles.maps.eox.at/wms • s2cloudless_3857
-Creative Commons Attribution 4.0 International https://creativecommons.org/licenses/by/4.0/
-Cropped and resampled to local circuit bounds; colour and lighting modified in game.
-Woodland masks are estimates derived from this imagery, not a surveyed tree inventory.
+Terrain, land cover, buildings, roads, water and satellite colours: see ../geo/CREDITS.txt
 Circuit alignment uses OpenStreetMap contributors https://www.openstreetmap.org/copyright
 and Tomislav Bacinger's f1-circuits (see ../supernova-circuits-LICENSE.txt).
+
+Ground (ground.webp, ground-relief.webp), made by tools/supernova/ground-textures.py
+Grass 004, ambientCG https://ambientcg.com/view?id=Grass004
+Leafy Grass, Forest Leaves 04, Farm Soil, Gravel Ground 01, Sand 03, Rock Face 03, Asphalt 04 and Gravel Floor 03,
+Poly Haven https://polyhaven.com/a/leafy_grass /forest_leaves_04 /farm_soil /gravel_ground_01 /sand_03 /rock_face_03
+/asphalt_04 /gravel_floor_03
+All CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Colours evened out, slopes and heights packed into one picture. The canopy of the woods is computed.
 
 Asphalt (asphalt.jpg)
 Aerial Asphalt 01, Poly Haven https://polyhaven.com/a/aerial_asphalt_01

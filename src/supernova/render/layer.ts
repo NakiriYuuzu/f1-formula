@@ -79,6 +79,8 @@ export interface FrameView {
   readonly cars: readonly DrawCar[];
   /** the followed car */
   readonly focus: DrawCar;
+  /** the camera */
+  readonly eye: { readonly x: number; readonly y: number; readonly z: number };
   /** sun, moon, weather and haze of this moment */
   readonly sky: Sky;
   /** time, dt and camera as the caller gave them */
@@ -133,6 +135,9 @@ export interface SceneGpu {
   /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */
   readonly skylight: GPUBuffer;
   readonly dome: GPUTexture;
+  /** Photographed ground, one layer per kind, for wgsl/tiles.wgsl. layers/terrain.ts fills both. */
+  readonly tiles: GPUTexture;
+  readonly tileRelief: GPUTexture;
   module(label: string, ...sources: string[]): GPUShaderModule;
   /** A render pipeline with the targets, depth test and sample count of the stage. */
   pipeline(stage: Stage, options: PipelineOptions): Promise<GPURenderPipeline>;

@@ -1,12 +1,13 @@
-import type { City } from './circuit/city';
 import { buildModels } from './assets';
-import { circuits } from './circuit/catalog';
+import { buildLayout, circuits } from './circuit/catalog';
+import { buffersOf, makeLand } from './circuit/loadGround';
 
-onmessage = ({ data }: MessageEvent<{ id: string; includeCars: boolean; city?: City }>) => {
+onmessage = async ({ data }: MessageEvent<{ id: string; includeCars: boolean; base: string }>) => {
   const id = circuits.some(c => c.id === data.id) ? data.id : 'coast';
-  const models = buildModels(id, data.includeCars, data.city);
-  const cars = models.teams.flatMap(team => [team.car, ...team.numbers]);
-  const transfer = [models.track, ...cars].flatMap(mesh => [mesh.vertices.buffer, mesh.indices.buffer]);
-  transfer.push(models.lamps.buffer);
-  postMessage(models, { transfer });
+  try {
+    const models = buildModels(id, data.includeCars, id === 'coast' ? undefined : await makeLand(buildLayout(id), data.base));
+    postMessage(models, { transfer: [...buffersOf(models)] });
+  } catch (reason) {
+    postMessage({ error: reason instanceof Error ? reason.message : String(reason) });
+  }
 };

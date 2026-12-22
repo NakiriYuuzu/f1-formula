@@ -20,6 +20,8 @@ export interface RenderTier {
   cloudWidth: number;
   domeSize: number;
   anisotropy: number;
+  /** pieces of ground from the eye to where they double in size */
+  landDetail: number;
   /** halvings of the glow, from a quarter of the view down */
   bloomLevels: number;
   /** contrast-adaptive sharpening 0..1 */
@@ -27,10 +29,10 @@ export interface RenderTier {
 }
 
 const TIERS: Record<QualityLevel, RenderTier> = {
-  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .25, probeSize: 128, cloudWidth: 2048, domeSize: 128, anisotropy: 2, bloomLevels: 4, sharpen: 0 },
-  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .5, probeSize: 256, cloudWidth: 3072, domeSize: 256, anisotropy: 4, bloomLevels: 5, sharpen: .4 },
-  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, mirrorScale: .5, probeSize: 256, cloudWidth: 4096, domeSize: 256, anisotropy: 8, bloomLevels: 6, sharpen: .5 },
-  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 4096, mirrorScale: .75, probeSize: 512, cloudWidth: 6144, domeSize: 512, anisotropy: 16, bloomLevels: 6, sharpen: .5 },
+  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .25, probeSize: 128, cloudWidth: 2048, domeSize: 128, anisotropy: 2, landDetail: 4, bloomLevels: 4, sharpen: 0 },
+  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1024, mirrorScale: .5, probeSize: 256, cloudWidth: 3072, domeSize: 256, anisotropy: 4, landDetail: 6, bloomLevels: 5, sharpen: .4 },
+  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, mirrorScale: .5, probeSize: 256, cloudWidth: 4096, domeSize: 256, anisotropy: 8, landDetail: 8, bloomLevels: 6, sharpen: .5 },
+  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 4096, mirrorScale: .75, probeSize: 512, cloudWidth: 6144, domeSize: 512, anisotropy: 16, landDetail: 10, bloomLevels: 6, sharpen: .5 },
 };
 
 export interface GraphicsSettings { quality: QualityLevel; shadows: boolean; antialias: boolean }

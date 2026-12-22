@@ -15,6 +15,7 @@ import { raceCars, viewportRect } from '../../src/supernova/racing';
 import { plainSky } from '../../src/supernova/daylight';
 import { RACE_CAPACITY, SAFETY_CAR, SceneData, type DrawCar, type RaceView } from '../../src/supernova/pose';
 import { JOINTS, VERTEX_FLOATS } from '../../src/supernova/mesh';
+import { FRAME } from '../../src/supernova/render/frame';
 import { smoothFrame } from '../../src/supernova/motion';
 import { SIM_DT } from '../../src/core/defaults';
 
@@ -146,7 +147,7 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   expect(scene.frame.every(Number.isFinite)).toBe(true);
   expect(scene.poses.every(Number.isFinite)).toBe(true);
   expect(scene.frame[60]).toBe(26);
-  const probe = new Vector3().fromArray(scene.frame, scene.frame.length - 8);
+  const probe = new Vector3().fromArray(scene.frame, FRAME.probe);
   expect(probe.distanceTo(new Vector3(target.x, target.y + .84, target.z))).toBeLessThan(.001);
   expect(scene.frame[58]).toBeCloseTo(.6);
   expect(scene.ground.distanceToPoint(new Vector3(target.x, target.y, target.z))).toBeCloseTo(0, 4);

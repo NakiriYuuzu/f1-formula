@@ -7,6 +7,7 @@ import { poseAt, projectToTrack } from '../../src/track/project';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { contact } from '../../src/supernova/circuit/route';
 import { buildWorld } from '../../src/supernova/circuit/world';
+import { groundFor } from './land';
 import { Simulation } from '../../src/supernova/simulation';
 import { SceneData } from '../../src/supernova/pose';
 
@@ -26,13 +27,16 @@ test('the extra layouts include the 2023 calendar and later venues, without alte
   expect(() => buildLayout('missing')).toThrow('未知賽道');
 });
 
-test('practice scenery keeps the park lakes, marina and both Madrid footbridges distinct from the original Suzuka wheel', () => {
-  const parts = (id: string) => buildWorld(buildLayout(id), 'practice').map(p => p.name);
-  expect(parts('melbourne').filter(n => n.endsWith('-lake:water'))).toHaveLength(2);
-  expect(parts('miami').some(n => n.endsWith('-marina:water'))).toBe(true);
-  expect(parts('madrid').filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
-  expect(parts('suzuka').some(n => n.endsWith('-ferris-wheel'))).toBe(true);
-});
+test('practice scenery keeps both Madrid footbridges and the Suzuka wheel, and leaves lakes and towers to the survey', async () => {
+  const parts = async (id: string) => {
+    const track = buildLayout(id);
+    return buildWorld(track, 'practice', await groundFor(track)).map(p => p.name);
+  };
+  const madrid = await parts('madrid'), suzuka = await parts('suzuka');
+  expect(madrid.filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
+  expect(suzuka.some(n => n.endsWith('-ferris-wheel'))).toBe(true);
+  for (const name of [...madrid, ...suzuka]) expect(name).not.toMatch(/water|skyline/);
+}, 30000);
 
 for (const { id } of circuits) {
   test(`${id}: closed course, elevation and an unassisted dry and wet lap`, () => {
@@ -68,9 +72,9 @@ for (const { id } of circuits) {
   });
 }
 
-test('Baku concrete walls stay outside both roadways along the shared boulevard', () => {
+test('Baku concrete walls stay outside both roadways along the shared boulevard', async () => {
   const t = buildLayout('baku');
-  const walls = buildWorld(t, 'practice').find(p => p.name === 'Concrete barriers')!;
+  const walls = buildWorld(t, 'practice', await groundFor(t)).find(p => p.name === 'Concrete barriers')!;
   const pos = walls.geometry.attributes.position;
   let clearance = Infinity;
   for (let i = 0; i < pos.count; i++) {
@@ -80,10 +84,10 @@ test('Baku concrete walls stay outside both roadways along the shared boulevard'
   expect(clearance).toBeGreaterThan(.5);
 });
 
-test('no lighting mast on the lower road pierces the Suzuka bridge', () => {
+test('no lighting mast on the lower road pierces the Suzuka bridge', async () => {
   const t = buildLayout('suzuka');
   const frame = new TrackFrame(t);
-  const masts = buildWorld(t, 'practice').filter(p => p.assembly?.startsWith('Mast-'));
+  const masts = buildWorld(t, 'practice', await groundFor(t)).filter(p => p.assembly?.startsWith('Mast-'));
   expect(masts.length).toBeGreaterThan(0);
   for (const mast of masts) {
     const pos = mast.geometry.attributes.position;
@@ -107,9 +111,9 @@ test('Suzuka contact stays on the correct level on both sides of the crossover',
   expect(bottom.height).toBeCloseTo(lower.height, 5);
 });
 
-test('the Spa road, kerb, mirror plane and starting suspension agree with the elevation profile', () => {
+test('the Spa road, kerb, mirror plane and starting suspension agree with the elevation profile', async () => {
   const t = buildLayout('spa');
-  const parts = buildWorld(t, 'practice');
+  const parts = buildWorld(t, 'practice', await groundFor(t));
   const road = parts.filter(p => p.finish === 'asphalt' || p.finish === 'kerb').map(p => new Mesh(p.geometry, new MeshBasicMaterial()));
   for (const mesh of road) {
     const n = mesh.geometry.attributes.normal;

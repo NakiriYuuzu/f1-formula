@@ -12,7 +12,6 @@ import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contra
 import { plainSky, type Sky } from './daylight';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
-import earth from './circuit/earth.json';
 
 export const FLEET = FILM_GRID.teams.length * 2;
 export const RACE_CAPACITY = 24 + 2; // grid, ghost, safety car
@@ -63,7 +62,6 @@ const up = new Vector3(0, 1, 0);
 const hiddenWheel = new Vector3(0, 0, 0);
 
 export class SceneData {
-  readonly satelliteId?: string;
   /** The Frame uniform, laid out by render/frame.ts. */
   readonly frame = new Float32Array(FRAME_FLOATS);
   readonly ground = new Plane(new Vector3(0, 1, 0), 0);
@@ -77,12 +75,6 @@ export class SceneData {
   constructor(private readonly lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET, private readonly shadowSize = 2048) {
     this.poses = new Float32Array((1 + capacity * JOINTS) * POSE_FLOATS);
     this.transform.toArray(this.poses, 0);
-    if (layout && Object.hasOwn(earth, layout.def.id)) {
-      this.satelliteId = layout.def.id;
-      const map = earth[layout.def.id as keyof typeof earth];
-      // Season layouts scale the surveyed coordinates to the scheduled lap length.
-      setFrame(this.frame, { earth: [map.x, map.z, 1 / map.span, map.length / layout.length] });
-    }
   }
 
   update(cars: readonly DrawCar[], view: View | RaceView, width: number, height: number): Sky {

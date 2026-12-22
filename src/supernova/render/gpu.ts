@@ -1,4 +1,5 @@
 import { bindings } from './bindings';
+import { groundTiles } from './images';
 import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
 import type { RenderTier } from './quality';
 import { COMMON, DECLARATIONS } from './shaders';
@@ -60,8 +61,9 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
   });
   const none = empty.bind({});
+  const tiles = groundTiles(device, 'rgba8unorm-srgb'), tileRelief = groundTiles(device, 'rgba8unorm');
   const gpu: SceneGpu = {
-    device, tier, lighting, air, poses, skylight, dome,
+    device, tier, lighting, air, poses, skylight, dome, tiles, tileRelief,
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive }: PipelineOptions) {
@@ -85,5 +87,5 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       return pass;
     },
   };
-  return { gpu, none, dispose() { skylight.destroy(); dome.destroy(); } };
+  return { gpu, none, dispose() { for (const resource of [skylight, dome, tiles, tileRelief]) resource.destroy(); } };
 }

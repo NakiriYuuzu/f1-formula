@@ -23,7 +23,6 @@ const FIELDS = {
   glow: 'f32', sharpen: 'f32', saturation: 'f32', contrast: 'f32', // see composite.wgsl
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
   probe: 'vec3f', // where the car reflection probe stands
-  earth: 'vec4f', // survey centre XZ, inverse map span, race-to-survey scale
 } as const;
 export type FrameField = keyof typeof FIELDS;
 
