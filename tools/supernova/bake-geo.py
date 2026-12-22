@@ -77,17 +77,19 @@ def disk(metres, step):
 
 def bare_earth(surface, step, trees, built):
     """
-    Ground under a 30 m surface model. In the open that is the model less most of the canopy. Within 25 m of a building it
-    is only the lowest level around, which counts for little against open ground nearby. Checked on Singapore's hills.
+    Ground under a 30 m surface model. In the open that is the model less half of the canopy, the share measured against
+    lidar at Spa. Within 25 m of a building it is only the lowest level around, which counts for little against open
+    ground nearby. The rules were chosen on Singapore's hills around the lap and Mount Faber, and hold on those further out.
     """
-    level = surface - .85 * ndimage.gaussian_filter(trees, 15 / step)
-    open_ground = ndimage.distance_transform_edt(~built) * step > 25
-    # Ships, viaducts and unmapped buildings: narrower than 200 m and steeper than 40% on every side.
-    opened = level
+    level = surface - .5 * ndimage.gaussian_filter(trees, 15 / step)
+    # Ships, viaducts and unmapped buildings: narrower than 200 m and steeper than 40% on every side. Wooded, it is a hill.
+    proud, opened = np.zeros(level.shape, bool), level
     for reach in np.arange(step, max(step, 100) + 1, step):
         following = ndimage.grey_opening(opened, footprint=disk(reach, step))
-        open_ground &= opened - following <= .4 * step
+        proud |= opened - following > .4 * step
         opened = following
+    wooded = ndimage.gaussian_filter(trees, 10 / step) >= 5
+    open_ground = (ndimage.distance_transform_edt(~built) * step > 25) & (wooded | ~proud)
     low = ndimage.grey_opening(ndimage.gaussian_filter(level, 10 / step), footprint=disk(60, step))
     values, weights = np.where(open_ground, level, low), np.where(open_ground, 1, .03)
     out, filled = np.zeros_like(level), np.zeros_like(level)
@@ -96,7 +98,7 @@ def bare_earth(surface, step, trees, built):
         take = np.clip(share / .12, 0, 1) * (1 - filled)
         out += take * ndimage.gaussian_filter(values * weights, sigma) / share
         filled += take
-    return ndimage.gaussian_filter(out / filled, 10 / step)
+    return ndimage.gaussian_filter(np.where(open_ground, level, out / filled), 10 / step)
 
 
 def inside(shapes, step, frame):
@@ -368,7 +370,7 @@ def bake(key, track):
     if zoom > 12 and key not in SURVEY:
         sys.exit(f'{key}: name the survey behind its terrain in SURVEY (https://mapterhorn.com/attribution)')
     sea = SEA_LEVEL.get(key, 0)
-    ground, distant = heights(frame, NEAR, zoom), heights(frame, FAR, 11)
+    ground, distant = heights(frame, NEAR, zoom), heights(frame, FAR, 12)
     cover = np.vectorize(lambda c: COVER.get(c, 0), otypes=[np.uint8])(worldcover(frame, NEAR))
     far_codes = worldcover(frame, FAR)
     far_cover = np.vectorize(lambda c: COVER.get(c, WATER if c == 0 else 0), otypes=[np.uint8])(far_codes)

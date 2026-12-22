@@ -172,6 +172,19 @@ def check(key, track):
             around = np.meshgrid(geometry.x + np.arange(-30, 31, 10), geometry.y + np.arange(-30, 31, 10))
             print(f'height, {name}: map {tags["elevation"]} m, highest within 30 m: ours {at(near, frame, *around).max():.1f}, GLO-30 {at(reference, frame, *around).max():.1f}')
 
+    # The far ring, against summits that no bake rule was chosen on except for half of Singapore's.
+    drop = np.maximum(0, np.hypot(*(a - c for a, c in zip(frame.nodes(FAR), (frame.x, frame.z))))**2 - 3840**2) * .87 / (2 * 6371000)
+    misses = []
+    for geometry, tags in overture(frame, 'land', 30000):
+        if tags.get('elevation') is None or geometry.geom_type != 'Point' or tags.get('class') not in ('peak', 'hill'):
+            continue
+        if 4000 < max(abs(geometry.x - frame.x), abs(geometry.y - frame.z)) < 30500:
+            around = np.meshgrid(geometry.x + np.arange(-80, 81, 80), geometry.y + np.arange(-80, 81, 80))
+            misses.append(at(far + drop, frame, *around, FAR).max() - tags['elevation'])
+    if misses:
+        print(f'height, far ring at {len(misses)} mapped summits: median {np.median(misses):+.1f}, mean distance {np.mean(np.abs(misses)):.1f}, p10 {np.percentile(misses, 10):+.1f}, p90 {np.percentile(misses, 90):+.1f} m')
+        limit(key, 'far summits', abs(np.median(misses)), 5)
+
     wet = cover == 6
     level, worst, count = np.full(near.shape, np.nan), 0, 0
     for body in water['polygons']:
