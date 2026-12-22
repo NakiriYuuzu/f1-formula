@@ -36,7 +36,7 @@ for (const id of (process.env.CARS_ONLY ? [] : ids)) {
 }
 // one car per tier: per-LOD mesh count / triangles
 for (const level of levels) {
-  const model = createCarModel({ livery: { primary: '#d22', secondary: '#fff', accent: '#000' }, number: 7, teamShort: 'TST', helmet: { primary: '#ff0', secondary: '#000', accent: '#fff' }, regulation: '2026', quality: level as any, shared: new CarSharedResources(level as any), textureSize: level === 'low' || level === 'medium' ? 512 : 1024 });
+  const model = createCarModel({ livery: { primary: '#d22', secondary: '#fff', accent: '#000' }, number: 7, teamShort: 'TST', helmet: { primary: '#ff0', secondary: '#000', accent: '#fff' }, quality: level as any, shared: new CarSharedResources(level as any), textureSize: level === 'low' || level === 'medium' ? 512 : 1024 });
   const per: any[] = [];
   const lod = (model.nodes as any).lod;
   const levelsObj = lod ? lod.levels.map((l: any) => l.object) : [model.root];

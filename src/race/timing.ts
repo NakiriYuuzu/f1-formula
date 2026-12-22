@@ -22,7 +22,7 @@ export const GHOST_DT = 0.05;
 /** Longest recordable ghost lap (samples). */
 const GHOST_MAX_SAMPLES = 6000;
 
-/** Record DRS detection / control-line crossing times for this step (read by the DRS pass). */
+/** Record DRS detection crossing times for this step (read by the DRS pass). */
 function recordCrossings(track: BuiltTrack, car: CarEntry, prevS: number, ds: number, t0: number, dt: number): void {
   if (!(ds > 0)) return;
   const r = car.race;
@@ -31,8 +31,6 @@ function recordCrossings(track: BuiltTrack, car: CarEntry, prevS: number, ds: nu
     const d = forwardDistance(track, prevS, zones[z].detection);
     if (d < ds) r.drsDetTimes[z] = t0 + dt * (d / ds);
   }
-  const dl = forwardDistance(track, prevS, 0);
-  if (dl < ds) r.lineTime = t0 + dt * (dl / ds);
 }
 
 function recordCheckpoints(world: WorldState, car: CarEntry, prev: number, next: number, t0: number, dt: number): void {

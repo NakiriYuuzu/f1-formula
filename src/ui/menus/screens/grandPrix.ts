@@ -1,6 +1,6 @@
 /**
  * Grand Prix setup: track → team & driver → event options (race format: standard over a distance or elimination
- * with its interval, AI, weather, time, regulation, weekend format, qualifying type), rules and assists → weekend briefing. Choices persist in the profile.
+ * with its interval, AI, weather, time, weekend format, qualifying type), rules and assists → weekend briefing. Choices persist in the profile.
  */
 import type { SessionRequest } from '../../../meta/sessionBuilder';
 import { findLayout, listLayouts, raceFormatFor, resolveLaps, weekendSessions } from '../../../meta/options';
@@ -81,7 +81,6 @@ export class GrandPrixOptionsScreen extends Screen {
         aiDifficulty: gp.aiDifficulty,
         weather: gp.weather,
         timeOfDay: gp.timeOfDay,
-        regulation: gp.regulation,
         format: gp.format,
         qualifying: gp.qualifying,
         raceFormat: gp.raceFormat,
@@ -155,7 +154,6 @@ export class GrandPrixOptionsScreen extends Screen {
       raceLaps: resolveLaps(gp.laps, layout.fullLaps),
       weather: gp.weather,
       timeOfDay: gp.timeOfDay,
-      regulation: gp.regulation,
       aiDifficulty: gp.aiDifficulty,
       qualifying: gp.qualifying,
       rules: { ...gp.rules },

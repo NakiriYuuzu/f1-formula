@@ -1,13 +1,11 @@
 /**
  * Headless full-field races with the real track, physics, race runtime and AI: every layout (20 cars, 3 laps,
- * difficulty 90, dry), a heavy-rain race where slick starters change tyres, a 2026-regulation race and a
- * split-screen race whose two human cars never receive input. Checks completion, NaN-freedom, no stuck AI cars,
+ * difficulty 90, dry), a heavy-rain race where slick starters change tyres and a split-screen race whose two human cars never receive input. Checks completion, NaN-freedom, no stuck AI cars,
  * sane lap times and on-track overtakes.
  */
 import { describe, expect, test } from 'bun:test';
 import { createWorld, getStandings, isSessionOver, stepWorld } from '../src/race/index';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
-import { angleDiff } from '../src/core/math';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { LAYOUTS, getLayout } from '../src/data/tracks/index';
 import type { BuiltTrack, ControlInput, GameEvent, SessionConfig, TireCompound, WeatherKind, WorldState } from '../src/core/types';
@@ -24,7 +22,7 @@ function hash(text: string): number {
 }
 
 /** Menu-like race grid: car strength + driver pace with a seeded jitter; seeded soft / medium start tyres. */
-function raceConfig(layoutId: string, opts: { laps?: number; weather?: WeatherKind; regulation?: '2025' | '2026'; seed?: number } = {}): SessionConfig {
+function raceConfig(layoutId: string, opts: { laps?: number; weather?: WeatherKind; seed?: number } = {}): SessionConfig {
   const seed = opts.seed ?? 42;
   const strength = (id: string): number => {
     const d = RACERS.find((x) => x.id === id);
@@ -44,7 +42,6 @@ function raceConfig(layoutId: string, opts: { laps?: number; weather?: WeatherKi
     weather,
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: opts.regulation ?? '2025',
     aiDifficulty: 90,
     players: [],
     grid: order.map((id) => {
@@ -141,7 +138,7 @@ describe('20-car 3-lap dry races at difficulty 90 on every layout', () => {
   }
 });
 
-describe('weather and regulations', () => {
+describe('weather', () => {
   test(
     'heavy rain: slick starters box for rain tyres, race completes',
     () => {
@@ -167,67 +164,6 @@ describe('weather and regulations', () => {
     },
     30_000,
   );
-
-  test(
-    '2026 regulation race completes with straight mode in use',
-    () => {
-      const track = getLayout('mirage-sands');
-      const config = raceConfig('mirage-sands', { regulation: '2026' });
-      const world = createWorld(config, track);
-      let straightMode = 0;
-      let nan = false;
-      while (!isSessionOver(world) && world.time < 900) {
-        stepWorld(world, track, [], SIM_DT);
-        world.events.length = 0;
-        for (const c of world.cars) if (c.phys.drs.open) straightMode++;
-        if (world.tick % 60 === 0 && !finiteCar(world)) nan = true;
-      }
-      expect(nan).toBe(false);
-      expect(isSessionOver(world)).toBe(true);
-      expect(world.cars.every((c) => c.status === 'finished')).toBe(true);
-      expect(world.cars[0].spec.regulation).toBe('2026');
-      expect(world.cars[0].spec.length).toBeCloseTo(5.4, 5);
-      expect(straightMode).toBeGreaterThan(1000);
-      const best = Math.min(...world.cars.map((c) => c.timing.bestLap ?? Infinity));
-      expect(best / track.referenceLapTime).toBeLessThan(1.2);
-    },
-    30_000,
-  );
-
-  // straight-mode zones here contain flat-out corners: the wings must return to corner mode there
-  for (const layoutId of ['highland-ridge', 'koyo-hills', 'koyo-hills-rev']) {
-    test(
-      `2026 straight mode closes in fast corners (${layoutId})`,
-      () => {
-        const track = getLayout(layoutId);
-        const world = createWorld(raceConfig(layoutId, { regulation: '2026', laps: 2, seed: 21 }), track);
-        const lost = new Set<number>();
-        let episodes = 0;
-        let collisions = 0;
-        while (!isSessionOver(world) && world.time < 600) {
-          stepWorld(world, track, [], SIM_DT);
-          for (const e of world.events) if (e.type === 'collision') collisions++;
-          world.events.length = 0;
-          if (world.session.phase !== 'running') continue;
-          for (const c of world.cars) {
-            if (c.status !== 'running' || c.pit.phase !== 'none') continue;
-            const i = c.phys.trackIndex;
-            const err = Math.abs(angleDiff(c.phys.yaw, Math.atan2(track.tx[i] ?? 0, track.tz[i] ?? 1)));
-            if (err > 0.6 && !lost.has(c.id)) {
-              lost.add(c.id);
-              episodes++;
-            }
-            if (err < 0.2) lost.delete(c.id);
-          }
-        }
-        expect(isSessionOver(world)).toBe(true);
-        expect(world.cars.every((c) => c.status === 'finished')).toBe(true);
-        expect(episodes).toBeLessThanOrEqual(4);
-        expect(collisions).toBeLessThan(20);
-      },
-      30_000,
-    );
-  }
 });
 
 describe('split screen', () => {

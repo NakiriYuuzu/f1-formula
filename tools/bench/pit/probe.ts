@@ -14,7 +14,7 @@ const team = (id: string) => RACERS.find((d: any) => d.id === id)?.teamId ?? '';
 function config(layoutId: string, human: boolean, pitAssist: boolean, laps: number): any {
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps, timeLimit: null, qualifyingLaps: 0,
-    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90,
+    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90,
     players: human ? [{ playerIndex: 0, driverId: HUMAN, teamId: team(HUMAN), setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS, pitAssist } }] : [],
     grid: [{ driverId: HUMAN, teamId: team(HUMAN), playerIndex: human ? 0 : -1, startCompound: 'medium' }],
     teams: TEAMS, drivers: RACERS,

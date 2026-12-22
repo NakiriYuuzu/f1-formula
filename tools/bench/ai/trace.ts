@@ -22,7 +22,7 @@ const probeOut = JSON.parse(await Bun.file(process.env.PROBE_JSON ?? '').text())
 const order: string[] = probeOut.drivers.map((_: string, i: number) => probeOut.drivers[probeOut.gridPos.indexOf(i + 1)]);
 const hash = (text: string): number => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
 const cfg: any = {
-  mode: 'grandPrix', kind: 'race', layoutId, laps: 12, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false, timeOfDay: 'day', regulation: '2025',
+  mode: 'grandPrix', kind: 'race', layoutId, laps: 12, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false, timeOfDay: 'day',
   aiDifficulty: Number(diffS), players: [],
   grid: order.map((id) => ({ driverId: id, teamId: RACERS.find((d: any) => d.id === id)?.teamId ?? '', playerIndex: -1, startCompound: 'medium' })),
   teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off', aeroWake: true }, seed, ghost: null, objective: null,

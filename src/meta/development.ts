@@ -59,7 +59,7 @@ const AI_BASE_BUDGET = 42;
 /**
  * AI part value (docs/plans/phase1-rnd.md §10 D5): a part's score is weight / (1 + AI_LEVEL_DECAY · level) ×
  * (0.9 + 0.2 · random); the best startable part is developed next. Weights follow the measured lap time per gain
- * (predictLapTime, 8 layouts × 2 regulations), compressed to 0.4–1.6; reliability (no lap time) keeps a small share.
+ * (predictLapTime, 8 layouts), compressed to 0.4–1.6; reliability (no lap time) keeps a small share.
  */
 export const PART_AI_WEIGHT: Readonly<Record<CarPartId, number>> = {
   frontWing: 1.6,
@@ -79,7 +79,7 @@ const AI_LEVEL_DECAY = 0.35;
 export const SEASON_LEVEL_LOSS = 1;
 /**
  * teamStrength (meta/roster) worth of 1.0 part gain: predictLapTime puts every part at Lv5 (50 gain) 3.1–4.9 % faster
- * (≈ 0.08 % a gain) and, on a car running its team's own ratings, 0.01 of every rating ≈ 0.2 % (2025 / 2026, 4 circuits).
+ * (≈ 0.08 % a gain) and, on a car running its team's own ratings, 0.01 of every rating ≈ 0.2 % (4 circuits).
  */
 export const GAIN_STRENGTH = 0.004;
 /** Upper bound of a stored AI bank (save validation). */

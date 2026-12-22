@@ -29,7 +29,6 @@ function config(layoutId: string, o: { kind?: SessionKind; pitAssist?: boolean; 
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 90,
     players: human
       ? [{ playerIndex: 0, driverId: HUMAN, teamId: team(HUMAN), setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS, pitAssist: o.pitAssist ?? false } }]

@@ -53,7 +53,7 @@ function tris(m: any): number {
   return ((g.index ? g.index.count : g.getAttribute('position').count) / 3) * (m.isInstancedMesh ? m.count : 1);
 }
 
-const model = createCarModel({ livery: { primary: '#d22', secondary: '#fff', accent: '#000' }, number: 7, teamShort: 'TST', helmet: { primary: '#ff0', secondary: '#000', accent: '#fff' }, regulation: '2026', quality: level as any, shared: new CarSharedResources(level as any), textureSize: level === 'low' || level === 'medium' ? 512 : 1024 });
+const model = createCarModel({ livery: { primary: '#d22', secondary: '#fff', accent: '#000' }, number: 7, teamShort: 'TST', helmet: { primary: '#ff0', secondary: '#000', accent: '#fff' }, quality: level as any, shared: new CarSharedResources(level as any), textureSize: level === 'low' || level === 'medium' ? 512 : 1024 });
 const lod = (model.nodes as any).lod;
 const carLod: { calls: number; tris: number }[] = lod.levels.map((l: any) => {
   let calls = 0;
@@ -85,7 +85,7 @@ for (const sc of SCENARIOS) {
   crew.group.updateMatrixWorld(true);
   const cfg: any = {
     mode: 'grandPrix', kind: 'race', layoutId: sc.layout, laps: 5, timeLimit: null, qualifyingLaps: 0,
-    weather: sc.weather, dynamicWeather: false, timeOfDay: sc.timeOfDay, regulation: '2025', aiDifficulty: 85, players: [],
+    weather: sc.weather, dynamicWeather: false, timeOfDay: sc.timeOfDay, aiDifficulty: 85, players: [],
     grid: RACERS.map((d: any) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: 'medium' })),
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 20251, ghost: null, objective: null,
   };

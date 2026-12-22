@@ -141,7 +141,6 @@ function newRaceInternal(
     drsDetTimes: new Array<number>(zones).fill(-1e9),
     drsZone: -1,
     drsAfterLap: 1,
-    lineTime: -1e9,
     limitTimer: 0,
     limitFlagged: false,
     pitStartLat: 0,
@@ -227,8 +226,8 @@ function paceEstimate(
   const hit = cache[key];
   if (hit !== undefined) return hit;
   const t =
-    predictLapTime(track, team, driver, config.aiDifficulty, config.regulation, wetness, config.development?.[team.id] ?? {}) *
-    qualiCalibration(config.aiDifficulty, config.regulation);
+    predictLapTime(track, team, driver, config.aiDifficulty, wetness, config.development?.[team.id] ?? {}) *
+    qualiCalibration(config.aiDifficulty);
   cache[key] = Number.isFinite(t) && t > 0 ? t : 0;
   return cache[key];
 }
@@ -294,7 +293,7 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
     const slot = playerIndex !== -1 ? config.players.find((p) => p.playerIndex === playerIndex) : undefined;
     const setup = slot ? { ...DEFAULT_SETUP, ...slot.setup } : { ...DEFAULT_SETUP };
     const assists = playerIndex !== -1 ? { ...DEFAULT_ASSISTS, ...(slot?.assists ?? {}) } : { ...AI_ASSISTS };
-    const spec = createCarSpec(carTeam, setup, config.regulation, config.development?.[team.id] ?? {});
+    const spec = createCarSpec(carTeam, setup, config.development?.[team.id] ?? {});
     const compound: TireCompound = (COMPOUNDS as readonly string[]).includes(g.startCompound) ? g.startCompound : 'medium';
     const fuel = fuelLoad(config, track, spec);
 

@@ -169,7 +169,6 @@ function gpRequest(kind: SessionKind, layoutId: string, patch: Partial<SessionRe
     raceLaps: 3,
     weather: 'clear',
     timeOfDay: 'auto',
-    regulation: '2025',
     aiDifficulty: 90,
     qualifying: 'oneShot',
     // the App flow checks run without random race-control incidents
@@ -248,8 +247,8 @@ describe('every mode / kind runs through the App flow', () => {
     expect(result.rows.filter((r) => r.status === 'finished').length).toBe(21);
   });
 
-  test('grand prix qualifying (2026 rules, reverse layout)', () => {
-    const config = buildSessionConfig(gpRequest('qualifying', 'mirage-sands-rev', { regulation: '2026' }));
+  test('grand prix qualifying (reverse layout)', () => {
+    const config = buildSessionConfig(gpRequest('qualifying', 'mirage-sands-rev'));
     expect(config.timeLimit).not.toBeNull();
     const { world, track } = exerciseSession(config);
     expect(world.session.timeRemaining).not.toBeNull();
@@ -357,9 +356,8 @@ describe('every mode / kind runs through the App flow', () => {
 
   test('URL quick starts for every kind build startable sessions', () => {
     for (const quick of ['race', 'quali', 'practice', 'tt', 'split']) {
-      const { config } = quickStartFrom(`?quick=${quick}&layout=highland-ridge-rev&laps=2&weather=overcast&reg=2026&ai=40`);
+      const { config } = quickStartFrom(`?quick=${quick}&layout=highland-ridge-rev&laps=2&weather=overcast&ai=40`);
       expect(config.layoutId).toBe('highland-ridge-rev');
-      expect(config.regulation).toBe('2026');
       if (config.kind !== 'timeTrial') expect(config.weather).toBe('overcast');
       if (config.kind === 'race') expect(config.laps).toBe(2);
       const track = getLayout(config.layoutId);

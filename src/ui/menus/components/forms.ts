@@ -113,14 +113,14 @@ export const PATTERN_LABEL: Record<LiveryPattern, string> = {
   chevron: '箭羽',
   split: '前後分色',
   fade: '漸層',
-  arrow: '2026 前指箭頭',
-  sweep: '2026 流線弧',
-  tail: '2026 尾段分色',
-  shard: '2026 幾何碎片',
-  duo: '2026 上下雙色',
-  flank: '2026 側身寬帶',
-  solid: '2026 單色車身',
-  blend: '2026 前後漸層',
+  arrow: '前指箭頭',
+  sweep: '流線弧',
+  tail: '尾段分色',
+  shard: '幾何碎片',
+  duo: '上下雙色',
+  flank: '側身寬帶',
+  solid: '單色車身',
+  blend: '前後漸層',
 };
 
 /** Livery colours + pattern. */

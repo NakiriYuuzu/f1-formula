@@ -21,7 +21,6 @@ const settings = {
   weather: 'clear',
   aiCount: 8,
   aiDifficulty: 80,
-  regulation: '2025',
   format: 'raceOnly',
   rules: { safetyCar: 'standard', redFlags: true, formationLap: false, aeroWake: true },
 } as const;

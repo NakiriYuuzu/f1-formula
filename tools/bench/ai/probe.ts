@@ -48,7 +48,7 @@ function hash(text: string): number {
 function cfgFor(order: string[], compoundMode: 'mixed' | 'medium', seatDriver = '', cfgLaps = laps, cfgSeed = seed): any {
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps: cfgLaps, timeLimit: null, qualifyingLaps: 0, weather: 'clear',
-    dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: difficulty, players: [],
+    dynamicWeather: false, timeOfDay: 'day', aiDifficulty: difficulty, players: [],
     grid: order.map((id) => ({
       driverId: id, teamId: RACERS.find((d: any) => d.id === id)?.teamId ?? '', playerIndex: id === seatDriver ? 0 : -1,
       startCompound: compoundMode === 'medium' ? 'medium' : hash(`${id}tyre${cfgSeed}`) < 0.55 ? 'medium' : 'soft',

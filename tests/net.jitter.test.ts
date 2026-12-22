@@ -36,7 +36,6 @@ function config(cars: number): SessionConfig {
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 80,
     players: seats.map((pi) => ({ playerIndex: pi, driverId: ids[pi]!.id, teamId: ids[pi]!.teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } })),
     grid: ids.map((d, i) => ({ driverId: d.id, teamId: d.teamId, playerIndex: (seats.includes(i as PlayerIndex) ? i : -1) as -1 | PlayerIndex, startCompound: 'medium' })),

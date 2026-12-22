@@ -7,7 +7,6 @@ import type {
   CarSetup,
   CarStatus,
   LayoutInfo,
-  Regulation,
   ResultRow,
   SessionKind,
   SessionResult,
@@ -447,7 +446,6 @@ export interface SeasonSettings {
   laps: LapsChoice;
   format: WeekendFormat;
   qualifying: QualifyingType;
-  regulation: Regulation;
   rules: SessionRules;
   /** sprint weekends: real calendar = the 2025 sprint venues, original / random calendar = rounds 3, 6 and 9 */
   sprintWeekends: boolean;
@@ -504,7 +502,6 @@ export const DEFAULT_SEASON_SETTINGS: SeasonSettings = {
   get laps(): LapsChoice { return isSupernova2025() ? 'p100' : 'l5'; },
   get format(): WeekendFormat { return isSupernova2025() ? 'full' : 'qualiRace'; },
   get qualifying(): QualifyingType { return isSupernova2025() ? 'knockout' : 'oneShot'; },
-  regulation: '2025',
   get rules() { return { ...DEFAULT_RULES, mandatoryPitStop: isSupernova2025() }; },
   get sprintWeekends() { return isSupernova2025(); },
   calendar: 'real',
@@ -519,7 +516,6 @@ export function sanitizeSeasonSettings(v: unknown): SeasonSettings {
     // a season has no sprint *format*: sprint weekends come from `sprintWeekends`
     format: oneOf(r.format, SEASON_FORMATS, d.format),
     qualifying: oneOf(r.qualifying, QUALIFYING_TYPES, d.qualifying),
-    regulation: oneOf(r.regulation, ['2025', '2026'] as const, d.regulation),
     rules: sanitizeRules(r.rules, d.rules),
     sprintWeekends: bool(r.sprintWeekends, d.sprintWeekends),
     // saves without the field predate the real calendar: their calendar stays the original one
@@ -554,7 +550,6 @@ export function roundRequest(a: RoundRequestArgs): SessionRequest {
     raceLaps: resolveLaps(a.settings.laps, (isSupernova2025() ? CALENDAR_2025.find((r) => r.id === a.round.layoutId)?.laps : undefined) ?? a.fullLaps),
     weather: a.round.weather,
     timeOfDay: 'auto',
-    regulation: a.settings.regulation,
     aiDifficulty: a.settings.aiDifficulty,
     qualifying: a.settings.qualifying,
     // a season round is played once: no flashback (the pause menu offers no restart either)

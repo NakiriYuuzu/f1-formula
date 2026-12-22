@@ -123,7 +123,7 @@ describe('body zones', () => {
 });
 
 describe('finish', () => {
-  const base = { number: 7, teamShort: 'TST', helmet: BASE, regulation: '2026' as const };
+  const base = { number: 7, teamShort: 'TST', helmet: BASE };
   const mat = (m: ReturnType<typeof createCarModel>): THREE.MeshPhysicalMaterial => m.nodes.body.material as THREE.MeshPhysicalMaterial;
 
   test('gloss by default; matte / satin scale roughness and clear coat', () => {
@@ -278,7 +278,7 @@ describe('2026 layouts', () => {
     expect(arrow).not.toBe(shared.surfaceMap);
     expect(shared.surfaceMapFor('arrow')).toBe(arrow);
     expect(shared.surfaceMapFor('duo')).not.toBe(arrow);
-    const model = createCarModel({ number: 7, teamShort: 'TST', helmet: BASE, regulation: '2026', livery: { ...BASE, pattern: 'arrow' }, shared, quality: 'low' });
+    const model = createCarModel({ number: 7, teamShort: 'TST', helmet: BASE, livery: { ...BASE, pattern: 'arrow' }, shared, quality: 'low' });
     const m = model.nodes.body.material as THREE.MeshStandardMaterial;
     expect(m.roughnessMap).toBe(arrow);
     model.setLivery(BASE, 7, 'TST', BASE);

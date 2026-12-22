@@ -250,12 +250,11 @@ describe('replay data', () => {
 describe('URL quick start', () => {
   const isLayout = (id: string): boolean => id === 'porto-lumen' || id === 'porto-lumen-rev';
   test('valid parameters are parsed', () => {
-    expect(parseQuickStart('?quick=race&layout=porto-lumen-rev&laps=7&weather=heavyRain&reg=2026&ai=95&seed=12', isLayout)).toEqual({
+    expect(parseQuickStart('?quick=race&layout=porto-lumen-rev&laps=7&weather=heavyRain&ai=95&seed=12', isLayout)).toEqual({
       kind: 'race',
       layoutId: 'porto-lumen-rev',
       laps: 7,
       weather: 'heavyRain',
-      regulation: '2026',
       aiDifficulty: 95,
       seed: 12,
     });
@@ -267,7 +266,7 @@ describe('URL quick start', () => {
     expect(parseQuickStart('', isLayout)).toBeNull();
     expect(parseQuickStart('?quick=drift', isLayout)).toBeNull();
     expect(parseQuickStart('?layout=porto-lumen', isLayout)).toBeNull();
-    expect(parseQuickStart('?quick=race&layout=monaco&laps=0&reg=1999&ai=500', isLayout)).toEqual({ kind: 'race', aiDifficulty: 110 });
+    expect(parseQuickStart('?quick=race&layout=monaco&laps=0&ai=500', isLayout)).toEqual({ kind: 'race', aiDifficulty: 110 });
     expect(parseQuickStart('?quick=race&laps=abc&ai=-4', isLayout)).toEqual({ kind: 'race', aiDifficulty: 0 });
     expect(parseQuickStart('?quick=race&laps=9999', isLayout)?.laps).toBe(200);
   });

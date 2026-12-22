@@ -35,7 +35,6 @@ export interface TouchContext {
   boxCalled: boolean;
   /** offline and a flashback is possible right now (HudFrameInfo.flashbacksLeft !== 0) */
   flashback: boolean;
-  reg2026: boolean;
 }
 
 export interface TouchControlDef {
@@ -45,8 +44,8 @@ export interface TouchControlDef {
   readonly kind: TouchKind;
   /** the KeyAction a finger raises; null for surface / indicator / permission */
   readonly action: KeyAction | null;
-  /** on-screen text (short); a function where the regulation renames it */
-  readonly label: string | ((c: TouchContext) => string);
+  /** on-screen text (short) */
+  readonly label: string;
   /** help / hint wording; default from kind: tap 點「label」, hold / pedal 按住「label」 */
   readonly how?: string;
   /** when the control is on screen, in words, for 操作說明 (the help page never depends on the live race) */
@@ -98,8 +97,7 @@ export const TOUCH_CONTROLS: readonly TouchControlDef[] = [
     zone: 'thumbR',
     kind: 'tap',
     action: 'drs',
-    label: (c) => (c.reg2026 ? '直線模式' : 'DRS'),
-    how: '點「DRS」或「直線模式」',
+    label: 'DRS',
     note: '關閉 DRS 輔助時',
     when: (c) => driving(c) && c.drsManual,
     lit: (c) => c.drsReady,
@@ -155,7 +153,6 @@ export function touchContext(i: TouchContextInput): TouchContext | null {
     pit: car !== null && i.world.config.kind !== 'timeTrial' && car.status === 'running',
     boxCalled: car?.pit.requested === true,
     flashback: !i.online && i.flashbacksLeft !== 0,
-    reg2026: i.world.config.regulation === '2026',
   };
 }
 
@@ -173,11 +170,10 @@ function inScheme(row: TouchControlDef, steering: EffectiveSteering): boolean {
   return !row.schemes || row.schemes.includes(steering);
 }
 
-/** The help text for a row: its `how`, else from its kind and label (a regulation-dependent label falls back to the action's). */
+/** The help text for a row: its `how`, else from its kind and label. */
 export function howText(row: TouchControlDef): string {
   if (row.how) return row.how;
-  const label = typeof row.label === 'string' ? row.label : row.action ? KEY_ACTION_LABEL[row.action] : row.id;
-  return row.kind === 'hold' || row.kind === 'pedal' ? `按住「${label}」` : `點「${label}」`;
+  return row.kind === 'hold' || row.kind === 'pedal' ? `按住「${row.label}」` : `點「${row.label}」`;
 }
 
 /** The one help label every way of steering shares (drag surface, tilt, ◀ ▶), as in the keyboard hint strip. */

@@ -48,8 +48,8 @@ function car(p: CarPatch = {}): CarEntry {
   } as unknown as CarEntry;
 }
 
-function world(kind = 'race', regulation = '2025'): WorldState {
-  return { config: { kind, regulation } } as unknown as WorldState;
+function world(kind = 'race'): WorldState {
+  return { config: { kind } } as unknown as WorldState;
 }
 
 const touchInput = (patch: Partial<HudInput> = {}): HudInput => ({ mode: 'touch', steering: 'drag', tiltPending: false, tiltProblem: null, ...patch });
@@ -84,7 +84,6 @@ const allOn = (steering: EffectiveSteering): TouchContext => ({
   pit: true,
   boxCalled: false,
   flashback: true,
-  reg2026: false,
 });
 
 const ids = (c: TouchContext): string[] => visibleControls(c).map((r) => r.id);
@@ -129,7 +128,7 @@ describe('touch control table', () => {
     expect(howText(row('throttle'))).toBe('按住「油門」');
     expect(howText(row('lookBack'))).toBe('按住「後視」');
     expect(howText(row('steer'))).toBe('在左側區域左右拖曳');
-    expect(howText(row('drs'))).toContain('直線模式');
+    expect(howText(row('drs'))).toBe('點「DRS」');
     for (const r of TOUCH_CONTROLS) expect(howText(r).length).toBeGreaterThan(0);
   });
 });
@@ -155,8 +154,7 @@ describe('touchContext', () => {
     const manual = ctx({ car: car({ drsAssist: false, drsAvailable: true }) });
     const drs = visibleControls(manual).find((r) => r.id === 'drs')!;
     expect(drs.lit?.(manual)).toBe(true);
-    expect(typeof drs.label === 'function' && drs.label(manual)).toBe('DRS');
-    expect(typeof drs.label === 'function' && drs.label(ctx({ car: car({ drsAssist: false }), world: world('race', '2026') }))).toBe('直線模式');
+    expect(drs.label).toBe('DRS');
   });
 
   test('the limiter shows only while the driver drives a pit visit, or while it is on', () => {
@@ -247,7 +245,7 @@ describe('hint strip touch rows', () => {
       { label: '油門', keys: ['按住「油門」'] },
       { label: '煞車', keys: ['按住「煞車」'] },
       { label: '轉向', keys: ['在左側區域左右拖曳'] },
-      { label: KEY_ACTION_LABEL.drs, keys: ['點「DRS」或「直線模式」'] },
+      { label: KEY_ACTION_LABEL.drs, keys: ['點「DRS」'] },
       { label: '暫停', keys: ['點「暫停」'] },
       { label: '回溯', keys: ['點「回溯」'] },
     ]);

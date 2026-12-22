@@ -1,6 +1,6 @@
 /**
  * Physics acceptance tests (SPEC 6.2): straight-line performance, braking, steering sign, steady cornering,
- * stability (rest + random-input fuzz), tyres, ERS, DRS / active aero, regulations, gearbox protocol, collisions.
+ * stability (rest + random-input fuzz), tyres, ERS, DRS, gearbox protocol, collisions.
  */
 import { describe, expect, test } from 'bun:test';
 import {
@@ -38,7 +38,6 @@ import type {
   CarSpec,
   ControlInput,
   PhysicsEnv,
-  Regulation,
   SurfaceKind,
   TrackProjection,
 } from '../src/core/types';
@@ -46,13 +45,12 @@ import type {
 const TOP_TEAM = TEAMS[0]!;
 const kmh = (v: number): number => v * 3.6;
 
-function makeEnv(reg: Regulation = '2025', assists: Partial<Assists> = {}): PhysicsEnv {
+function makeEnv(assists: Partial<Assists> = {}): PhysicsEnv {
   return {
     surface: 'asphalt',
     wetness: 0,
     rubber: 0,
     trackTemp: 35,
-    regulation: reg,
     assists: { ...DEFAULT_ASSISTS, ...assists },
     assistTargetSpeed: null,
     wearMultiplier: 1,
@@ -77,8 +75,8 @@ function makeInput(p: Partial<ControlInput> = {}): ControlInput {
   };
 }
 
-function makeCar(reg: Regulation = '2025', yaw = 0): { spec: CarSpec; car: CarPhysicsState } {
-  const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, reg);
+function makeCar(yaw = 0): { spec: CarSpec; car: CarPhysicsState } {
+  const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw }, 'soft', 50, spec);
   car.tire.temp = 92;
   return { spec, car };
@@ -90,9 +88,9 @@ function run(car: CarPhysicsState, spec: CarSpec, input: ControlInput, env: Phys
 }
 
 /** Flat-out run from standstill; returns the peak speed (m/s). Battery starts full in 'hotlap'. */
-function topSpeed(reg: Regulation, drs: boolean): number {
-  const { spec, car } = makeCar(reg);
-  const env = makeEnv(reg, { ersAssist: false, traction: 'full' });
+function topSpeed(drs: boolean): number {
+  const { spec, car } = makeCar();
+  const env = makeEnv({ ersAssist: false, traction: 'full' });
   car.ers.mode = 'hotlap';
   let peak = 0;
   for (let i = 0; i < 45 / SIM_DT; i++) {
@@ -114,41 +112,37 @@ function isFiniteState(car: CarPhysicsState): boolean {
 }
 
 describe('car spec', () => {
-  test('dimensions and power split per regulation', () => {
-    const s25 = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
-    const s26 = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2026');
-    expect([s25.length, s25.width, s25.wheelbase, s25.mass]).toEqual([5.6, 2.0, 3.6, 800]);
-    expect([s26.length, s26.width, s26.wheelbase, s26.mass]).toEqual([5.4, 1.9, 3.4, 770]);
-    expect(s25.gearRatios.length).toBe(8);
-    expect(s25.icePower).toBeGreaterThan(600_000);
-    expect(s25.ersPower).toBeCloseTo(120_000, -4);
-    expect(s26.icePower).toBeLessThan(420_000);
-    expect(s26.ersPower).toBeGreaterThan(330_000);
-    expect(s25.batteryCapacity).toBe(4_000_000);
-    expect(s25.cgToFront + s25.cgToRear).toBeCloseTo(s25.wheelbase, 6);
+  test('dimensions and power split', () => {
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
+    expect([spec.length, spec.width, spec.wheelbase, spec.mass]).toEqual([5.6, 2.0, 3.6, 800]);
+    expect(spec.gearRatios.length).toBe(8);
+    expect(spec.icePower).toBeGreaterThan(600_000);
+    expect(spec.ersPower).toBeCloseTo(120_000, -4);
+    expect(spec.batteryCapacity).toBe(4_000_000);
+    expect(spec.cgToFront + spec.cgToRear).toBeCloseTo(spec.wheelbase, 6);
     // calibration vs REFERENCE_CAR (±8 %)
-    expect(s25.dragArea).toBeGreaterThan(1.3 * 0.92);
-    expect(s25.dragArea).toBeLessThan(1.3 * 1.08);
-    expect(s25.downforceArea).toBeGreaterThan(4.2 * 0.92);
-    expect(s25.downforceArea).toBeLessThan(4.2 * 1.08);
+    expect(spec.dragArea).toBeGreaterThan(1.3 * 0.92);
+    expect(spec.dragArea).toBeLessThan(1.3 * 1.08);
+    expect(spec.downforceArea).toBeGreaterThan(4.2 * 0.92);
+    expect(spec.downforceArea).toBeLessThan(4.2 * 1.08);
   });
 
   test('setup and ratings move the right parameters', () => {
-    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
-    const lowWing = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, frontWing: 5, rearWing: 5 }, '2025');
-    const frontHeavy = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, frontWing: 45 }, '2025');
+    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
+    const lowWing = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, frontWing: 5, rearWing: 5 });
+    const frontHeavy = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, frontWing: 45 });
     expect(lowWing.dragArea).toBeLessThan(base.dragArea);
     expect(lowWing.downforceArea).toBeLessThan(base.downforceArea);
     expect(frontHeavy.aeroBalance).toBeGreaterThan(base.aeroBalance);
-    const backMarker = createCarSpec(TEAMS[TEAMS.length - 1]!, DEFAULT_SETUP, '2025');
+    const backMarker = createCarSpec(TEAMS[TEAMS.length - 1]!, DEFAULT_SETUP);
     expect(backMarker.icePower).toBeLessThan(base.icePower);
     expect(backMarker.downforceArea).toBeLessThan(base.downforceArea);
     expect(backMarker.baseMu).toBeLessThan(base.baseMu);
-    const upgraded = createCarSpec(TEAMS[TEAMS.length - 1]!, DEFAULT_SETUP, '2025', { powerUnit: 5 });
+    const upgraded = createCarSpec(TEAMS[TEAMS.length - 1]!, DEFAULT_SETUP, { powerUnit: 5 });
     expect(upgraded.icePower).toBeGreaterThan(backMarker.icePower);
-    const bias = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, brakeBias: 65 }, '2025');
+    const bias = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, brakeBias: 65 });
     expect(bias.brakeBias).toBeCloseTo(0.65, 6);
-    const garbage = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, frontWing: Number.NaN, rearWing: 999 }, '2025', {
+    const garbage = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, frontWing: Number.NaN, rearWing: 999 }, {
       floor: Number.NaN,
       ers: Number.POSITIVE_INFINITY,
       weight: -3,
@@ -157,7 +151,7 @@ describe('car spec', () => {
   });
 
   test('helpers: fuel, rpm, steering inverse, capability estimates', () => {
-    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     expect(fuelPerKm(spec)).toBeGreaterThan(0.3);
     expect(fuelPerKm(spec)).toBeLessThan(0.36);
     expect(speedForRpm(spec, 8, spec.maxRpm)).toBeGreaterThan(95);
@@ -191,22 +185,20 @@ describe('part development (season R&D)', () => {
   test('no / zero / invalid gains leave the spec identical field for field', () => {
     const zero: CarPartGains = Object.fromEntries(CAR_PARTS.map((p) => [p, 0]));
     const setups = [DEFAULT_SETUP, { ...DEFAULT_SETUP, frontWing: 5, rearWing: 45, suspension: 1, rideHeight: 11, tyrePressure: 1 }];
-    for (const reg of ['2025', '2026'] as const) {
-      for (const team of TEAMS) {
-        for (const setup of setups) {
-          const plain = createCarSpec(team, setup, reg);
-          for (const parts of [{}, zero, { floor: Number.NaN, weight: -2, ers: Number.NEGATIVE_INFINITY }]) {
-            const spec = createCarSpec(team, setup, reg, parts);
-            expect(spec).toStrictEqual(plain);
-            for (const key of Object.keys(plain) as (keyof CarSpec)[]) expect(same(spec[key], plain[key])).toBe(true);
-          }
+    for (const team of TEAMS) {
+      for (const setup of setups) {
+        const plain = createCarSpec(team, setup);
+        for (const parts of [{}, zero, { floor: Number.NaN, weight: -2, ers: Number.NEGATIVE_INFINITY }]) {
+          const spec = createCarSpec(team, setup, parts);
+          expect(spec).toStrictEqual(plain);
+          for (const key of Object.keys(plain) as (keyof CarSpec)[]) expect(same(spec[key], plain[key])).toBe(true);
         }
       }
     }
   });
 
   test('each part moves only its own fields, in the right direction', () => {
-    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
+    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     const expected: Record<CarPartId, Partial<Record<keyof CarSpec, 1 | -1>>> = {
       frontWing: { downforceArea: 1, aeroBalance: 1 },
       rearWing: { downforceArea: 1, aeroBalance: -1, dragArea: -1 },
@@ -220,7 +212,7 @@ describe('part development (season R&D)', () => {
       reliability: { damageScale: -1 },
     };
     for (const part of CAR_PARTS) {
-      const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025', { [part]: 3 });
+      const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, { [part]: 3 });
       const changed = (Object.keys(base) as (keyof CarSpec)[]).filter((k) => !same(spec[k], base[k]));
       expect(changed.sort()).toEqual(Object.keys(expected[part]).sort());
       for (const [key, sign] of Object.entries(expected[part]) as [keyof CarSpec, number][]) {
@@ -230,8 +222,8 @@ describe('part development (season R&D)', () => {
   });
 
   test('level-5 sizes match the design table; gains clamp to 0..5', () => {
-    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
-    const at = (parts: CarPartGains): CarSpec => createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025', parts);
+    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
+    const at = (parts: CarPartGains): CarSpec => createCarSpec(TOP_TEAM, DEFAULT_SETUP, parts);
     expect(at({ floor: 5 }).downforceArea / base.downforceArea).toBeCloseTo(1.05, 9);
     expect(at({ rearWing: 5 }).dragArea / base.dragArea).toBeCloseTo(0.96, 9);
     expect(at({ powerUnit: 5 }).icePower / base.icePower).toBeCloseTo(1.06, 9);
@@ -259,17 +251,17 @@ describe('part development (season R&D)', () => {
     expect(at({ powerUnit: 9, floor: 5.5 })).toStrictEqual(at({ powerUnit: 5, floor: 5 }));
     expect(at({ powerUnit: -1 })).toStrictEqual(base);
     expect(at({ powerUnit: 2.5 }).icePower / base.icePower).toBeCloseTo(1.03, 9);
-    const kerbHeavy = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, suspension: 1, rideHeight: 11 }, '2025', { suspension: 5 });
+    const kerbHeavy = createCarSpec(TOP_TEAM, { ...DEFAULT_SETUP, suspension: 1, rideHeight: 11 }, { suspension: 5 });
     expect(kerbHeavy.kerbGrip).toBe(0.98);
     const sturdiest = { ...TOP_TEAM, rating: { ...TOP_TEAM.rating, reliability: 1.05 } };
-    const sturdy = createCarSpec(sturdiest, DEFAULT_SETUP, '2025', { reliability: 5 });
+    const sturdy = createCarSpec(sturdiest, DEFAULT_SETUP, { reliability: 5 });
     expect(sturdy.damageScale).toBeGreaterThanOrEqual(0.6);
     expect(sturdy.damageScale).toBeCloseTo(0.6, 9);
   });
 
   test('brakes part: tyre braking limit +3 % at Lv5 (maxBrakeDecel, full-physics braking with ABS), identity at 0', () => {
-    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
-    const at5 = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025', { brakes: 5 });
+    const base = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
+    const at5 = createCarSpec(TOP_TEAM, DEFAULT_SETUP, { brakes: 5 });
     // capability model (AI / quali sim): ≈ +3 % at low speed, a little less where the brake force cap starts to bite
     for (const v of [0, 30, 50, 70, 90]) {
       const ratio = maxBrakeDecel(at5, v) / maxBrakeDecel(base, v);
@@ -283,7 +275,7 @@ describe('part development (season R&D)', () => {
       car.vz = 300 / 3.6;
       car.speed = 300 / 3.6;
       car.gear = 8;
-      const env = makeEnv('2025', { abs });
+      const env = makeEnv({ abs });
       const wear0 = car.tire.wear;
       let lockup = 0;
       for (let i = 0; i < 10 / SIM_DT && car.speed > 100 / 3.6; i++) {
@@ -308,7 +300,7 @@ describe('part development (season R&D)', () => {
     expect(developed.wear / plain.wear).toBeGreaterThan(0.98);
     expect(brakeFrom300(at5, false).dist).toBeLessThan(brakeFrom300(base, false).dist);
     // brakes at 0 = the plain spec, step for step
-    const zero = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025', { brakes: 0 });
+    const zero = createCarSpec(TOP_TEAM, DEFAULT_SETUP, { brakes: 0 });
     expect(zero).toStrictEqual(base);
     expect(Object.is(brakeFrom300(zero, true).dist, plain.dist)).toBe(true);
     expect(Object.is(brakeFrom300(zero, true).wear, plain.wear)).toBe(true);
@@ -316,25 +308,23 @@ describe('part development (season R&D)', () => {
   });
 
   test('all parts at level 5: clearly but not absurdly faster on the in-game point-mass lap', () => {
-    // measured (difficulty 90, dry): 3.1 % (monaco) … 5.0 % (isola-verde), both regulations, front-runner and back-marker
+    // measured (difficulty 90, dry): 3.1 % (monaco) … 5.0 % (isola-verde), front-runner and back-marker
     const backMarker = TEAMS[TEAMS.length - 1]!;
-    for (const reg of ['2025', '2026'] as const) {
-      for (const layoutId of ['porto-lumen', 'highland-ridge', 'isola-verde', 'monaco']) {
-        const track = getLayout(layoutId);
-        expect(track.id).toBe(layoutId);
-        for (const raw of [TOP_TEAM, backMarker]) {
-          const team = aiCarTeam(raw);
-          const driver = DRIVERS.find((d) => d.teamId === raw.id)!;
-          const base = predictLapTime(track, team, driver, 90, reg, 0);
-          const gain = 1 - predictLapTime(track, team, driver, 90, reg, 0, ALL5) / base;
-          expect(gain).toBeGreaterThan(0.025);
-          expect(gain).toBeLessThan(0.06);
-          // no single part carries the package (front wing / power unit / ERS / suspension ≈ 25–31 % at most)
-          for (const part of CAR_PARTS) {
-            const single = 1 - predictLapTime(track, team, driver, 90, reg, 0, { [part]: 5 }) / base;
-            expect(single).toBeGreaterThanOrEqual(0);
-            expect(single).toBeLessThan(0.4 * gain);
-          }
+    for (const layoutId of ['porto-lumen', 'highland-ridge', 'isola-verde', 'monaco']) {
+      const track = getLayout(layoutId);
+      expect(track.id).toBe(layoutId);
+      for (const raw of [TOP_TEAM, backMarker]) {
+        const team = aiCarTeam(raw);
+        const driver = DRIVERS.find((d) => d.teamId === raw.id)!;
+        const base = predictLapTime(track, team, driver, 90, 0);
+        const gain = 1 - predictLapTime(track, team, driver, 90, 0, ALL5) / base;
+        expect(gain).toBeGreaterThan(0.025);
+        expect(gain).toBeLessThan(0.06);
+        // no single part carries the package (front wing / power unit / ERS / suspension ≈ 25–31 % at most)
+        for (const part of CAR_PARTS) {
+          const single = 1 - predictLapTime(track, team, driver, 90, 0, { [part]: 5 }) / base;
+          expect(single).toBeGreaterThanOrEqual(0);
+          expect(single).toBeLessThan(0.4 * gain);
         }
       }
     }
@@ -342,24 +332,18 @@ describe('part development (season R&D)', () => {
 });
 
 describe('straight line', () => {
-  test('2025 top speed 320–345 km/h without DRS, DRS adds 8–18 km/h', () => {
-    const plain = kmh(topSpeed('2025', false));
-    const drs = kmh(topSpeed('2025', true));
+  test('top speed 320–345 km/h without DRS, DRS adds 8–18 km/h', () => {
+    const plain = kmh(topSpeed(false));
+    const drs = kmh(topSpeed(true));
     expect(plain).toBeGreaterThan(320);
     expect(plain).toBeLessThan(345);
     expect(drs - plain).toBeGreaterThan(8);
     expect(drs - plain).toBeLessThan(18);
   }, 30_000);
 
-  test('2026 active aero gives a larger straight-line gain than 2025 DRS', () => {
-    const gain26 = topSpeed('2026', true) - topSpeed('2026', false);
-    const gain25 = topSpeed('2025', true) - topSpeed('2025', false);
-    expect(gain26).toBeGreaterThan(gain25);
-  }, 30_000);
-
   test('0–100 km/h in 2.4–3.4 s with full TC, straight and without yaw', () => {
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { traction: 'full' });
+    const env = makeEnv({ traction: 'full' });
     let t = -1;
     for (let i = 1; i < 6 / SIM_DT && t < 0; i++) {
       stepCarPhysics(car, spec, makeInput({ throttle: 1 }), env, SIM_DT);
@@ -374,7 +358,7 @@ describe('straight line', () => {
   test('300→100 km/h braking distance < 120 m (with and without ABS)', () => {
     for (const abs of [true, false]) {
       const { spec, car } = makeCar();
-      const env = makeEnv('2025', { abs });
+      const env = makeEnv({ abs });
       car.vz = 300 / 3.6;
       car.speed = 300 / 3.6;
       car.gear = 8;
@@ -395,7 +379,7 @@ describe('straight line', () => {
 
   test('auto gearbox upshifts through all gears without hunting', () => {
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { gearbox: 'auto' });
+    const env = makeEnv({ gearbox: 'auto' });
     const changes: number[] = [];
     let gear = car.gear;
     for (let i = 0; i < 30 / SIM_DT; i++) {
@@ -426,7 +410,7 @@ describe('handling', () => {
   test('steady cornering on a flat 100 m circle reaches ≥ 2.8 g', () => {
     const R = 100;
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { traction: 'full', ersAssist: false });
+    const env = makeEnv({ traction: 'full', ersAssist: false });
     const cx = -R; // centre on the car's right (car at origin facing +z)
     const cz = 0;
     let vTarget = 25;
@@ -470,7 +454,7 @@ describe('handling', () => {
       car.damage.frontWing = frontWing;
       car.vz = 70;
       car.gear = 7;
-      const env = makeEnv('2025', { traction: 'full' });
+      const env = makeEnv({ traction: 'full' });
       // constant wheel angle; measure the resulting yaw rate after settling at constant speed
       for (let i = 0; i < 4 / SIM_DT; i++) {
         const throttle = Math.min(1, Math.max(0, (70 - car.speed) * 0.5));
@@ -484,7 +468,7 @@ describe('handling', () => {
 
 describe('stability', () => {
   test('a car at rest stays at rest (steering, brake, no throttle)', () => {
-    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     const car = createCarPhysics({ x: 12, y: 3, z: -40, yaw: 1.1 }, 'medium', 60, spec);
     const env = makeEnv();
     for (let i = 0; i < 20 / SIM_DT; i++) {
@@ -496,51 +480,49 @@ describe('stability', () => {
     expect(car.speed).toBe(0);
   });
 
-  test('random inputs for 60 s never produce NaN/Infinity (both regulations, all surfaces)', () => {
+  test('random inputs for 60 s never produce NaN/Infinity (all surfaces)', () => {
     const rng = { s: 1234 };
     const surfaces: SurfaceKind[] = ['asphalt', 'kerb', 'grass', 'gravel', 'runoff', 'pitlane'];
-    for (const reg of ['2025', '2026'] as const) {
-      const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, reg);
-      const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0.3 }, 'soft', 80, spec, 'grid');
-      const env = makeEnv(reg, { gearbox: 'manual', abs: false, traction: 'off', steering: true, braking: 'high' });
-      let input = makeInput();
-      for (let i = 0; i < 60 / SIM_DT; i++) {
-        if (i % 30 === 0) {
-          input = makeInput({
-            throttle: nextRandom(rng),
-            brake: nextRandom(rng) < 0.3 ? nextRandom(rng) : 0,
-            steer: nextRandom(rng) * 2 - 1,
-            overtakeHeld: nextRandom(rng) < 0.3,
-          });
-          env.surface = surfaces[Math.floor(nextRandom(rng) * surfaces.length)] ?? 'asphalt';
-          env.wetness = nextRandom(rng);
-          env.assistTargetSpeed = nextRandom(rng) < 0.5 ? nextRandom(rng) * 80 : null;
-          env.assists.abs = nextRandom(rng) < 0.5;
-          car.drs.available = nextRandom(rng) < 0.5;
-          car.ers.overtakeAvailable = nextRandom(rng) < 0.5;
-        }
-        const oneShot = i % 30 === 1;
-        if (i === 600) setCarHeld(car, false);
-        stepCarPhysics(
-          car,
-          spec,
-          {
-            ...input,
-            shiftUp: oneShot && nextRandom(rng) < 0.5,
-            shiftDown: oneShot && nextRandom(rng) < 0.3,
-            drsPressed: oneShot,
-            ersCycle: oneShot && nextRandom(rng) < 0.2,
-            limiterToggle: oneShot && nextRandom(rng) < 0.05,
-          },
-          env,
-          SIM_DT,
-        );
-        if (!isFiniteState(car)) throw new Error(`non-finite state at step ${i} (${reg})`);
-        expect(car.ers.charge).toBeGreaterThanOrEqual(0);
-        expect(car.ers.charge).toBeLessThanOrEqual(1);
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
+    const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0.3 }, 'soft', 80, spec, 'grid');
+    const env = makeEnv({ gearbox: 'manual', abs: false, traction: 'off', steering: true, braking: 'high' });
+    let input = makeInput();
+    for (let i = 0; i < 60 / SIM_DT; i++) {
+      if (i % 30 === 0) {
+        input = makeInput({
+          throttle: nextRandom(rng),
+          brake: nextRandom(rng) < 0.3 ? nextRandom(rng) : 0,
+          steer: nextRandom(rng) * 2 - 1,
+          overtakeHeld: nextRandom(rng) < 0.3,
+        });
+        env.surface = surfaces[Math.floor(nextRandom(rng) * surfaces.length)] ?? 'asphalt';
+        env.wetness = nextRandom(rng);
+        env.assistTargetSpeed = nextRandom(rng) < 0.5 ? nextRandom(rng) * 80 : null;
+        env.assists.abs = nextRandom(rng) < 0.5;
+        car.drs.available = nextRandom(rng) < 0.5;
+        car.ers.overtakeAvailable = nextRandom(rng) < 0.5;
       }
-      expect(car.internal.odometer).toBeGreaterThan(100);
+      const oneShot = i % 30 === 1;
+      if (i === 600) setCarHeld(car, false);
+      stepCarPhysics(
+        car,
+        spec,
+        {
+          ...input,
+          shiftUp: oneShot && nextRandom(rng) < 0.5,
+          shiftDown: oneShot && nextRandom(rng) < 0.3,
+          drsPressed: oneShot,
+          ersCycle: oneShot && nextRandom(rng) < 0.2,
+          limiterToggle: oneShot && nextRandom(rng) < 0.05,
+        },
+        env,
+        SIM_DT,
+      );
+      if (!isFiniteState(car)) throw new Error(`non-finite state at step ${i}`);
+      expect(car.ers.charge).toBeGreaterThanOrEqual(0);
+      expect(car.ers.charge).toBeLessThanOrEqual(1);
     }
+    expect(car.internal.odometer).toBeGreaterThan(100);
   }, 30_000);
 
   test('a car sliding sideways at speed keeps sliding (no low-|vLong| snap) and spins down smoothly', () => {
@@ -645,10 +627,10 @@ describe('tyres', () => {
   });
 });
 
-describe('ERS, DRS and regulations', () => {
+describe('ERS and DRS', () => {
   test('battery stays within 0..1, deploys under throttle and harvests under braking', () => {
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { ersAssist: false });
+    const env = makeEnv({ ersAssist: false });
     car.ers.mode = 'overtake';
     run(car, spec, makeInput({ throttle: 1 }), env, 60);
     expect(car.ers.charge).toBeGreaterThanOrEqual(0);
@@ -669,7 +651,7 @@ describe('ERS, DRS and regulations', () => {
 
   test('ersCycle cycles modes; ersAssist picks modes from the charge', () => {
     const { spec, car } = makeCar();
-    const manual = makeEnv('2025', { ersAssist: false });
+    const manual = makeEnv({ ersAssist: false });
     car.ers.mode = 'none';
     const seen: string[] = [];
     for (let i = 0; i < 4; i++) {
@@ -677,16 +659,16 @@ describe('ERS, DRS and regulations', () => {
       seen.push(car.ers.mode);
     }
     expect(seen).toEqual(['medium', 'hotlap', 'overtake', 'none']);
-    const assisted = makeEnv('2025', { ersAssist: true });
+    const assisted = makeEnv({ ersAssist: true });
     car.ers.charge = 0.1;
     stepCarPhysics(car, spec, makeInput(), assisted, SIM_DT);
     expect(car.ers.mode).toBe('none');
   });
 
-  test('overtake boost: active only when held and available; 2026 adds power', () => {
-    const accelFrom = (reg: Regulation, held: boolean, available: boolean): { gain: number; active: boolean } => {
-      const { spec, car } = makeCar(reg);
-      const env = makeEnv(reg, { ersAssist: false });
+  test('overtake mode: more power while held, and only when available', () => {
+    const accelFrom = (held: boolean, available: boolean): { gain: number; active: boolean } => {
+      const { spec, car } = makeCar();
+      const env = makeEnv({ ersAssist: false });
       car.ers.mode = 'medium';
       car.vz = 60;
       car.gear = 6;
@@ -698,19 +680,18 @@ describe('ERS, DRS and regulations', () => {
       }
       return { gain: car.speed - 60, active };
     };
-    const base26 = accelFrom('2026', false, true);
-    const boost26 = accelFrom('2026', true, true);
-    const denied26 = accelFrom('2026', true, false);
-    expect(boost26.active).toBe(true);
-    expect(base26.active).toBe(false);
-    expect(denied26.active).toBe(false);
-    expect(boost26.gain).toBeGreaterThan(base26.gain + 0.5);
-    expect(accelFrom('2025', true, true).gain).toBeGreaterThan(accelFrom('2025', false, true).gain);
+    const base = accelFrom(false, true);
+    const held = accelFrom(true, true);
+    const denied = accelFrom(true, false);
+    expect(held.active).toBe(true);
+    expect(base.active).toBe(false);
+    expect(denied.active).toBe(false);
+    expect(held.gain).toBeGreaterThan(base.gain);
   });
 
   test('DRS opens only when available, closes on braking or when unavailable', () => {
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { drsAssist: false });
+    const env = makeEnv({ drsAssist: false });
     car.vz = 70;
     car.gear = 7;
     stepCarPhysics(car, spec, makeInput({ throttle: 1, drsPressed: true }), env, SIM_DT);
@@ -728,53 +709,26 @@ describe('ERS, DRS and regulations', () => {
     car.drs.available = false;
     stepCarPhysics(car, spec, makeInput({ throttle: 1 }), env, SIM_DT);
     expect(car.drs.open).toBe(false);
-    const assisted = makeEnv('2025', { drsAssist: true });
+    const assisted = makeEnv({ drsAssist: true });
     car.drs.available = true;
     stepCarPhysics(car, spec, makeInput({ throttle: 1 }), assisted, SIM_DT);
     expect(car.drs.open).toBe(true);
   });
 
-  test('2026 straight mode also reduces downforce (2025 DRS keeps the front)', () => {
-    const s25 = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
-    const s26 = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2026');
-    expect(s26.drsDragScale).toBeLessThan(s25.drsDragScale);
-    expect(s26.drsFrontDownforceScale).toBeLessThan(0.7);
-    expect(s26.drsRearDownforceScale).toBeLessThan(0.7);
-    expect(s25.drsFrontDownforceScale).toBe(1);
-    expect(fuelPerKm(s26)).toBeLessThan(fuelPerKm(s25));
-  });
-
-  test('2026 straight mode returns to corner mode under lateral load and reopens only once it is low', () => {
-    const { spec, car } = makeCar('2026');
-    const env = makeEnv('2026', { drsAssist: true });
+  test('lateral load alone does not close DRS', () => {
+    const { spec, car } = makeCar();
     car.vz = 70;
     car.gear = 7;
     car.drs.available = true;
-    stepCarPhysics(car, spec, makeInput({ throttle: 1 }), env, SIM_DT);
-    expect(car.drs.open).toBe(true);
+    car.drs.open = true;
     car.gLat = 1.5;
-    stepCarPhysics(car, spec, makeInput({ throttle: 1 }), env, SIM_DT);
-    expect(car.drs.open).toBe(false);
-    car.gLat = 0.8;
-    stepCarPhysics(car, spec, makeInput({ throttle: 1 }), env, SIM_DT);
-    expect(car.drs.open).toBe(false);
-    car.gLat = 0.2;
-    stepCarPhysics(car, spec, makeInput({ throttle: 1 }), env, SIM_DT);
+    stepCarPhysics(car, spec, makeInput({ throttle: 1 }), makeEnv({ drsAssist: true }), SIM_DT);
     expect(car.drs.open).toBe(true);
-    // 2025 DRS only sheds rear downforce: lateral load alone does not close it
-    const c25 = makeCar('2025');
-    c25.car.vz = 70;
-    c25.car.gear = 7;
-    c25.car.drs.available = true;
-    c25.car.drs.open = true;
-    c25.car.gLat = 1.5;
-    stepCarPhysics(c25.car, c25.spec, makeInput({ throttle: 1 }), makeEnv('2025', { drsAssist: true }), SIM_DT);
-    expect(c25.car.drs.open).toBe(true);
   });
 
   test('reliability rating scales impact damage', () => {
-    const sturdy = createCarSpec({ ...TOP_TEAM, rating: { ...TOP_TEAM.rating, reliability: 0.97 } }, DEFAULT_SETUP, '2025');
-    const fragile = createCarSpec({ ...TOP_TEAM, rating: { ...TOP_TEAM.rating, reliability: 0.9 } }, DEFAULT_SETUP, '2025');
+    const sturdy = createCarSpec({ ...TOP_TEAM, rating: { ...TOP_TEAM.rating, reliability: 0.97 } }, DEFAULT_SETUP);
+    const fragile = createCarSpec({ ...TOP_TEAM, rating: { ...TOP_TEAM.rating, reliability: 0.9 } }, DEFAULT_SETUP);
     expect(sturdy.damageScale).toBeLessThan(1);
     expect(fragile.damageScale).toBeGreaterThan(1);
     expect(sturdy.damageScale).toBeGreaterThanOrEqual(0.75);
@@ -793,7 +747,7 @@ describe('ERS, DRS and regulations', () => {
 
   test('braking assist slows the car toward assistTargetSpeed', () => {
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { braking: 'high' });
+    const env = makeEnv({ braking: 'high' });
     car.vz = 80;
     car.gear = 8;
     env.assistTargetSpeed = 30;
@@ -804,7 +758,7 @@ describe('ERS, DRS and regulations', () => {
 
 describe('gearbox protocol', () => {
   test('grid: held in neutral, revs, released by runtime, first throttle selects 1st', () => {
-    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     const car = createCarPhysics({ x: 1, y: 0, z: 2, yaw: 0.5 }, 'medium', 50, spec, 'grid');
     const env = makeEnv();
     expect(car.gear).toBe(0);
@@ -841,7 +795,7 @@ describe('gearbox protocol', () => {
 
   test('manual shifting via one-shot inputs, over-rev downshift blocked', () => {
     const { spec, car } = makeCar();
-    const env = makeEnv('2025', { gearbox: 'manual' });
+    const env = makeEnv({ gearbox: 'manual' });
     stepCarPhysics(car, spec, makeInput({ shiftUp: true }), env, SIM_DT);
     expect(car.gear).toBe(2);
     stepCarPhysics(car, spec, makeInput({ shiftDown: true }), env, SIM_DT);
@@ -905,7 +859,7 @@ describe('collisions and damage', () => {
   });
 
   test('a car driven into the wall for seconds never ends up beyond it', () => {
-    const { spec, car } = makeCar(undefined, -0.3);
+    const { spec, car } = makeCar(-0.3);
     car.vz = 50;
     car.gear = 5;
     const env = makeEnv();
@@ -918,7 +872,7 @@ describe('collisions and damage', () => {
   });
 
   test('overlapping cars are separated and exchange momentum', () => {
-    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     const a = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'soft', 50, spec);
     const b = createCarPhysics({ x: 0, y: 0, z: 4, yaw: 0 }, 'soft', 50, spec);
     a.vz = 50;
@@ -945,7 +899,7 @@ describe('collisions and damage', () => {
   });
 
   test('a rear hit on the corner spins the struck car', () => {
-    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP, '2025');
+    const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     const front = createCarPhysics({ x: 0, y: 0, z: 5, yaw: 0 }, 'soft', 50, spec);
     const rear = createCarPhysics({ x: -1.2, y: 0, z: 0, yaw: 0 }, 'soft', 50, spec);
     front.vz = 30;
@@ -991,7 +945,7 @@ describe('collisions and damage', () => {
   });
 
   test('damage corner: the corner facing the contact; it moves only for a hit that does more than all before', () => {
-    const { car } = makeCar('2025', 0.7);
+    const { car } = makeCar(0.7);
     const at = (right: number, forward: number): [number, number] => [
       car.x + rightX(car.yaw) * right + forwardX(car.yaw) * forward,
       car.z + rightZ(car.yaw) * right + forwardZ(car.yaw) * forward,
@@ -1046,7 +1000,7 @@ describe('collisions and damage', () => {
   });
 
   test('a broken suspension gives no drive; a bent one costs grip', () => {
-    const env = makeEnv('2025');
+    const env = makeEnv();
     const intact = makeCar();
     const broken = makeCar();
     broken.car.damage.suspension = 1;

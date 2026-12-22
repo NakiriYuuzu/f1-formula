@@ -1,9 +1,9 @@
 /**
  * Form editors shared by several screens: driving assists (preset + every item), session rules,
- * race options (race format / laps or elimination interval / difficulty / weather / time / regulation / format /
+ * race options (race format / laps or elimination interval / difficulty / weather / time / format /
  * qualifying) and season settings.
  */
-import type { Assists, Regulation, SafetyCarSetting, SessionRules } from '../../../core/types';
+import type { Assists, SafetyCarSetting, SessionRules } from '../../../core/types';
 import { ASSIST_PRESETS } from '../../../core/defaults';
 import { isSupernova2025 } from '../../../data/championship2025';
 import {
@@ -104,7 +104,7 @@ export function assistsEditor(initial: Assists, onChange: (a: Assists) => void, 
     add('gearbox', cycler({ label: ASSIST_LABEL.gearbox, options: opts(['auto', 'manual'] as const, GEARBOX_LABEL), value: value.gearbox, onChange: set('gearbox') })),
     add('racingLine', cycler({ label: ASSIST_LABEL.racingLine, options: opts(['off', 'corners', 'full'] as const, RACING_LINE_LABEL), value: value.racingLine, onChange: set('racingLine') })),
     add('ersAssist', toggle(ASSIST_LABEL.ersAssist, value.ersAssist, set('ersAssist'), '自動管理電池釋放模式')),
-    add('drsAssist', toggle(ASSIST_LABEL.drsAssist, value.drsAssist, set('drsAssist'), '可用時自動開啟 DRS／主動空力')),
+    add('drsAssist', toggle(ASSIST_LABEL.drsAssist, value.drsAssist, set('drsAssist'), '可用時自動開啟 DRS')),
     add('scLimiter', toggle(ASSIST_LABEL.scLimiter, value.scLimiter, set('scLimiter'), '安全車期間自動控制車速（收油、必要時輕踩煞車）：不會超過前車或安全車，落後時仍可加速追上')),
     add('pitAssist', toggle(ASSIST_LABEL.pitAssist, value.pitAssist, set('pitAssist'), '開啟：整段進站自動駕駛。關閉（真實 F1）：自己開進、開出維修道，在限速線前按限速器，維修道超速會被罰時；只有停進維修區換胎自動')),
   );
@@ -189,7 +189,6 @@ export interface RaceOptionsValue {
   aiDifficulty: number;
   weather: WeatherChoice;
   timeOfDay: TimeOfDayChoice;
-  regulation: Regulation;
   format: WeekendFormat;
   qualifying: QualifyingType;
   /** Grand Prix only (absent = standard) */
@@ -198,17 +197,12 @@ export interface RaceOptionsValue {
   enduranceDuration?: number;
 }
 
-export const REGULATION_OPTIONS: { value: Regulation; label: string }[] = [
-  { value: '2025', label: '2025 規則' },
-  { value: '2026', label: '2026 規則（主動空力・Overtake）' },
-];
-
 /** Event options. `fields` limits which rows appear. */
 export function raceOptionsEditor(
   initial: RaceOptionsValue,
   fullLaps: number | null,
   onChange: (v: RaceOptionsValue) => void,
-  fields: readonly (keyof RaceOptionsValue)[] = ['raceFormat', 'laps', 'eliminationInterval', 'enduranceDuration', 'aiDifficulty', 'weather', 'timeOfDay', 'regulation', 'format', 'qualifying'],
+  fields: readonly (keyof RaceOptionsValue)[] = ['raceFormat', 'laps', 'eliminationInterval', 'enduranceDuration', 'aiDifficulty', 'weather', 'timeOfDay', 'format', 'qualifying'],
   title = '賽事設定',
   formats: readonly WeekendFormat[] = WEEKEND_FORMATS,
 ): HTMLElement {
@@ -238,7 +232,6 @@ export function raceOptionsEditor(
       }).el,
     weather: () => cycler<WeatherChoice>({ label: '天氣', options: opts(WEATHER_CHOICES, WEATHER_LABEL), value: value.weather, onChange: set('weather'), description: '動態天氣：比賽中可能轉晴或下雨' }).el,
     timeOfDay: () => cycler<TimeOfDayChoice>({ label: '時段', options: opts(TIME_OF_DAY_CHOICES, TIME_LABEL), value: value.timeOfDay, onChange: set('timeOfDay') }).el,
-    regulation: () => cycler<Regulation>({ label: '規則年份', options: REGULATION_OPTIONS, value: value.regulation, onChange: set('regulation'), description: '2026：車身更小更輕、直線模式取代 DRS、1 秒內可用 Overtake' }).el,
     format: () =>
       cycler<WeekendFormat>({
         label: '週末賽制',
@@ -300,13 +293,13 @@ export function raceOptionsEditor(
 export function seasonSettingsEditor(initial: SeasonSettings, onChange: (s: SeasonSettings) => void): HTMLElement {
   let value: SeasonSettings = { ...initial, rules: { ...initial.rules } };
   const race = raceOptionsEditor(
-    { laps: value.laps, aiDifficulty: value.aiDifficulty, weather: 'clear', timeOfDay: 'auto', regulation: value.regulation, format: value.format, qualifying: value.qualifying },
+    { laps: value.laps, aiDifficulty: value.aiDifficulty, weather: 'clear', timeOfDay: 'auto', format: value.format, qualifying: value.qualifying },
     null,
     (v) => {
-      value = { ...value, laps: v.laps, aiDifficulty: v.aiDifficulty, regulation: v.regulation, format: v.format, qualifying: v.qualifying };
+      value = { ...value, laps: v.laps, aiDifficulty: v.aiDifficulty, format: v.format, qualifying: v.qualifying };
       onChange({ ...value });
     },
-    ['laps', 'aiDifficulty', 'regulation', 'format', 'qualifying'],
+    ['laps', 'aiDifficulty', 'format', 'qualifying'],
     '賽季設定',
     SEASON_FORMATS,
   );

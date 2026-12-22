@@ -23,7 +23,7 @@ function config(weather: WeatherKind = 'clear', ai = false): SessionConfig {
   const grid: GridEntry[] = drivers.map(({ id, teamId }) => ({ driverId: id, teamId, playerIndex: ai ? -1 : 0, startCompound: 'soft' }));
   return {
     mode: 'grandPrix', kind: 'race', layoutId: track.id, laps: 1, timeLimit: null, qualifyingLaps: 0,
-    weather, dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90,
+    weather, dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90,
     players: ai ? [] : [{ ...grid[0], playerIndex: 0, setup: DEFAULT_SETUP, assists: DEFAULT_ASSISTS }],
     grid, teams: TEAMS, drivers, rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 42, ghost: null, objective: null,
   };

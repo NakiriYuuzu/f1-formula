@@ -66,7 +66,7 @@ export function championshipSession(save: Championship): SessionContext & { plan
   const steps = weekend(round);
   const request: WeekendPlan['request'] = {
     mode: 'grandPrix', kind: 'race', layoutId: event.id, raceLaps: event.laps, weather: 'dynamic', timeOfDay: 'auto',
-    regulation: '2025', aiDifficulty: save.aiDifficulty, qualifying: 'knockout',
+    aiDifficulty: save.aiDifficulty, qualifying: 'knockout',
     rules: { ...DEFAULT_RULES, mandatoryPitStop: true, damage: 'full', formationLap: true },
     seed: Number(event.date.replaceAll('-', '')), roster, aiCount: null, gridOrder: null,
     playerStartPosition: null, ghost: null, objective: null,

@@ -17,7 +17,7 @@ export function sceneOptionsFor(world: WorldState): Omit<RaceSceneOptions, 'sett
     cars: sceneCarsFor(world), timeOfDay: config.timeOfDay, weather: config.weather,
     ghost: config.kind === 'timeTrial' && config.ghost?.layoutId === config.layoutId,
     racingLine: config.players.find(p => p.playerIndex === 0)?.assists.racingLine ?? 'off',
-    regulation: config.regulation, teamColors: sceneTeamColors(world),
+    teamColors: sceneTeamColors(world),
   };
 }
 

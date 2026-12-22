@@ -43,7 +43,6 @@ function config(layoutId: string, o: { seed?: number; kind?: SessionKind; human?
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 80,
     players: human ? [{ playerIndex: 0, driverId: human.id, teamId: human.teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } }] : [],
     grid: order.map((id) => {
@@ -78,7 +77,7 @@ describe('AI field strength', () => {
     expect(mate.spec).toEqual(human.spec);
     // same rating as the human's team, but driven by AI only
     const weak = world.cars.find((c) => c.teamId === 'ironbark')!;
-    const raw = createCarSpec(TEAMS.find((t) => t.id === 'ironbark')!, DEFAULT_SETUP, '2025');
+    const raw = createCarSpec(TEAMS.find((t) => t.id === 'ironbark')!, DEFAULT_SETUP);
     expect(weak.spec.downforceArea).toBeGreaterThan(raw.downforceArea);
     expect(weak.spec.icePower).toBeGreaterThan(raw.icePower);
     const best = world.cars.find((c) => c.teamId === 'vanta')!;

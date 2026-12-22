@@ -7,7 +7,6 @@ import type {
   Assists,
   CarSetup,
   DriverDef,
-  Regulation,
   SessionKind,
   SessionResult,
   StoryObjective,
@@ -31,7 +30,6 @@ export interface StorySession {
   laps: number;
   /** player's 1-based grid slot (race), null = rating order */
   startPosition: number | null;
-  regulation: Regulation;
   aiDifficulty: number;
   qualifying: QualifyingType;
   /** team whose second seat the protagonist takes */
@@ -42,7 +40,7 @@ export interface ObjectiveTemplate {
   kind: StoryObjective['kind'];
   /** position / count (unused for lapUnder and noPenalties) */
   value: number;
-  /** lapUnder: multiple of the layout's reference lap time (scaled to the session's regulation pace) */
+  /** lapUnder: multiple of the layout's reference lap time */
   lapFactor?: number;
   driverId?: string;
 }
@@ -94,7 +92,6 @@ const base = (s: Partial<StorySession> & Pick<StorySession, 'kind' | 'layoutId'>
   timeOfDay: 'auto',
   laps: 5,
   startPosition: null,
-  regulation: '2025',
   aiDifficulty: 75,
   qualifying: 'oneShot',
   teamId: STORY_TEAM_ID,
@@ -248,8 +245,8 @@ export const STORY_CHALLENGES: StoryChallenge[] = [
   {
     id: 'c6',
     title: '夜色單圈',
-    description: '2026 規則賽車、流明港夜間單圈排位，挑戰指定時間。',
-    session: base({ kind: 'qualifying', layoutId: 'porto-lumen', regulation: '2026', aiDifficulty: 90, teamId: 'nordlys' }),
+    description: '流明港夜間單圈排位，挑戰指定時間。',
+    session: base({ kind: 'qualifying', layoutId: 'porto-lumen', aiDifficulty: 90, teamId: 'nordlys' }),
     // one-shot lap on a night street circuit: a little more slack than the time-trial challenge c1
     objective: { kind: 'lapUnder', value: 0, lapFactor: 1.1 },
   },
@@ -348,7 +345,6 @@ export function storyRequest(
     raceLaps: s.laps,
     weather: s.weather,
     timeOfDay: s.timeOfDay,
-    regulation: s.regulation,
     aiDifficulty: s.aiDifficulty,
     qualifying: s.qualifying,
     rules: { ...DEFAULT_RULES },

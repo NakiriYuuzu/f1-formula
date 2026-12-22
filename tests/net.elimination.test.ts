@@ -36,7 +36,6 @@ function config(): SessionConfig {
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 80,
     players: ids.flatMap((d, i) => {
       const pi = seat(i);

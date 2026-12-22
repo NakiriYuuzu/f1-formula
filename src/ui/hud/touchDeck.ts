@@ -85,7 +85,6 @@ export class TouchDeck {
       c.visible = visible;
       c.show.set(visible);
       if (!visible) continue;
-      if (typeof c.def.label === 'function') c.label.set(c.def.label(ctx));
       c.lit.set(c.def.lit?.(ctx) ? '1' : null);
       if (c.stick || c.wheel) indicators = true;
     }
@@ -127,7 +126,7 @@ export class TouchDeck {
     node.dataset.control = def.id;
     node.dataset.kind = def.kind;
     const label = new TextSlot(el('span', 'nvt-label', node));
-    if (typeof def.label === 'string') label.set(def.label);
+    label.set(def.label);
     let stick: StickView | null = null;
     let wheel: WheelView | null = null;
     if (def.kind === 'surface') {

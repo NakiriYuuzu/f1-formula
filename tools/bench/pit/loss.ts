@@ -14,7 +14,7 @@ const STOP_MEAN = 2.75;
 function config(layoutId: string, seed: number): any {
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0,
-    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90, players: [],
     grid: [{ driverId: DRIVER, teamId: team(DRIVER), playerIndex: -1, startCompound: 'medium' }],
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off', mandatoryPitStop: false },
     seed, ghost: null, objective: null,

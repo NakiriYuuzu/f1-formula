@@ -1,7 +1,7 @@
 /**
  * Race runtime rules and flows: start lights, pit-stop autopilot (phases, tyres, time loss), track-limit
  * warnings / penalties via a scripted corner-cutting driver, DRS rules (lap 3, 1 s detection, wet disable,
- * 2026 straight mode), determinism and snapshots, qualifying simulation, time-trial ghost, results and points,
+ * wet lock-out), determinism and snapshots, qualifying simulation, time-trial ghost, results and points,
  * the mandatory stop, session end per kind and the public helper API.
  */
 import { describe, expect, test } from 'bun:test';
@@ -52,7 +52,6 @@ interface ConfigOptions {
   kind?: SessionKind;
   laps?: number;
   weather?: WeatherKind;
-  regulation?: '2025' | '2026';
   seed?: number;
   /** driver ids on the grid in order (default: the whole roster, strongest teams first) */
   grid?: string[];
@@ -82,7 +81,6 @@ function config(layoutId: string, o: ConfigOptions = {}): SessionConfig {
     weather: o.weather ?? 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: o.regulation ?? '2025',
     aiDifficulty: o.difficulty ?? 90,
     players: human
       ? [{ playerIndex: 0, driverId: human, teamId: team(human), setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } }]
@@ -494,19 +492,6 @@ describe('DRS rules', () => {
     };
     expect(check('clear')).toBeGreaterThan(200);
     expect(check('heavyRain')).toBe(0);
-  });
-
-  test('2026: straight mode is available to everyone in the zones from lap 1', () => {
-    const track = getLayout('mirage-sands');
-    const world = createWorld(config('mirage-sands', { regulation: '2026', laps: 2 }), track);
-    let available = 0;
-    run(world, track, 70, {
-      each: (w) => {
-        for (const c of w.cars) if (c.phys.drs.available) available++;
-      },
-    });
-    expect(world.session.leaderLap).toBe(1);
-    expect(available).toBeGreaterThan(500);
   });
 });
 

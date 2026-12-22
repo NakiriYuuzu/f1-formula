@@ -7,7 +7,7 @@ const { getLayout } = await import(`${R}/data/tracks/index`);
 const { forwardDistance, pitLaneOffsetAt, pitRampLength, pitZoneLength } = await import(`${R}/track/track`);
 const RACERS = DRIVERS.filter((d: any) => d.teamId !== '');
 const cfg = (layoutId: string, pitAssist: boolean): any => ({
-  mode: 'grandPrix', kind: 'race', layoutId, laps: 3, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90,
+  mode: 'grandPrix', kind: 'race', layoutId, laps: 3, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90,
   players: [{ playerIndex: 0, driverId: 'varga', teamId: RACERS.find((d: any) => d.id === 'varga')!.teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS, pitAssist } }],
   grid: [{ driverId: 'varga', teamId: RACERS.find((d: any) => d.id === 'varga')!.teamId, playerIndex: 0, startCompound: 'medium' }],
   teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off', mandatoryPitStop: false }, seed: 11, ghost: null, objective: null });

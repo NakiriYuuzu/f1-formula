@@ -1,8 +1,8 @@
 /**
  * Local two-player split-screen setup: P1 / P2 seats and assists, AI field size (0–20), layout, distance,
- * weather, regulation and AI difficulty, with each player's key layout.
+ * weather and AI difficulty, with each player's key layout.
  */
-import type { KeyAction, Regulation, SessionRules } from '../../../core/types';
+import type { KeyAction, SessionRules } from '../../../core/types';
 import { DEFAULT_RULES } from '../../../core/defaults';
 import { filterLayouts, TRACK_FILTERS, TRACK_FILTER_LABEL, type TrackFilter } from '../../../meta/circuits';
 import { findLayout, LAPS_CHOICES, listLayouts, resolveLaps, WEATHER_CHOICES, type LapsChoice, type WeatherChoice } from '../../../meta/options';
@@ -10,7 +10,7 @@ import type { ProfileSave, SeatChoice } from '../../../meta/prefs';
 import { driverName, roundSeat, standardRoster, type Roster } from '../../../meta/roster';
 import { loadProfile, loadSetup, saveProfile } from '../../../meta/save';
 import { MAX_SPLIT_AI, type SessionRequest } from '../../../meta/sessionBuilder';
-import { aeroWakeRow, assistPresetCycler, raceControlRows, REGULATION_OPTIONS } from '../components/editors';
+import { aeroWakeRow, assistPresetCycler, raceControlRows } from '../components/editors';
 import { h } from '../dom';
 import { launchWeekend } from '../flow';
 import { difficultyLabel, keyLabel, lapsLabel, WEATHER_LABEL } from '../labels';
@@ -96,15 +96,6 @@ export class SplitScreenSetupScreen extends Screen {
         persist();
       },
     });
-    const reg = cycler<Regulation>({
-      label: '規則年份',
-      options: REGULATION_OPTIONS,
-      value: sp.regulation,
-      onChange: (v) => {
-        sp.regulation = v;
-        persist();
-      },
-    });
     const aiCount = slider({
       label: 'AI 車輛數',
       min: 0,
@@ -158,7 +149,7 @@ export class SplitScreenSetupScreen extends Screen {
             'div',
             { class: 'nvm-stack' },
             panel('車手', this.p1Btn, p1Assists.el, this.p2Btn, p2Assists.el),
-            panel('賽事', filterCtl.el, layoutCtl.el, this.lapsCtl.el, weather.el, reg.el, aiCount.el, diff.el),
+            panel('賽事', filterCtl.el, layoutCtl.el, this.lapsCtl.el, weather.el, aiCount.el, diff.el),
             raceControl,
           ),
           h(
@@ -275,7 +266,6 @@ export class SplitScreenSetupScreen extends Screen {
       raceLaps: resolveLaps(sp.laps, layout.fullLaps),
       weather: sp.weather,
       timeOfDay: 'auto',
-      regulation: sp.regulation,
       aiDifficulty: sp.aiDifficulty,
       qualifying: 'oneShot',
       rules: { ...DEFAULT_RULES, ...sp.rules },

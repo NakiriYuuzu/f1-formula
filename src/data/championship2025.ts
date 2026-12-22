@@ -45,8 +45,8 @@ let enabled = false;
 export function setSupernova2025(value: boolean) { enabled = value; }
 export function isSupernova2025() { return enabled; }
 
-export function uses2025Rules(config: { regulation: string }) {
-  return enabled && config.regulation === '2025';
+export function uses2025Rules(_config: object) {
+  return enabled;
 }
 
 export function tyreSetsUsed(car: CarEntry): number {
@@ -60,6 +60,6 @@ export function qatarSetDue(world: WorldState, car: CarEntry): boolean {
     car.timing.lap - car.race.setFirstLap + 1 >= 25 && car.timing.lap < world.session.totalLaps;
 }
 
-export function monacoTyreRule(config: { regulation: string; layoutId: string }) {
+export function monacoTyreRule(config: { layoutId: string }) {
   return uses2025Rules(config) && config.layoutId === 'monaco';
 }

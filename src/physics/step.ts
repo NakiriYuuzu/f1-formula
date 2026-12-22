@@ -63,23 +63,10 @@ function applyBrakingAssist(env: PhysicsEnv, u: number, inp: SafeInput): void {
   }
 }
 
-/**
- * Active aero that also sheds front downforce (2026 straight mode) returns to corner mode above this lateral load
- * (g) and may only open again below the lower one, so it never stays open through a flat-out corner of its zone.
- */
-const STRAIGHT_MODE_CLOSE_G = 1.0;
-const STRAIGHT_MODE_OPEN_G = 0.6;
-
-function updateDrs(car: CarPhysicsState, spec: CarSpec, input: ControlInput, env: PhysicsEnv, brake: number): void {
+function updateDrs(car: CarPhysicsState, input: ControlInput, env: PhysicsEnv, brake: number): void {
   const drs = car.drs;
-  const gLat = Math.abs(num(car.gLat));
-  const activeAero = spec.drsFrontDownforceScale < 1;
-  if (!drs.available || brake > 0.1 || (activeAero && gLat > STRAIGHT_MODE_CLOSE_G)) {
-    drs.open = false;
-    return;
-  }
-  if (activeAero && !drs.open && gLat > STRAIGHT_MODE_OPEN_G) return;
-  if (input.drsPressed || env.assists.drsAssist) drs.open = true;
+  if (!drs.available || brake > 0.1) drs.open = false;
+  else if (input.drsPressed || env.assists.drsAssist) drs.open = true;
 }
 
 function updateErsMode(car: CarPhysicsState, input: ControlInput, env: PhysicsEnv): void {
@@ -172,7 +159,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   if (car.limiter) inp.throttle = Math.min(inp.throttle, clamp(((env.pitSpeedLimit ?? REFERENCE_CAR.pitSpeed) - body.u) * 0.8, 0, 1));
   const broken = isBroken(car);
   if (broken) inp.throttle = 0;
-  updateDrs(car, spec, input, env, inp.brake);
+  updateDrs(car, input, env, inp.brake);
 
   updateGearbox(car, spec, {
     u: body.u,
@@ -196,7 +183,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   const brakeForce = inp.brake * spec.maxBrakeForce;
   const harvest = harvestPower(car, spec, { throttle: inp.throttle, brake: inp.brake, brakeForce, u: body.u });
 
-  // aero (DRS / active aero, damage, the wake of a car ahead)
+  // aero (DRS, damage, the wake of a car ahead)
   const dmg = car.damage;
   const floorLoss = 1 - 0.3 * clamp01(dmg.floor);
   const open = car.drs.open;
@@ -209,7 +196,6 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   const clFront =
     spec.downforceArea *
     spec.aeroBalance *
-    (open ? spec.drsFrontDownforceScale : 1) *
     (1 - 0.6 * clamp01(dmg.frontWing)) *
     floorLoss *
     wakeFront;

@@ -38,7 +38,7 @@ afterAll(() => {
 });
 
 test('both season modes: 24 forward races and six scheduled sprints, including after rollover', () => {
-  expect(settings).toMatchObject({ regulation: '2025', format: 'full', laps: 'p100', sprintWeekends: true, calendar: 'real' });
+  expect(settings).toMatchObject({ format: 'full', laps: 'p100', sprintWeekends: true, calendar: 'real' });
   const c = career(), t = team();
   for (const save of [c, t, startNextCareerSeason(c, 8, layouts), startNextMyTeamSeason(t, 8, layouts)]) {
     expect(save.calendar.map((r) => r.layoutId)).toEqual(CALENDAR_2025.map((r) => r.id));

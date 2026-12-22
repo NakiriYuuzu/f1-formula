@@ -7,7 +7,7 @@
  *   in a roster team's place: meta/onlineEntry.ts) and assists, ready / start / leave. The host starts the weekend
  *   through the usual briefing flow; the App hands every session to the guests.
  */
-import type { Assists, Regulation, SessionRules } from '../../../core/types';
+import type { Assists, SessionRules } from '../../../core/types';
 import { DEFAULT_RULES } from '../../../core/defaults';
 import { CALENDAR_2025, isSupernova2025 } from '../../../data/championship2025';
 import { FORMAT_LABEL, RACE_FORMAT_LABEL, SAFETY_CAR_LABEL, WEATHER_LABEL, difficultyLabel, eliminationLabel, enduranceLabel, lapsLabel } from '../labels';
@@ -37,7 +37,7 @@ import { MAX_SPLIT_AI, type PlayerChoice, type SessionRequest } from '../../../m
 import { listedEntry, lobbyRoster, sameListing, seatFree, type HostLobby } from '../../../net/lobby';
 import type { LobbyPlayer, LobbyRules, LobbySettings, LobbyState } from '../../../net/protocol';
 import type { OnlineRoom } from '../../../net/room';
-import { aeroWakeRow, assistPresetCycler, raceControlRows, REGULATION_OPTIONS } from '../components/editors';
+import { aeroWakeRow, assistPresetCycler, raceControlRows } from '../components/editors';
 import { h } from '../dom';
 import { launchWeekend } from '../flow';
 import { minimapCanvas } from '../minimap';
@@ -406,12 +406,6 @@ export class LobbyScreen extends Screen {
       value: (FORMATS as readonly string[]).includes(s.format) ? (s.format as WeekendFormat) : 'raceOnly',
       onChange: (v) => set({ format: v }),
     });
-    const reg = cycler<Regulation>({
-      label: '規則年份',
-      options: REGULATION_OPTIONS,
-      value: s.regulation === '2026' ? '2026' : '2025',
-      onChange: (v) => set({ regulation: v }),
-    });
     const ai = slider({
       label: 'AI 車輛數',
       min: 0,
@@ -430,7 +424,7 @@ export class LobbyScreen extends Screen {
       format: (v) => `${v}（${difficultyLabel(v)}）`,
       onChange: (v) => set({ aiDifficulty: v }),
     });
-    this.settingsEl.replaceChildren(track.el, raceFormat.el, laps.el, interval.el, duration.el, weather.el, format.el, reg.el, ai.el, diff.el);
+    this.settingsEl.replaceChildren(track.el, raceFormat.el, laps.el, interval.el, duration.el, weather.el, format.el, ai.el, diff.el);
     const setRule = <K extends keyof LobbyRules>(key: K) => (v: SessionRules[K]): void => set({ rules: { ...s.rules, [key]: v } });
     const rules: SessionRules = { ...DEFAULT_RULES, ...s.rules };
     this.rulesEl.replaceChildren(aeroWakeRow(rules, setRule), ...raceControlRows(rules, setRule));
@@ -578,7 +572,7 @@ export class LobbyScreen extends Screen {
       this.settingsEl.replaceChildren(
         h('p', { class: 'nvm-note', text: `賽道：${layout?.displayName ?? s.layoutId}` }),
         h('p', { class: 'nvm-note', text: `${lengthText}・天氣：${WEATHER_LABEL[s.weather as WeatherChoice] ?? s.weather}` }),
-        h('p', { class: 'nvm-note', text: `賽制：${FORMAT_LABEL[s.format as WeekendFormat] ?? s.format}・規則 ${s.regulation}` }),
+        h('p', { class: 'nvm-note', text: `賽制：${FORMAT_LABEL[s.format as WeekendFormat] ?? s.format}` }),
         h('p', { class: 'nvm-note', text: `AI：${s.aiCount} 台・難度 ${s.aiDifficulty}` }),
       );
       const r = s.rules;
@@ -727,7 +721,6 @@ export class LobbyScreen extends Screen {
       raceLaps: Math.max(1, Math.round(s.laps)),
       weather: (WEATHER_CHOICES as readonly string[]).includes(s.weather) ? (s.weather as WeatherChoice) : 'clear',
       timeOfDay: 'auto',
-      regulation: s.regulation === '2026' ? '2026' : '2025',
       aiDifficulty: s.aiDifficulty,
       qualifying: 'oneShot',
       rules: { ...DEFAULT_RULES, ...s.rules },
@@ -757,7 +750,6 @@ export function defaultLobbySettings(): LobbySettings {
     weather: 'clear',
     aiCount: 10,
     aiDifficulty: 80,
-    regulation: '2025',
     format: 'raceOnly',
     raceFormat: 'standard',
     eliminationInterval: DEFAULT_ELIMINATION_INTERVAL,

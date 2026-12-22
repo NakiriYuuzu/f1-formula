@@ -91,9 +91,9 @@ describe('help pages', () => {
     const pages = controlsHelpPages(settings({ keyBindings: { ...DEFAULT_SETTINGS.keyBindings, pause: ['KeyP'] } }), false);
     expect(pages.map((p) => p.id)).toEqual(['kb0', 'pad']);
     expect(row(pages[0], '油門')).toEqual(['W', '↑']);
-    expect(row(pages[0], 'DRS／主動空力')).toEqual(['空白鍵']);
+    expect(row(pages[0], 'DRS')).toEqual(['空白鍵']);
     expect(row(pages[0], '暫停')).toEqual(['P']);
-    expect(row(pages[0], '超車加力（Overtake）')).toEqual(['左 Shift']);
+    expect(row(pages[0], '超車加力')).toEqual(['左 Shift']);
   });
 
   test('split-screen adds a P2 page; unbound actions list no keys', () => {
@@ -110,7 +110,7 @@ describe('help pages', () => {
     expect(row(pad, '油門')).toEqual(['RT']);
     expect(row(pad, '煞車')).toEqual(['LT']);
     expect(row(pad, '向左轉')).toEqual(['左搖桿 ←']);
-    expect(row(pad, 'DRS／主動空力')).toEqual(['A']);
+    expect(row(pad, 'DRS')).toEqual(['A']);
     expect(row(pad, '回溯')).toEqual(['B']);
     expect(row(pad, '切換鏡頭')).toEqual(['Y']);
     expect(row(pad, '暫停')).toEqual(['Start']);

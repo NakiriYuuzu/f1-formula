@@ -16,7 +16,7 @@ function config(cars: number): any {
   const seats = [0, 1];
   return {
     mode: 'splitScreen', kind: 'race', layoutId: 'monza', laps: 50, timeLimit: null, qualifyingLaps: 0,
-    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 80,
+    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 80,
     players: seats.map((pi) => ({ playerIndex: pi, driverId: ids[pi].id, teamId: ids[pi].teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS, pitAssist: process.env.PITASSIST === '1' } })),
     grid: ids.map((d: any, i: number) => ({ driverId: d.id, teamId: d.teamId, playerIndex: seats.includes(i) ? i : -1, startCompound: 'medium' })),
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 21, ghost: null, objective: null,

@@ -145,7 +145,6 @@ export class BriefingScreen extends Screen {
       lines.push(infoLine('排位形式', `${minutesLabel(config.timeLimit)}・最多 ${config.qualifyingLaps} 個計時圈`));
     } else if (config.timeLimit !== null) lines.push(infoLine('時間', minutesLabel(config.timeLimit)));
     else lines.push(infoLine('時間', '不限時間'));
-    lines.push(infoLine('規則年份', `${config.regulation} 規則`));
     if (config.kind === 'race' || config.kind === 'qualifying') {
       lines.push(infoLine('AI 難度', `${config.aiDifficulty}（${difficultyLabel(config.aiDifficulty)}）`));
     }

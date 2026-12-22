@@ -43,7 +43,6 @@ export function quickRacePlan(profile: ProfileSave, field: Roster | ((layoutId: 
     raceLaps: resolveLaps(gp.laps, layout.fullLaps),
     weather: gp.weather,
     timeOfDay: gp.timeOfDay,
-    regulation: gp.regulation,
     aiDifficulty: gp.aiDifficulty,
     qualifying: gp.qualifying,
     rules: { ...gp.rules },

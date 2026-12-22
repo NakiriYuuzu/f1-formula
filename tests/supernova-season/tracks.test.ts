@@ -57,12 +57,12 @@ test('all 24 full-distance Grands Prix use the scheduled race distance, light an
     const def = getTrackDef(id);
     expect(def.real?.length).toBe(lengths[i]);
     expect(def.drsZones).toHaveLength(zones[i]);
-    Object.assign(profile.gp, { layoutId: id, laps: 'p100', timeOfDay: 'auto', regulation: '2025' });
+    Object.assign(profile.gp, { layoutId: id, laps: 'p100', timeOfDay: 'auto' });
     const plan = quickRacePlan(profile, roster, () => ({ ...DEFAULT_SETUP }), 2025);
     if (!plan) throw new Error(id);
     const config = buildSessionConfig(plan.request);
     expect(validateSessionConfig(config)).toEqual([]);
-    expect(config).toMatchObject({ kind: 'race', layoutId: id, laps, regulation: '2025',
+    expect(config).toMatchObject({ kind: 'race', layoutId: id, laps,
       timeOfDay: night.has(id) ? 'night' : id === 'yas-marina' ? 'dusk' : 'day' });
   }
 });

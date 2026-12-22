@@ -37,7 +37,7 @@ import type { SessionConfig } from '../src/core/types';
 
 const varga = DRIVERS.find((d) => d.id === 'varga')!;
 const caldwell = DRIVERS.find((d) => d.id === 'caldwell')!;
-const spec = createCarSpec(TEAMS[0], DEFAULT_SETUP, '2025');
+const spec = createCarSpec(TEAMS[0], DEFAULT_SETUP);
 
 describe('createAIState', () => {
   test('deterministic per seed, plain data, finite', () => {
@@ -176,7 +176,7 @@ describe('strategy helpers', () => {
     const track = getLayout('highland-ridge');
     const cfg: SessionConfig = {
       mode: 'grandPrix', kind: 'race', layoutId: track.id, laps: 30, timeLimit: null, qualifyingLaps: 0, weather: 'clear',
-      dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+      dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90, players: [],
       grid: [{ driverId: 'varga', teamId: 'vanta', playerIndex: -1, startCompound: 'medium' }], teams: TEAMS, drivers: DRIVERS,
       rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 1, ghost: null, objective: null,
     };
@@ -198,7 +198,7 @@ describe('controller', () => {
     const track = getLayout('mirage-sands');
     const cfg: SessionConfig = {
       mode: 'grandPrix', kind: 'practice', layoutId: track.id, laps: 1, timeLimit: 600, qualifyingLaps: 0, weather: 'clear',
-      dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+      dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90, players: [],
       grid: [{ driverId: 'varga', teamId: 'vanta', playerIndex: -1, startCompound: 'soft' }], teams: TEAMS, drivers: DRIVERS,
       rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 1, ghost: null, objective: null,
     };
@@ -217,7 +217,7 @@ describe('controller', () => {
     const track = getLayout('isola-verde');
     const cfg: SessionConfig = {
       mode: 'grandPrix', kind: 'race', layoutId: track.id, laps: 1, timeLimit: null, qualifyingLaps: 0, weather: 'clear',
-      dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+      dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90, players: [],
       grid: [{ driverId: 'varga', teamId: 'vanta', playerIndex: -1, startCompound: 'soft' }], teams: TEAMS, drivers: DRIVERS,
       rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 1, ghost: null, objective: null,
     };

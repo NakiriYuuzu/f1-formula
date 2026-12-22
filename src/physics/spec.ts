@@ -1,8 +1,8 @@
 /**
- * Car specification: builds CarSpec from team ratings + setup + regulation, plus static capability helpers
+ * Car specification: builds CarSpec from team ratings + setup, plus static capability helpers
  * (steering map, power curve, lateral/braking limits) shared by the physics step and the AI.
  */
-import type { CarPartGains, CarPartId, CarSetup, CarSpec, Regulation, TeamDef } from '../core/types';
+import type { CarPartGains, CarPartId, CarSetup, CarSpec, TeamDef } from '../core/types';
 import { AIR_DENSITY, G, clamp, clamp01 } from '../core/math';
 import { DEFAULT_SETUP } from '../core/defaults';
 
@@ -14,7 +14,7 @@ export const STEER_SPEED_REF = 30;
 export const STEER_SPEED_REF_ASSIST = 24;
 /** Nominal fuel load (kg) used for capability estimates. */
 export const NOMINAL_FUEL_KG = 50;
-/** Racing-pace fuel use of a 640 kW 2025 power unit (kg/km); scales with ICE power. */
+/** Racing-pace fuel use of a 640 kW power unit (kg/km); scales with ICE power. */
 export const FUEL_KG_PER_KM_REF = 0.33;
 /**
  * Rear-axle grip margin over the front (per unit load). Keeps the limit balance understeery even when lifting off
@@ -27,88 +27,42 @@ export const FRONT_SLIP_STEER_CAP = 0.12;
 export const FRONT_SLIP_CAP_SPEED = 6;
 const ICE_REF_POWER = 640_000;
 
-interface RegulationBase {
-  mass: number;
-  length: number;
-  width: number;
-  wheelbase: number;
-  trackWidth: number;
-  icePower: number;
-  ersPower: number;
-  batteryCapacity: number;
-  ersHarvestBrake: number;
-  ersHarvestThrottle: number;
-  overtakeBoost: number;
-  dragArea: number;
-  downforceArea: number;
-  fuelCapacity: number;
+/** The one car every team builds (DRS era, before ratings and setup). */
+const BASE = {
+  mass: 800,
+  length: 5.6,
+  width: 2.0,
+  wheelbase: 3.6,
+  trackWidth: 1.6,
+  icePower: 640_000,
+  ersPower: 120_000,
+  batteryCapacity: 4_000_000,
+  ersHarvestBrake: 120_000,
+  ersHarvestThrottle: 40_000,
+  dragArea: 1.3,
+  downforceArea: 4.2,
+  fuelCapacity: 110,
   /** wheel speed (m/s) at maxRpm in 1st..8th */
-  gearTopSpeeds: number[];
-  drsDragScale: number;
-  drsFrontDownforceScale: number;
-  drsRearDownforceScale: number;
-}
-
-const REGULATIONS: Record<Regulation, RegulationBase> = {
-  '2025': {
-    mass: 800,
-    length: 5.6,
-    width: 2.0,
-    wheelbase: 3.6,
-    trackWidth: 1.6,
-    icePower: 640_000,
-    ersPower: 120_000,
-    batteryCapacity: 4_000_000,
-    ersHarvestBrake: 120_000,
-    ersHarvestThrottle: 40_000,
-    overtakeBoost: 0,
-    dragArea: 1.3,
-    downforceArea: 4.2,
-    fuelCapacity: 110,
-    gearTopSpeeds: [26, 37, 47, 57, 67, 77, 88, 101],
-    // rear-flap DRS: ~half of the rear wing's drag share, slight rear downforce loss
-    drsDragScale: 0.865,
-    drsFrontDownforceScale: 1,
-    drsRearDownforceScale: 0.85,
-  },
-  '2026': {
-    mass: 770,
-    length: 5.4,
-    width: 1.9,
-    wheelbase: 3.4,
-    trackWidth: 1.55,
-    icePower: 400_000,
-    ersPower: 350_000,
-    batteryCapacity: 4_000_000,
-    ersHarvestBrake: 350_000,
-    ersHarvestThrottle: 70_000,
-    overtakeBoost: 0.5,
-    dragArea: 1.2,
-    downforceArea: 3.8,
-    fuelCapacity: 75,
-    gearTopSpeeds: [27, 38, 49, 59, 70, 81, 92, 105],
-    // active aero straight mode: front + rear wings open
-    drsDragScale: 0.7,
-    drsFrontDownforceScale: 0.6,
-    drsRearDownforceScale: 0.6,
-  },
+  gearTopSpeeds: [26, 37, 47, 57, 67, 77, 88, 101],
+  // rear-flap DRS: ~half of the rear wing's drag share, slight rear downforce loss
+  drsDragScale: 0.865,
+  drsRearDownforceScale: 0.85,
 };
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
 /** Axles relative to the centre of gravity. Shared by the contact patches and native wheel pivots. */
-export function axleGeometry(regulation: Regulation) {
-  const { wheelbase, trackWidth, width } = REGULATIONS[regulation] ?? REGULATIONS['2025'];
+export function axleGeometry() {
+  const { wheelbase, trackWidth, width } = BASE;
   const cgToRear = 0.45 * wheelbase;
   return { wheelbase, trackWidth, width, cgToRear, cgToFront: wheelbase - cgToRear };
 }
 
 /**
- * Build static car parameters from team ratings, setup and regulation. `parts` = season-mode part development
+ * Build static car parameters from team ratings and setup. `parts` = season-mode part development
  * (meta/development.ts, each gain 0..5); no / zero gains leave the spec exactly as the ratings + setup produce it.
  */
-export function createCarSpec(team: TeamDef, setup: CarSetup, regulation: Regulation, parts: CarPartGains = {}): CarSpec {
-  const base = REGULATIONS[regulation] ?? REGULATIONS['2025'];
+export function createCarSpec(team: TeamDef, setup: CarSetup, parts: CarPartGains = {}): CarSpec {
   const rate = (r: number): number => clamp(finiteOr(r, 0.9), 0.5, 1.05);
   const aero = rate(team.rating.aero);
   const power = rate(team.rating.power);
@@ -130,7 +84,7 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, regulation: Regula
   const dPress = press - DEFAULT_SETUP.tyrePressure;
   const diffN = (diff - DEFAULT_SETUP.diffOnThrottle) / 45; // ≈ -1..1
 
-  // Aero: wings scale their axle's downforce; rear wing dominates drag. Neutral (25/25) = regulation base.
+  // Aero: wings scale their axle's downforce; rear wing dominates drag. Neutral (25/25) = BASE.
   // Part development: front wing adds front-axle load (balance moves forward), rear wing trades a little rear load
   // for less drag, the floor scales both axles.
   const neutralBalance = 0.44;
@@ -139,12 +93,12 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, regulation: Regula
   const wingDf = frontDf + rearDf;
   const platform = (1 - 0.012 * dRide) * (1 + 0.004 * dSusp);
   const aeroEff = 1 - 0.6 * (1 - aero);
-  const downforceArea = base.downforceArea * wingDf * platform * aeroEff * (1 + 0.01 * g('floor'));
+  const downforceArea = BASE.downforceArea * wingDf * platform * aeroEff * (1 + 0.01 * g('floor'));
   const dragArea =
-    base.dragArea * (0.84 + 0.0016 * fw + 0.0048 * rw) * (1 - 0.004 * dRide) * (1 + 0.3 * (1 - aero)) * (1 - 0.008 * g('rearWing'));
+    BASE.dragArea * (0.84 + 0.0016 * fw + 0.0048 * rw) * (1 - 0.004 * dRide) * (1 + 0.3 * (1 - aero)) * (1 - 0.008 * g('rearWing'));
 
-  const { wheelbase, cgToRear, cgToFront } = axleGeometry(regulation);
-  const mass = base.mass - 2 * g('weight');
+  const { wheelbase, cgToRear, cgToFront } = axleGeometry();
+  const mass = BASE.mass - 2 * g('weight');
   const nominalMass = mass + NOMINAL_FUEL_KG;
 
   const powerScale = 1 - 0.5 * (1 - power);
@@ -152,30 +106,29 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, regulation: Regula
   const maxRpm = 12_500;
   const finalDrive = 3.0;
   const engineOmegaMax = (maxRpm * 2 * Math.PI) / 60;
-  const gearRatios = base.gearTopSpeeds.map((v) => (engineOmegaMax * wheelRadius) / (finalDrive * v));
+  const gearRatios = BASE.gearTopSpeeds.map((v) => (engineOmegaMax * wheelRadius) / (finalDrive * v));
 
   return {
-    regulation,
     mass,
-    length: base.length,
-    width: base.width,
+    length: BASE.length,
+    width: BASE.width,
     wheelbase,
     cgToFront,
     cgToRear,
-    trackWidth: base.trackWidth,
+    trackWidth: BASE.trackWidth,
     wheelRadius,
     gearRatios,
     finalDrive,
     idleRpm: 4000,
     maxRpm,
     shiftRpm: 11_800,
-    icePower: base.icePower * powerScale * (1 + 0.012 * g('powerUnit')),
-    ersPower: base.ersPower * (0.97 + 0.03 * power) * (1 + 0.03 * g('ers')),
-    batteryCapacity: base.batteryCapacity,
+    icePower: BASE.icePower * powerScale * (1 + 0.012 * g('powerUnit')),
+    ersPower: BASE.ersPower * (0.97 + 0.03 * power) * (1 + 0.03 * g('ers')),
+    batteryCapacity: BASE.batteryCapacity,
     dragArea,
     downforceArea,
     aeroBalance: clamp(frontDf / wingDf, 0.3, 0.6),
-    fuelCapacity: base.fuelCapacity,
+    fuelCapacity: BASE.fuelCapacity,
     maxSteer: 0.35,
     cgHeight: 0.3,
     yawInertia: nominalMass * cgToFront * cgToRear * 0.9,
@@ -196,12 +149,10 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, regulation: Regula
     tyreHeatScale: 1 + 0.03 * dPress,
     tyreWearScale: (1 + 0.03 * dPress) * (1 - 0.02 * g('suspension')),
     tyreGripScale: 1 - 0.006 * dPress,
-    drsDragScale: base.drsDragScale,
-    drsFrontDownforceScale: base.drsFrontDownforceScale,
-    drsRearDownforceScale: base.drsRearDownforceScale,
-    ersHarvestBrake: base.ersHarvestBrake * (1 + 0.03 * g('ers')) * (1 + 0.02 * g('brakes')),
-    ersHarvestThrottle: base.ersHarvestThrottle * (1 + 0.03 * g('ers')),
-    overtakeBoost: base.overtakeBoost,
+    drsDragScale: BASE.drsDragScale,
+    drsRearDownforceScale: BASE.drsRearDownforceScale,
+    ersHarvestBrake: BASE.ersHarvestBrake * (1 + 0.03 * g('ers')) * (1 + 0.02 * g('brakes')),
+    ersHarvestThrottle: BASE.ersHarvestThrottle * (1 + 0.03 * g('ers')),
     launchRpm: 8500,
     reverseRatio: gearRatios[0] ?? 6,
     damageScale: clamp(clamp(1 + (0.93 - reliability) * 3, 0.75, 1.3) * (1 - 0.04 * g('reliability')), 0.6, 1.3),

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { CarRenderState, Livery, Regulation } from '../core/types';
+import type { CarRenderState, Livery } from '../core/types';
 import { clamp } from '../core/math';
 import { TEAMS, DRIVERS } from '../data/teams';
 import type { GameRenderer } from './GameRenderer';
@@ -117,7 +117,6 @@ export class ShowroomScene {
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private car: CarModel | null = null;
   private carSpec: ShowCar;
-  private regulation: Regulation = '2025';
   private podiumCars: CarModel[] = [];
   private readonly confetti: THREE.InstancedMesh;
   private readonly confettiState: Float32Array;
@@ -231,7 +230,7 @@ export class ShowroomScene {
     this.syncSettings();
   }
 
-  private makeCar(spec: ShowCar, regulation: Regulation = this.regulation): CarModel {
+  private makeCar(spec: ShowCar): CarModel {
     const q = qualityProfile(this.gr.settings.quality);
     return createCarModel({
       livery: spec.livery,
@@ -239,7 +238,6 @@ export class ShowroomScene {
       teamShort: spec.teamShort,
       teamId: spec.teamId,
       helmet: spec.helmet,
-      regulation,
       textureSize: Math.max(1024, q.liveryTexSize),
       anisotropy: Math.min(8, this.gr.renderer.capabilities.getMaxAnisotropy() || 1),
       shared: this.shared,
@@ -254,24 +252,19 @@ export class ShowroomScene {
     this.turntable.add(this.car.root);
   }
 
-  /** Show a car on the turntable (repaints in place when the regulation and the team's body design are unchanged). */
-  setCar(car: ShowCar, regulation?: Regulation): void {
+  /** Show a car on the turntable (repaints in place when the team's body design is unchanged). */
+  setCar(car: ShowCar): void {
     if (this.disposed) return;
     const { livery, number, teamShort, teamId, helmet } = car;
     this.carSpec = { livery, number, teamShort, teamId, helmet };
-    const reg = regulation ?? this.regulation;
-    if (this.car && reg === this.regulation && this.car.design === designForTeam(teamId)) this.car.setLivery(livery, number, teamShort, helmet);
-    else {
-      this.regulation = reg;
-      this.rebuildCar();
-    }
+    if (this.car && this.car.design === designForTeam(teamId)) this.car.setLivery(livery, number, teamShort, helmet);
+    else this.rebuildCar();
   }
 
   /**
-   * Podium scene: up to 3 cars on stepped plinths (P1 centre), each built for its `regulation` (the race's; default
-   * the showroom's); null returns to the single-car turntable.
+   * Podium scene: up to 3 cars on stepped plinths (P1 centre); null returns to the single-car turntable.
    */
-  setPodium(cars: (ShowCar & { regulation?: Regulation })[] | null): void {
+  setPodium(cars: ShowCar[] | null): void {
     if (this.disposed) return;
     for (const c of this.podiumCars) c.dispose();
     this.podiumCars = [];
@@ -289,7 +282,7 @@ export class ShowroomScene {
       [3.3, 0.45, -0.32],
     ];
     cars.slice(0, 3).forEach((spec, i) => {
-      const m = this.makeCar(spec, spec.regulation ?? this.regulation);
+      const m = this.makeCar(spec);
       m.setDetail(true);
       const [x, h, yaw] = slots[i];
       m.root.position.set(x, h, 0);

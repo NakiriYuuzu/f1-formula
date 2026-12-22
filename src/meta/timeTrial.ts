@@ -1,8 +1,8 @@
 /**
- * Time trial records (pure logic): local leaderboard (top 5) per layout + regulation, personal best lookup,
+ * Time trial records (pure logic): local leaderboard (top 5) per layout, personal best lookup,
  * and ghost compaction for storage.
  */
-import type { GhostData, Regulation } from '../core/types';
+import type { GhostData } from '../core/types';
 import { asRecord, num, str } from './guards';
 
 export const LEADERBOARD_SIZE = 5;
@@ -15,34 +15,28 @@ export interface LapRecord {
   date: string;
 }
 
-/** key = recordKey(layoutId, regulation) → best laps, fastest first */
+/** layoutId → best laps, fastest first */
 export type TimeTrialRecords = Record<string, LapRecord[]>;
 
-export function recordKey(layoutId: string, regulation: Regulation): string {
-  return `${layoutId}|${regulation}`;
-}
-
-export function personalBest(records: TimeTrialRecords, layoutId: string, regulation: Regulation): LapRecord | null {
-  return records[recordKey(layoutId, regulation)]?.[0] ?? null;
+export function personalBest(records: TimeTrialRecords, layoutId: string): LapRecord | null {
+  return records[layoutId]?.[0] ?? null;
 }
 
 /** Insert a lap; reports whether it is a new personal best and its leaderboard rank (1-based, null = off the board). */
 export function addLapRecord(
   records: TimeTrialRecords,
   layoutId: string,
-  regulation: Regulation,
   rec: LapRecord,
 ): { records: TimeTrialRecords; isPersonalBest: boolean; rank: number | null } {
   if (!Number.isFinite(rec.lapTime) || rec.lapTime <= 0) return { records, isPersonalBest: false, rank: null };
-  const key = recordKey(layoutId, regulation);
-  const list = [...(records[key] ?? [])];
+  const list = [...(records[layoutId] ?? [])];
   const prevBest = list[0]?.lapTime ?? Infinity;
   list.push({ ...rec });
   list.sort((a, b) => a.lapTime - b.lapTime);
   const trimmed = list.slice(0, LEADERBOARD_SIZE);
   const idx = trimmed.findIndex((r) => r.lapTime === rec.lapTime && r.date === rec.date);
   return {
-    records: { ...records, [key]: trimmed },
+    records: { ...records, [layoutId]: trimmed },
     isPersonalBest: rec.lapTime < prevBest,
     rank: idx >= 0 ? idx + 1 : null,
   };
@@ -62,7 +56,7 @@ export function compactGhost(g: GhostData): GhostData {
 export function sanitizeTimeTrialRecords(v: unknown): TimeTrialRecords {
   const out: TimeTrialRecords = {};
   for (const [key, raw] of Object.entries(asRecord(v))) {
-    if (!Array.isArray(raw) || !/^[a-z0-9-]+\|(2025|2026)$/.test(key)) continue;
+    if (!Array.isArray(raw) || !/^[a-z0-9-]+$/.test(key)) continue;
     const list: LapRecord[] = [];
     for (const item of raw.slice(0, LEADERBOARD_SIZE)) {
       const r = asRecord(item);

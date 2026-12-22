@@ -25,8 +25,6 @@ export interface CarRaceInternal {
   drsZone: number;
   /** Personal number of completed laps needed for DRS after a start or SC restart. */
   drsAfterLap: number;
-  /** last crossing time of the control line (2026 overtake rule) */
-  lineTime: number;
   /** time beyond the track limits in a corner (s) and whether this excursion was already flagged */
   limitTimer: number;
   limitFlagged: boolean;

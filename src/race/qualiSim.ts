@@ -40,17 +40,17 @@ import { kerbData, lineData } from '../ai/profile';
  * point-mass lap does not model: LIMIT_CAL × limitShare off (solo laps at 110 on 4–6 layouts: Verstappen −0.48 %, Sainz
  * −0.46 %).
  */
-export function qualiCalibration(difficulty: number, regulation: SessionConfig['regulation']): number {
-  return (0.989 + 0.034 * difficulty01(difficulty)) * (regulation === '2026' ? 0.998 : 1) * (1 - LIMIT_CAL * limitShare(difficulty));
+export function qualiCalibration(difficulty: number): number {
+  return (0.989 + 0.034 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
 }
 const LIMIT_CAL = 0.0047;
 /** Seeded per-driver noise amplitude (fraction of the lap time). */
 const NOISE = 0.0015;
 /**
- * Average ERS deployment fraction on full throttle over a flying lap (ERS assist cycles medium / hotlap). 2026: the
- * 4 MJ battery cannot hold the 350 kW hotlap deploy for a lap — measured 0.40–0.48 on the straights (2025: 0.67–0.81).
+ * Average ERS deployment fraction on full throttle over a flying lap (ERS assist cycles medium / hotlap): measured
+ * 0.67–0.81 on the straights.
  */
-const ERS_SHARE: Record<SessionConfig['regulation'], number> = { '2025': 0.7, '2026': 0.42 };
+const ERS_SHARE = 0.7;
 /** Share of the peak ICE + ERS wheel power a flying lap averages on full throttle (power curve, shift cuts; fitted). */
 const POWER_SHARE = 0.9;
 /** Share of the friction circle left after cornering that drives the car out of a corner (AI on medium TC; fitted). */
@@ -140,12 +140,11 @@ export function predictLapTime(
   team: TeamDef,
   driver: DriverDef,
   difficulty: number,
-  regulation: SessionConfig['regulation'],
   wetness: number,
   parts: CarPartGains = {},
   performanceBonus = 0,
 ): number {
-  const spec = createCarSpec(team, DEFAULT_SETUP, regulation, parts);
+  const spec = createCarSpec(team, DEFAULT_SETUP, parts);
   const sk = driver.skill;
   const base = paceParams(difficulty, sk.pace);
   const pace = { ...base, performance: base.performance + performanceBonus };
@@ -162,7 +161,7 @@ export function predictLapTime(
   cap.latA *= style.low;
   cap.latB *= style.high;
   const mass = spec.mass + QUALI_FUEL;
-  const power = (spec.icePower * pace.performance + spec.ersPower * (ERS_SHARE[regulation] ?? ERS_SHARE['2025']) * pace.performance) * spec.drivetrainEfficiency * POWER_SHARE;
+  const power = (spec.icePower * pace.performance + spec.ersPower * ERS_SHARE * pace.performance) * spec.drivetrainEfficiency * POWER_SHARE;
   return pointMassLap(track, spec, cap, power, mass, kerbSkill(difficulty, sk.pace, sk.consistency) * wetT);
 }
 
@@ -223,7 +222,7 @@ export function simulateQualifying(config: SessionConfig, track: BuiltTrack): Re
   }
   const wetness = WETNESS[config.weather] ?? 0;
   const cache = new Map<string, number>();
-  const calibration = qualiCalibration(config.aiDifficulty, config.regulation);
+  const calibration = qualiCalibration(config.aiDifficulty);
   const seed = Number.isFinite(config.seed) ? Math.floor(Math.abs(config.seed)) >>> 0 : 1;
   for (const driver of config.drivers) {
     if (humans.has(driver.id)) continue;
@@ -236,7 +235,7 @@ export function simulateQualifying(config: SessionConfig, track: BuiltTrack): Re
       const carTeam = humanTeams.has(team.id) ? team : aiCarTeam(team);
       const parts = config.development?.[team.id] ?? {};
       const oneLap = ONE_LAP_QUALI * driverStyle(driver).oneLap;
-      base = predictLapTime(track, carTeam, driver, config.aiDifficulty, config.regulation, wetness, parts, oneLap) * calibration;
+      base = predictLapTime(track, carTeam, driver, config.aiDifficulty, wetness, parts, oneLap) * calibration;
       cache.set(key, base);
     }
     const rng = { s: (seed ^ hashString(driver.id) ^ hashString(track.id)) >>> 0 };

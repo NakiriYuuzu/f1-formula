@@ -1,14 +1,11 @@
 /**
  * 新星之路: chapter list (sequential unlock) and challenges (挑戰賽), narrative card player, and the launch flow
- * that resolves each objective (lap targets use the layout's reference lap, scaled to the regulation's pace)
+ * that resolves each objective (lap targets use the layout's reference lap)
  * before the briefing.
  */
-import type { Regulation } from '../../../core/types';
 import { formatLapTime } from '../../../core/math';
-import { DRIVERS, TEAMS } from '../../../data/teams';
 import { getLayout } from '../../../data/tracks';
 import { findLayout } from '../../../meta/options';
-import { predictLapTime, qualiCalibration } from '../../../race/index';
 import { loadProfile, loadSetup, loadStory } from '../../../meta/save';
 import {
   isChapterUnlocked,
@@ -47,19 +44,8 @@ function sessionLine(entry: StoryChapter | StoryChallenge): string {
 export function launchStoryEntry(host: Host, entry: StoryChapter | StoryChallenge): void {
   let reference: number | null = null;
   if (entry.objective.kind === 'lapUnder') {
-    const s = entry.session;
     try {
-      // the reference lap is a 2025-class car: scale by the regulation pace the race module expects of the team's car
-      // on this layout (calibrated flying-lap prediction; qualiCalibration alone no longer carries the 2026 pace)
-      const track = getLayout(s.layoutId);
-      const team = TEAMS.find((t) => t.id === s.teamId);
-      const driver = DRIVERS.find((d) => d.teamId === s.teamId);
-      let pace = 1;
-      if (team && driver && s.regulation !== '2025') {
-        const lap = (reg: Regulation): number => predictLapTime(track, team, driver, s.aiDifficulty, reg, 0) * qualiCalibration(s.aiDifficulty, reg);
-        pace = lap(s.regulation) / lap('2025');
-      }
-      reference = track.referenceLapTime * pace;
+      reference = getLayout(entry.session.layoutId).referenceLapTime;
     } catch {
       reference = null;
     }

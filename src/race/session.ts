@@ -135,7 +135,7 @@ function lightsOut(world: WorldState): void {
       neutralisedLap: 0, greenLaps: 0,
     };
   }
-  // drsEnabled is left to updateDrs (same step), so the 2026 straight-mode opening emits its event + radio call
+  // drsEnabled is left to updateDrs (same step)
   for (const car of world.cars) {
     if (car.status === 'retired') continue;
     if (car.status === 'grid') car.status = 'running';

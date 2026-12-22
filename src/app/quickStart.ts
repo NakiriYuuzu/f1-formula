@@ -1,5 +1,5 @@
 /**
- * URL quick start (pure): `?quick=race|quali|practice|tt|split&layout=<id>&laps=N&weather=<kind>&reg=2025|2026&ai=0..110`
+ * URL quick start (pure): `?quick=race|quali|practice|tt|split&layout=<id>&laps=N&weather=<kind>&ai=0..110`
  * (+ optional `seed`, `sc=off|reduced|standard|increased`, `redflag=0|1`, `formation=0|1`, `wake=0|1`, `sprint=1`) → QuickStartParams for meta/sessionBuilder.buildQuickStart. Invalid values are dropped so
  * the builder's defaults apply; an absent / unknown `quick` means "no quick start".
  */
@@ -46,8 +46,6 @@ export function parseQuickStart(search: string, isLayout: (id: string) => boolea
   if (laps !== null && laps >= 1) out.laps = Math.min(laps, LAPS_MAX);
   const weather = params.get('weather');
   if (weather) out.weather = weather;
-  const reg = params.get('reg');
-  if (reg === '2025' || reg === '2026') out.regulation = reg;
   const ai = intParam(params, 'ai');
   if (ai !== null) out.aiDifficulty = clamp(ai, AI_MIN, AI_MAX);
   const sc = SAFETY_CAR_SETTINGS.find((s) => s === params.get('sc'));

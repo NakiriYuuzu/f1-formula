@@ -43,7 +43,7 @@ function run(name: string, c: Case): void {
   const world = createWorld(
     {
       mode: 'grandPrix', kind: 'race', layoutId: c.layoutId, laps: c.laps, timeLimit: null, qualifyingLaps: 0, weather: c.weather,
-      dynamicWeather: c.dynamicWeather, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+      dynamicWeather: c.dynamicWeather, timeOfDay: 'day', aiDifficulty: 90, players: [],
       grid: RACERS.map((d: any, i: number) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: i % 3 === 0 ? 'soft' : 'medium' })),
       teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, ...c.rules }, seed: c.seed, ghost: null, objective: null,
       ...(c.sprint ? { sprint: true } : {}),

@@ -2,7 +2,7 @@
  * Powertrain: gearbox state machine (neutral / reverse / manual / auto), engine + ERS drive force, ERS mode logic,
  * battery bookkeeping. Operates on CarPhysicsState in place; no chassis dynamics here.
  */
-import type { CarPhysicsState, CarSpec, ErsMode, Regulation } from '../core/types';
+import type { CarPhysicsState, CarSpec, ErsMode } from '../core/types';
 import { clamp, clamp01 } from '../core/math';
 import { powerCurve, rpmForSpeed, totalRatio } from './spec';
 
@@ -14,16 +14,13 @@ export const REVERSE_HOLD_TIME = 0.6;
 /** max reverse speed (m/s) and reverse tractive acceleration (m/s²) */
 export const REVERSE_MAX_SPEED = 7;
 const REVERSE_ACCEL = 4;
-/** fuel burnt per joule of ICE output at the crank (kg/J); calibrated to fuelPerKm ≈ 0.33 kg/km in 2025 */
+/** fuel burnt per joule of ICE output at the crank (kg/J); calibrated to fuelPerKm ≈ 0.33 kg/km */
 export const FUEL_PER_JOULE = 4.43e-8;
 /** ICE output fraction left when the tank is empty (limp mode) */
 const EMPTY_TANK_POWER = 0.35;
 
 /** Deployment as a fraction of spec.ersPower per mode. */
-const ERS_DEPLOY: Record<Regulation, Record<ErsMode, number>> = {
-  '2025': { none: 0, medium: 0.55, hotlap: 0.85, overtake: 1 },
-  '2026': { none: 0, medium: 0.4, hotlap: 0.7, overtake: 1 },
-};
+const ERS_DEPLOY: Record<ErsMode, number> = { none: 0, medium: 0.55, hotlap: 0.85, overtake: 1 };
 /** Multiplier on the "free" on-throttle harvest per mode. */
 const ERS_THROTTLE_HARVEST: Record<ErsMode, number> = { none: 1.8, medium: 1, hotlap: 0.6, overtake: 0 };
 const ERS_CYCLE: readonly ErsMode[] = ['none', 'medium', 'hotlap', 'overtake'];
@@ -176,14 +173,9 @@ export interface DriveResult {
   overtakeActive: boolean;
 }
 
-/** ERS deployment power (W) for the current mode / boost, before battery limits. */
+/** ERS deployment power (W) for the current mode (the overtake button holds the overtake mode), before battery limits. */
 function ersDeployPower(car: CarPhysicsState, spec: CarSpec, throttle: number, overtake: boolean): number {
-  const table = ERS_DEPLOY[spec.regulation] ?? ERS_DEPLOY['2025'];
-  let frac = table[car.ers.mode] ?? 0;
-  if (overtake) {
-    frac = spec.regulation === '2026' ? Math.min(1 + spec.overtakeBoost, frac + spec.overtakeBoost) : table.overtake;
-  }
-  return Math.max(0, frac) * spec.ersPower * throttle;
+  return (ERS_DEPLOY[overtake ? 'overtake' : car.ers.mode] ?? 0) * spec.ersPower * throttle;
 }
 
 /**

@@ -25,7 +25,6 @@ function world(format = true): WorldState {
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 80,
     players: [],
     grid: RACERS.map((d) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: 'medium' })),

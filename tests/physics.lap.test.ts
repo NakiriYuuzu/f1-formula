@@ -16,7 +16,7 @@ import {
 import { TEAMS } from '../src/data/teams';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { worldToLocal } from '../src/core/math';
-import type { CarPhysicsState, PhysicsEnv, Regulation, TireCompound } from '../src/core/types';
+import type { CarPhysicsState, PhysicsEnv, TireCompound } from '../src/core/types';
 
 /** [length (m), curvature (1/m, + = right)] */
 type Segment = [number, number];
@@ -34,8 +34,8 @@ interface Path {
 }
 
 /** 1 m samples of the lap with a target speed from the exported capability helpers (90 % of the limit). */
-function buildPath(reg: Regulation): Path {
-  const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP, reg);
+function buildPath(): Path {
+  const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP);
   const x: number[] = [];
   const z: number[] = [];
   const k: number[] = [];
@@ -75,16 +75,15 @@ interface LapResult {
   car: CarPhysicsState;
 }
 
-function driveLaps(reg: Regulation, compound: TireCompound, laps: number): LapResult {
-  const path = buildPath(reg);
-  const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP, reg);
+function driveLaps(compound: TireCompound, laps: number): LapResult {
+  const path = buildPath();
+  const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP);
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, compound, 100, spec);
   const env: PhysicsEnv = {
     surface: 'asphalt',
     wetness: 0,
     rubber: 0.5,
     trackTemp: 35,
-    regulation: reg,
     assists: { ...DEFAULT_ASSISTS, traction: 'medium', abs: true, ersAssist: true },
     assistTargetSpeed: null,
     wearMultiplier: 1,
@@ -185,7 +184,7 @@ describe('racing-pace lap (~5 km)', () => {
   ];
   for (const [compound, minLaps, maxLaps] of ranges) {
     test(`${compound} tyre life ${minLaps}–${maxLaps} laps`, () => {
-      const r = driveLaps('2025', compound, 1);
+      const r = driveLaps(compound, 1);
       expect(r.maxPathError).toBeLessThan(8);
       expect(r.time).toBeGreaterThan(70);
       expect(r.time).toBeLessThan(110);
@@ -195,9 +194,9 @@ describe('racing-pace lap (~5 km)', () => {
     }, 30_000);
   }
 
-  test('fuel use matches fuelPerKm, tyre temperature stays near the window, ERS bounded (2025, 3 laps)', () => {
-    const r = driveLaps('2025', 'medium', 3);
-    const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP, '2025');
+  test('fuel use matches fuelPerKm, tyre temperature stays near the window, ERS bounded (3 laps)', () => {
+    const r = driveLaps('medium', 3);
+    const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP);
     expect(r.fuelPerKm).toBeGreaterThan(fuelPerKm(spec) * 0.9);
     expect(r.fuelPerKm).toBeLessThan(fuelPerKm(spec) * 1.1);
     expect(r.meanTemp).toBeGreaterThan(80);
@@ -205,16 +204,5 @@ describe('racing-pace lap (~5 km)', () => {
     expect(r.minCharge).toBeGreaterThanOrEqual(0);
     expect(r.maxCharge).toBeLessThanOrEqual(1);
     expect(r.car.ers.harvestedLap).toBeGreaterThan(0);
-  }, 60_000);
-
-  test('2026 car completes the lap, uses less fuel, battery bounded', () => {
-    const r = driveLaps('2026', 'medium', 2);
-    const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP, '2026');
-    expect(r.maxPathError).toBeLessThan(8);
-    expect(r.time).toBeLessThan(115);
-    expect(r.fuelPerKm).toBeGreaterThan(fuelPerKm(spec) * 0.88);
-    expect(r.fuelPerKm).toBeLessThan(fuelPerKm(spec) * 1.12);
-    expect(r.minCharge).toBeGreaterThanOrEqual(0);
-    expect(r.maxCharge).toBeLessThanOrEqual(1);
   }, 60_000);
 });

@@ -133,7 +133,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
     position.set(edge.x, edge.y + 10, edge.z);
   }
   // Supernova's helmet ends at +0.27 m, ahead of the original model's camera mount.
-  const axles = axleGeometry(opts.regulation);
+  const axles = axleGeometry();
   const offset = (axles.cgToFront - axles.cgToRear) / 2;
   const dims = { ...carDims(), eyeY: .735, eyeZ: offset + .29 * axles.wheelbase / 3.4, frontAxleZ: axles.cgToFront };
   const rig: RigContext = { track, frame, time: 0, tvSpots, tunnels, settings: opts.settings, dims };

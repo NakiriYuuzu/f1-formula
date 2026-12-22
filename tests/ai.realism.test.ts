@@ -38,7 +38,7 @@ const RACERS = DRIVERS.filter((d) => d.teamId !== '');
 const driver = (id: string) => RACERS.find((d) => d.id === id)!;
 const varga = driver('varga');
 const caldwell = driver('caldwell');
-const spec = createCarSpec(TEAMS[0], DEFAULT_SETUP, '2025');
+const spec = createCarSpec(TEAMS[0], DEFAULT_SETUP);
 
 function hash(text: string): number {
   let h = 2166136261;
@@ -62,7 +62,6 @@ function soloConfig(layoutId: string, driverId: string, kind: 'qualifying' | 'ra
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 90,
     players: [],
     grid: [{ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: compound }],
@@ -93,7 +92,6 @@ function raceConfig(layoutId: string, weather: WeatherKind, seed: number): Sessi
     weather,
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 90,
     players: [],
     grid: order.map((id, i) => {

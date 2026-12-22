@@ -1,8 +1,7 @@
 /**
  * Car dimensions (model space: +Z nose, +Y up, +X = car's LEFT, origin on the ground midway between the axles).
- * Every car is drawn as a 2026-regulation car (narrower, shorter wheelbase, smaller tyres), whatever regulation the
- * session's physics run; the session regulation only changes how the wings move (see carModel). Shared by the geometry
- * builder, livery painter, cameras and effects.
+ * Every car is still drawn with a 2026-style body (narrower, shorter wheelbase, smaller tyres than the physics car).
+ * Shared by the geometry builder, livery painter, cameras and effects.
  */
 export interface CarDims {
   length: number;

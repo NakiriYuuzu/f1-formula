@@ -13,7 +13,6 @@ import type {
   GhostData,
   GridEntry,
   PlayerSlot,
-  Regulation,
   SafetyCarSetting,
   SessionConfig,
   SessionKind,
@@ -72,7 +71,6 @@ export interface SessionRequest {
   raceLaps: number;
   weather: WeatherChoice;
   timeOfDay: TimeOfDayChoice;
-  regulation: Regulation;
   aiDifficulty: number;
   qualifying: QualifyingType;
   rules: SessionRules;
@@ -250,7 +248,7 @@ export function autoCompound(weather: WeatherKind, kind: SessionKind): TireCompo
 
 /** 2025 dry sprint qualifying starts on medium, medium and soft respectively. */
 export function sprintQualifyingTyre(req: SessionRequest): TireCompound | null {
-  if (!isSupernova2025() || req.regulation !== '2025' || req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
+  if (!isSupernova2025() || req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
   if (req.step === 'sq1' || req.step === 'sq2') return 'medium';
   return req.step === 'sq3' ? 'soft' : null;
 }
@@ -376,7 +374,6 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     weather,
     dynamicWeather: dynamic,
     timeOfDay,
-    regulation: req.regulation === '2026' ? '2026' : '2025',
     aiDifficulty: Number.isFinite(req.aiDifficulty)
       ? clamp(Math.round(req.aiDifficulty), AI_DIFFICULTY_MIN, AI_DIFFICULTY_MAX)
       : 90,
@@ -504,7 +501,6 @@ export function requestFromConfig(config: SessionConfig): SessionRequest {
     raceLaps: Math.max(1, raceLaps),
     weather: config.dynamicWeather ? 'dynamic' : config.weather,
     timeOfDay: config.timeOfDay,
-    regulation: config.regulation,
     aiDifficulty: config.aiDifficulty,
     qualifying: config.qualifyingLaps >= 3 ? 'short' : 'oneShot',
     rules: { ...config.rules },
@@ -588,8 +584,6 @@ export interface QuickStartParams {
   laps?: number | null;
   /** 'clear' | 'overcast' | 'lightRain' | 'heavyRain' | 'dynamic'; invalid → 'clear' */
   weather?: string | null;
-  /** '2025' | '2026'; invalid → '2025' */
-  regulation?: string | null;
   /** incident frequency; invalid / missing → DEFAULT_RULES */
   safetyCar?: string | null;
   redFlags?: boolean | null;
@@ -657,7 +651,6 @@ export function buildQuickStart(params: QuickStartParams): { config: SessionConf
     raceLaps: laps,
     weather,
     timeOfDay: 'auto',
-    regulation: params.regulation === '2026' ? '2026' : '2025',
     aiDifficulty: typeof params.aiDifficulty === 'number' ? params.aiDifficulty : 85,
     qualifying: 'oneShot',
     rules: quickRules(params),

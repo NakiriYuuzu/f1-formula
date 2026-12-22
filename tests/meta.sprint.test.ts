@@ -73,7 +73,6 @@ function gpRequest(kind: SessionKind, patch: Partial<SessionRequest> = {}): Sess
     raceLaps: 15,
     weather: 'clear',
     timeOfDay: 'auto',
-    regulation: '2025',
     aiDifficulty: 90,
     qualifying: 'oneShot',
     rules: { ...DEFAULT_RULES, mandatoryPitStop: true },

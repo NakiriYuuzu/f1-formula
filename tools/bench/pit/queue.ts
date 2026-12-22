@@ -21,7 +21,7 @@ const minutes = /m$/.test(length) ? Number(length.slice(0, -1)) : 0;
 const world = createWorld(
   {
     mode: 'grandPrix', kind: 'race', layoutId, laps: minutes ? 5 : Number(length), timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false,
-    timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+    timeOfDay: 'day', aiDifficulty: 90, players: [],
     grid: RACERS.map((d: any, i: number) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: i % 3 === 0 ? 'soft' : 'medium' })),
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: process.env.SC ?? 'increased', mandatoryPitStop: true },
     seed: Number(seedArg), ghost: null, objective: null,

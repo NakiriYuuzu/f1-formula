@@ -18,7 +18,6 @@ import { installFakeDom } from './renderHarness';
 
 installFakeDom();
 
-const REGS = ['2025', '2026'] as const;
 const DESIGNS = [BASE_DESIGN, ...Object.values(TEAM_DESIGNS), ...Object.values(REAL_TEAM_DESIGNS)];
 const LIVERY = { primary: '#d6222a', secondary: '#f2c200', accent: '#ffffff' } as never;
 
@@ -46,52 +45,48 @@ function tyreClearances(model: ReturnType<typeof createCarModel>, gp: number): n
 }
 
 describe('tyres on the ground', () => {
-  for (const reg of REGS) {
-    const model = createCarModel({ livery: LIVERY, number: 7, teamShort: 'TST', helmet: LIVERY, regulation: reg, quality: 'low' });
-    const poses: [string, number, number, number][] = [
-      ['level', 0, 0, 0],
-      ['braking pitch', -0.035, 0, 0],
-      ['launch pitch', 0.035, 0, 0],
-      ['roll', 0, 0.03, 0],
-      ['9 % grade + braking + roll', 0.09 - 0.035, -0.025, 0.09],
-      ['-6 % grade + launch', -0.06 + 0.03, 0.02, -0.06],
-    ];
-    for (const [name, pitchDyn, roll, grade] of poses) {
-      test(`${reg}: ${name}: every tyre bottom within 1 cm of the ground plane`, () => {
-        model.apply(state({ pitch: grade + pitchDyn, roll, groundPitch: grade }), 0.016);
-        for (const c of tyreClearances(model, grade)) expect(Math.abs(c)).toBeLessThan(0.01);
-      });
-    }
-    test(`${reg}: roll alone is compensated without the optional groundPitch`, () => {
-      model.apply(state({ pitch: 0, roll: 0.03 }), 0.016);
-      for (const c of tyreClearances(model, 0)) expect(Math.abs(c)).toBeLessThan(0.01);
-    });
-    test(`${reg}: lowest car geometry is the tyres, floor plank 3 cm above the ground`, () => {
-      const s = buildCarGeometry(model.design);
-      s.body.computeBoundingBox();
-      expect(s.body.boundingBox?.min.y).toBeCloseTo(0.03, 3);
-      model.apply(state({}), 0.016);
-      for (const c of tyreClearances(model, 0)) expect(Math.abs(c)).toBeLessThan(0.002);
+  const model = createCarModel({ livery: LIVERY, number: 7, teamShort: 'TST', helmet: LIVERY, quality: 'low' });
+  const poses: [string, number, number, number][] = [
+    ['level', 0, 0, 0],
+    ['braking pitch', -0.035, 0, 0],
+    ['launch pitch', 0.035, 0, 0],
+    ['roll', 0, 0.03, 0],
+    ['9 % grade + braking + roll', 0.09 - 0.035, -0.025, 0.09],
+    ['-6 % grade + launch', -0.06 + 0.03, 0.02, -0.06],
+  ];
+  for (const [name, pitchDyn, roll, grade] of poses) {
+    test(`${name}: every tyre bottom within 1 cm of the ground plane`, () => {
+      model.apply(state({ pitch: grade + pitchDyn, roll, groundPitch: grade }), 0.016);
+      for (const c of tyreClearances(model, grade)) expect(Math.abs(c)).toBeLessThan(0.01);
     });
   }
+  test('roll alone is compensated without the optional groundPitch', () => {
+    model.apply(state({ pitch: 0, roll: 0.03 }), 0.016);
+    for (const c of tyreClearances(model, 0)) expect(Math.abs(c)).toBeLessThan(0.01);
+  });
+  test('lowest car geometry is the tyres, floor plank 3 cm above the ground', () => {
+    const s = buildCarGeometry(model.design);
+    s.body.computeBoundingBox();
+    expect(s.body.boundingBox?.min.y).toBeCloseTo(0.03, 3);
+    model.apply(state({}), 0.016);
+    for (const c of tyreClearances(model, 0)) expect(Math.abs(c)).toBeLessThan(0.002);
+  });
 });
 
 describe('contact footprint', () => {
-  for (const reg of REGS) {
-    const d = carDims();
-    const f = raceFootprint(d);
-    test(`${reg}: extends beyond the car outline (tyre outer edges, wing tips, nose and tail) and shades around each tyre`, () => {
-      for (const [z, track, w] of [[d.frontAxleZ, d.frontHalfTrack, d.frontTyreWidth], [d.rearAxleZ, d.rearHalfTrack, d.rearTyreWidth]] as const) {
-        const outer = track + w / 2;
-        // beside the tyre foot and ahead of / behind it, where the road is visible
-        expect(footprintAlpha(f, outer + 0.12, z)).toBeGreaterThan(0.3);
-        expect(footprintAlpha(f, track, z + 0.36 + 0.12)).toBeGreaterThan(0.4);
-        expect(footprintAlpha(f, track, z - 0.36 - 0.12)).toBeGreaterThan(0.4);
-      }
-      expect(footprintAlpha(f, 0, -d.length / 2 + 0.1)).toBeGreaterThan(0.1);
-      expect(footprintAlpha(f, d.rearAxleZ > 0 ? 0 : d.rearHalfTrack + d.rearTyreWidth / 2, d.rearAxleZ)).toBeGreaterThan(0.6);
-    });
-  }
+  const d = carDims();
+  const f = raceFootprint(d);
+  test('extends beyond the car outline (tyre outer edges, wing tips, nose and tail) and shades around each tyre', () => {
+    for (const [z, track, w] of [[d.frontAxleZ, d.frontHalfTrack, d.frontTyreWidth], [d.rearAxleZ, d.rearHalfTrack, d.rearTyreWidth]] as const) {
+      const outer = track + w / 2;
+      // beside the tyre foot and ahead of / behind it, where the road is visible
+      expect(footprintAlpha(f, outer + 0.12, z)).toBeGreaterThan(0.3);
+      expect(footprintAlpha(f, track, z + 0.36 + 0.12)).toBeGreaterThan(0.4);
+      expect(footprintAlpha(f, track, z - 0.36 - 0.12)).toBeGreaterThan(0.4);
+    }
+    expect(footprintAlpha(f, 0, -d.length / 2 + 0.1)).toBeGreaterThan(0.1);
+    expect(footprintAlpha(f, d.rearAxleZ > 0 ? 0 : d.rearHalfTrack + d.rearTyreWidth / 2, d.rearAxleZ)).toBeGreaterThan(0.6);
+  });
 
   test('is tilted with the road grade, lifted CONTACT_LIFT above the car ground point', () => {
     const cs = new ContactShadows(new Disposer(), carDims(), 2);
@@ -172,7 +167,7 @@ describe('tyre smoke', () => {
 describe('explicit quality level', () => {
   const mat = (m: ReturnType<typeof createCarModel>): THREE.Material => m.nodes.body.material as THREE.Material;
   test('CarModelOptions.quality wins over the texture size / anisotropy inference', () => {
-    const base = { livery: LIVERY, number: 1, teamShort: 'TST', helmet: LIVERY, regulation: '2025' as const, textureSize: 256, anisotropy: 1 };
+    const base = { livery: LIVERY, number: 1, teamShort: 'TST', helmet: LIVERY, textureSize: 256, anisotropy: 1 };
     expect((mat(createCarModel({ ...base, quality: 'ultra' })) as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial).toBe(true);
     expect((mat(createCarModel({ ...base, quality: 'low' })) as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial).toBeUndefined();
     // fallback: tiny atlas + anisotropy 1 is inferred as low (standard material)

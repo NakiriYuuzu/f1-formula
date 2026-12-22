@@ -41,7 +41,6 @@ function smallRace(layoutId: string, ids: string[]): SessionConfig {
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 90,
     players: [],
     grid: ids.map((id) => ({ driverId: id, teamId: driver(id).teamId, playerIndex: -1, startCompound: 'soft' as TireCompound })),

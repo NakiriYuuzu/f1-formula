@@ -132,7 +132,7 @@ export class ResultsScreen extends Screen {
       .map((r) => {
         const car = r.carId >= 0 ? this.d.world.cars[r.carId] : undefined;
         const team = this.team(r.teamId);
-        const base = { ...showroomCar(team, this.driver(r.driverId)), regulation: this.d.world.config.regulation };
+        const base = showroomCar(team, this.driver(r.driverId));
         return car ? { ...base, livery: { ...car.livery }, number: car.number } : base;
       });
   }

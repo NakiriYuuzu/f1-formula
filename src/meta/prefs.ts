@@ -2,7 +2,7 @@
  * Player profile & per-mode preferences (pure logic): assists, statistics and the last options used in
  * Grand Prix, Time Trial and split-screen, with defaults and sanitizers.
  */
-import type { Assists, CarSetup, Regulation, SessionRules } from '../core/types';
+import type { Assists, CarSetup, SessionRules } from '../core/types';
 import { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
 import { emptyStats, sanitizeStats, type ProfileStats } from './achievements';
 import { CALENDAR_2025, isSupernova2025 } from '../data/championship2025';
@@ -41,7 +41,6 @@ export interface GrandPrixPrefs extends SeatChoice {
   aiDifficulty: number;
   weather: WeatherChoice;
   timeOfDay: TimeOfDayChoice;
-  regulation: Regulation;
   format: WeekendFormat;
   qualifying: QualifyingType;
   rules: SessionRules;
@@ -55,7 +54,6 @@ export interface GrandPrixPrefs extends SeatChoice {
 
 export interface TimeTrialPrefs extends SeatChoice {
   layoutId: string;
-  regulation: Regulation;
   ghost: boolean;
 }
 
@@ -63,7 +61,6 @@ export interface SplitPrefs {
   layoutId: string;
   laps: LapsChoice;
   weather: WeatherChoice;
-  regulation: Regulation;
   aiCount: number;
   aiDifficulty: number;
   p1: SeatChoice;
@@ -84,8 +81,6 @@ export interface ProfileSave {
   split: SplitPrefs;
 }
 
-const REGULATIONS = ['2025', '2026'] as const;
-
 export function defaultProfile(): ProfileSave {
   const layoutId = isSupernova2025() ? CALENDAR_2025[0].id : '';
   return {
@@ -100,7 +95,6 @@ export function defaultProfile(): ProfileSave {
       aiDifficulty: 80,
       weather: 'clear',
       timeOfDay: 'auto',
-      regulation: '2025',
       format: 'qualiRace',
       qualifying: 'oneShot',
       rules: { ...DEFAULT_RULES },
@@ -108,12 +102,11 @@ export function defaultProfile(): ProfileSave {
       eliminationInterval: DEFAULT_ELIMINATION_INTERVAL,
       enduranceDuration: DEFAULT_ENDURANCE_DURATION,
     },
-    tt: { layoutId, regulation: '2025', ghost: true, teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_PLAYER_DRIVER },
+    tt: { layoutId, ghost: true, teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_PLAYER_DRIVER },
     split: {
       layoutId,
       laps: 'l3',
       weather: 'clear',
-      regulation: '2025',
       aiCount: 6,
       aiDifficulty: 70,
       p1: { teamId: DEFAULT_PLAYER_TEAM, driverId: DEFAULT_PLAYER_DRIVER },
@@ -160,7 +153,6 @@ export function sanitizeProfile(v: unknown): ProfileSave {
       aiDifficulty: int(gp.aiDifficulty, AI_DIFFICULTY_MIN, AI_DIFFICULTY_MAX, d.gp.aiDifficulty),
       weather: oneOf(gp.weather, WEATHER_CHOICES, d.gp.weather),
       timeOfDay: oneOf(gp.timeOfDay, TIME_OF_DAY_CHOICES, d.gp.timeOfDay),
-      regulation: oneOf(gp.regulation, REGULATIONS, d.gp.regulation),
       format: oneOf(gp.format, WEEKEND_FORMATS, d.gp.format),
       qualifying: oneOf(gp.qualifying, QUALIFYING_TYPES, d.gp.qualifying),
       rules: sanitizeRules(gp.rules, d.gp.rules),
@@ -171,14 +163,12 @@ export function sanitizeProfile(v: unknown): ProfileSave {
     tt: {
       ...seat(tt, d.tt),
       layoutId: str(tt.layoutId, '', 64, true),
-      regulation: oneOf(tt.regulation, REGULATIONS, d.tt.regulation),
       ghost: bool(tt.ghost, d.tt.ghost),
     },
     split: {
       layoutId: str(sp.layoutId, '', 64, true),
       laps: oneOf(sp.laps, LAPS_CHOICES, d.split.laps),
       weather: oneOf(sp.weather, WEATHER_CHOICES, d.split.weather),
-      regulation: oneOf(sp.regulation, REGULATIONS, d.split.regulation),
       aiCount: int(sp.aiCount, 0, MAX_SPLIT_AI, d.split.aiCount),
       aiDifficulty: int(sp.aiDifficulty, AI_DIFFICULTY_MIN, AI_DIFFICULTY_MAX, d.split.aiDifficulty),
       p1: seat(sp.p1, d.split.p1),

@@ -637,7 +637,7 @@ function chooseSide(car: CarEntry, otherLat: number, widthSum: number, edge: num
   return roomRight > roomLeft ? 1 : -1;
 }
 
-/** The car ahead runs in a DRS train: within DRS_GAP of its own car ahead while DRS (2026: straight mode) is live. */
+/** The car ahead runs in a DRS train: within DRS_GAP of its own car ahead while DRS is live. */
 function drsTrain(world: WorldState, ahead: CarEntry): boolean {
   const t = ahead.timing;
   return world.config.kind === 'race' && world.session.drsEnabled && t.position > 1 && t.interval > 0 && t.interval < DRS_GAP;

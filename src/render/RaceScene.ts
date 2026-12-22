@@ -15,7 +15,6 @@ import type {
   CarRenderState,
   Livery,
   RacingLineMode,
-  Regulation,
   RenderFrame,
   Settings,
   TimeOfDay,
@@ -86,8 +85,6 @@ export interface RaceSceneOptions {
   /** include a translucent ghost car (carId -1) */
   ghost: boolean;
   racingLine: RacingLineMode;
-  /** '2026' = smaller/narrower cars; drsOpen animates active-aero front + rear flaps instead of the DRS flap only */
-  regulation: Regulation;
   /** team colours in pit-box order (SessionConfig.teams); default: the cars' liveries in grid order */
   teamColors?: string[];
 }
@@ -290,7 +287,6 @@ export class RaceScene {
         teamShort: c.teamShort,
         teamId: c.teamId,
         helmet: c.helmet,
-        regulation: opts.regulation,
         textureSize: this.quality.liveryTexSize,
         anisotropy,
         quality: this.quality.level,
@@ -306,7 +302,6 @@ export class RaceScene {
         number: 0,
         teamShort: 'GST',
         helmet: GHOST_LIVERY,
-        regulation: opts.regulation,
         ghost: true,
         textureSize: 256,
         anisotropy: 1,

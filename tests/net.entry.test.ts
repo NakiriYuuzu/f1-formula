@@ -82,7 +82,6 @@ function request(roster: SessionRequest['roster'], players: SessionRequest['play
     raceLaps: 5,
     weather: 'clear',
     timeOfDay: 'auto',
-    regulation: '2025',
     aiDifficulty: 80,
     qualifying: 'oneShot',
     rules: { ...DEFAULT_RULES },
@@ -196,7 +195,7 @@ describe('session roster with entries', () => {
     expect(p1.abbr).toBe('HAN');
     expect(p1.number).toBe(7);
     expect(p1.livery.primary).toBe('#ff5a1f');
-    expect(p1.spec).toEqual(createCarSpec(config.teams[corvidIndex]!, DEFAULT_SETUP, config.regulation, team.gains));
+    expect(p1.spec).toEqual(createCarSpec(config.teams[corvidIndex]!, DEFAULT_SETUP, team.gains));
     const p2 = world.cars.find((c) => c.playerIndex === 1)!;
     expect(p2.displayName).toBe('Mika Hanaoka');
     expect(p2.teamId).toBe('vanta');
@@ -224,7 +223,7 @@ describe('session roster with entries', () => {
     const team = config.teams.find((t) => t.id === 'vanta')!;
     const cars = world.cars.filter((c) => c.teamId === 'vanta');
     expect(cars).toHaveLength(2);
-    for (const car of cars) expect(car.spec).toEqual(createCarSpec(team, DEFAULT_SETUP, config.regulation, expected));
+    for (const car of cars) expect(car.spec).toEqual(createCarSpec(team, DEFAULT_SETUP, expected));
     // the same seats as roster drivers: no development
     const plain = applyOnlineEntries(base, [{ playerIndex: 0, teamId: 'vanta', driverId: vanta.driverIds[0], entry: driverEntry() }]);
     expect(plain.development).toEqual({});
@@ -254,7 +253,6 @@ describe('lobby seats with entries', () => {
     weather: 'clear',
     aiCount: 8,
     aiDifficulty: 80,
-    regulation: '2025',
     format: 'raceOnly',
     rules: { safetyCar: 'standard', redFlags: true, formationLap: false, aeroWake: true },
   } as const;

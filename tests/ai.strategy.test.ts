@@ -65,7 +65,6 @@ function config(layoutId: string, laps: number, grid: Entry[], o: { mandatory?: 
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 90,
     players: human
       ? [{ playerIndex: 0, driverId: human.driver, teamId: teamOf(human.driver), setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } }]

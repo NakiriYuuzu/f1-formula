@@ -2,7 +2,7 @@
  * Persistence (owner: menus agent). localStorage, every key prefixed with STORAGE_PREFIX, JSON, versioned,
  * corrupt/missing data falls back to defaults (never throws). In-memory fallback when localStorage is unavailable.
  */
-import type { CameraMode, CarSetup, GhostData, KeyAction, PlayerIndex, Regulation, Settings } from '../core/types';
+import type { CameraMode, CarSetup, GhostData, KeyAction, PlayerIndex, Settings } from '../core/types';
 import { DEFAULT_KEY_BINDINGS, DEFAULT_SETTINGS, DEFAULT_SETUP } from '../core/defaults';
 import { sanitizeAchievements, type AchievementSave } from './achievements';
 import { sanitizeCareer, type CareerSave } from './career';
@@ -178,20 +178,16 @@ export function saveTimeTrialRecords(records: TimeTrialRecords): void {
   writeRecord('timeTrial', sanitizeTimeTrialRecords(records));
 }
 
-function ghostName(layoutId: string, regulation: Regulation): string {
-  return `ghost:${layoutId}:${regulation}`;
-}
-
-export function loadGhost(layoutId: string, regulation: Regulation): GhostData | null {
-  const ghost = sanitizeGhost(readRecord(ghostName(layoutId, regulation)));
+export function loadGhost(layoutId: string): GhostData | null {
+  const ghost = sanitizeGhost(readRecord(`ghost:${layoutId}`));
   return ghost && ghost.layoutId === layoutId ? ghost : null;
 }
 
 /** Store the PB ghost (compacted). Returns false if it could only be kept for this page session. */
-export function saveGhost(ghost: GhostData, regulation: Regulation): boolean {
+export function saveGhost(ghost: GhostData): boolean {
   const clean = sanitizeGhost(ghost);
   if (!clean) return false;
-  return writeRecord(ghostName(clean.layoutId, regulation), compactGhost(clean));
+  return writeRecord(`ghost:${clean.layoutId}`, compactGhost(clean));
 }
 
 // ───────────────────────────── career / My Team / story / achievements ─────────────────────────────

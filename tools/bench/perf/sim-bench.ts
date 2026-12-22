@@ -10,7 +10,7 @@ const { ReplayRecorder } = await import(`${R}/app/replay`);
 const RACERS = DRIVERS.filter((d: any) => d.teamId !== '');
 const cfg = (layoutId: string): any => ({
   mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0,
-  weather: 'clear', dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+  weather: 'clear', dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90, players: [],
   grid: RACERS.map((d: any) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: 'medium' })),
   teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 42, ghost: null, objective: null,
 });

@@ -152,13 +152,11 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   expect(value(25, 5, 18)).toBe(2);
   scene.update(cars, { ...view, time: 0 }, 600, 600);
   expect(value(25, 5, 18)).toBe(1);
-  for (const regulation of ['2025', '2026'] as const) {
-    const spec = createCarSpec(REAL_GRID.teams[0], DEFAULT_SETUP, regulation);
-    const level = { ...target, yaw: 0, x: 0, z: 0, pitch: 0 };
-    scene.update([level], { ...view, axles: axleGeometry(regulation) }, 600, 600);
-    expect(value(0, 1, 12)).toBeCloseTo(spec.trackWidth / 2);
-    expect(value(0, 1, 14)).toBeCloseTo(spec.cgToFront);
-    expect(value(0, 3, 14)).toBeCloseTo(-spec.cgToRear);
-    expect(value(0, 0, 10) * 3.4).toBeCloseTo(spec.wheelbase);
-  }
+  const spec = createCarSpec(REAL_GRID.teams[0], DEFAULT_SETUP);
+  const level = { ...target, yaw: 0, x: 0, z: 0, pitch: 0 };
+  scene.update([level], { ...view, axles: axleGeometry() }, 600, 600);
+  expect(value(0, 1, 12)).toBeCloseTo(spec.trackWidth / 2);
+  expect(value(0, 1, 14)).toBeCloseTo(spec.cgToFront);
+  expect(value(0, 3, 14)).toBeCloseTo(-spec.cgToRear);
+  expect(value(0, 0, 10) * 3.4).toBeCloseTo(spec.wheelbase);
 });

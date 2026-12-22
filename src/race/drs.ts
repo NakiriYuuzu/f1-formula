@@ -1,10 +1,9 @@
 /**
- * DRS / active aero and ERS overtake eligibility (runs after timing recorded this step's crossings):
- * - race 2025: DRS after one lap (two in the original game); a car is eligible for a zone if another car crossed the
+ * DRS and ERS overtake-mode eligibility (runs after timing recorded this step's crossings):
+ * - race: DRS after one lap (two in the original game); a car is eligible for a zone if another car crossed the
  *   zone's detection point less than 1.0 s before it; available inside the activation zone.
- * - race 2026: straight mode for everyone in the zones from lights out; overtake boost for the following lap
- *   when the car crossed the control line within 1.0 s of another car.
- * - practice / qualifying / time trial: zones always available; overtake boost always available.
+ * - practice / qualifying / time trial: zones always available.
+ * - overtake mode: always available to a car on track, except while the race is neutralised.
  * - everything disabled while track wetness > 0.4. Events (drsAvailable / drsOpen) are emitted for human cars only.
  */
 import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
@@ -15,18 +14,18 @@ import { emit, isHuman } from './events';
 import { radioDrsEnabled } from './radio';
 import { sectorOf } from './legality';
 
-/** Detection gap (s) for DRS / overtake eligibility. */
+/** Detection gap (s) for DRS eligibility. */
 export const DRS_GAP = 1.0;
-/** Wetness above which DRS / active aero is disabled. */
+/** Wetness above which DRS is disabled. */
 export const DRS_WET_LIMIT = 0.4;
 
-const canUseAero = (car: CarEntry): boolean => car.status === 'running' && car.pit.phase === 'none' && !isCarHeld(car.phys);
+const canUseDrs = (car: CarEntry): boolean => car.status === 'running' && car.pit.phase === 'none' && !isCarHeld(car.phys);
 
-/** Did another eligible car pass the same timing point less than DRS_GAP before `time`? */
-function hadCarWithin(world: WorldState, car: CarEntry, time: number, pick: (o: CarEntry) => number): boolean {
+/** Did another eligible car pass zone `z`'s detection point less than DRS_GAP before `time`? */
+function hadCarWithin(world: WorldState, car: CarEntry, time: number, z: number): boolean {
   for (const o of world.cars) {
     if (o === car || o.status === 'retired' || o.pit.phase !== 'none') continue;
-    const t = pick(o);
+    const t = o.race.drsDetTimes[z] ?? -1e9;
     if (t < time && (uses2025Rules(world.config) ? time - t < DRS_GAP : time - t <= DRS_GAP)) return true;
   }
   return false;
@@ -36,16 +35,15 @@ export function updateDrs(world: WorldState, track: BuiltTrack, t0: number): voi
   const s = world.session;
   const cfg = world.config;
   const race = s.kind === 'race';
-  const reg26 = cfg.regulation === '2026';
   const live = s.phase === 'running' || s.phase === 'chequered';
   const dry = world.weather.wetness <= DRS_WET_LIMIT;
   const sporting = uses2025Rules(cfg);
   const firstLap = sporting ? 2 : 3;
   let enabled: boolean;
   if (!live) enabled = false;
-  else if (race) enabled = dry && (reg26 || s.leaderLap >= firstLap) && s.control.mode === 'green' && s.leaderLap >= s.control.drsLockUntilLap;
+  else if (race) enabled = dry && s.leaderLap >= firstLap && s.control.mode === 'green' && s.leaderLap >= s.control.drsLockUntilLap;
   else enabled = dry;
-  // race control: no DRS / straight mode / overtake boost while neutralised
+  // race control: no DRS / overtake mode while neutralised
   const neutral = race && s.control.mode !== 'green';
   if (enabled && !s.drsEnabled && live) {
     emit(world, { type: 'drsEnabled' });
@@ -57,11 +55,8 @@ export function updateDrs(world: WorldState, track: BuiltTrack, t0: number): voi
   for (const car of world.cars) {
     const p = car.phys;
     const r = car.race;
-    const usable = canUseAero(car);
-    // ERS overtake boost
-    if (!usable || neutral) p.ers.overtakeAvailable = false;
-    else if (!reg26 || !race) p.ers.overtakeAvailable = true;
-    else if (r.lineTime >= t0 - 1e-9) p.ers.overtakeAvailable = live && hadCarWithin(world, car, r.lineTime, (o) => o.race.lineTime);
+    const usable = canUseDrs(car);
+    p.ers.overtakeAvailable = usable && !neutral;
 
     // A detection point can be before the line even though activation is on the following lap.
     const canDetect = sporting && race && live && dry && !neutral;
@@ -76,7 +71,7 @@ export function updateDrs(world: WorldState, track: BuiltTrack, t0: number): voi
     for (let z = 0; z < zones.length; z++) {
       const det = r.drsDetTimes[z];
       if (det === undefined || det < t0 - 1e-9) continue;
-      const eligible = !race || reg26 || hadCarWithin(world, car, det, (o) => o.race.drsDetTimes[z] ?? -1e9);
+      const eligible = !race || hadCarWithin(world, car, det, z);
       p.drs.eligible = eligible;
       r.drsZone = eligible ? z : -1;
     }
@@ -89,7 +84,7 @@ export function updateDrs(world: WorldState, track: BuiltTrack, t0: number): voi
       }
     }
     // free use outside races: eligible in every zone
-    if (!race || reg26) {
+    if (!race) {
       p.drs.eligible = true;
       r.drsZone = -1;
     }
@@ -97,7 +92,7 @@ export function updateDrs(world: WorldState, track: BuiltTrack, t0: number): voi
     for (let z = 0; z < zones.length; z++) {
       const zone = zones[z];
       if (!inRangeS(track, p.s, zone.activation, zone.end)) continue;
-      available = !race || reg26 || (p.drs.eligible && r.drsZone === z);
+      available = !race || (p.drs.eligible && r.drsZone === z);
       break;
     }
     if (sporting) {

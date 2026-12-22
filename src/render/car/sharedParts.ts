@@ -139,7 +139,6 @@ export function bodyWrap(d: CarDims, st: BodyStations): UVMap {
 export const REAR_FLAP_CLOSED = 0.62;
 export const REAR_FLAP_OPEN = 0.12;
 export const FRONT_FLAP_CLOSED = 0.35;
-export const FRONT_FLAP_OPEN = 0.08;
 
 /** Front wing element half span and the leading z of its main plane. */
 export function frontWingSpan(d: CarDims): { fs: number; fwz: number } {

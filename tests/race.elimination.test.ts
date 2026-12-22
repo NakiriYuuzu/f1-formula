@@ -35,7 +35,6 @@ interface Options {
   safetyCar?: SafetyCarSetting;
   /** a human player in the last grid slot */
   player?: boolean;
-  regulation?: '2025' | '2026';
 }
 
 function config(o: Options = {}): SessionConfig {
@@ -53,7 +52,6 @@ function config(o: Options = {}): SessionConfig {
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: o.regulation ?? '2025',
     aiDifficulty: 90,
     players: o.player ? [{ playerIndex: 0, driverId: field[last]!.id, teamId: field[last]!.teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } }] : [],
     grid: field.map((d, i) => ({ driverId: d.id, teamId: d.teamId, playerIndex: human(i) ? 0 : -1, startCompound: i % 3 === 0 ? 'soft' : 'medium' })),

@@ -144,7 +144,7 @@ export function radioOvertake(world: WorldState, car: CarEntry, passed: CarEntry
 }
 
 export function radioDrsEnabled(world: WorldState): void {
-  const text = world.config.regulation === '2026' ? '直線模式已開放，直道上記得啟用主動空力。' : 'DRS 已開放，偵測點落後前車一秒內就能使用。';
+  const text = 'DRS 已開放，偵測點落後前車一秒內就能使用。';
   for (const car of world.cars) if (isHuman(car) && car.status === 'running') say(world, car, text);
 }
 

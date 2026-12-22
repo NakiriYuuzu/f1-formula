@@ -683,7 +683,6 @@ export interface LobbySettings {
   weather: string;
   aiCount: number;
   aiDifficulty: number;
-  regulation: string;
   format: string;
   rules: LobbyRules;
   /** how the race is decided (meta/options RaceFormatChoice; absent: standard) and its option (absent: the default) */

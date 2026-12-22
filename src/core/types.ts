@@ -22,7 +22,6 @@ export type { CarSpec, PhysicsInternal } from '../physics/types';
 export type { CarRaceInternal, WorldRaceInternal } from '../race/types';
 
 // ───────────────────────────── enums ─────────────────────────────
-export type Regulation = '2025' | '2026';
 export type TireCompound = 'soft' | 'medium' | 'hard' | 'inter' | 'wet';
 export type WeatherKind = 'clear' | 'overcast' | 'lightRain' | 'heavyRain';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
@@ -473,7 +472,7 @@ export interface ControlInput {
   drsPressed: boolean;
   ersCycle: boolean;
   limiterToggle: boolean;
-  /** held: 2026 overtake mode / extra deployment */
+  /** held: overtake mode (full ERS deployment) */
   overtakeHeld: boolean;
 }
 
@@ -494,9 +493,9 @@ export interface ErsState {
   /** J deployed / harvested in the current lap */
   deployedLap: number;
   harvestedLap: number;
-  /** runtime-granted: overtake boost may be used (2026: within 1 s at detection; 2025: always) */
+  /** runtime-granted: overtake mode may be used (not under yellow, VSC, safety car or red) */
   overtakeAvailable: boolean;
-  /** physics-reported: boost currently being deployed */
+  /** physics-reported: overtake mode currently deploying */
   overtakeActive: boolean;
 }
 
@@ -596,7 +595,6 @@ export interface PhysicsEnv {
   rubber: number;
   /** track temperature °C */
   trackTemp: number;
-  regulation: Regulation;
   assists: Assists;
   /** braking-assist target speed (m/s) for the upcoming corner, null = no limit */
   assistTargetSpeed: number | null;
@@ -798,7 +796,6 @@ export interface SessionConfig {
   weather: WeatherKind;
   dynamicWeather: boolean;
   timeOfDay: TimeOfDay;
-  regulation: Regulation;
   /** 0..110 */
   aiDifficulty: number;
   players: PlayerSlot[];
@@ -1044,7 +1041,7 @@ export interface CarRenderState {
   /** last impact impulse, decays */
   impact: number;
   surface: SurfaceKind;
-  /** ERS overtake boost active (2026) */
+  /** ERS overtake mode deploying */
   boost: boolean;
   visible: boolean;
   ghost: boolean;

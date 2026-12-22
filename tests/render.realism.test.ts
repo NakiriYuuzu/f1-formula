@@ -407,7 +407,7 @@ describe('car damage presentation', () => {
   });
 
   test('car model: a broken suspension splays exactly the wheel at its corner, a bent front wing rolls, repairs restore', () => {
-    const model = createCarModel({ livery: { primary: '#d22', secondary: '#fff', accent: '#000' }, number: 7, teamShort: 'TST', helmet: { primary: '#ff0', secondary: '#000', accent: '#fff' }, regulation: '2025', textureSize: 64 });
+    const model = createCarModel({ livery: { primary: '#d22', secondary: '#fff', accent: '#000' }, number: 7, teamShort: 'TST', helmet: { primary: '#ff0', secondary: '#000', accent: '#fff' }, textureSize: 64 });
     for (const corner of [0, 1, 2, 3]) {
       model.apply(carState({ carId: 5, damage: { frontWing: 0, rearWing: 0, suspension: 1, corner } }), 0.016);
       const splayed = model.nodes.wheelPivots.map((p, i) => (Math.abs(p.rotation.z) > 0.2 ? i : -1)).filter((i) => i >= 0);

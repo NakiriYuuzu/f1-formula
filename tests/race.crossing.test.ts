@@ -15,7 +15,7 @@ const RACERS = DRIVERS.filter((d) => d.teamId !== '').slice(0, 4);
 function config(layoutId: string): SessionConfig {
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather: 'clear',
-    dynamicWeather: false, timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+    dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90, players: [],
     grid: RACERS.map((d) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: 'medium' })),
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off' }, seed: 7, ghost: null, objective: null,
   };

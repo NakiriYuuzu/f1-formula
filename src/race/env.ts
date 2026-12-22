@@ -1,5 +1,5 @@
 /**
- * PhysicsEnv per car and step: surface, weather, regulation, assists, rule multipliers (wear / fuel / damage),
+ * PhysicsEnv per car and step: surface, weather, assists, rule multipliers (wear / fuel / damage),
  * AI performanceScale, the aero wake of the cars ahead (wake.ts), the human braking-assist target speed (look-ahead
  * braking curve on this car's own capability in that wake) and fuel saving when the tank cannot reach the flag.
  */
@@ -73,7 +73,6 @@ export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): P
     wetness: fin(w.wetness),
     rubber: fin(w.rubber),
     trackTemp: fin(w.trackTemp, 30),
-    regulation: world.config.regulation,
     assists: car.assists,
     assistTargetSpeed,
     wearMultiplier: rules.tyreWear ? (human ? 1 : car.ai.tyreWear) : 0,

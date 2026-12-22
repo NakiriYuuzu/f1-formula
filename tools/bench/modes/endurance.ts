@@ -4,7 +4,7 @@
  * on the same lap and what the lane cost them, the classification by laps then time, and a hash of the race (equal for a
  * seed run twice).
  *   bun run tools/bench/modes/endurance.ts [layout=monza] [minutes=40] [seed=42] [cars=20]
- * SC=off|reduced|standard|increased (default standard), REG=2025|2026.
+ * SC=off|reduced|standard|increased (default standard).
  */
 const R = (process.env.BENCH_ROOT ?? new URL('../../..', import.meta.url).pathname.replace(/\/$/, '')) + '/src';
 const { createWorld, isSessionOver, stepWorld, buildSessionResult, enduranceFormat, enduranceLeft } = await import(`${R}/race/index`);
@@ -18,7 +18,7 @@ const track = getLayout(layoutId);
 const world = createWorld(
   {
     mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false,
-    timeOfDay: 'day', regulation: process.env.REG ?? '2025', aiDifficulty: 90, players: [],
+    timeOfDay: 'day', aiDifficulty: 90, players: [],
     grid: RACERS.map((d: any, i: number) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: i % 3 === 0 ? 'soft' : 'medium' })),
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: process.env.SC ?? 'standard', mandatoryPitStop: true },
     seed: Number(seedArg), ghost: null, objective: null, raceFormat: enduranceFormat(Number(minutes)),

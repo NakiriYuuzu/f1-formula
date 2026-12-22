@@ -62,7 +62,6 @@ test('reload after every session: all 180 stages, independent grids, no duplicat
       const config = buildSessionConfig(weekendRequest(ctx.plan, step));
       expect(validateSessionConfig(config)).toEqual([]);
       expect(config.layoutId).toBe(event.id);
-      expect(config.regulation).toBe('2025');
       expect(config.teams).toHaveLength(10);
       expect(config.drivers).toHaveLength(20);
       expect(config.grid).toHaveLength(step.endsWith('2') && step.includes('q') ? 15 : step.endsWith('3') && step.includes('q') ? 10 : 20);

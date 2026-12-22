@@ -76,13 +76,12 @@ describe('aero wake', () => {
   });
 
   test('physics: the tow raises the speed down a straight; the AI plans slower corners in dirty air', () => {
-    const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP, '2025');
+    const spec = createCarSpec(TEAMS[0]!, DEFAULT_SETUP);
     const env = (wake?: AeroWake): PhysicsEnv => ({
       surface: 'asphalt',
       wetness: 0,
       rubber: 0,
       trackTemp: 35,
-      regulation: '2025',
       assists: { ...DEFAULT_ASSISTS, ersAssist: false, traction: 'full' },
       assistTargetSpeed: null,
       wearMultiplier: 1,

@@ -1,23 +1,22 @@
 /**
- * Time Trial hub: layout grid (personal best badges per regulation), local leaderboard, ghost toggle,
- * regulation, car choice and assists → briefing.
+ * Time Trial hub: layout grid (personal best badges), local leaderboard, ghost toggle,
+ * car choice and assists → briefing.
  */
-import type { Regulation } from '../../../core/types';
 import { formatLapTime } from '../../../core/math';
 import type { LayoutMeta } from '../../../meta/options';
 import type { ProfileSave } from '../../../meta/prefs';
 import { driverName, roundSeat, standardRoster } from '../../../meta/roster';
 import { loadGhost, loadProfile, loadSetup, loadTimeTrialRecords, saveProfile } from '../../../meta/save';
 import type { SessionRequest } from '../../../meta/sessionBuilder';
-import { personalBest, recordKey, type TimeTrialRecords } from '../../../meta/timeTrial';
+import { personalBest, type TimeTrialRecords } from '../../../meta/timeTrial';
 import { DEFAULT_RULES } from '../../../core/defaults';
-import { assistPresetCycler, REGULATION_OPTIONS } from '../components/editors';
+import { assistPresetCycler } from '../components/editors';
 import { TrackBrowser } from '../components/trackBrowser';
 import { h, setChildren, setText } from '../dom';
 import { focusElement } from '../nav';
 import { launchWeekend } from '../flow';
 import { Screen, type Host } from '../screen';
-import { button, cycler, heading, panel, toggle } from '../widgets';
+import { button, heading, panel, toggle } from '../widgets';
 import { TeamSelectScreen } from './teamSelect';
 
 export class TimeTrialScreen extends Screen {
@@ -51,17 +50,6 @@ export class TimeTrialScreen extends Screen {
     });
     this.carBtn = button({ label: '', sub: '賽車', onClick: () => this.pickCar() });
     this.startBtn = button({ label: '開始計時賽', variant: 'primary', onClick: () => this.start() });
-    const reg = cycler<Regulation>({
-      label: '規則年份',
-      options: REGULATION_OPTIONS,
-      value: this.profile.tt.regulation,
-      onChange: (r) => {
-        this.profile.tt.regulation = r;
-        saveProfile(this.profile);
-        this.browser.refreshBadges();
-        this.renderBoard();
-      },
-    });
     const ghost = toggle('幽靈車', this.profile.tt.ghost, (v) => {
       this.profile.tt.ghost = v;
       saveProfile(this.profile);
@@ -83,7 +71,7 @@ export class TimeTrialScreen extends Screen {
             'div',
             { class: 'nvm-stack' },
             panel('本機排行榜', this.nameEl, this.boardEl),
-            panel('設定', reg.el, ghost.el, assists.el, this.carBtn),
+            panel('設定', ghost.el, assists.el, this.carBtn),
             h('div', { class: 'nvm-actions nvm-actions--column' }, this.startBtn, button({ label: '返回', back: true, onClick: () => this.host.pop() })),
           ),
         ),
@@ -103,14 +91,14 @@ export class TimeTrialScreen extends Screen {
   }
 
   private pbBadge(layout: LayoutMeta): string | null {
-    const pb = personalBest(this.records, layout.id, this.profile.tt.regulation);
+    const pb = personalBest(this.records, layout.id);
     return pb ? `PB ${formatLapTime(pb.lapTime)}` : null;
   }
 
   private renderBoard(): void {
     const layout = this.browser.current();
-    setText(this.nameEl, layout ? `${layout.displayName}・${this.profile.tt.regulation} 規則` : '—');
-    const list = layout ? (this.records[recordKey(layout.id, this.profile.tt.regulation)] ?? []) : [];
+    setText(this.nameEl, layout ? layout.displayName : '—');
+    const list = layout ? (this.records[layout.id] ?? []) : [];
     if (list.length === 0) {
       setChildren(this.boardEl, h('li', { class: 'nvm-board__empty', text: '尚無紀錄' }));
       return;
@@ -174,7 +162,6 @@ export class TimeTrialScreen extends Screen {
       raceLaps: 1,
       weather: 'clear',
       timeOfDay: 'auto',
-      regulation: tt.regulation,
       aiDifficulty: 90,
       qualifying: 'oneShot',
       rules: { ...DEFAULT_RULES },
@@ -186,7 +173,7 @@ export class TimeTrialScreen extends Screen {
       aiCount: null,
       gridOrder: null,
       playerStartPosition: null,
-      ghost: tt.ghost ? loadGhost(layout.id, tt.regulation) : null,
+      ghost: tt.ghost ? loadGhost(layout.id) : null,
       objective: null,
     };
     if (tt.ghost && !base.ghost) this.host.toast('此佈局尚無幽靈車，跑出個人最佳後會自動儲存');

@@ -16,7 +16,7 @@ function race(layoutId: string, seed: number) {
   const track = getLayout(layoutId);
   const world = createWorld({
     mode: 'grandPrix', kind: 'race', layoutId, laps: LAPS, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false,
-    timeOfDay: 'day', regulation: '2025', aiDifficulty: 90, players: [],
+    timeOfDay: 'day', aiDifficulty: 90, players: [],
     grid: RACERS.map((d: any) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: 'medium' })),
     teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'off', mandatoryPitStop: true }, seed, ghost: null, objective: null,
   } as any, track);

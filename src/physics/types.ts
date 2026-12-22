@@ -2,7 +2,7 @@
  * Physics-owned types (owner: physics agent). Fields listed here are relied on by other modules —
  * they may be ADDED to but never removed/renamed. Plain data only (CarSpec and PhysicsInternal live in WorldState).
  */
-import type { Regulation, SurfaceKind } from '../core/types';
+import type { SurfaceKind } from '../core/types';
 import type { Four, Wheel } from '../supernova/contract';
 
 export interface WheelRoad {
@@ -22,7 +22,6 @@ export interface Suspension {
 
 /** Static per-car parameters, produced by createCarSpec(). */
 export interface CarSpec {
-  regulation: Regulation;
   /** dry mass incl. driver (kg), excludes fuel */
   mass: number;
   /** overall dimensions (m) — used by renderer, collisions, AI spacing */
@@ -93,15 +92,12 @@ export interface CarSpec {
   tyreHeatScale: number;
   tyreWearScale: number;
   tyreGripScale: number;
-  /** DRS / active-aero open: drag multiplier and front/rear downforce multipliers */
+  /** DRS open: drag and rear downforce multipliers */
   drsDragScale: number;
-  drsFrontDownforceScale: number;
   drsRearDownforceScale: number;
   /** ERS harvest limits (W): under braking / coasting, and "free" on-throttle harvest */
   ersHarvestBrake: number;
   ersHarvestThrottle: number;
-  /** extra deployment while the overtake boost is active, as a fraction of ersPower */
-  overtakeBoost: number;
   /** clutch-slip launch rpm (1st gear from standstill) */
   launchRpm: number;
   /** gear ratio used in reverse */

@@ -127,7 +127,7 @@ export function applyProgress(input: ProgressInput): ProgressOutcome {
   if (result.kind === 'timeTrial' && result.mode === 'timeTrial' && me) {
     const best = me.bestLap ?? me.time;
     if (best !== null && Number.isFinite(best) && best > 0) {
-      const added = addLapRecord(loadTimeTrialRecords(), config.layoutId, config.regulation, {
+      const added = addLapRecord(loadTimeTrialRecords(), config.layoutId, {
         lapTime: best,
         teamId: me.teamId,
         driverId: me.driverId,
@@ -138,7 +138,7 @@ export function applyProgress(input: ProgressInput): ProgressOutcome {
       out.leaderboardRank = added.rank;
       if (added.isPersonalBest) {
         out.notes.push(`新的個人最佳圈速：${formatLapTime(best)}`);
-        if (input.ghost && saveGhost({ ...input.ghost, layoutId: config.layoutId }, config.regulation)) {
+        if (input.ghost && saveGhost({ ...input.ghost, layoutId: config.layoutId })) {
           out.notes.push('已儲存幽靈車');
         }
       } else if (added.rank !== null) {

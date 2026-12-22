@@ -1,6 +1,6 @@
 /**
  * Driver telemetry cluster (festival look): a round gauge with the rpm arc, shift-light dots above it, the speed in the
- * centre, the gear in a disc, throttle / brake / ERS arcs, and under it the overtake, DRS / 2026 straight-line mode,
+ * centre, the gear in a disc, throttle / brake / ERS arcs, and under it the DRS, overtake,
  * limiter and aero-wake (tow / dirty air) pills; beside it a card: the tyre (compound, wear, temperature) on top, the
  * damage silhouette in the middle with a "—o" callout per part (its damage %), fuel and its bar (what is left of the
  * starting load; of the tank in an endurance race, where the margin over the flag gives way to by when to box) at the
@@ -116,7 +116,6 @@ export class TelemetryPanel {
   private readonly ersFill: DashSlot;
   private readonly ersMode: TextSlot;
   private readonly ersState: AttrSlot;
-  private readonly drsLabel: TextSlot;
   private readonly drsState: AttrSlot;
   private readonly otState: AttrSlot;
   private readonly limiter: ShowSlot;
@@ -178,9 +177,8 @@ export class TelemetryPanel {
     this.ersPct = new TextSlot(el('span', 'nvh-ers-pct', ersHead));
 
     const pills = el('div', 'nvh-pills', col);
-    const drs = el('div', 'nvh-pill', pills);
+    const drs = el('div', 'nvh-pill', pills, 'DRS');
     drs.dataset.k = 'drs';
-    this.drsLabel = new TextSlot(drs);
     this.drsState = new AttrSlot(drs, 'data-state');
     const ot = el('div', 'nvh-pill', pills, '超車加力');
     ot.dataset.k = 'ot';
@@ -274,7 +272,6 @@ export class TelemetryPanel {
     const trackLength = track.length;
     const p = car.phys;
     const spec = car.spec;
-    const reg2026 = world.config.regulation === '2026';
 
     // Speed, gear, rpm, shift lights.
     this.speed.set(String(displaySpeed(p.speed, units)));
@@ -304,7 +301,6 @@ export class TelemetryPanel {
     this.ersMode.set(ERS_LABEL[p.ers.mode] ?? '');
     this.ersState.set(p.ers.mode);
     this.otState.set(p.ers.overtakeActive ? 'active' : p.ers.overtakeAvailable ? 'available' : 'off');
-    this.drsLabel.set(reg2026 ? '直線模式' : 'DRS');
     this.drsState.set(p.drs.open ? 'open' : p.drs.available ? 'available' : p.drs.eligible ? 'eligible' : 'off');
     this.limiter.set(p.limiter);
     const racing = car.status === 'running' && car.pit.phase === 'none';

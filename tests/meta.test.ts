@@ -136,7 +136,6 @@ function gpRequest(kind: SessionKind, patch: Partial<SessionRequest> = {}): Sess
     raceLaps: 5,
     weather: 'clear',
     timeOfDay: 'auto',
-    regulation: '2025',
     aiDifficulty: 90,
     qualifying: 'oneShot',
     rules: { ...DEFAULT_RULES },
@@ -412,16 +411,15 @@ describe('sessionBuilder', () => {
     if (listLayouts().length === 0) throw new Error('track registry is empty');
     const kinds: QuickKind[] = ['race', 'quali', 'practice', 'tt', 'split'];
     for (const kind of kinds) {
-      const { config, ctx } = buildQuickStart({ kind, layoutId: 'koyo-hills-rev', laps: 4, weather: 'lightRain', regulation: '2026', seed: 99 });
+      const { config, ctx } = buildQuickStart({ kind, layoutId: 'koyo-hills-rev', laps: 4, weather: 'lightRain', seed: 99 });
       expectValid(config);
       expect(config.layoutId).toBe('koyo-hills-rev');
-      expect(config.regulation).toBe('2026');
       expect(ctx.plan?.request.raceLaps).toBe(4);
       if (kind === 'quali') expect(ctx.weekendQueue).toEqual(['race']);
       if (kind === 'split') expect(config.players).toHaveLength(2);
       if (kind === 'tt') expect(config.weather).toBe('clear');
     }
-    const fallback = buildQuickStart({ kind: 'race', layoutId: 'does-not-exist', laps: Number.NaN, weather: 'snow', regulation: 'x' });
+    const fallback = buildQuickStart({ kind: 'race', layoutId: 'does-not-exist', laps: Number.NaN, weather: 'snow' });
     expectValid(fallback.config);
     expect(fallback.config.laps).toBe(3);
     expect(fallback.config.weather).toBe('clear');
@@ -957,12 +955,11 @@ describe('save', () => {
 
   test('ghost storage validates and compacts samples', () => {
     const samples = [1.23456, 0.5, -2.98765, 0.1234567, 2.5, 0.5, -3, 0.2];
-    expect(saveGhost({ layoutId: 'koyo-hills', lapTime: 90, driverId: 'hsu', teamId: 'nordlys', dt: 0.05, samples }, '2025')).toBe(true);
-    const g = loadGhost('koyo-hills', '2025');
+    expect(saveGhost({ layoutId: 'koyo-hills', lapTime: 90, driverId: 'hsu', teamId: 'nordlys', dt: 0.05, samples })).toBe(true);
+    const g = loadGhost('koyo-hills');
     expect(g?.samples[0]).toBe(1.23);
     expect(g?.samples[3]).toBe(0.123);
-    expect(loadGhost('koyo-hills', '2026')).toBeNull();
-    expect(saveGhost({ layoutId: 'koyo-hills', lapTime: Number.NaN, driverId: '', teamId: '', dt: 0.05, samples }, '2025')).toBe(false);
+    expect(saveGhost({ layoutId: 'koyo-hills', lapTime: Number.NaN, driverId: '', teamId: '', dt: 0.05, samples })).toBe(false);
   });
 });
 
@@ -1065,10 +1062,10 @@ describe('achievements & progression', () => {
       date: '2026-10-03T00:00:00.000Z',
     });
     expect(out.personalBest).toBe(true);
-    expect(personalBest(loadTimeTrialRecords(), LAYOUT.id, '2025')?.lapTime).toBe(91.5);
-    expect(loadGhost(LAYOUT.id, '2025')?.lapTime).toBe(91.5);
+    expect(personalBest(loadTimeTrialRecords(), LAYOUT.id)?.lapTime).toBe(91.5);
+    expect(loadGhost(LAYOUT.id)?.lapTime).toBe(91.5);
     expect(out.newAchievements).toContain('beatGhost');
-    const slower = addLapRecord(loadTimeTrialRecords(), LAYOUT.id, '2025', { lapTime: 93, teamId: 'x', driverId: 'y', date: 'z' });
+    const slower = addLapRecord(loadTimeTrialRecords(), LAYOUT.id, { lapTime: 93, teamId: 'x', driverId: 'y', date: 'z' });
     expect(slower.isPersonalBest).toBe(false);
     expect(slower.rank).toBe(2);
   });

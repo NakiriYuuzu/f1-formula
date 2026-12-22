@@ -32,7 +32,6 @@ function config(laps: number): SessionConfig {
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 80,
     players: humans.map((pi) => ({ playerIndex: pi, driverId: ids[pi]!.id, teamId: ids[pi]!.teamId, setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS, pitAssist: true } })),
     grid: ids.map((d, i) => ({ driverId: d.id, teamId: d.teamId, playerIndex: (i < 3 ? i : -1) as -1 | PlayerIndex, startCompound: 'medium' })),

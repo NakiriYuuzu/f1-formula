@@ -157,7 +157,6 @@ const driving = (patch: Partial<TouchContext> = {}): TouchContext => ({
   pit: true,
   boxCalled: false,
   flashback: true,
-  reg2026: false,
   ...patch,
 });
 
@@ -249,13 +248,12 @@ describe('deck visibility', () => {
     expect(port.released).toEqual(['steer', 'brake']);
   });
 
-  test('labels follow the regulation and the ready glow follows the context', () => {
+  test('the ready glow follows the context', () => {
     const { deck, control, label } = make();
     deck.sync(driving({ drsManual: true }));
     expect(label('drs').textContent).toBe('DRS');
     expect(control('drs').attrs.has('data-lit')).toBe(false);
-    deck.sync(driving({ drsManual: true, drsReady: true, reg2026: true }));
-    expect(label('drs').textContent).toBe('直線模式');
+    deck.sync(driving({ drsManual: true, drsReady: true }));
     expect(control('drs').attrs.get('data-lit')).toBe('1');
     expect(label('throttle').textContent).toBe('油門');
   });

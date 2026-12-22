@@ -1,5 +1,5 @@
 /**
- * Damage and penalty rules (2025 / 2026 sporting regulations): a broken suspension withdraws the car where it stops
+ * Damage and penalty rules (FIA sporting regulations): a broken suspension withdraws the car where it stops
  * (B1.8.9) in every session and with or without race control; the black-and-orange flag calls a car with a wing hanging
  * off in and black-flags it at the second line crossing without a stop (B1.8.7); 5 / 10 s penalties are served
  * stationary at the next stop, else added to the race time (B1.9.6); a stop straightens a bent suspension only back to
@@ -45,7 +45,6 @@ function config(
     weather: 'clear',
     dynamicWeather: false,
     timeOfDay: 'day',
-    regulation: '2025',
     aiDifficulty: 90,
     players: human ? [{ playerIndex: 0, driverId: human, teamId: team(human), setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } }] : [],
     grid: ids.map((id) => ({ driverId: id, teamId: team(id), playerIndex: id === human ? 0 : -1, startCompound: 'medium' })),

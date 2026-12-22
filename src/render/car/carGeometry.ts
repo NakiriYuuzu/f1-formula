@@ -32,7 +32,6 @@ import {
   podLoft,
   rearFlapPivotOf,
   FRONT_FLAP_CLOSED,
-  FRONT_FLAP_OPEN,
   REAR_FLAP_CLOSED,
   REAR_FLAP_OPEN,
   WHEEL_CHEQUER,
@@ -49,7 +48,7 @@ export interface CarGeometrySet {
   body: THREE.BufferGeometry;
   frontWing: THREE.BufferGeometry;
   frontWingDamaged: THREE.BufferGeometry;
-  /** active-aero front flaps (pivot at frontFlapPivot) */
+  /** front wing flaps (pivot at frontFlapPivot) */
   frontFlap: THREE.BufferGeometry;
   frontFlapPivot: THREE.Vector3;
   rearFlap: THREE.BufferGeometry;
@@ -58,7 +57,6 @@ export interface CarGeometrySet {
   rearFlapClosed: number;
   rearFlapOpen: number;
   frontFlapClosed: number;
-  frontFlapOpen: number;
   wheelFront: THREE.BufferGeometry;
   wheelRear: THREE.BufferGeometry;
   glowFront: THREE.BufferGeometry;
@@ -188,7 +186,7 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
   // ── rear wing: rounded endplates, mainplane, swan-neck pylon ──
   addRearWing(body, d, design, 10, true);
 
-  // ── front wing (intact / damaged) + active flaps ──
+  // ── front wing (intact / damaged) + flaps ──
   const frontFlapPivot = frontFlapPivotOf(d);
   const buildFrontWing = (damaged: boolean, includeFlaps: boolean): THREE.BufferGeometry => {
     const w = new PartList(d);
@@ -268,7 +266,6 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
     rearFlapClosed: REAR_FLAP_CLOSED,
     rearFlapOpen: REAR_FLAP_OPEN,
     frontFlapClosed: FRONT_FLAP_CLOSED,
-    frontFlapOpen: FRONT_FLAP_OPEN,
     wheelFront,
     wheelRear,
     glowFront,

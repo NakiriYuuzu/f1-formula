@@ -1,9 +1,8 @@
 /**
  * Car model instance: root group + movable nodes (front-wheel steering pivots, wheel spinners, DRS /
- * active-aero flaps, steering wheel) driven by CarRenderState via apply(). Every car is drawn as a 2026 car in its
+ * flap, steering wheel) driven by CarRenderState via apply(). Every car is drawn as a 2026-shaped car in its
  * team's body design (designs.ts); geometry is shared per design, only the livery material (canvas atlas) and the
- * brake-glow material are per car. The regulation only picks the flap behaviour: under 2025 rules DRS opens the rear
- * flap alone, under 2026 rules Straight mode opens the front flaps too.
+ * brake-glow material are per car. DRS opens the rear flap alone.
  *
  * Levels of detail (THREE.LOD inside the root, picked per camera at render time, so every split-screen view
  * chooses its own): LOD0 = the full model, LOD1 = simplified merged body + front wing + low-segment wheels that
@@ -24,7 +23,7 @@
  * front pivots rotation.y = -s. Wheels roll forward with rotation.x = +wheelSpin.
  */
 import * as THREE from 'three';
-import type { CarRenderState, Livery, LiveryFinish, QualityLevel, Regulation, TireCompound } from '../../core/types';
+import type { CarRenderState, Livery, LiveryFinish, QualityLevel, TireCompound } from '../../core/types';
 import { clamp, clamp01, damp } from '../../core/math';
 import { liveryTexture, paintLiveryCanvas, type LiveryPaint } from './atlas';
 import { acquireCarGeometry, releaseCarGeometry, type CarGeometrySet } from './carGeometry';
@@ -59,8 +58,6 @@ export interface CarModelOptions {
   number: number;
   teamShort: string;
   helmet: Livery;
-  /** flap behaviour (2025: rear DRS only, 2026: front and rear active aero) */
-  regulation: Regulation;
   /** team (TeamDef.id) whose body design the car gets (designForTeam) */
   teamId?: string;
   /** body design; default the team's */
@@ -110,7 +107,6 @@ export interface CarNodes {
 export interface CarModel {
   root: THREE.Group;
   nodes: CarNodes;
-  regulation: Regulation;
   design: CarDesign;
   ghost: boolean;
   apply(state: CarRenderState, dt: number, ctx?: CarApplyContext): void;
@@ -474,6 +470,7 @@ export function createCarModel(opts: CarModelOptions): CarModel {
   if (geo.frontFlap) {
     frontFlapPivot = new THREE.Group();
     frontFlapPivot.position.copy(geo.frontFlapPivot);
+    frontFlapPivot.rotation.x = geo.frontFlapClosed;
     frontFlapPivot.add(mk(geo.frontFlap, bodyMat, 'frontFlap'));
     level0.add(frontFlapPivot);
   }
@@ -584,11 +581,9 @@ export function createCarModel(opts: CarModelOptions): CarModel {
     lod,
   };
 
-  const frontActive = opts.regulation === '2026';
   const setFlap = (open: number, droop: number, twist: number): void => {
     rearFlapPivot.rotation.x = geo.rearFlapClosed + (geo.rearFlapOpen - geo.rearFlapClosed) * open - droop;
     rearFlapPivot.rotation.z = twist;
-    if (frontFlapPivot) frontFlapPivot.rotation.x = geo.frontFlapClosed + (geo.frontFlapOpen - geo.frontFlapClosed) * (frontActive ? open : 0);
   };
   setFlap(0, 0, 0);
 
@@ -613,7 +608,6 @@ export function createCarModel(opts: CarModelOptions): CarModel {
   const model: CarModel = {
     root,
     nodes,
-    regulation: opts.regulation,
     design,
     ghost,
     get heat() {

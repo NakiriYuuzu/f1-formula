@@ -1,7 +1,7 @@
 /**
  * Menu contract types shared by MenuSystem and its screens (re-exported from ui/menus/index.ts).
  */
-import type { Livery, Regulation, SessionConfig, Settings } from '../../core/types';
+import type { Livery, SessionConfig, Settings } from '../../core/types';
 import type { TiltStatus } from '../../input/touch';
 import type { SessionContext } from '../../meta/context';
 
@@ -12,8 +12,6 @@ export interface ShowroomCar {
   /** team (TeamDef.id): picks the car's body design */
   teamId?: string;
   helmet: Livery;
-  /** car generation to build (podium after a race: that race's regulation); default = the showroom's current */
-  regulation?: Regulation;
 }
 
 export interface MenuCallbacks {

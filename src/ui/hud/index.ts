@@ -676,7 +676,6 @@ export class HudLayer {
 
   private routeEvent(ev: GameEvent, world: WorldState): void {
     const abbr = (id: number | null): string => (id === null ? '' : (world.cars[id]?.abbr ?? `#${id}`));
-    const reg2026 = world.config.regulation === '2026';
     switch (ev.type) {
       case 'lightsOut':
         this.lights.lightsOut();
@@ -736,7 +735,7 @@ export class HudLayer {
         break;
       }
       case 'drsEnabled':
-        this.toastAll(reg2026 ? '直線模式已開放' : 'DRS 已開放', reg2026 ? '可於直線區段啟用主動空力' : '偵測點落後前車 1 秒內即可使用', 'good');
+        this.toastAll('DRS 已開放', '偵測點落後前車 1 秒內即可使用', 'good');
         break;
       case 'overtake': {
         const mine = this.viewByCar.get(ev.carId);
