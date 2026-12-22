@@ -40,7 +40,7 @@ interface RaceOptions {
 }
 
 function race(o: RaceOptions = {}): { world: WorldState; track: BuiltTrack } {
-  const { config: quick, ctx } = buildQuickStart({
+  const { ctx } = buildQuickStart({
     kind: 'race',
     layoutId: o.layout ?? 'isola-verde',
     laps: o.laps ?? 5,
@@ -50,15 +50,13 @@ function race(o: RaceOptions = {}): { world: WorldState; track: BuiltTrack } {
     sprint: o.sprint ?? false,
     seed: o.seed ?? 7,
   });
-  let config = quick;
-  if (o.start !== undefined || o.scLimiter !== undefined) {
-    const req = ctx.plan.request;
-    config = buildSessionConfig({
-      ...req,
-      playerStartPosition: o.start ?? req.playerStartPosition,
-      players: req.players.map((p) => ({ ...p, assists: { ...p.assists, scLimiter: o.scLimiter ?? p.assists.scLimiter } })),
-    });
-  }
+  const req = ctx.plan.request;
+  // the crash cases are tuned to this seat (the quick start's own is on the film grid)
+  let config = buildSessionConfig({
+    ...req,
+    playerStartPosition: o.start ?? req.playerStartPosition,
+    players: req.players.map((p) => ({ ...p, teamId: 'nordlys', driverId: 'hsu', assists: { ...p.assists, scLimiter: o.scLimiter ?? p.assists.scLimiter } })),
+  });
   if (o.damage) config = { ...config, rules: { ...config.rules, damage: o.damage } };
   const track = getLayout(config.layoutId);
   return { world: createWorld(config, track), track };
