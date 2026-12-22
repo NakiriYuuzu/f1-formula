@@ -20,8 +20,6 @@ export const LIVERIES_2023 = {
   haas: { primary: '#141518', secondary: '#f2f2f0', accent: '#e10b23', pattern: 'shard', parts: { sidepods: '#f2f2f0', rearFlap: '#141518' }, ident: '#b6babd' },
 } as const satisfies Record<string, Livery>;
 
-export type Team2023 = keyof typeof LIVERIES_2023;
-
 /** Helmets of the film's drivers: 'stripe' is a centre stripe with rows of dots beside it. */
 export const APXGP_HELMETS = {
   // Hayes: pale mint, black stripe and dots

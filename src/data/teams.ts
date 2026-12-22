@@ -1,7 +1,7 @@
 /**
  * Original, fictional teams and drivers (owned by the architect). Any resemblance to real
  * teams/drivers must be avoided — do not rename these to real-world entities.
- * Liveries use the 2026-style layouts (bare-carbon lower bodywork, matte / satin / gloss paint); each team's body
+ * Liveries use the bare-carbon layouts (lower bodywork in carbon, matte / satin / gloss paint); each team's body
  * concept is in render/car/designs.ts.
  */
 import type { DriverDef, TeamDef } from '../core/types';

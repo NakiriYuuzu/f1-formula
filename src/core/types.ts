@@ -53,7 +53,7 @@ export type CarFlag = 'none' | 'green' | 'yellow' | 'doubleYellow' | 'blue' | 'v
 // ───────────────────────────── static data ─────────────────────────────
 /** Colors are '#rrggbb'. */
 /**
- * Livery layout. 'classic' … 'fade' paint the whole body; the 2026-style layouts ('arrow' … 'blend') leave part of
+ * Livery layout. 'classic' … 'fade' paint the whole body; the bare-carbon layouts ('arrow' … 'blend') leave part of
  * the lower bodywork as bare carbon (at least 55 % of the body stays painted).
  */
 export type LiveryPattern =
@@ -353,7 +353,7 @@ export interface Assists {
   racingLine: RacingLineMode;
   /** automatic ERS mode management */
   ersAssist: boolean;
-  /** automatically open DRS / active aero when available */
+  /** automatically open DRS when available */
   drsAssist: boolean;
   /** behind the safety car, hold the queue speed (throttle cut, light braking): no passing the car ahead / the safety car */
   scLimiter: boolean;
@@ -502,7 +502,7 @@ export interface ErsState {
 }
 
 export interface DrsState {
-  /** runtime: car may open DRS / active aero in the next activation zone */
+  /** runtime: car may open DRS in the next activation zone */
   eligible: boolean;
   /** runtime: car is inside an activation zone and eligible right now */
   available: boolean;

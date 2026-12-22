@@ -32,7 +32,7 @@
 
 ### 衛星地景與畫質
 
-Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖。畫面依賽道的東、南座標取樣，林帶由影像色彩估算。近處柏油使用實拍紋理，橡膠痕和濕地反光依賽車線分布。車漆反射結合天空全景和鏡頭所跟隨車輛周圍的建築、樹木與燈光。這是每個視角共享的近景取樣，不是每輛車的光線追蹤。影像隨遊戲提供，遊玩時不需要向地圖服務請求圖磚。
+Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖。畫面依賽道的東、南座標取樣，林帶由影像色彩估算。近處柏油使用實拍紋理，橡膠痕和濕地反光依賽車線分布。天空、日月與霧由賽道的經緯度、日期、時刻與天氣計算。車漆反射結合這片天空和鏡頭所跟隨車輛周圍的建築、樹木與燈光。這是每個視角共享的近景取樣，不是每輛車的光線追蹤。影像隨遊戲提供，遊玩時不需要向地圖服務請求圖磚。
 
 場外道路、水岸與建築輪廓來自 [OpenFreeMap](https://openfreemap.org/) 提供的 [© OpenMapTiles](https://www.openmaptiles.org/) 圖磚，原始資料為 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。遊戲依圖資的渲染高度建立樓體，省略與道路、維修區或地標衝突的建築。窗戶、陽台和屋頂設備是依比例生成的外觀，不代表實際立面。圖資並非賽事當天的紀錄。
 
@@ -40,7 +40,7 @@ Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖�
 
 真實地形、地表分類、樹冠高度、建築、水域與道路放在 `public/geo/`，由 `uv run tools/supernova/bake-geo.py <賽道>` 產生，`uv run tools/supernova/check-geo.py` 以獨立資料檢查全部場地，並輸出對照表與預覽圖；通過時結束碼為 0，參考資料本身有誤的場地連同理由列在該檔的 `ACCEPTED`。40 個真實場地都有這份資料，合計約 49 MB。其中 22 個採用各國的地面高程測量，18 個由 30 公尺的 GLO-30 表面模型濾除建築與樹木而得。圖資沒有高度的建築以衛星模型或鄰近建築估算，並在檔案中標明。格式見 `src/geo/codec.ts`，來源與授權見 [CREDITS](public/geo/CREDITS.txt)。
 
-底圖為 EOX IT Services GmbH 的 [Sentinel-2 cloudless](https://cloudless.eox.at/)（含修改過的 2016 Copernicus Sentinel 資料，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。2016 年之後興建或改線的場地可能與影像不符。賽道、看台、樹木與建築仍是模擬模型，並非實地掃描。柏油和天空來自 Poly Haven，詳見[影像來源與授權](public/supernova/CREDITS.txt)。
+底圖為 EOX IT Services GmbH 的 [Sentinel-2 cloudless](https://cloudless.eox.at/)（含修改過的 2016 Copernicus Sentinel 資料，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。2016 年之後興建或改線的場地可能與影像不符。賽道、看台、樹木與建築仍是模擬模型，並非實地掃描。柏油來自 Poly Haven，詳見[影像來源與授權](public/supernova/CREDITS.txt)。
 
 ### 獨立試車場
 
