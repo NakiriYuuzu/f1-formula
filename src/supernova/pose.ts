@@ -10,6 +10,7 @@ import { FILM_GRID } from '../data/filmGrid';
 import type { axleGeometry } from '../physics/spec';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
+import { Floodlights } from './lamps';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
 import earth from './circuit/earth.json';
@@ -71,10 +72,10 @@ export class SceneData {
   private readonly compound = new Color();
   private readonly transform = new Matrix4();
   private readonly rotation = new Matrix4();
-  private readonly nearest = new Float32Array(LIGHTS);
+  readonly floodlights: Floodlights;
 
-  /** `shadowSize` is the edge of the sun's shadow map in texels. */
-  constructor(private readonly lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET, private readonly shadowSize = 2048) {
+  constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET) {
+    this.floodlights = new Floodlights(lamps, layout);
     this.poses = new Float32Array((1 + capacity * JOINTS) * POSE_FLOATS);
     this.transform.toArray(this.poses, 0);
     if (layout && Object.hasOwn(earth, layout.def.id)) {
@@ -189,46 +190,16 @@ export class SceneData {
     // Without the place of the eye: 32-bit floats would lose pixels of the direction a kilometre from the origin.
     clip.clone().multiply(rotation.extractRotation(inverse)).invert().toArray(frame, FRAME.unproject);
     clip.multiply(inverse).toArray(frame, FRAME.clip);
-    const sun = new Vector3(...sky.light);
-    const center = aim.clone().addScaledVector(forward, 28);
-    const aerial = view.camera === 'aerial';
-    const [radius, before, behind] = aerial ? [490, 850, 850] : [68, 160, 170];
-    // Under a low sun the same box covers ground much farther away, and things 30 m high throw shadows into it from afar.
-    const ahead = Math.max(before, 30 / sun.y), depth = ahead + Math.max(behind, radius / sun.y);
-    const source = center.clone().addScaledVector(sun, ahead);
-    const shadow = new Matrix4().makeOrthographic(-radius, radius, radius, -radius, 1, depth, WebGPUCoordinateSystem);
-    shadow.multiply(transform.lookAt(source, center, up).setPosition(source).invert());
-    // Lock world-space shadows to whole texels as the light map follows the car.
-    const half = this.shadowSize / 2;
-    for (const i of [12, 13]) shadow.elements[i] = Math.round(shadow.elements[i] * half) / half;
-    shadow.toArray(frame, FRAME.lightClip);
     const race = 'target' in view ? view : undefined;
     setFrame(frame, { // the renderer sets what depends on the split screen and the quality tier
-      eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: sky.night,
-      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near, shadowBias: .00028 * (before + behind) / depth,
+      eye: eye.toArray(), time: view.time, sun: sky.light, night: sky.night,
+      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near,
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);
-    if (sky.night < LAMPS_ON) return sky;
-    this.nearest.fill(Infinity);
-    let cutoff = 125 ** 2;
-    for (let j = 0; j < this.lamps.length; j += 3) {
-      const d = (this.lamps[j] - eye.x) ** 2 + (this.lamps[j + 2] - eye.z) ** 2;
-      if (d >= cutoff) continue;
-      let index = 0;
-      for (let k = 1; k < LIGHTS; k++) if (this.nearest[k] > this.nearest[index]) index = k;
-      // Fade against the closest excluded light, so exchanging two slots doesn't flash the road.
-      cutoff = Math.min(cutoff, Math.max(d, this.nearest[index]));
-      if (d >= this.nearest[index]) continue;
-      this.nearest[index] = d;
-      frame.set(this.lamps.subarray(j, j + 3), FRAME.lamps + index * 4);
-    }
-    const reach = Math.sqrt(cutoff);
-    for (let i = 0; i < LIGHTS; i++) {
-      frame[FRAME.lamps + 3 + i * 4] = 1 - smoothstep(reach * .78, reach, Math.sqrt(this.nearest[i]));
-    }
+    if (sky.night > LAMPS_ON) this.floodlights.glowing(eye.x, eye.z).forEach(({ x, y, z, strength }, i) => frame.set([x, y, z, strength], FRAME.lamps + 4 * i));
     return sky;
   }
 }

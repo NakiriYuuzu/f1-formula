@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { DT } from '../../src/supernova/contract';
 import { Simulation } from '../../src/supernova/simulation';
 import { SceneData } from '../../src/supernova/pose';
+import { FRAME } from '../../src/supernova/render/frame';
 import { sampleMotion } from '../../src/supernova/motion';
 import { batchTrack } from '../../src/supernova/trackBatches';
 import { VERTEX_FLOATS } from '../../src/supernova/mesh';
@@ -50,11 +51,11 @@ test('a night floodlight fades into view instead of turning on fully at the rang
   const brightness = (distance: number) => {
     car.z = 200 - distance + 7.15;
     scene.update(sim.cars, view, 1280, 720);
-    return scene.frame[67];
+    return scene.frame[FRAME.lamps + 3];
   };
-  expect(brightness(126)).toBe(0);
-  expect(brightness(124.9)).toBeLessThan(.01);
-  expect(brightness(80)).toBe(1);
+  expect(brightness(261)).toBe(0);
+  expect(brightness(259.8)).toBeLessThan(.01);
+  expect(brightness(180)).toBe(1);
 });
 
 test('track culling keeps each triangle intact, including faces crossing a cell boundary', () => {

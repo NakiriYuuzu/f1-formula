@@ -3,7 +3,7 @@ import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
 import { imageTexture, uploadImage } from '../images';
 import type { LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
-import { FINISHES, LIGHTING } from '../shaders';
+import { CASTING, FINISHES, LIGHTING } from '../shaders';
 import contact from '../wgsl/contact.wgsl?raw';
 import cutout from '../wgsl/cutout.wgsl?raw';
 import mesh from '../wgsl/mesh.wgsl?raw';
@@ -26,17 +26,19 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
   const materials = bindings(device, 2, 'materials', {
     satellite: 'texture_2d<f32>', tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
   });
-  const module = gpu.module('meshes', gpu.lighting.wgsl, materials.wgsl, FINISHES, LIGHTING, mesh, shadow, mirror, probe, surface, cutout, contact);
+  const module = gpu.module('meshes', gpu.lighting.wgsl, gpu.casting.wgsl, materials.wgsl, FINISHES, LIGHTING, CASTING, mesh, shadow, mirror, probe, surface, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups: [materials.layout], ...options });
+  const litPipelines = (stage: Stage, fragment: string) =>
+    gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups: [materials.layout] });
   const [probed, shaded, shadedLeaves, mirrored, solid, holed, ghost, contactShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('shadow', 'shadow'),
     pipeline('shadow', 'shadow', 'shadowLeaves'),
     pipeline('mirror', 'mirrorScene', 'reflected'),
-    pipeline('opaque', 'scene', 'opaque'),
-    pipeline('cutout', 'scene', 'cutout'),
-    pipeline('cutout', 'scene', 'ghost'),
+    litPipelines('opaque', 'opaque'),
+    litPipelines('cutout', 'cutout'),
+    litPipelines('cutout', 'ghost'),
     pipeline('transparent', 'chassisShadow', 'contactShade', { buffers: [] }),
     data.satelliteId && uploadImage(device, satellite, `earth/${data.satelliteId}.jpg`),
     data.satelliteId && uploadImage(device, streets, `city/${data.satelliteId}.png`),
@@ -86,21 +88,21 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
       },
       mirror(pass, view, sees) {
         begin(pass, mirrored);
-        circuit.draw(pass, sees, 'solid', 'leaves', 'crowd');
+        circuit.draw(pass, sees, 'solid', 'ground', 'leaves', 'crowd');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees);
       },
       opaque(pass, view, sees) {
-        begin(pass, solid);
-        circuit.draw(pass, sees, 'solid');
+        begin(pass, solid[+view.floodlit]);
+        circuit.draw(pass, sees, 'solid', 'ground');
         if ('target' in view.view && view.view.line !== 'off') lines[view.view.line]?.(pass, 1);
         drawCrew(pass, sees);
         cars.draw(pass, view, sees);
       },
       cutout(pass, view, sees) {
-        begin(pass, holed);
+        begin(pass, holed[+view.floodlit]);
         circuit.draw(pass, sees, 'leaves', 'fence', 'crowd');
-        cars.drawGhost(pass, view, sees, () => begin(pass, ghost));
+        cars.drawGhost(pass, view, sees, () => begin(pass, ghost[+view.floodlit]));
       },
       transparent(pass, view, sees) {
         begin(pass, contactShade);

@@ -24,6 +24,12 @@ fn viewRay(pixel: vec2f) -> vec3f {
   let ndc = pixel / f.size * vec2f(2, -2) + vec2f(-1, 1);
   return normalize((f.unproject * vec4f(ndc, 1, 1)).xyz);
 }
+// For culling on the GPU: may this sphere (metres) throw a shadow into a box of the sun? Boxes that are not in use take nothing.
+fn reachesBox(centre: vec3f, radius: f32, box: u32) -> bool {
+  let q = (f.sunView * vec4f(centre, 1)).xyz;
+  let off = abs(q.xy - f.cascades[box].xy);
+  return f.cascades[box].z > 0 && max(off.x, off.y) < f.cascades[box].z + radius && (q.z - 1) * f.sunDepth < radius;
+}
 // How much of the view the air near the ground hides over a distance in metres, and what it shows instead: for things that
 // the atmosphere layer cannot see the distance of.
 fn hazeOver(distance: f32) -> f32 { return 1 - exp(-distance * skylight.sun.a); }

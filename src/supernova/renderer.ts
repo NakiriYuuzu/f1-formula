@@ -2,32 +2,31 @@
 import { Frustum, Matrix4, Sphere, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { crewInstances } from './crew';
 import { JOINTS, type Models } from './mesh';
-import { SceneData, FLEET, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
+import { SceneData, FLEET, LAMPS_ON, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
 import { FRAME, setFrame } from './render/frame';
-import { createSceneGpu, DEPTH, HDR, SHADOW_DEPTH } from './render/gpu';
+import { createSceneGpu, DEPTH, HDR } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
 import { perSize } from './render/perSize';
 import { createPost } from './render/post';
 import type { RenderTier } from './render/quality';
+import { createShadows } from './render/shadows';
 import { createTimer } from './render/timer';
 
 /** The eye may move this far on its own between two frames (m), and turn this far (cosine), before it counts as a cut. */
 const CUT_DISTANCE = 2, CUT_TURN = .6;
 
 export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, models: Models, tier: RenderTier, crew?: ReturnType<typeof crewInstances>) {
-  const shadowSize = Math.max(1, tier.shadowSize);
-  const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET, shadowSize);
+  const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
   const uniforms = device.createBuffer({ size: data.frame.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const poses = device.createBuffer({ size: data.poses.byteLength + (crew?.poses.byteLength ?? 0), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
-  const shadowMap = target('shadow', shadowSize, shadowSize, SHADOW_DEPTH);
   const probe = target('probe', tier.probeSize, tier.probeSize, HDR), probeDepth = target('probe', tier.probeSize, tier.probeSize, DEPTH);
   const timer = createTimer(device);
-  const [post, layers] = await Promise.all([
-    createPost(gpu, format), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
+  const [post, shadows, layers] = await Promise.all([
+    createPost(gpu, format), createShadows(gpu, data), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
   ]);
 
   const sized = perSize((width, height) => {
@@ -38,7 +37,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
     const mirror = target('mirror', w, h, HDR), mirrorDepth = target('mirror', w, h, DEPTH);
     const views = { depth: depth.createView(), scene: scene.createView(), reflection: mirror.createView(), mirrorDepth: mirrorDepth.createView() };
-    const lit = { shadowMap: shadowMap.createView(), reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView() };
+    const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView() };
     const glow = post.targets(views.scene, width, height);
     return {
       ...views, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
@@ -49,9 +48,9 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   let previousTime = -1;
 
   const clip = new Matrix4(), bounds = new Sphere();
-  /** Culls against a matrix of the uniform. */
-  function culler(matrix: 'clip' | 'lightClip'): Sees {
-    const frustum = new Frustum().setFromProjectionMatrix(clip.fromArray(data.frame, FRAME[matrix]), WebGPUCoordinateSystem);
+  /** Culls against the view. */
+  function culler(): Sees {
+    const frustum = new Frustum().setFromProjectionMatrix(clip.fromArray(data.frame, FRAME.clip), WebGPUCoordinateSystem);
     return ({ x, y, z }, radius) => frustum.intersectsSphere(bounds.set(bounds.center.set(x, y, z), radius));
   }
 
@@ -78,13 +77,14 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     previousTime = view.time;
     setFrame(data.frame, { slot, cut: +cut, rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
       glow: .035 + .045 * sky.night, saturation: 1.05 - .08 * +view.wet, contrast: .12 - .06 * +view.wet, key: sky.key });
+    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, floodlit: sky.night > LAMPS_ON, cars, focus, sky, view };
+    const casting = shadows.place(current);
     device.queue.writeBuffer(uniforms, 0, data.frame);
     device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
-    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, cars, focus, sky, view };
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();
-    function pass(inputs: GPUBindGroup, sees: Sees, stages: Stage[], descriptor: GPURenderPassDescriptor) {
+    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow'>[], descriptor: GPURenderPassDescriptor) {
       const pass = gpu.screenPass(encoder, descriptor);
       pass.setBindGroup(1, inputs);
       for (const stage of stages) for (const layer of layers) layer.draw[stage]?.(pass, current, sees);
@@ -98,10 +98,14 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     // One sky-facing hemisphere per view. Only nearby scenery contributes to the car's clear coat.
     pass(none, () => true, ['probe'], { label: 'probe', timestampWrites: current.first ? timer?.start : undefined,
       colorAttachments: [{ view: probe.createView(), ...black }], depthStencilAttachment: cleared(probeDepth.createView()) });
-    // Without shadows a single texel at the far end lights everything.
-    pass(none, culler('lightClip'), tier.shadowSize ? ['shadow'] : [], { label: 'shadow', colorAttachments: [],
-      depthStencilAttachment: cleared(shadowMap.createView(), 'store', 1) });
-    const sees = culler('clip');
+    for (const { map, sees, target, inputs } of casting) {
+      const pass = gpu.screenPass(encoder, { label: `shadow ${map.light} ${map.index}`, colorAttachments: [], depthStencilAttachment: cleared(target, 'store', 1) });
+      pass.setBindGroup(1, inputs);
+      for (const layer of layers) layer.draw.shadow?.(pass, current, sees, map);
+      pass.end();
+    }
+    shadows.finish(encoder, casting);
+    const sees = culler();
     if (view.wet && tier.mirrorScale) {
       const { ground } = data, image = new Vector3();
       pass(none, (center, radius) => {
@@ -128,7 +132,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     timer?.dispose();
     for (const layer of layers) layer.dispose();
     disposeShared();
-    for (const resource of [shadowMap, probe, probeDepth, uniforms, poses]) resource.destroy();
+    shadows.dispose();
+    for (const resource of [probe, probeDepth, uniforms, poses]) resource.destroy();
   };
   return draw;
 }

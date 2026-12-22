@@ -17,6 +17,7 @@ fn surfaceOf(in: Fragment) -> Surface {
   s.p = in.p;
   s.v = v;
   s.n = n;
+  s.face = n;
   s.base = in.color;
   s.rough = clamp(in.material.x, .09, .97);
   s.metal = in.material.y;
@@ -134,7 +135,7 @@ fn tyre(s: ptr<function, Surface>, local: vec3f) {
   (*s).base *= .78 + shoulder * (.43 + wear * .54) + .16 * band;
   (*s).rough = mix(.69, .63 + .15 * wear - .29 * f.wet, shoulder);
 }
-fn solid(in: Fragment) -> vec3f {
+fn solid(in: Fragment) -> vec4f {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
   let kind = in.kind;
@@ -154,6 +155,9 @@ fn solid(in: Fragment) -> vec3f {
   s.coat = kind == PAINT || kind == GLASS || (kind >= FLAP && kind <= REAR_WING);
   s.probed = in.vehicle > 0u && (s.coat || s.metal > .2 || kind == RUBBER);
   // Added last: a branch right before the lighting makes the compiled shader much slower (scene pass 4.1 against 2.5 ms).
-  return shade(s) + emission(in);
+  let light = lit(s);
+  let glow = emission(in);
+  let seen = dot(light.rgb, LUMA);
+  return vec4f(light.rgb + glow, light.a * seen / max(seen + dot(glow, LUMA), .0001));
 }
-@fragment fn opaque(in: Fragment) -> @location(0) vec4f { return vec4f(solid(in), 1); }
+@fragment fn opaque(in: Fragment) -> @location(0) vec4f { return solid(in); }

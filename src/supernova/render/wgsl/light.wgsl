@@ -1,5 +1,6 @@
 // One lighting model for every surface: sun with shadow, light of the sky, floodlights, reflections. Reads group 1.
 const LAMPS_ON = .12; // as in pose.ts
+override FLOODLIT: bool = true; // see litPipelines() in layer.ts
 struct Surface {
   p: vec3f, // world position
   v: vec3f, // unit vector to the eye
@@ -15,19 +16,8 @@ struct Surface {
   probed: bool, // reflects the surroundings of the followed car: paint, chrome and tyres
   coat: bool, // clear coat over the base
   pixel: vec2f,
-}
-fn visibility(p: vec3f, n: vec3f) -> f32 {
-  let pos = f.lightClip * vec4f(p + n * .035, 1);
-  let uv = pos.xy * vec2f(.5, -.5) + .5;
-  // Beyond the map nothing is known to stand in the light.
-  let fade = max(smoothstep(.82, .99, max(abs(pos.x), abs(pos.y))), step(1, pos.z));
-  let d = pos.z - f.shadowBias;
-  let r = .55 / vec2f(textureDimensions(shadowMap));
-  let light = textureSampleCompareLevel(shadowMap, shadowSampler, uv + r, d)
-    + textureSampleCompareLevel(shadowMap, shadowSampler, uv - r, d)
-    + textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(r.x, -r.y), d)
-    + textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(-r.x, r.y), d);
-  return mix(.25 * light, 1, fade);
+  face: vec3f, // normal of the surface without bumps, for its shadow. Left out: `n`
+  lift: f32, // look for shadows this far towards the light (m): over the crown of a tree that is drawn as flat cards
 }
 fn fresnel(f0: vec3f, cosine: f32) -> vec3f { return f0 + (1 - f0) * pow(1 - saturate(cosine), 5); }
 fn direct(n: vec3f, v: vec3f, l: vec3f, base: vec3f, f0: vec3f, rough: f32) -> vec3f {
@@ -58,24 +48,24 @@ fn carReflection(ray: vec3f, skyLight: vec3f, rough: f32) -> vec3f {
     + textureSampleLevel(surroundings, linearSampler, uv - spread.yx, 0));
   return mix(skyLight, sceneLight.rgb + (1 - sceneLight.a) * skyLight, smoothstep(-.16, -.04, ray.y));
 }
-fn shade(s: Surface) -> vec3f {
+// Light from a surface to the eye. Alpha: the share of it that comes from all around, which ambient occlusion may take away.
+fn lit(s: Surface) -> vec4f {
   let night = f.night;
   let n = s.n;
   let v = s.v;
   let f0 = mix(vec3f(s.dielectric), s.base, s.metal);
   let diffuse = s.base * (1 - s.metal);
-  let visibilitySun = visibility(s.p, n);
-  var light = diffuse * ambient(n);
-  light += direct(n, v, f.sun, diffuse, f0, s.rough) * skylight.sun.rgb * visibilitySun;
-  if (night > LAMPS_ON) {
-    let lamps = (night - LAMPS_ON) / (1 - LAMPS_ON);
-    for (var i = 0u; i < LIGHTS; i++) {
-      let delta = f.lamps[i].xyz - s.p;
-      let power = f.lamps[i].w * lamps * 485 / (6 + dot(delta, delta));
-      let l = normalize(delta);
-      light += direct(n, v, l, diffuse, f0, s.rough) * vec3f(.98, .97, .92) * power * smoothstep(.1, .66, l.y);
-    }
+  let face = select(n, s.face, any(s.face != vec3f(0)));
+  let around = diffuse * ambient(n);
+  var light = around;
+  if (FLOODLIT && night > LAMPS_ON) {
+    light += floodlight(s.p, n, v, face, diffuse, f0, s.rough) * (night - LAMPS_ON) / (1 - LAMPS_ON);
   }
+  let sun = direct(n, v, f.sun, diffuse, f0, s.rough) * skylight.sun.rgb;
+  // Where the floodlights are ten times as bright nobody sees the shadows of the moon.
+  var seen = 1.;
+  if (FLOODLIT) { seen = smoothstep(.1, .2, dot(sun, LUMA) / max(dot(light, LUMA), .0001)); }
+  if (seen > 0) { light += sun * mix(1, visibility(s.p + f.sun * s.lift, face), seen); } else { light += sun; }
   let reflectedRay = reflect(-v, n);
   var env = sky(reflectedRay, s.rough);
   if (s.wet > .02) {
@@ -95,6 +85,9 @@ fn shade(s: Surface) -> vec3f {
       light += s.base * (.17 + .12 * max(n.y, 0.)) * mix(vec3f(.91, .96, 1), vec3f(.36, .4, .52), night);
     }
   }
-  light += env * mirrored(f0, s.rough, saturate(dot(n, v)));
-  return light + s.glow + env * s.water * .13;
+  let mirror = env * mirrored(f0, s.rough, saturate(dot(n, v)));
+  let all = light + mirror + s.glow + env * s.water * .13;
+  // A mirror shows what hides the sky, a matt surface only loses its light.
+  return vec4f(all, saturate(dot(around + mirror * s.rough, LUMA) / max(dot(all, LUMA), .0001)));
 }
+fn shade(s: Surface) -> vec3f { return lit(s).rgb; }

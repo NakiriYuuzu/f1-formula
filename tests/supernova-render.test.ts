@@ -11,8 +11,9 @@ test('Frame offsets follow the WGSL uniform rules, and the struct names every fi
   expect(FRAME.unproject).toBe(32);
   expect([FRAME.eye, FRAME.time, FRAME.sun, FRAME.night]).toEqual([48, 51, 52, 55]);
   expect([FRAME.size, FRAME.wet, FRAME.dt, FRAME.cars]).toEqual([56, 58, 59, 60]);
-  expect([FRAME.lamps, FRAME.roadPlane]).toEqual([64, 96]);
-  for (const field of ['eye', 'sun', 'probe', 'earth', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
+  expect([FRAME.cars, FRAME.near, FRAME.sunDepth, FRAME.cascades, FRAME.terrainShade]).toEqual([60, 61, 62, 64, 76]);
+  expect([FRAME.lamps, FRAME.lampShadows, FRAME.roadPlane]).toEqual([80, 112, 116]);
+  for (const field of ['eye', 'sun', 'probe', 'earth', 'cascades', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
   expect(FRAME_FLOATS % 4).toBe(0);
   for (const name of Object.keys(FRAME)) expect(FRAME_WGSL).toContain(`  ${name}: `);
   const data = new Float32Array(FRAME_FLOATS);
@@ -47,7 +48,7 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
   expect(() => bindings(device, 2, 'wrong', { height: 'texture_2d<i32>' })).toThrow('texture_2d<i32>');
 });
 
-test('track batches keep every triangle once and never mix solid with cut-out finishes', () => {
+test('track batches keep every triangle once and never mix solid, ground and cut-out finishes', () => {
   const kinds = [finishes.asphalt, finishes.leaves, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.leaves];
   const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
   kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 5 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
@@ -56,19 +57,20 @@ test('track batches keep every triangle once and never mix solid with cut-out fi
   const drawn = mesh.batches.map(({ group, start, count }) => ({ group,
     kinds: [...new Set(Array.from(mesh.indices.subarray(start, start + count), v => vertices[v * VERTEX_FLOATS + 11]))] }));
   expect(drawn).toEqual([
-    { group: 'solid', kinds: [finishes.asphalt, finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
-    { group: 'fence', kinds: [finishes.meshFence] }, { group: 'crowd', kinds: [finishes.spectator] }, { group: 'leaves', kinds: [finishes.leaves] },
+    { group: 'ground', kinds: [finishes.asphalt] }, { group: 'leaves', kinds: [finishes.leaves] }, { group: 'fence', kinds: [finishes.meshFence] },
+    { group: 'crowd', kinds: [finishes.spectator] }, { group: 'solid', kinds: [finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
   ]);
 });
 
 test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {
   const tiers = (['low', 'medium', 'high', 'ultra'] as const).map(quality => renderTier({ quality, shadows: true, antialias: true }));
-  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen'] as const) {
+  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen', 'lampShadows', 'occlusionSlices'] as const) {
     const values = tiers.map(tier => tier[key]);
     expect(values).toEqual(values.toSorted((a, b) => a - b));
   }
   expect(tiers.every(tier => tier.samples === 4 && tier.shadowSize > 0)).toBe(true);
-  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, samples: 1 });
+  expect(tiers.map(tier => tier.shadowReach.length)).toEqual([2, 3, 3, 3]);
+  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, lampShadows: 0, samples: 1 });
 });
 
 test('dynamic resolution settles inside the budget, returns when the load is gone and never passes its limits', () => {
