@@ -45,6 +45,7 @@
  *   - Label every pass. The render checks report GPU time by label.
  *   - Free every buffer and texture in dispose(). The render checks fail on what is left.
  */
+import type { Sky } from '../daylight';
 import type { Models } from '../mesh';
 import type { crewInstances } from '../crew';
 import type { DrawCar, RaceView, SceneData, View } from '../pose';
@@ -70,7 +71,9 @@ export interface FrameView {
   readonly cars: readonly DrawCar[];
   /** the followed car */
   readonly focus: DrawCar;
-  /** time, dt, weather, night and camera as the caller gave them */
+  /** sun, moon, weather and haze of this moment */
+  readonly sky: Sky;
+  /** time, dt and camera as the caller gave them */
   readonly view: View | RaceView;
 }
 
@@ -107,7 +110,7 @@ export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' 
   fragment: string;
   input: GPUBindGroupLayout;
 }
-export type LightingInput = 'shadowMap' | 'reflection' | 'surroundings' | 'panorama';
+export type LightingInput = 'shadowMap' | 'reflection' | 'surroundings' | 'dome';
 
 /** The device with everything the layers share. */
 export interface SceneGpu {
@@ -119,6 +122,9 @@ export interface SceneGpu {
   readonly air: Bindings<LightingInput | 'sceneDepth'>;
   /** Joint transforms, POSE_FLOATS each. The cars' come first, see pose.ts. */
   readonly poses: GPUBuffer;
+  /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */
+  readonly skylight: GPUBuffer;
+  readonly dome: GPUTexture;
   module(label: string, ...sources: string[]): GPUShaderModule;
   /** A render pipeline with the targets, depth test and sample count of the stage. */
   pipeline(stage: Stage, options: PipelineOptions): Promise<GPURenderPipeline>;

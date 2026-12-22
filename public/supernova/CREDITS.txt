@@ -25,10 +25,4 @@ Red/green: Aerial Asphalt 01 normal map, https://polyhaven.com/a/aerial_asphalt_
 Blue: Concrete Wall 007 luminance, https://polyhaven.com/a/concrete_wall_007
 Poly Haven CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 
-Sky (sky.jpg)
-Kloofendal 48d Partly Cloudy (Pure Sky), Poly Haven
-https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
-CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
-Cropped upper hemisphere of the tone-mapped panorama, resampled to 4096 x 1024.
-
 Oak (oak.webp) generated locally by tools/supernova/vegetation.py.

@@ -1,0 +1,35 @@
+// Sky, clouds and haze put together from the tables. Reads `skyView`, `haze` and the two cloud panoramas.
+
+// What the air adds to a view over a distance (rgb) and the share it lets through (a).
+fn airTo(ray: vec3f, kilometres: f32) -> vec4f {
+  let w = sqrt(saturate(kilometres / REACH));
+  let first = .5 / HAZE.z;
+  let air = textureSampleLevel(haze, linearSampler, vec3f(inset(skyCoord(ray), HAZE.xy), w), 0);
+  let start = saturate(w * w / (first * first));
+  return vec4f(air.rgb * start, mix(1, air.a, start));
+}
+fn openSky(ray: vec3f) -> vec3f { return textureSampleLevel(skyView, linearSampler, inset(skyCoord(ray), SKY_VIEW), 0).rgb; }
+
+fn cloudCoord(ray: vec3f, near: f32, blown: vec2f) -> vec2f {
+  let q = normalize(ray * near - vec3f(blown.x, 0, blown.y));
+  return vec2f(atan2(q.z, q.x) / (2 * PI) + .5, clamp(sqrt(asin(saturate(q.y)) / (.5 * PI)), .001, .999));
+}
+// Light on the clouds: of the sun or the moon, of the sky above, from the ground.
+struct Beams { sun: vec3f, above: vec3f, below: vec3f }
+// `beyond`: light from outside the air in this direction, sun, moon and stars.
+fn heavens(ray: vec3f, beams: Beams, beyond: vec3f) -> vec3f {
+  let sky = openSky(ray) + beyond;
+  if (ray.y <= 0) { return sky; }
+  let near = distanceToHeight(ray.y, CLOUD_BASE);
+  let c = mix(textureSampleLevel(cloudsA, tileSampler, cloudCoord(ray, near, a.blown.xy), 0),
+    textureSampleLevel(cloudsB, tileSampler, cloudCoord(ray, near, a.blown.zw), 0), a.turnover);
+  let facing = dot(ray, a.light);
+  let once = c.r * c.r * (.6 * lobe(facing, .82) + .4 * lobe(facing, -.18));
+  let lit = beams.sun * (once + c.g * c.g * .22) + mix(beams.below * c.a, beams.above * c.a, c.b / max(c.a, .001)) * .8;
+  // Overcast: brightest overhead, as the CIE has it.
+  let deck = a.deck * c.b * 1.8 * (.6 + .6 * ray.y) * vec3f(.95, .985, 1.05) + a.overcast * beams.below * .5;
+  let shown = c.a * smoothstep(112, 60, near);
+  let air = airTo(ray, near * 1.04);
+  let cloud = mix(lit * (1 - a.overcast), deck, a.overcast) * smoothstep(112, 60, near);
+  return sky * (1 - shown) + cloud * air.a + air.rgb * shown;
+}

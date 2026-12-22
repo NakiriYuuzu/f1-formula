@@ -2,7 +2,7 @@
 @fragment fn reflected(in: Fragment) -> @location(0) vec4f {
   if (dot(f.roadPlane, vec4f(in.p, 1)) < .025 || in.material.w > 0) { discard; }
   if (in.kind == LEAVES && textureSampleLevel(oak, linearSampler, in.material.xy, 2).a < .45) { discard; }
-  let diffuse = .28 + .92 * saturate(dot(in.normal, f.sun));
-  let light = diffuse * mix(1.0, .45, f.night);
-  return vec4f(mix(in.color * light + emission(in), horizon(), hazeOver(length(f.eye - in.p))), 1);
+  let n = normalize(in.normal);
+  let light = skylight.sun.rgb * saturate(dot(n, f.sun)) * .31831 + ambient(n);
+  return vec4f(mix(in.color * light + emission(in), skylight.horizon.rgb, hazeOver(length(f.eye - in.p))), 1);
 }

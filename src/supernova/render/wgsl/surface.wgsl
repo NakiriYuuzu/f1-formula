@@ -10,7 +10,9 @@ fn surfaceOf(in: Fragment) -> Surface {
   let view = f.eye - in.p;
   let v = view / max(length(view), .0001);
   var n = normalize(in.normal + vec3f(0, 1e-7, 0));
-  if (dot(n, v) < 0) { n = -n; }
+  // Turn over what is seen from behind. A normal that only just leans away belongs to the rim of something round.
+  let facing = dot(n, v);
+  if (facing < -.3) { n = -n; } else if (facing < 0) { n = normalize(n - v * facing); }
   var s: Surface;
   s.p = in.p;
   s.v = v;
@@ -63,7 +65,7 @@ fn facade(s: ptr<function, Surface>, k: Slopes, tile: vec2f) {
   let glass = mix(pane, mix(.41, .75, office), lod);
   let frame = (1 - smoothstep(.008, .022, edge.x)) * (1 - lod);
   let blind = step(fract(tile.y), variation * .7) * step(.64, variation) * (1 - office);
-  let reflected = sky(reflect(-(*s).v, (*s).n)) * (.08 + .13 * variation);
+  let reflected = sky(reflect(-(*s).v, (*s).n), .1) * (.08 + .13 * variation);
   let interior = mix(vec3f(.016, .027, .035) + reflected, vec3f(.28, .245, .21), blind * .68);
   let overhang = mix(.6 + .4 * smoothstep(0, .18, fract(tile.y)), 1., lod);
   (*s).base = mix(base, mix(interior, vec3f(.022), frame), glass) * overhang;

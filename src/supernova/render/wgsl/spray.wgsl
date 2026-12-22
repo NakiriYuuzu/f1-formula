@@ -52,5 +52,5 @@ const QUAD = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(1,1), vec2f(-1,-1)
 @fragment fn mist(in: Sprite) -> @location(0) vec4f {
   let alpha = in.alpha * (1 - smoothstep(.02, 1, dot(in.uv, in.uv)));
   // Droplets scatter the sky, at night the floodlights.
-  return vec4f((horizon() * 1.25 + vec3f(.11, .16, .24) * f.night) * alpha, alpha);
+  return vec4f((ambient(vec3f(0, 1, 0)) * .85 + vec3f(.2, .21, .23) * f.night) * alpha, alpha);
 }

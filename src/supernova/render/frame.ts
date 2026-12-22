@@ -1,3 +1,5 @@
+import { uniformStruct } from './uniform';
+
 /**
  * The uniform every pass of a view reads as `f`. This table is the only place that knows its layout: it gives the WGSL
  * struct and the offsets TypeScript writes to, so a new field is one line here and a setFrame() call in pose.ts.
@@ -18,36 +20,15 @@ const FIELDS = {
   startLights: 'f32', rain: 'f32', // lit start lights 0..5; 0..1
   rect: 'vec4f', // the view's place on the canvas: first pixel, size
   glow: 'f32', sharpen: 'f32', saturation: 'f32', contrast: 'f32', // see composite.wgsl
+  key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
   probe: 'vec3f', // where the car reflection probe stands
   earth: 'vec4f', // survey centre XZ, inverse map span, race-to-survey scale
 } as const;
 export type FrameField = keyof typeof FIELDS;
 
-// WGSL uniform layout: alignment and size in floats.
-function space(type: string): [align: number, size: number] {
-  const count = /^array<vec4f, (\d+)>$/.exec(type)?.[1];
-  if (count) return [4, 4 * Number(count)];
-  const known: Record<string, [number, number]> = { f32: [1, 1], vec2f: [2, 2], vec3f: [4, 3], vec4f: [4, 4], mat4x4f: [4, 16] };
-  if (!known[type]) throw Error(`No layout for ${type}`);
-  return known[type];
-}
-
-const offsets = {} as Record<FrameField, number>;
-let end = 0;
-for (const [name, type] of Object.entries(FIELDS)) {
-  const [align, size] = space(type);
-  end = Math.ceil(end / align) * align;
-  offsets[name as FrameField] = end;
-  end += size;
-}
+const frame = uniformStruct<FrameField>('Frame', FIELDS);
 /** Where each field starts, in floats. */
-export const FRAME: Readonly<Record<FrameField, number>> = offsets;
-export const FRAME_FLOATS = Math.ceil(end / 4) * 4;
-export const FRAME_WGSL = `struct Frame {\n${Object.entries(FIELDS).map(([name, type]) => `  ${name}: ${type},\n`).join('')}}`;
-
-export function setFrame(data: Float32Array, fields: Partial<Record<FrameField, number | readonly number[]>>) {
-  for (const [name, value] of Object.entries(fields)) {
-    if (typeof value === 'number') data[offsets[name as FrameField]] = value;
-    else data.set(value, offsets[name as FrameField]);
-  }
-}
+export const FRAME = frame.offsets;
+export const FRAME_FLOATS = frame.floats;
+export const FRAME_WGSL = frame.wgsl;
+export const setFrame = frame.set;

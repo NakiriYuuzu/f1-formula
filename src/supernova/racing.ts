@@ -15,6 +15,7 @@ import { RacingLineOverlay } from '../render/track/racingLine';
 import { TrackFrame } from '../render/track/trackFrame';
 import { PitCrew } from '../render/track/pitCrew';
 import { crewInstances } from './crew';
+import { COVER, siteOf, skyAt, startHour } from './daylight';
 import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
 import { buildCar } from './car';
@@ -154,9 +155,15 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
   return { x, y, w: Math.round((v.x + v.w) * width) - x, h: Math.round((v.y + v.h) * height) - y };
 }
 
-/** `dynamicResolution` false draws every frame at the size the settings ask for, whatever it costs: for measurements. */
+/** Seconds in which most of a change in the clouds has arrived. */
+const CLOUDING = 25;
+
+/**
+ * `dynamicResolution` false draws every frame at the size the settings ask for, whatever it costs: for measurements.
+ * `hour` is the local time at race second 0 (17.5 is half past five), by default what the time of day means at this circuit.
+ */
 export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions,
-  { dynamicResolution = true } = {}):
+  { dynamicResolution = true, hour }: { dynamicResolution?: boolean; hour?: number } = {}):
 Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'>> {
   if (!isSupernova2025()) throw Error('請先啟用 Supernova 2025。');
   const context = canvas.getContext('webgpu');
@@ -174,6 +181,8 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let defaultLine = opts.racingLine;
   let disposed = false;
   let lastTime = NaN;
+  const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
+  let cover = COVER[opts.weather];
   let lastDrawn = NaN;
   let building = false;
   /** Quality, shadows or antialiasing changed in the menu. The old renderer draws on until the new one is ready. */
@@ -218,6 +227,11 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         crew.reset();
       }
       lastTime = rig.time = frame.time;
+      const { kind, rain, wetness: wet } = frame.weather;
+      // Rain never falls from a blue sky, whatever the weather is turning to.
+      const clouding = Math.max(COVER[kind], rain > .02 ? .9 + .1 * rain : 0);
+      cover = seek ? clouding : cover + (clouding - cover) * (1 - Math.exp(-(elapsed > 0 ? elapsed : 0) / CLOUDING));
+      const sky = skyAt(site, start + frame.time / 3600, { cover, rain, wet });
       const fallback = frame.cars.find(c => c.visible && !c.ghost) ?? frame.cars[0];
       crew.update(frame.cars, frame.time, list.map(({ view, index }) => {
         if (!seek && rigs[index]) return rigs[index].camera.position;
@@ -252,8 +266,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          night: opts.timeOfDay === 'night' ? 1 : opts.timeOfDay === 'dusk' ? .55 : 0,
-          wet: frame.weather.wetness, rain: frame.weather.rain, time: frame.time,
+          sky, wet, rain, time: frame.time,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

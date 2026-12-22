@@ -2,6 +2,7 @@ import { bindings } from './bindings';
 import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
 import type { RenderTier } from './quality';
 import { COMMON, DECLARATIONS } from './shaders';
+import { DOME_MIPS, SKYLIGHT_BYTES } from './skylight';
 
 // The DOM lib includes WebGPU interfaces but not these WebIDL namespaces.
 declare global {
@@ -19,13 +20,13 @@ export const HDR = 'rgba16float';
 
 const visible: GPUDepthStencilState = { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' };
 const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
-const LIT = { shadowMap: 'texture_depth_2d', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', panorama: 'texture_2d<f32>' };
+const LIT = { shadowMap: 'texture_depth_2d', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', dome: 'texture_2d<f32>' };
 
 /** `uniforms` and `poses` are written by the frame graph before a view is submitted. */
 export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GPUBuffer, poses: GPUBuffer) {
   const { samples } = tier;
   const shared = bindings(device, 0, 'frame', {
-    f: 'uniform Frame', poses: 'read array<Pose>', linearSampler: 'sampler', tileSampler: 'sampler', shadowSampler: 'sampler_comparison',
+    f: 'uniform Frame', skylight: 'uniform Skylight', poses: 'read array<Pose>', linearSampler: 'sampler', tileSampler: 'sampler', shadowSampler: 'sampler_comparison',
   });
   const lighting = bindings(device, 1, 'lighting', LIT);
   const air = bindings(device, 1, 'air', { ...LIT, sceneDepth: samples > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d' });
@@ -48,8 +49,11 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const layout = (label: string, ...groups: GPUBindGroupLayout[]) =>
     device.createPipelineLayout({ label, bindGroupLayouts: [shared.layout, ...groups] });
 
+  const skylight = device.createBuffer({ label: 'skylight', size: SKYLIGHT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const dome = device.createTexture({ label: 'dome', size: [tier.domeSize, tier.domeSize], mipLevelCount: DOME_MIPS, format: HDR,
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const frame = shared.bind({
-    f: { buffer: uniforms }, poses: { buffer: poses },
+    f: { buffer: uniforms }, skylight: { buffer: skylight }, poses: { buffer: poses },
     linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
     tileSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear',
       magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: tier.anisotropy }),
@@ -57,7 +61,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   });
   const none = empty.bind({});
   const gpu: SceneGpu = {
-    device, tier, lighting, air, poses,
+    device, tier, lighting, air, poses, skylight, dome,
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive }: PipelineOptions) {
@@ -81,5 +85,5 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       return pass;
     },
   };
-  return { gpu, none };
+  return { gpu, none, dispose() { skylight.destroy(); dome.destroy(); } };
 }

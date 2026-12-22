@@ -15,9 +15,7 @@
     }
   }
   let average = exp2(sum / weights);
-  // What the chase camera sees by day and at night, so that the usual view needs no correction.
-  let key = mix(.155, .055, f.night * f.night);
-  let wanted = clamp(sqrt(key / average), .65, 1.7);
+  let wanted = clamp(sqrt(f.key / average), .65, 1.7);
   let last = exposure[u32(f.slot)];
   // The eye takes longer to open than to close.
   let rate = 1 - exp(-f.dt * select(1.1, 2.6, wanted < last));

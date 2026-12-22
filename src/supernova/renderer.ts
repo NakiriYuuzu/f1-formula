@@ -5,7 +5,6 @@ import { JOINTS, type Models } from './mesh';
 import { SceneData, FLEET, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
 import { FRAME, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR, SHADOW_DEPTH } from './render/gpu';
-import { imageTexture, uploadImage } from './render/images';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
 import { perSize } from './render/perSize';
@@ -20,16 +19,15 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
   const uniforms = device.createBuffer({ size: data.frame.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const poses = device.createBuffer({ size: data.poses.byteLength + (crew?.poses.byteLength ?? 0), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  const { gpu, none } = createSceneGpu(device, tier, uniforms, poses);
+  const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
   const shadowSize = Math.max(1, tier.shadowSize);
   const shadowMap = target('shadow', shadowSize, shadowSize, SHADOW_DEPTH);
   const probe = target('probe', tier.probeSize, tier.probeSize, HDR), probeDepth = target('probe', tier.probeSize, tier.probeSize, DEPTH);
-  const panorama = imageTexture(device, 4096, 1, 1024);
   const timer = createTimer(device);
   const [post, layers] = await Promise.all([
-    createPost(gpu, format), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))), uploadImage(device, panorama, 'sky.jpg'),
+    createPost(gpu, format), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
   ]);
 
   const sized = perSize((width, height) => {
@@ -40,7 +38,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
     const mirror = target('mirror', w, h, HDR), mirrorDepth = target('mirror', w, h, DEPTH);
     const views = { depth: depth.createView(), scene: scene.createView(), reflection: mirror.createView(), mirrorDepth: mirrorDepth.createView() };
-    const lit = { shadowMap: shadowMap.createView(), reflection: views.reflection, surroundings: probe.createView(), panorama: panorama.createView() };
+    const lit = { shadowMap: shadowMap.createView(), reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView() };
     const glow = post.targets(views.scene, width, height);
     return {
       ...views, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
@@ -75,14 +73,14 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const scale = race?.scale ?? 1, slot = race?.slot ?? 0;
     const width = Math.max(1, Math.round(rect.w * scale)), height = Math.max(1, Math.round(rect.h * scale));
     const focus = race?.target ?? cars[0];
-    data.update(cars, view, width, height);
+    const sky = data.update(cars, view, width, height);
     const seek = race?.seek ?? view.time < previousTime, cut = jumped(slot, focus) || seek;
     previousTime = view.time;
     setFrame(data.frame, { slot, cut: +cut, rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
-      glow: .035 + .045 * +view.night, saturation: 1.05 - .08 * +view.wet, contrast: .12 - .06 * +view.wet });
+      glow: .035 + .045 * sky.night, saturation: 1.05 - .08 * +view.wet, contrast: .12 - .06 * +view.wet, key: sky.key });
     device.queue.writeBuffer(uniforms, 0, data.frame);
     device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
-    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, cars, focus, view };
+    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, cars, focus, sky, view };
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();
@@ -128,8 +126,9 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     sized.dispose();
     post.dispose();
     timer?.dispose();
-    for (const resource of [shadowMap, probe, probeDepth, panorama, uniforms, poses]) resource.destroy();
     for (const layer of layers) layer.dispose();
+    disposeShared();
+    for (const resource of [shadowMap, probe, probeDepth, uniforms, poses]) resource.destroy();
   };
   return draw;
 }

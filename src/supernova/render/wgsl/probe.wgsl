@@ -1,4 +1,4 @@
-// Stereographic map of the upper hemisphere. Transparent pixels retain the photographic sky.
+// Stereographic map of the upper hemisphere. Transparent pixels retain the sky.
 struct ProbePoint {
   @builtin(position) clip: vec4f,
   @location(0) delta: vec3f,
@@ -9,8 +9,7 @@ struct ProbePoint {
 @vertex fn probeScene(v: Vertex) -> ProbePoint {
   let d = v.p - f.probe;
   let kind = u32(v.material.z);
-  let light = .26 + 1.44 * saturate(dot(v.normal, f.sun));
-  let color = v.color * mix(light, .105, f.night);
+  let color = v.color * (skylight.sun.rgb * saturate(dot(v.normal, f.sun)) * .31831 + ambient(v.normal));
   let w = max(.01, length(d) + d.y);
   return ProbePoint(vec4f(.84 * d.x, -.84 * d.z, .2, w), d, color, v.material.xy, kind);
 }
@@ -21,11 +20,11 @@ struct ProbePoint {
   if (i.kind == LEAVES) {
     let leaves = textureSampleLevel(oak, linearSampler, i.uv, 3);
     if (leaves.a < .45) { discard; }
-    c = leaves.rgb * mix(.85, .08, f.night);
+    c = leaves.rgb * (skylight.sun.rgb * .2 + ambient(vec3f(0, 1, 0))) * .8;
   }
   if (i.kind == FACADE) {
     let pane = step(.12, fract(i.uv.x)) * step(.24, fract(i.uv.y));
-    c = mix(c, vec3f(.054, .087, .13) + vec3f(.88, .6, .34) * f.night * step(.76, hash(floor(i.uv))), pane);
+    c = mix(c, skylight.horizon.rgb * .12 + vec3f(.88, .6, .34) * f.night * step(.76, hash(floor(i.uv))), pane);
   }
   if (i.kind == LAMP) { c = vec3f(1, .92, .81) * (.6 + 5 * f.night); }
   let fade = 1 - smoothstep(65, 100, d);

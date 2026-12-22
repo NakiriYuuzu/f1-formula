@@ -24,6 +24,7 @@ import { meter, type PassSample } from './meter';
 const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
 const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'aerial'];
+const SKYWARD = /^sky(\d+)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
 const WARM = 60;
 
@@ -61,25 +62,34 @@ assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
 const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
   const [id, time, weather = 'clear', camera = 'chase', moment = '28s'] = name.split(':');
   assert(hasLayout(id), `Unknown circuit ${id}`);
-  const timeOfDay = (time || getLayout(id).def.timeOfDay) as TimeOfDay;
-  assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}`);
+  const clock = /^(\d+)h(\d\d)$/.exec(time ?? '');
+  const hour = clock ? Number(clock[1]) + Number(clock[2]) / 60 : undefined;
+  const timeOfDay = (clock ? 'day' : time || getLayout(id).def.timeOfDay) as TimeOfDay;
+  assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
-  assert(CAMERAS.includes(camera), `${name}: camera is one of ${CAMERAS}`);
+  assert(CAMERAS.includes(camera) || SKYWARD.test(camera), `${name}: camera is one of ${CAMERAS}, or sky and a compass bearing like sky270`);
   assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
-  return { name: [id, timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, weather: weather as WeatherKind, camera, moment };
+  return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
 });
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
 mkdirSync(dir, { recursive: true });
 
-// Two cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
+// Cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
 const update = CameraRig.prototype.update;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
-  const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside';
+  const bearing = SKYWARD.exec(mode)?.[1];
+  const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside' || bearing;
   update.call(this, extra ? 'chase' : mode, lookBack, carId, target, aspect, dt, context);
   const { camera } = this, { track } = context;
   if (!extra || !target || !track) return;
   camera.up.set(0, 1, 0);
-  if ((mode as string) === 'aerial') {
+  if (bearing) {
+    // 40 m above the car, looking 13 degrees up.
+    const angle = Number(bearing) * Math.PI / 180;
+    camera.position.set(target.x, target.y + 40, target.z);
+    camera.lookAt(target.x + Math.sin(angle), camera.position.y + .23, target.z - Math.cos(angle));
+    camera.near = .5;
+  } else if ((mode as string) === 'aerial') {
     const sin = Math.sin(target.yaw), cos = Math.cos(target.yaw);
     camera.position.set(target.x - 230 * sin + 90 * cos, target.y + 130, target.z - 230 * cos - 90 * sin);
     camera.lookAt(target.x + 120 * sin, target.y, target.z + 120 * cos);
@@ -92,7 +102,7 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
     camera.lookAt(target.x, target.y + 1.5, target.z);
     camera.near = .2;
   }
-  camera.fov = 55;
+  camera.fov = bearing ? 65 : 55;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 };
@@ -198,7 +208,7 @@ async function measure(job: typeof jobs[number]) {
   const started = performance.now();
   const display = screen();
   const scene = await createRaceScene(device, display.canvas, race.track, { ...race.options, settings: { ...settings } },
-    { dynamicResolution: false });
+    { dynamicResolution: false, hour: job.hour });
   await device.queue.onSubmittedWorkDone();
   const loadMs = performance.now() - started;
   const list: ViewSpec[] = race.followed.map((carId, i) => ({

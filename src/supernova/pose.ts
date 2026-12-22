@@ -9,6 +9,7 @@ import { projectToTrack } from '../track/project';
 import { REAL_GRID } from '../data/realGrid';
 import type { axleGeometry } from '../physics/spec';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
+import { plainSky, type Sky } from './daylight';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
 import earth from './circuit/earth.json';
@@ -33,7 +34,7 @@ export interface RaceView {
   lit: number;
   rain: number;
   wet: number;
-  night: number;
+  sky: Sky;
   time: number;
   dt: number;
 }
@@ -56,6 +57,8 @@ const cameraRig = {
   side: [6.1, 0.4, 0.82, 0.05, 36],
   aerial: [86, -145, 245, 62, 58],
 };
+/** The floodlights reach the road once the day is this dark. LAMPS_ON in wgsl/light.wgsl. */
+export const LAMPS_ON = .12;
 const up = new Vector3(0, 1, 0);
 const hiddenWheel = new Vector3(0, 0, 0);
 
@@ -81,8 +84,9 @@ export class SceneData {
     }
   }
 
-  update(cars: readonly DrawCar[], view: View | RaceView, width: number, height: number): void {
+  update(cars: readonly DrawCar[], view: View | RaceView, width: number, height: number): Sky {
     const { frame, poses, transform, rotation } = this;
+    const sky = 'target' in view ? view.sky : plainSky(view.night, view.wet);
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
       const start = (1 + i * JOINTS) * POSE_FLOATS;
@@ -181,8 +185,7 @@ export class SceneData {
     clip.multiply('target' in view ? view.camera.matrixWorldInverse : transform.lookAt(eye, aim, up).setPosition(eye).invert());
     clip.toArray(frame, FRAME.clip);
     clip.invert().toArray(frame, FRAME.unproject);
-    const sun = view.night ? new Vector3(-0.45, 0.8, 0.21) : new Vector3(-0.7, 0.48, 0.58);
-    sun.normalize();
+    const sun = new Vector3(...sky.light);
     const center = aim.clone().addScaledVector(forward, 28);
     const aerial = view.camera === 'aerial';
     const radius = aerial ? 490 : 68;
@@ -194,14 +197,14 @@ export class SceneData {
     shadow.toArray(frame, FRAME.lightClip);
     const race = 'target' in view ? view : undefined;
     setFrame(frame, { // the renderer sets what depends on the split screen and the quality tier
-      eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: +view.night,
+      eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: sky.night,
       size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, depthOffset, depthScale,
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);
-    if (!view.night) return;
+    if (sky.night < LAMPS_ON) return sky;
     this.nearest.fill(Infinity);
     let cutoff = 125 ** 2;
     for (let j = 0; j < this.lamps.length; j += 3) {
@@ -219,5 +222,6 @@ export class SceneData {
     for (let i = 0; i < LIGHTS; i++) {
       frame[FRAME.lamps + 3 + i * 4] = 1 - smoothstep(reach * .78, reach, Math.sqrt(this.nearest[i]));
     }
+    return sky;
   }
 }

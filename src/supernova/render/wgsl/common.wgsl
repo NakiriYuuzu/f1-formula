@@ -25,9 +25,6 @@ fn viewRay(pixel: vec2f) -> vec3f {
   let w = f.unproject * vec4f(ndc, .998, 1);
   return normalize(w.xyz / w.w - f.eye);
 }
-// The light at the bottom of the sky, which haze and spray scatter towards the eye.
-fn horizon() -> vec3f {
-  return mix(mix(vec3f(.41, .45, .53), vec3f(.42, .47, .54), f.wet), vec3f(.03, .038, .068), f.night);
-}
-// How much of the view the air hides over a distance in metres.
-fn hazeOver(distance: f32) -> f32 { return 1 - exp(-distance * mix(.00022, .0024, max(f.wet, f.rain))); }
+// How much of the view the air near the ground hides over a distance in metres, and what it shows instead: for things that
+// the haze layer cannot see the distance of.
+fn hazeOver(distance: f32) -> f32 { return 1 - exp(-distance * skylight.sun.a); }
