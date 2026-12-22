@@ -2,7 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { buildLayout } from '../src/supernova/circuit/catalog';
 import { COVER, decodeBuildings, decodeGrid, gunzip, SIZE } from '../src/geo/codec';
 import { hasGeo, loadGeo, type Geo } from '../src/geo';
+import { GEO_CREDITS, geoCreditsText } from '../src/geo/credits';
 import meta from '../src/geo/meta.json';
+import surveys from '../src/geo/surveys.json';
+import centres from '../tools/supernova/projections.json';
 
 const zigzag = (v: number) => { v = v << 16 >> 16; return (v << 1 ^ v >> 15) & 0xffff; };
 const planes = (words: number[]) => [...words.map(w => w >> 8), ...words.map(w => w & 255)];
@@ -60,6 +63,37 @@ describe('codec', () => {
 
 const base = new URL('../public/', import.meta.url).href;
 
+test('every real circuit has its geography, and all of it together stays small', async () => {
+  expect(Object.keys(meta).sort()).toEqual(Object.keys(centres).sort());
+  let total = 0;
+  for (const [id, { bytes }] of Object.entries(meta)) {
+    const names = ['near.bin.gz', 'far.bin.gz', 'cover.bin.gz', 'canopy.bin.gz', 'buildings.bin.gz', 'water.json', 'roads.json', 'ground.webp'];
+    const sizes = await Promise.all(names.map(async name => (await Bun.file(new URL(`geo/${id}/${name}`, base)).stat()).size));
+    expect(sizes.reduce((a, b) => a + b)).toBe(bytes);
+    expect(bytes).toBeLessThan(2e6);
+    total += bytes;
+  }
+  expect(total).toBeLessThan(80e6);
+});
+
+test('the credits name every source, with the notices of GLO-30, and the text file is up to date', async () => {
+  const text = geoCreditsText();
+  expect(await Bun.file(new URL('geo/CREDITS.txt', base)).text()).toBe(text);
+  expect(text).toContain('© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved');
+  expect(text).toContain('The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30');
+  for (const { credit, near, far } of Object.values(surveys)) {
+    expect(text).toContain(credit);
+    for (const id of [...near, ...far]) expect(Object.keys(centres)).toContain(id);
+  }
+  // Every circuit on bare ground from a survey credits it, and Japan's survey, which needs an approval, is in none.
+  for (const [id, { terrain, sources }] of Object.entries(meta)) {
+    expect(sources.some(name => surveys[name as keyof typeof surveys]?.near.includes(id as never)), id).toBe(terrain === 'DTM');
+  }
+  expect(meta.suzuka.terrain).toBe('GLO-30');
+  expect(meta.suzuka.sources.filter(name => name in surveys)).toEqual([]);
+  expect(GEO_CREDITS.every(({ title, notices }) => title && notices.length)).toBe(true);
+});
+
 for (const id of Object.keys(meta)) {
   test(`${id}: finite, continuous, flat on water, and level with the lap`, async () => {
     const geo = await loadGeo(id, base);
@@ -104,7 +138,7 @@ for (const id of Object.keys(meta)) {
     const above = Array.from(track.px, (x, i) => geo.heightAt(x, track.pz[i]) - offset > track.py[i]).filter(Boolean).length;
     expect(above / track.count).toBeGreaterThan(.45);
     expect(above / track.count).toBeLessThan(.55);
-    // Map data does not stand on the road: at most a few footbridges and tunnels cross the centre line.
+    // Map data does not stand on the road. Only the buildings over Monaco's tunnel cross the centre line at ground level.
     const inside = (ring: Float32Array, x: number, z: number) => {
       let odd = false;
       for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
@@ -114,7 +148,7 @@ for (const id of Object.keys(meta)) {
     };
     const standing = geo.buildings.filter(b => b.base < 4 && track.px.some((x, i) => i % 3 === 0
       && Math.abs(x - b.ring[0]) < 200 && Math.abs(track.pz[i] - b.ring[1]) < 200 && inside(b.ring, x, track.pz[i])));
-    expect(standing.length).toBeLessThan(6);
+    expect(standing.length).toBeLessThan(id === 'monaco' ? 5 : 1);
   }, 30000);
 }
 
@@ -140,6 +174,23 @@ test("Singapore's hills keep their height without their trees and buildings", as
   const missed = hills.map(([height, x, z]) => Math.abs(summit(geo, x, z) - height));
   expect(missed.reduce((a, b) => a + b) / hills.length).toBeLessThan(5);
 });
+
+test('Baku lies below the level of the ocean, beside a sea that does too', async () => {
+  const geo = await loadGeo('baku', base);
+  expect(geo.meta.seaLevel).toBe(-27);
+  expect(geo.meta.offset).toBeLessThan(-20);
+  expect(geo.water.polygons.filter(body => body.kind === 'sea').map(body => body.level)).toContain(-27);
+  expect(Math.min(...geo.near.heights)).toBeCloseTo(-27, 3);
+}, 30000);
+
+test("Jacarepaguá has none of the Olympic Park that replaced it, and Miami has its stadium", async () => {
+  const [rio, miami] = await Promise.all(['jacarepagua', 'miami'].map(id => loadGeo(id, base)));
+  const track = buildLayout('jacarepagua');
+  const [west, east] = [Math.min(...track.px), Math.max(...track.px)], [north, south] = [Math.min(...track.pz), Math.max(...track.pz)];
+  const [x, z] = [(west + east) / 2, (north + south) / 2];
+  expect(rio.buildings.filter(b => Math.abs(b.ring[0] - x) < 200 && Math.abs(b.ring[1] - z) < 200)).toEqual([]);
+  expect(miami.buildings.some(b => b.kind === 'stand' && b.height === 48)).toBe(true);
+}, 30000);
 
 test('Monaco harbour is level sea without boats, and the far ring falls away with the Earth', async () => {
   const geo = await loadGeo('monaco', base);
