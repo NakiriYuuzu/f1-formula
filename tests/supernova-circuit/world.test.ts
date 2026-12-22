@@ -27,15 +27,14 @@ test('the extra layouts include the 2023 calendar and later venues, without alte
   expect(() => buildLayout('missing')).toThrow('未知賽道');
 });
 
-test('practice scenery keeps both Madrid footbridges and the Suzuka wheel, and leaves lakes and towers to the survey', async () => {
+test('practice scenery keeps both Madrid footbridges, and leaves lakes, towers and the Suzuka wheel to the survey and the town', async () => {
   const parts = async (id: string) => {
     const track = buildLayout(id);
     return buildWorld(track, 'practice', await groundFor(track)).map(p => p.name);
   };
   const madrid = await parts('madrid'), suzuka = await parts('suzuka');
   expect(madrid.filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
-  expect(suzuka.some(n => n.endsWith('-ferris-wheel'))).toBe(true);
-  for (const name of [...madrid, ...suzuka]) expect(name).not.toMatch(/water|skyline/);
+  for (const name of [...madrid, ...suzuka]) expect(name).not.toMatch(/water|skyline|ferris-wheel/);
 }, 30000);
 
 for (const { id } of circuits) {

@@ -43,7 +43,7 @@ fn upright(lean: vec2f) -> vec3f {
   let xz = sign(v) * v * v;
   return vec3f(xz.x, sqrt(max(.01, 1 - dot(xz, xz))), xz.y);
 }
-struct Lie { n: vec3f, open: f32, tint: vec3f, low: vec4f, high: vec4f } // forest, grass, crop, built; bare, water, rock, snow
+struct Lie { n: vec3f, open: f32, tint: vec3f, low: vec4f, high: vec4f, lamps: f32 } // forest, grass, crop, built; bare, water, rock, snow
 fn lieOf(ring: u32, at: vec2f, ragged: vec2f, dx: vec2f, dy: vec2f) -> Lie {
   let place = land.rings[ring];
   let scale = place.z;
@@ -55,10 +55,10 @@ fn lieOf(ring: u32, at: vec2f, ragged: vec2f, dx: vec2f, dy: vec2f) -> Lie {
   if (max(length(dx), length(dy)) * scale * f32(textureDimensions(cover).x) < 2) { low = textureSampleLevel(cover, mapSampler, rough, ring * 2, 1); }
   else { low = textureSampleGrad(cover, mapSampler, rough, ring * 2, dx * scale, dy * scale); }
   return Lie(upright(relief.rg), relief.a, textureSampleGrad(tint, mapSampler, uv + .4 * ragged * scale, ring, dx * scale, dy * scale).rgb * TINT,
-    low, textureSampleGrad(cover, mapSampler, rough, ring * 2 + 1, dx * scale, dy * scale));
+    low, textureSampleGrad(cover, mapSampler, rough, ring * 2 + 1, dx * scale, dy * scale), relief.b);
 }
 fn mixLies(a: Lie, b: Lie, t: f32) -> Lie {
-  return Lie(normalize(mix(a.n, b.n, t)), mix(a.open, b.open, t), mix(a.tint, b.tint, t), mix(a.low, b.low, t), mix(a.high, b.high, t));
+  return Lie(normalize(mix(a.n, b.n, t)), mix(a.open, b.open, t), mix(a.tint, b.tint, t), mix(a.low, b.low, t), mix(a.high, b.high, t), mix(a.lamps, b.lamps, t));
 }
 
 // Rows and wheel tracks of one parcel. Parcels are rectangles that lie as the land around them does.
@@ -262,5 +262,6 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   s.rough = rough;
   s.dielectric = mix(.022, .04, max(max(paved, water), f.wet));
   s.water = water * .6;
+  s.glow = colour * vec3f(1, .7, .42) * (lie.lamps * f.night * 2.2);
   return vec4f(shade(s), 1);
 }

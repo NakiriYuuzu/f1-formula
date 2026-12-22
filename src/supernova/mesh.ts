@@ -9,7 +9,7 @@ export const JOINTS = 9; // chassis, 4 rotating wheels, 4 non-rotating uprights
 export const finishes = {
   paint: 1, asphalt: 2, grass: 3, kerb: 4, lamp: 5, rubber: 6, brake: 7, rainLight: 8, glass: 9,
   line: 10, start: 11, podLeft: 12, podRight: 13, centre: 14, headlight: 15, compound: 16,
-  flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, facade: 22, barrier: 23, meshFence: 24, crew: 25, spectator: 26, steering: 27, gravel: 28, sand: 29,
+  flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, barrier: 23, meshFence: 24, crew: 25, spectator: 26, steering: 27, gravel: 28, sand: 29,
 };
 export interface Mesh {
   vertices: Float32Array<ArrayBuffer>;
@@ -59,17 +59,16 @@ export function pack(parts: Part[], road = false): Mesh {
     const water = part.finish === 'asphalt' || part.finish === 'kerb' ? WATER[part.finish] : 0;
     const bone = road ? 0 : 1 + joint(part);
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      vertices[offset++] = x;
+      vertices[offset++] = pos.getX(i);
       vertices[offset++] = pos.getY(i);
-      vertices[offset++] = z;
+      vertices[offset++] = pos.getZ(i);
       vertices[offset++] = normal.getX(i);
       vertices[offset++] = normal.getY(i);
       vertices[offset++] = normal.getZ(i);
       vertices[offset++] = tint.r * (color?.getX(i) ?? 1);
       vertices[offset++] = tint.g * (color?.getY(i) ?? 1);
       vertices[offset++] = tint.b * (color?.getZ(i) ?? 1);
-      // Billboard and wall quads use the two constant material channels for local UVs.
+      // Billboards use the two constant material channels for local UVs.
       if (roadUV) {
         vertices[offset++] = roadUV.getX(i);
         vertices[offset++] = roadUV.getY(i) + 1;
@@ -77,11 +76,6 @@ export function pack(parts: Part[], road = false): Mesh {
         const variant = part.finish === 'spectator' ? 2 * ((i >> 2) % 61) : 0;
         vertices[offset++] = variant + Number(i % 4 === 1 || i % 4 === 2);
         vertices[offset++] = Number(i % 4 < 2);
-      } else if (part.finish === 'facade') {
-        const start = i - i % 4;
-        const width = Math.hypot(x - pos.getX(start), z - pos.getZ(start));
-        vertices[offset++] = Math.round(width / 2.85);
-        vertices[offset++] = (pos.getY(start + 2) - pos.getY(i)) / 3.3;
       } else {
         vertices[offset++] = part.roughness;
         vertices[offset++] = part.metalness ?? 0;

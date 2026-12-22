@@ -1,33 +1,78 @@
 import { expect, test } from 'bun:test';
 import { COVER } from '../../src/geo';
+import { layTown, WALL_WORDS, type Town } from '../../src/supernova/city';
+import { areaOf, convexPieces, inset, reversed } from '../../src/supernova/city/outline';
+import { ROW_WORDS } from '../../src/supernova/city/stands';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
+import { groundOf } from '../../src/supernova/circuit/ground';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { projectToTrack } from '../../src/track/project';
-import { groundFor } from './land';
+import { landOf } from './land';
+
+const floats = (words: Uint32Array<ArrayBuffer>) => new Float32Array(words.buffer);
+/** Both ends and the foot of every wall. */
+function* wallsOf({ walls }: Town) {
+  const at = floats(walls);
+  for (let w = 0; w < at.length; w += WALL_WORDS) yield at.subarray(w, w + 6);
+}
 
 test('Melbourne has its surveyed buildings instead of placeholder lakes, stands on the lake shore and keeps the lap clear', async () => {
-  const track = buildLayout('melbourne'), ground = await groundFor(track);
-  const parts = buildWorld(track, 'practice', ground);
-  expect(parts.some(p => p.name.endsWith('-lake:water'))).toBe(false);
+  const track = buildLayout('melbourne'), land = await landOf(track), ground = groundOf(land.data);
+  expect(buildWorld(track, 'practice', ground).some(p => p.name.endsWith('-lake:water'))).toBe(false);
   // Albert Park Lake lies inside the lap.
   const middle = [(track.bounds.minX + track.bounds.maxX) / 2, (track.bounds.minZ + track.bounds.maxZ) / 2];
   let water = 0;
   for (let i = -20; i <= 20; i++) for (let j = -20; j <= 20; j++) water += +(ground.coverAt(middle[0] + 20 * i, middle[1] + 20 * j) === COVER.water);
   expect(water).toBeGreaterThan(200);
-  const facades = parts.filter(p => p.finish === 'facade');
-  expect(facades.length).toBeGreaterThan(0);
-  let nearest = Infinity;
-  const corners = new Map<string, number>();
-  for (const { geometry } of facades) {
-    const at = geometry.attributes.position;
-    for (let i = 0; i < at.count; i++) {
-      const { lateral, halfWidth } = projectToTrack(track, at.getX(i), at.getZ(i));
-      nearest = Math.min(nearest, Math.abs(lateral) - halfWidth);
-      const corner = `${at.getX(i)} ${at.getZ(i)}`;
-      corners.set(corner, Math.min(corners.get(corner) ?? Infinity, at.getY(i) - ground.heightAt(at.getX(i), at.getZ(i))));
-    }
+
+  const town = layTown(track, land);
+  let nearest = Infinity, corners = 0, hanging = 0;
+  for (const [ax, az, bx, bz, bottom] of wallsOf(town)) for (const [x, z] of [[ax, az], [bx, bz]]) {
+    if (x < track.bounds.minX - 50 || x > track.bounds.maxX + 50 || z < track.bounds.minZ - 50 || z > track.bounds.maxZ + 50) continue;
+    const { lateral, halfWidth } = projectToTrack(track, x, z);
+    nearest = Math.min(nearest, Math.abs(lateral) - halfWidth);
+    corners++;
+    hanging += +(bottom - ground.heightAt(x, z) > -.9);
   }
+  expect(corners).toBeGreaterThan(500);
   expect(nearest).toBeGreaterThan(4);
-  // Walls start in the ground, except those of the few parts that hang over a passage.
-  expect([...corners.values()].filter(y => y > -.9).length / corners.size).toBeLessThan(.05);
+  // Walls start in the ground, except those over a passage or over the roof of a lower neighbour.
+  expect(hanging / corners).toBeLessThan(.05);
 }, 30000);
+
+test('the cells of a town hold every wall, triangle and row of people once, and all of it is finite', async () => {
+  const track = buildLayout('monza'), town = layTown(track, await landOf(track));
+  for (const [key, all] of [['walls', town.walls.length / WALL_WORDS], ['people', town.people.length / ROW_WORDS]] as const) {
+    let next = 0;
+    for (const { [key]: [first, count] } of town.cells) { expect(first).toBe(next); next += count; }
+    expect(next).toBe(all);
+    expect(all).toBeGreaterThan(100);
+  }
+  expect(town.cells.reduce((n, { roofs, details }) => n + roofs[1] + details[1], 0)).toBe(town.indices.length);
+  expect(floats(town.vertices).every((v, i) => i % 5 > 2 || Number.isFinite(v))).toBe(true);
+  expect(town.indices.every(i => i < town.vertices.length / 5)).toBe(true);
+  // Nobody sits on the lap.
+  const seats = floats(town.people);
+  for (let r = 0; r < seats.length; r += ROW_WORDS) {
+    const { lateral, halfWidth } = projectToTrack(track, (seats[r] + seats[r + 2]) / 2, (seats[r + 1] + seats[r + 3]) / 2);
+    expect(Math.abs(lateral) - halfWidth).toBeGreaterThan(4);
+  }
+}, 30000);
+
+test('Suzuka has its wheel by the final corner', async () => {
+  const track = buildLayout('suzuka'), land = await landOf(track), at = floats(layTown(track, land).vertices), i = Math.round(.942 * track.count);
+  const x = track.px[i] - 89 * track.rx[i], z = track.pz[i] - 89 * track.rz[i], ground = groundOf(land.data).heightAt(x, z);
+  let top = 0;
+  for (let v = 0; v < at.length; v += 5) if (Math.hypot(at[v] - x, at[v + 2] - z) < 10) top = Math.max(top, at[v + 1] - ground);
+  expect(top).toBeGreaterThan(45);
+  expect(top).toBeLessThan(65);
+}, 30000);
+
+test('an outline splits into convex pieces of the same area, and a roof set back past its middle is refused', () => {
+  const ring = reversed([0, 0, 20, 0, 20, 10, 10, 10, 10, 30, 0, 30]), slab = reversed([0, 0, 20, 0, 20, 10, 0, 10]);
+  const pieces = convexPieces(ring)!;
+  expect(pieces).toHaveLength(2);
+  expect(pieces.reduce((sum, piece) => sum + areaOf(piece.ring), 0)).toBeCloseTo(areaOf(ring));
+  expect(areaOf(inset(slab, 2)!)).toBeCloseTo(16 * 6);
+  expect(inset(slab, 6)).toBeUndefined();
+});

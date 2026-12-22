@@ -50,7 +50,7 @@ export interface Part {
   roughness: number;
   metalness?: number;
   finish?: 'paint' | 'asphalt' | 'grass' | 'kerb' | 'lamp' | 'rubber' | 'brake' | 'rainLight' | 'glass'
-    | 'line' | 'start' | 'podLeft' | 'podRight' | 'centre' | 'headlight' | 'compound' | 'flap' | 'frontWing' | 'rearWing' | 'terrain' | 'leaves' | 'facade' | 'barrier' | 'meshFence' | 'crew' | 'spectator' | 'steering' | 'gravel' | 'sand';
+    | 'line' | 'start' | 'podLeft' | 'podRight' | 'centre' | 'headlight' | 'compound' | 'flap' | 'frontWing' | 'rearWing' | 'terrain' | 'leaves' | 'barrier' | 'meshFence' | 'crew' | 'spectator' | 'steering' | 'gravel' | 'sand';
   startLight?: number; // 1..5, left to right from the grid
   group?: 'body' | 'wheel' | 'hub'; // wheel rotates, hub only steers/compresses
   corner?: 0 | 1 | 2 | 3;

@@ -22,10 +22,6 @@ struct ProbePoint {
     if (leaves.a < .45) { discard; }
     c = leaves.rgb * (skylight.sun.rgb * .2 + ambient(vec3f(0, 1, 0))) * .8;
   }
-  if (i.kind == FACADE) {
-    let pane = step(.12, fract(i.uv.x)) * step(.24, fract(i.uv.y));
-    c = mix(c, skylight.horizon.rgb * .12 + vec3f(.88, .6, .34) * f.night * step(.76, hash(floor(i.uv))), pane);
-  }
   if (i.kind == LAMP) { c = vec3f(1, .92, .81) * (.6 + 5 * f.night); }
   let fade = 1 - smoothstep(65, 100, d);
   return vec4f(c * fade, fade);

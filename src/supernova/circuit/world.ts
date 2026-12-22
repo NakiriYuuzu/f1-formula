@@ -8,13 +8,12 @@ import { inRangeS, signedDeltaS } from '../../track/loop';
 import { PIT_BOX_ROW_HALF } from '../../track/pit';
 import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
-import { buildCity } from './city';
 import { Batch, frame, type Point } from './geometry';
 import { CANOPY_FROM, type Ground } from './ground';
 import { CLIMATES, TILES } from './landMaps';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
-import { siteOf, standAt } from './site';
+import { siteOf } from './site';
 import { tunnelShell } from './tunnel';
 import { besideTrack } from './verge';
 
@@ -128,9 +127,8 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
   const detail = new Rng(seed + 17);
-  const crowd = [0xc33526, 0x233245, 0xef9128, 0xd6d6ce, 0x345885].map(c => new Batch('Spectators', c, .9, 'spectator'));
   const leaf = new Batch('Canopy', biome === 'autumn' ? 0xa85d28 : 0x405d2c, .96, 'leaves');
-  const all = [metal, glass, fascia, white, light, leaf, ...crowd];
+  const all = [metal, glass, fascia, white, light, leaf];
   function oak(x: number, y: number, z: number, size: number) {
     const angle = detail.range(0, Math.PI);
     for (let i = 0; i < 3; i++) {
@@ -199,38 +197,7 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
       fascia.box(...at(off + 5 * side, y + 4.62, 0), 1.5, .56, length, yaw);
       light.box(...at(off + 5 * side, y + 4.2, 0), .45, .18, length - 1, yaw);
       finish(`Pit-bay-${i}`);
-      continue;
     }
-    if (!standAt(ctx, i, side)) continue;
-    const dist = f.occupiedTo(i, side) + 9;
-    const [x, , z] = at(-side * dist, 0, 0);
-    if (!f.isClear(x, z, 7) || ctx.exclusions.some(e => Math.hypot(x - e.x, z - e.z) < 7 + e.r)) continue;
-    const h = height(x, z);
-    const w = 5.9 * t.spacing;
-    for (let row = 0; row < 9; row++) {
-      const u = -side * (dist - 4 + row);
-      const level = y + 1 + row * .64;
-      metal.box(...at(u, level - .42, 0), 1.02, .85, w, yaw);
-      fascia.box(...at(u, level + .14, 0), .52, .28, w, yaw);
-      for (let v = -w / 2 + .35; v < w / 2 - .25; v += .61) {
-        if (detail.range(0, 1) < .14) continue;
-        const head = level + detail.range(.81, 1.07);
-        const shirt = crowd[detail.int(0, crowd.length - 1)];
-        shirt.quad(at(u, level + .2, v - .29), at(u, level + .2, v + .29), at(u, head + .26, v + .29), at(u, head + .26, v - .29));
-      }
-    }
-    for (const k of [-1, 1]) {
-      const rear = -side * (dist + 4), v = k * w * .46;
-      metal.beam(at(rear, h, v), at(rear, y + 11, v), .26);
-      metal.beam(at(rear, y + 8, v), at(-side * (dist - 5), y + 10.8, v), .17);
-    }
-    white.box(...at(-side * dist, y + 11, 0), 13, .4, w, yaw);
-    for (const u of [-5.9, 0, 5.9]) metal.box(...at(-side * (dist + u), y + 10.66, 0), .16, .3, w, yaw);
-    for (let v = -w * .5; v < w * .5; v += 3.4) {
-      metal.beam(at(-side * (dist + 6), y + 10.23, v), at(-side * (dist - 6), y + 10.65, v), .11, .24);
-    }
-    for (const dy of [1.45, 1.98]) metal.box(...at(-side * (dist - 4.67), y + dy, 0), .06, .064, w, yaw);
-    finish(`Stand-${i}`);
   }
   // The first rows of the woods. Behind them the ground itself is drawn as high as the trees.
   const spacing = 12, reach = CANOPY_FROM[1];
@@ -248,6 +215,6 @@ export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: 
   const { ctx, plan } = siteOf(track, teamColors);
   const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
-  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildCity(ctx, ground),
+  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)),
     ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing), ...(racing ? raceDetails(ctx) : [])];
 }

@@ -1,4 +1,5 @@
 import type { BuiltTrack } from '../../core/types';
+import { layTown, type Town } from '../city';
 import { hasGeo, loadGeo, type Geo } from '../../geo';
 import { fictionalGeo } from './country';
 import earth from './earth.json';
@@ -6,8 +7,8 @@ import { layGround, type GroundData } from './ground';
 import { CLIMATES, mapLand, type LandMaps } from './landMaps';
 import { siteOf, standAt } from './site';
 
-/** The ground of a circuit: what stands on it asks groundOf(data), the renderer draws the maps. */
-export interface Land { data: GroundData; maps: LandMaps }
+/** The ground of a circuit: what stands on it asks groundOf(data), the renderer draws the maps and the town. */
+export interface Land { data: GroundData; maps: LandMaps; town?: Town }
 
 /** Colours of the land from space. Scripts and tests have no canvas and go without. */
 async function photograph(url: string) {
@@ -33,9 +34,15 @@ export async function makeLand(track: BuiltTrack, base: string): Promise<Land> {
   return { data, maps: mapLand(data, CLIMATES[biome], photo) };
 }
 
-/** Survey, blending and maps take half a second: in a worker, where there is one. */
+/** The ground with its buildings. */
+export async function settle(track: BuiltTrack, base: string): Promise<Land> {
+  const land = await makeLand(track, base);
+  return { ...land, town: layTown(track, land) };
+}
+
+/** Survey, blending, maps and buildings take a second: in a worker, where there is one. */
 export function loadLand(track: BuiltTrack): Promise<Land> {
-  if (typeof Worker === 'undefined' || typeof document === 'undefined') return makeLand(track, './');
+  if (typeof Worker === 'undefined' || typeof document === 'undefined') return settle(track, './');
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./ground.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<Land | { error: string }>) => {

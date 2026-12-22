@@ -7,8 +7,11 @@ import { planLandmarks } from '../../render/track/landmarks';
 import { TrackFrame } from '../../render/track/trackFrame';
 import { sites } from './sites';
 
-/** Scenery the WebGL edition invents because it has no survey. Here the land itself has its lakes, harbours, towns and woods. */
-const SURVEYED = new Set(['lake', 'marina', 'skyline', 'hillside-houses', 'fountain-lake', 'swimming-pool', 'casino-square', 'forest', 'palm-plantation']);
+/**
+ * Scenery the WebGL edition invents because it has no survey. Here the land itself has its lakes, harbours, towns and woods, and
+ * ../city/landmarks.ts puts wheels, towers and domes where they stand.
+ */
+const SURVEYED = new Set(['ferris-wheel', 'observation-tower', 'sky-park-hotel', 'led-sphere', 'lake', 'marina', 'skyline', 'hillside-houses', 'fountain-lake', 'swimming-pool', 'casino-square', 'forest', 'palm-plantation']);
 
 /** Whether a grandstand is planned beside sample i, right (1) or left (-1): opposite the pits and where the circuit has them. */
 export function standAt({ track: t, frame: f, featureStands }: SceneryContext, i: number, side: number) {
