@@ -20,18 +20,20 @@ import type {
   SafetyCarSetting,
   WorldState,
 } from '../core/types';
-import { clamp, damp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
+import { clamp, damp, lerp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
 import { isBroken, isCarHeld } from '../physics/index';
-import { RULEBOOK } from '../data/rulebook';
+import { RULEBOOK, type DebrisRow } from '../data/rulebook';
 import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { drsDelay } from './drs';
 import { emit, isHuman } from './events';
 import { parkOnSlot, regroupOnGrid, startParking, wantsToPark } from './gridPark';
 import { GIVE_BACK_SEC, ILLEGAL_PASS_PENALTY, applyTimePenalty, checkFormationOrder, overtakingBanned, sectorOf, stepGiveBack } from './legality';
 import { SC_MAX_SPEED, SC_SPEED_FACTOR, pacedSpeedAhead, vscRefSpeed } from './neutralPace';
+import { breakMarkers } from './markers';
 import { radioAll } from './radio';
 import { BROKEN_REASON, brokenSettled } from './damageRules';
 import { mandatoryStopOpen, retire } from './session';
+import { stepStewards } from './stewards';
 import { setLapsDue } from './tyreSets';
 import type { Incident, IncidentKind, IncidentResponse } from './types';
 
@@ -101,14 +103,16 @@ const SC_FORM_GRACE_LAPS = 1;
 const SC_PASSED_MARGIN = 5;
 /** A car stopped on the racing surface this long (s) turns its yellow flag into a virtual safety car. */
 const STRANDED_SEC = 12;
-/** Human crash: contact impulse (N·s) that starts an incident (racing contact stays well below), impulse of the most
- * severe hit, seconds after which a car that has not come to rest counts as having driven on. */
-export const HEAVY_IMPACT = 8000;
-const SEVERE_IMPACT = 30_000;
+/** Contact impulse (N·s) from which a hit on another car / a barrier may leave debris (the table's first two rows). */
+const [CAR_IMPACT, HEAVY_IMPACT] = RULEBOOK.incidents.debris.value.map((row) => row.from) as [number, number];
+export { HEAVY_IMPACT };
+/** Seconds after which a car that has not come to rest after such a hit counts as having driven on. */
 const IMPACT_JUDGE_SEC = 6;
 /** Contact with another car this many seconds before the hit makes a human crash one with another car involved (a
  * wreck from a single-car crash red-flags the race with full damage; the wreck itself is withdrawn either way). */
 const CONTACT_LOOKBACK_SEC = 3;
+/** Markers broken within this distance (m) of debris already reported belong to it. */
+const SAME_DEBRIS = 80;
 /** Red flag: seconds of slow running before the field is regrouped on the grid; lights delay after the regroup. */
 const RED_REGROUP_SEC = 8;
 const RED_LIGHTS_DELAY = 4;
@@ -299,6 +303,27 @@ function deployRedFlag(world: WorldState, reason: string): void {
   radioAll(world, '紅旗！比賽中止，回到發車區。');
 }
 
+/** The contact table (RULEBOOK.incidents.debris) at an impulse, in a straight line between its rows. */
+function debrisOdds(impulse: number): DebrisRow {
+  const rows = RULEBOOK.incidents.debris.value;
+  const next = rows.findIndex((row) => row.from > impulse);
+  if (next === 0) return { from: impulse, debris: 0, vsc: 0, sc: 0 };
+  if (next < 0) return rows[rows.length - 1]!;
+  const a = rows[next - 1]!;
+  const b = rows[next]!;
+  const f = (impulse - a.from) / (b.from - a.from);
+  return { from: impulse, debris: lerp(a.debris, b.debris, f), vsc: lerp(a.vsc, b.vsc, f), sc: lerp(a.sc, b.sc, f) };
+}
+
+/** What race control does about debris: a neutralisation only so often a race. */
+function debrisResponse(world: WorldState, odds: { vsc: number; sc: number }): IncidentResponse {
+  const r = world.race;
+  const roll = nextRandom(world.rng);
+  if (roll >= odds.sc + odds.vsc || r.debrisNeutral >= RULEBOOK.incidents.cap.value[settingOf(world)]) return 'yellow';
+  if (world.session.control.mode === 'green') r.debrisNeutral += 1;
+  return roll < odds.sc ? 'sc' : 'vsc';
+}
+
 /** Decide (and apply) the response to an incident whose car has come to rest (or that has no car). */
 function decideResponse(world: WorldState, track: BuiltTrack, inc: Incident): void {
   const s = world.session;
@@ -309,13 +334,12 @@ function decideResponse(world: WorldState, track: BuiltTrack, inc: Incident): vo
   const lapsLeft = s.totalLaps - (leader ? leader.timing.lapsCompleted : 0);
   let resp: IncidentResponse;
   if (inc.forced) resp = inc.forced;
+  // the leader is on its last lap: the race ends as it is (RULEBOOK.flags.lastLap)
+  else if (s.leaderLap >= s.totalLaps) resp = RULEBOOK.flags.lastLap.value;
   else if (car && car.status !== 'retired' && inc.impact === 0) resp = 'yellow';
-  else if (!car && inc.impact > 0) {
-    // a human car that drove on after a hard hit: the harder the hit, the more debris
-    const severity = clamp((inc.impact - HEAVY_IMPACT) / (SEVERE_IMPACT - HEAVY_IMPACT), 0, 1);
-    const roll = nextRandom(rng);
-    resp = roll < severity * 0.6 ? 'sc' : roll < 0.3 + severity * 0.5 ? 'vsc' : 'yellow';
-  } else if (inc.kind === 'debris') resp = nextRandom(rng) < 0.4 ? 'vsc' : 'yellow';
+  // a car that drove on after a hard hit, or ran through a marker: the pieces on the road
+  else if (inc.odds || (!car && inc.impact > 0)) resp = debrisResponse(world, inc.odds ?? debrisOdds(inc.impact));
+  else if (inc.kind === 'debris') resp = nextRandom(rng) < 0.4 ? 'vsc' : 'yellow';
   else {
     const off = Math.abs(inc.lateral) - sampleAt(track, track.halfWidth, inc.s);
     const fast = sampleAt(track, track.speedProfile, inc.s) > FAST_SECTION;
@@ -476,22 +500,39 @@ function detectStoppedCars(world: WorldState, track: BuiltTrack): void {
   }
 }
 
-/** A human car that hit a barrier / another car hard while racing (AI crashes come from the incident budget). */
+/** A car, human or AI, that hit a barrier or another car hard enough to leave debris. One incident for both cars of a contact. */
 function detectHeavyImpacts(world: WorldState, track: BuiltTrack): void {
+  const seen: number[] = [];
   for (const car of world.cars) {
-    const peak = car.race.impactPeak;
-    if (!isHuman(car) || car.status !== 'running' || car.pit.phase !== 'none' || peak < HEAVY_IMPACT) continue;
-    const open = world.race.incidents.find((i) => !i.resolved && i.carId === car.id);
+    const { impactPeak: peak, impactCar } = car.race;
+    const other = impactCar === null ? null : (world.cars[impactCar] ?? null);
+    if (car.status !== 'running' || car.pit.phase !== 'none' || peak < (other ? CAR_IMPACT : HEAVY_IMPACT) || seen.includes(car.id)) continue;
+    // of the two, the human: its car is the one whose outcome matters most
+    const mine = other && isHuman(other) && !isHuman(car) && other.status === 'running' ? other : car;
+    seen.push(car.id, impactCar ?? -1);
+    const open = world.race.incidents.find((i) => !i.resolved && i.carId === mine.id);
     if (open) {
       // a second hit before the outcome is judged makes it worse
       if (open.response === null && open.impact > 0) open.impact = Math.max(open.impact, peak);
       continue;
     }
-    const inc = createIncident(world, track, 'crash', car, car.phys.s, car.phys.lateral, null);
+    if (nextRandom(world.rng) >= debrisOdds(peak).debris) continue;
+    const inc = createIncident(world, track, 'crash', mine, mine.phys.s, mine.phys.lateral, null);
     inc.impact = peak;
-    const contact = car.race.carContactAt;
+    const contact = mine.race.carContactAt;
     inc.otherCar = contact !== null && contact >= world.time - CONTACT_LOOKBACK_SEC;
   }
+}
+
+/** Foam markers a car ran through: pieces on the road at the corner exit. */
+function detectBrokenMarkers(world: WorldState, track: BuiltTrack): void {
+  const [marker] = breakMarkers(world, track);
+  if (!marker || settingOf(world) === 'off' || world.session.phase !== 'running') return;
+  if (world.race.incidents.some((i) => !i.resolved && i.kind === 'debris' && Math.abs(signedDeltaS(track, i.s, marker.s)) < SAME_DEBRIS)) return;
+  const edge = Math.sign(marker.lateral) * sampleAt(track, track.halfWidth, marker.s);
+  const inc = createIncident(world, track, 'debris', null, marker.s, edge, null);
+  inc.odds = RULEBOOK.incidents.markers.value;
+  decideResponse(world, track, inc);
 }
 
 /**
@@ -1050,6 +1091,7 @@ export function stepRaceControl(world: WorldState, track: BuiltTrack, dt: number
       detectHeavyImpacts(world, track);
       detectBrokenCars(world, track);
     }
+    detectBrokenMarkers(world, track);
     for (const inc of r.incidents.slice()) progressIncident(world, track, inc);
     r.incidents = r.incidents.filter((i) => !i.resolved);
     updateSectorFlags(world, track);
@@ -1058,6 +1100,7 @@ export function stepRaceControl(world: WorldState, track: BuiltTrack, dt: number
     if (s.control.mode === 'green') stepBlueFlags(world, track, dt);
     stepGiveBack(world, dt);
   }
+  stepStewards(world);
   for (const car of world.cars) car.race.impactPeak = 0;
   updateCarFlags(world, track);
 }

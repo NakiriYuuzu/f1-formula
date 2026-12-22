@@ -116,6 +116,7 @@ interface SavedCar {
   prevYaw: number;
   collisionCooldown: number;
   impactPeak: number;
+  impactCar: number | null;
   reportedDamage: number[];
   wake: CarEntry['race']['wake'];
 }
@@ -886,6 +887,7 @@ function saveCar(car: CarEntry): SavedCar {
     prevYaw: r.prevYaw,
     collisionCooldown: r.collisionCooldown,
     impactPeak: r.impactPeak,
+    impactCar: r.impactCar,
     reportedDamage: r.reportedDamage.slice(),
     wake: r.wake,
   };
@@ -900,6 +902,7 @@ function restoreCar(car: CarEntry, s: SavedCar): void {
   r.prevYaw = s.prevYaw;
   r.collisionCooldown = s.collisionCooldown;
   r.impactPeak = s.impactPeak;
+  r.impactCar = s.impactCar;
   r.reportedDamage = s.reportedDamage.slice();
   r.wake = s.wake;
 }

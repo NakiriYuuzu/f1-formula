@@ -112,6 +112,8 @@ export interface CarRaceInternal {
   stopTime: number;
   /** largest contact impulse (N·s) since the last race-control step (heavy-impact detection) */
   impactPeak: number;
+  /** the other car of that contact (null: a barrier) */
+  impactCar: number | null;
   /** world time of the last car-vs-car contact above the collision-event impulse (was another car involved in a crash) */
   carContactAt: number | null;
   /** retired but still visible on / beside the track until the marshals recover it */
@@ -175,6 +177,8 @@ export interface Incident {
   impact: number;
   /** human crash: another car was involved in the hit that started it (just before it, or the hit itself) */
   otherCar: boolean;
+  /** debris: chances of a (virtual) safety car, when they do not follow from the impact */
+  odds?: { vsc: number; sc: number };
 }
 
 export interface WorldRaceInternal {
@@ -207,6 +211,8 @@ export interface WorldRaceInternal {
   restart: boolean;
   incidents: Incident[];
   incidentSeq: number;
+  /** neutralisations debris has caused (RULEBOOK.incidents.cap) */
+  debrisNeutral: number;
   /** leader lap of the latest random-incident draw and the world time a drawn incident happens (null = none) */
   incidentDrawLap: number;
   incidentDueAt: number | null;

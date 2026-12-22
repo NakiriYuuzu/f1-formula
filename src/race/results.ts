@@ -116,6 +116,12 @@ function pointsTable(world: WorldState, completed: number): readonly number[] {
   return tables.find((t) => completed < laps * t.below)?.points ?? full;
 }
 
+function controlSummary(world: WorldState): NonNullable<SessionResult['control']> {
+  const { counts, mode, stewards } = world.session.control;
+  const finish = mode === 'red' ? 'redFlag' : mode === 'sc' || mode === 'scEnding' ? 'safetyCar' : 'green';
+  return { ...counts, finish, stewards: structuredClone(stewards ?? []) };
+}
+
 /** Final classification (call when isSessionOver; also safe mid-session). */
 export function sessionResult(world: WorldState): SessionResult {
   const race = world.session.kind === 'race';
@@ -192,5 +198,6 @@ export function sessionResult(world: WorldState): SessionResult {
     weather: world.weather.kind,
     objectiveMet: objective ? evaluateObjective(objective, rows, world.session.kind) : null,
     sprint: world.config.kind === 'race' && world.config.sprint === true,
+    ...(race ? { control: controlSummary(world) } : {}),
   };
 }

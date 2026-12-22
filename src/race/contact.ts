@@ -9,6 +9,7 @@ import { angleDiff, rightX, rightZ } from '../core/math';
 import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isFrontalContact } from '../physics/index';
 import { barrierLimits, isInPitStraight, projectToTrack, sameLevel } from '../track/track';
 import { applyProjection, emit, fin } from './events';
+import { noteContact } from './stewards';
 
 /** Impulse (N·s) above which a collision event is emitted. */
 export const COLLISION_EVENT_IMPULSE = 1200;
@@ -26,7 +27,10 @@ export function damageMultiplier(world: WorldState): number {
 function reportContact(world: WorldState, car: CarEntry, other: number | null, impulse: number): void {
   const r = car.race;
   if (r.netGuess) return;
-  r.impactPeak = Math.max(r.impactPeak, impulse);
+  if (impulse > r.impactPeak) {
+    r.impactPeak = impulse;
+    r.impactCar = other;
+  }
   if (other !== null && impulse > COLLISION_EVENT_IMPULSE) r.carContactAt = world.time;
   if (impulse > COLLISION_EVENT_IMPULSE && r.collisionCooldown <= 0) {
     r.collisionCooldown = COLLISION_EVENT_COOLDOWN;
@@ -124,6 +128,7 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
         applyImpactDamage(b.phys, impulse, isFrontalContact(b.phys, b.spec, ax, az), mult * b.spec.damageScale, contactCorner(b.phys, cx, cz));
         reportContact(world, a, b.id, impulse);
         reportContact(world, b, a.id, impulse);
+        if (!a.race.netGuess && !b.race.netGuess) noteContact(world, track, a, b, impulse);
       }
       if (a.phys.x !== ax || a.phys.z !== az) applyProjection(a, projectToTrack(track, a.phys.x, a.phys.z, a.phys.trackIndex));
       if (b.phys.x !== bx || b.phys.z !== bz) applyProjection(b, projectToTrack(track, b.phys.x, b.phys.z, b.phys.trackIndex));

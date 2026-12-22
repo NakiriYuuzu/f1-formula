@@ -149,7 +149,7 @@ export function renderFrame(world: WorldState, track: BuiltTrack): RenderFrame {
     startLights: { lit: s.lightsOn, out: raceStarted },
     weather: { kind: world.weather.kind, rain: clamp01(fin(world.weather.rain)), wetness: clamp01(fin(world.weather.wetness)) },
     safetyCar: safetyCarState(world, track),
-    raceControl: s.kind === 'race' ? { mode: s.control.mode, sectorFlags: s.control.sectorFlags.slice() } : undefined,
+    raceControl: s.kind === 'race' ? { mode: s.control.mode, sectorFlags: s.control.sectorFlags.slice(), brokenMarkers: s.control.brokenMarkers?.slice() } : undefined,
   };
 }
 

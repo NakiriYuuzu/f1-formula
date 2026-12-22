@@ -14,6 +14,7 @@ import { pointsForRow } from '../../../meta/season';
 import { weekendRequest, requestFromConfig, type QualifyingEntry } from '../../../meta/sessionBuilder';
 import { STORY_CHAPTERS } from '../../../meta/story';
 import { achievementDef } from '../../../meta/achievements';
+import { outcomeText } from '../../../race/stewards';
 import { h } from '../dom';
 import { kindLabel, MODE_LABEL, STEP_LABEL, weatherLabel } from '../labels';
 import { Screen, type Host, type StageRequest } from '../screen';
@@ -46,6 +47,24 @@ interface DisplayRow {
 }
 
 const STATUS_TEXT: Partial<Record<CarStatus, string>> = { retired: '退賽' };
+
+/** What race control did, in sentences: neutralisations, a finish without a green flag, and what the stewards looked at. */
+export function controlLines(result: SessionResult, abbrOf: (driverId: string) => string): string[] {
+  const c = result.control;
+  if (!c) return [];
+  const out: string[] = [];
+  const counts = [['安全車', c.sc], ['虛擬安全車', c.vsc], ['紅旗', c.red]] as const;
+  const shown = counts.filter(([, n]) => n > 0).map(([label, n]) => `${label} ${n} 次`);
+  if (shown.length > 0) out.push(`賽事管制：${shown.join('、')}`);
+  if (c.finish === 'safetyCar') out.push('比賽在安全車後結束，順位維持到方格旗');
+  if (c.finish === 'redFlag') out.push('紅旗後不再重新起跑，以中止時的順位結束');
+  const name = (carId: number): string => {
+    const row = result.rows.find((r) => r.carId === carId);
+    return row ? abbrOf(row.driverId) : `#${carId}`;
+  };
+  for (const s of c.stewards) out.push(`賽會・第 ${s.lap} 圈 ${s.cars.map(name).join(' 與 ')} 的碰撞：${outcomeText(s.off.map(name))}`);
+  return out;
+}
 
 export class ResultsScreen extends Screen {
   readonly title: string;
@@ -90,6 +109,7 @@ export class ResultsScreen extends Screen {
         notes.length > 0 ? h('ul', { class: 'nvm-notes' }, notes.map((n) => h('li', { text: n }))) : null,
         scrollRegion(this.table()),
         fastest ? h('p', { class: 'nvm-results__fastest', text: fastest }) : null,
+        controlLines(result, (id) => this.driver(id)?.abbr ?? id).map((text) => h('p', { class: 'nvm-results__control', text })),
         h('div', { class: 'nvm-actions nvm-actions--bar' }, nextBtn, replayBtn, continueBtn),
       ),
     );

@@ -2702,6 +2702,11 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   color: var(--nv-time-overall);
 }
 
+.nvm-results__control {
+  margin: 0;
+  font-size: var(--nv-fs-small);
+}
+
 /* ───────────────────────── onboarding ───────────────────────── */
 
 .nvm-onboard__cards {

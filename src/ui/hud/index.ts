@@ -49,6 +49,7 @@ import { Minimap } from './minimap';
 import { NET_PANEL_KEY, NetPanel, netPanelRows, type NetDiagnostics } from './netPanel';
 import { estimatePitLoss } from '../../race/index';
 import { ELIMINATED_REASON, RETIRE_BY_CHOICE } from '../../race/index';
+import { outcomeText } from '../../race/stewards';
 import './elimination.css';
 import './touch.css';
 import { AT_RISK_BANNER, EliminationPanel, eliminatedCallout } from './elimination';
@@ -806,6 +807,12 @@ export class HudLayer {
       case 'controlWarning': {
         const v = this.viewByCar.get(ev.carId);
         if (v) v.toast('賽事管制警告', ev.reason, 'bad', 4);
+        break;
+      }
+      case 'stewards': {
+        const pair = ev.cars.map(abbr).join(' 與 ');
+        if (ev.stage === 'open') this.toastAll('賽會審查', `${pair} 的碰撞`, 'info', 3.6);
+        else this.toastAll('賽會決定', `${pair}：${outcomeText(ev.off.map(abbr))}`, 'info', 4.5);
         break;
       }
       case 'eliminated': {

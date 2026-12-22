@@ -19,6 +19,12 @@ const LIMIT_TIME = 0.25;
 /** Warnings before time penalties start (race). */
 export const { warnings: FREE_WARNINGS, seconds: TRACK_LIMIT_PENALTY } = RULEBOOK.penalties.trackLimits.value;
 
+/** All four tyres beyond the white line. */
+export function allTyresOff(track: BuiltTrack, car: CarEntry): boolean {
+  const { s, lateral } = car.phys;
+  return Math.abs(lateral) > sampleAt(track, track.halfWidth, s) + car.spec.trackWidth / 2 + TYRE_HALF_WIDTH;
+}
+
 export function updateTrackLimits(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number): void {
   const r = car.race;
   const s = world.session;
@@ -32,9 +38,7 @@ export function updateTrackLimits(world: WorldState, track: BuiltTrack, car: Car
   const p = car.phys;
   const lat = p.lateral;
   const side = lat >= 0 ? 1 : -1;
-  const hw = sampleAt(track, track.halfWidth, p.s);
-  const beyond = Math.abs(lat) > hw + car.spec.trackWidth / 2 + TYRE_HALF_WIDTH;
-  if (!beyond) {
+  if (!allTyresOff(track, car)) {
     r.limitTimer = 0;
     r.limitFlagged = false;
     return;

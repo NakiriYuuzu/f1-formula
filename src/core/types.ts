@@ -897,6 +897,20 @@ export interface RaceControlState {
   /** neutralisations so far this session */
   counts: { sc: number; vsc: number; red: number };
   safetyCar: SafetyCarState;
+  /** contacts the stewards look at (src/race/stewards.ts) */
+  stewards?: StewardCase[];
+  /** foam markers that cars have run through (indices of src/race/markers.ts) */
+  brokenMarkers?: number[];
+}
+
+/** A contact between two cars. The outcome follows from `off`: nobody → a racing incident, else those cars are noted. */
+export interface StewardCase {
+  at: number;
+  lap: number;
+  cars: [number, number];
+  /** cars with no tyre left on the track at the contact */
+  off: number[];
+  published: boolean;
 }
 
 export interface SessionState {
@@ -984,7 +998,9 @@ export type GameEvent =
   /** carId is being lapped by forCarId: let it through */
   | { type: 'blueFlag'; carId: number; forCarId: number }
   /** warning to a car (give a position back, too fast under VSC, ...) */
-  | { type: 'controlWarning'; carId: number; reason: string };
+  | { type: 'controlWarning'; carId: number; reason: string }
+  /** the stewards look at a contact / publish the outcome (StewardCase) */
+  | { type: 'stewards'; cars: [number, number]; off: number[]; stage: 'open' | 'closed' };
 
 export interface WorldState {
   /** simulation time (s) */
@@ -1073,7 +1089,7 @@ export interface RenderFrame {
   /** safety car pose while it is on track (absent / null otherwise) */
   safetyCar?: SafetyCarRenderState | null;
   /** trackside marshal light panels: mode + per-sector flags (0 green, 1 yellow, 2 double yellow) */
-  raceControl?: { mode: RaceControlMode; sectorFlags: number[] };
+  raceControl?: { mode: RaceControlMode; sectorFlags: number[]; brokenMarkers?: readonly number[] };
 }
 
 export interface ViewSpec {
@@ -1144,4 +1160,6 @@ export interface SessionResult {
   objectiveMet: boolean | null;
   /** sprint race (points per SPRINT_POINTS) */
   sprint?: boolean;
+  /** what race control did: neutralisations, whether the race ended behind the safety car, contacts the stewards looked at */
+  control?: { sc: number; vsc: number; red: number; finish: 'green' | 'safetyCar' | 'redFlag'; stewards: StewardCase[] };
 }
