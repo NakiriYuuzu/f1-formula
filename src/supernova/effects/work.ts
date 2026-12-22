@@ -14,7 +14,7 @@
  * All of it is display only: nothing here goes back into the simulation or over the network.
  */
 import type { BuiltTrack, SurfaceKind } from '../../core/types';
-import { angleDiff, clamp01, lerp, smoothstep } from '../../core/math';
+import { angleDiff, clamp, clamp01, lerp, smoothstep } from '../../core/math';
 import { projectToTrack } from '../../track/project';
 import { CORNERS, type Wheel } from '../contract';
 import { SAFETY_CAR, type DrawCar } from '../pose';
@@ -95,7 +95,8 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
     const contact = m.wheels?.[i];
     const steer = front ? m.steer : 0, c = Math.cos(steer), s = Math.sin(steer);
     const forward = ahead - left * turn, side = right - z * turn;
-    const rolling = forward * c + side * s, across = side * c - forward * s;
+    const rolling = forward * c + side * s;
+    let across = side * c - forward * s;
     // A locked front or a spinning rear axle, for cars that come without their wheels.
     const loose = front ? -(m.lockup > .02 ? .1 + .9 * m.lockup : 0) : m.throttle > .5 && m.slip > m.lockup ? m.slip / 3 : 0;
     const along = (contact?.slip ?? loose) * Math.max(3, Math.abs(rolling));
@@ -105,6 +106,8 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
       kind = Math.abs(hit.lateral) + 2 > hit.halfWidth ? projectToTrack(track, x, depth, hit.index, m.y).surface : 'asphalt';
     }
     const load = contact?.load ?? (id === SAFETY_CAR ? 0 : 4000);
+    // A rival on the network jitters across its way: it slides as much as it says.
+    if (!contact) across = clamp(across, -.2 * m.slip * Math.abs(rolling), .2 * m.slip * Math.abs(rolling));
     const sliding = Math.hypot(along, across);
     return {
       x, z: depth, y: m.y + m.grade * z + (contact ? m.heave + m.pitch * z + m.roll * left + contact.compression : 0), half: TREAD[+!front] / 2, kind,

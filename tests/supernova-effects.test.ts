@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { CarRenderState, SurfaceKind } from '../src/core/types';
-import { createGather } from '../src/supernova/effects/gather';
+import { createGather, WIND } from '../src/supernova/effects/gather';
 import { BIT, EffectsRecorder, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
 import { momentOf, strike } from '../src/supernova/effects/work';
@@ -103,7 +103,9 @@ test('the rain keeps falling evenly hours into a race, and stands still for an e
 
 test('a ring keeps the newest records in order and forgets from the end', () => {
   const ring = new Ring(4, 2, 1);
+  expect(ring.oldest).toBe(-Infinity);
   for (let i = 0; i < 7; i++) ring.push([i, i / 10]);
+  expect(ring.oldest).toBeCloseTo(.3);
   expect(ring.since(1, 5)).toBe(3);
   expect(ring.since(.7, .25)).toBe(5);
   ring.forget(.5);
@@ -120,7 +122,8 @@ test('puffs are drawn from the farthest to the nearest, those behind the eye not
   const distances = Array.from(gather.order.subarray(0, count), slot => {
     const o = slot * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14];
     expect(age).toBeWithin(0, PUFF_LIFE);
-    return 10 + puffs.data[o + 2] + puffs.data[o + 6] * (1 - Math.exp(-drag * age)) / drag;
+    const thrown = (1 - Math.exp(-drag * age)) / drag;
+    return 10 + puffs.data[o + 2] + puffs.data[o + 6] * thrown + WIND[1] * (age - thrown);
   });
   expect(count).toBeGreaterThan(200);
   expect(distances.every((d, i) => i === 0 || d <= distances[i - 1] + .3)).toBe(true);

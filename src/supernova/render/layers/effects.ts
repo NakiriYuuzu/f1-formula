@@ -1,4 +1,9 @@
 import { axleGeometry } from '../../../physics/spec';
+import { layoutFeatures, tunnelRanges } from '../../../render/track/features';
+import { inRangeS } from '../../../track/loop';
+import { projectToTrack } from '../../../track/project';
+import { sites } from '../../circuit/sites';
+import { WIND } from '../../effects/gather';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
 import { FRAME } from '../frame';
 import type { FrameView, LayerFactory } from '../layer';
@@ -18,16 +23,17 @@ const FX = uniformStruct('Fx', {
   thinning: 'f32', // see gather.ts
   soil: 'vec3f', // bare ground under the grass
   marks: 'f32', // tyre marks are drawn up to this distance (m)
+  worn: 'f32', // the oldest of them fade out up to this time of their birth (s)
   fallen: 'vec3f', // see weather.ts
   soaked: 'f32', // how wet the lens is, 0..1
   lens: 'vec2f', // pixels of the picture of the lens
   blown: 'f32', // the wind of driving on the drops on it, 0..1
 });
-/** As the clouds drift (layers/clouds.ts), slowed by the ground. */
-const WIND = [1.9, 1.2];
 /** An eye this near the followed car goes along with it (m). */
 const RIDING = [9, 14], ONBOARD = 2.6;
 
+/** When there is no room for more marks, those go that were born first: within this time (s). */
+const WEAR = 45;
 /** After a jump of the clock the last seconds are looked up, as far as anything flies (s). */
 const LOOK_BACK = 4.5;
 
@@ -44,7 +50,15 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx), createWeather(gpu, fx),
   ]);
 
-  let soaked = 0;
+  const track = models.layout, tunnels = track ? tunnelRanges(layoutFeatures(track, sites[track.def.id])) : [];
+  /** Under the roof of a tunnel it does not rain. */
+  function roofed([x, y, z]: ArrayLike<number> & Iterable<number>) {
+    if (!track || !tunnels.length) return false;
+    const { s, lateral, halfWidth, height } = projectToTrack(track, x, z, undefined, y);
+    return Math.abs(lateral) < halfWidth + 3 && y < height + 6 && tunnels.some(({ s0, s1 }) => inRangeS(track, s, s0, s1));
+  }
+
+  let soaked = 0, falling = 0;
   const eyes: { at: Float32Array; time: number; motion: number[] }[] = [];
   function describe(view: FrameView) {
     const { slot, cut, focus, view: { time } } = view;
@@ -60,8 +74,9 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     const id = 'carId' in focus ? focus.carId : 0, { spray } = puffs.gather(view, riding ? id : undefined);
     const exposed = away < ONBOARD ? 1 : .35, rain = 'rain' in view.view ? view.view.rain : 0;
     soaked = exposed * Math.min(1, .75 * rain + spray);
+    falling = rain && !roofed(at) ? rain : 0;
     FX.set(values, { motion, riding, wind: WIND, small: smallSize(view, tier.puffScale), follow: id, thinning: tier.puffReach,
-      soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach,
+      soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
       fallen: fallen(time, at, WIND), soaked, lens: lensSize(view), blown: riding * Math.min(1, Math.abs(focus.speed) / 45) });
     device.queue.writeBuffer(uniform, 0, values);
   }
@@ -89,7 +104,7 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     },
     draw: {
       opaque(pass) { bits.opaque(pass); },
-      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); weather.transparent(pass, view); },
+      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); weather.transparent(pass, falling); },
       air(pass, view) { puffs.compose(pass, view); },
     },
     dispose() {

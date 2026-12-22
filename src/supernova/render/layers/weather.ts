@@ -55,8 +55,8 @@ export async function createWeather(gpu: SceneGpu, fx: EffectsUniform) {
     return count;
   }
   return {
-    transparent(pass: GPURenderPassEncoder, { view }: FrameView) {
-      const drops = 'rain' in view ? Math.round(tier.rainDrops * Math.min(1, 1.3 * view.rain)) : 0;
+    transparent(pass: GPURenderPassEncoder, rain: number) {
+      const drops = Math.round(tier.rainDrops * Math.min(1, 1.3 * rain));
       if (!drops) return;
       pass.setPipeline(falling);
       pass.setBindGroup(2, rainGroup);

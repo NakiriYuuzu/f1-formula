@@ -13,11 +13,21 @@ export class Ring {
 
   /** The place of record `i` in `data`. */
   at(i: number) { return i % this.capacity * this.floats; }
+  /** The birth of the record that is overwritten next, or -Infinity while there is room. */
+  get oldest() { return this.lost ? this.bornAt(this.lost) : -Infinity; }
   bornAt(i: number) { return this.data[this.at(i) + this.born]; }
 
+  /** Gives the number of the new record. */
   push(record: ArrayLike<number>) {
-    this.data.set(record, this.at(this.head++));
-    this.lost = Math.max(this.lost, this.head - this.capacity);
+    this.data.set(record, this.at(this.head));
+    this.lost = Math.max(this.lost, this.head + 1 - this.capacity);
+    return this.head++;
+  }
+  /** Writes a record again that is still growing. Its birth stays. */
+  replace(i: number, record: ArrayLike<number>) {
+    if (i < this.lost) return;
+    this.data.set(record, this.at(i));
+    this.sent = Math.min(this.sent, i);
   }
 
   /** The first record that is younger than `age` at `time`, or the oldest there is. */

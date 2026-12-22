@@ -10,7 +10,7 @@ import type { EffectsUniform } from './effects';
 export async function createMarks(gpu: SceneGpu, recorder: EffectsRecorder, fx: EffectsUniform) {
   const { device } = gpu;
   const seen = bindings(device, 2, 'marks', { fx: 'uniform Fx', marks: 'read array<Mark>' });
-  const pipeline = await gpu.pipeline('transparent', { label: 'marks', module: gpu.module('marks', fx.wgsl, gpu.lighting.wgsl, seen.wgsl, LIGHTING, markSource),
+  const pipeline = await gpu.pipeline('transparent', { label: 'marks', module: gpu.module('marks', `const WET_LIFE = ${WET_LIFE}.;`, fx.wgsl, gpu.lighting.wgsl, seen.wgsl, LIGHTING, markSource),
     vertex: 'trail', fragment: 'worn', groups: [seen.layout], primitive: { topology: 'triangle-strip' } });
   const parts = [{ ring: recorder.tracks, age: WET_LIFE }, { ring: recorder.marks, age: Infinity }].map(({ ring, age }) => {
     const buffer = device.createBuffer({ label: 'marks', size: ring.data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });

@@ -21,7 +21,7 @@ const lastTick = (time: number) => Math.floor(time * TICKS + 1e-6);
 export const PUFF_LIFE = 5, BIT_LIFE = 2.5, WET_LIFE = 7;
 
 /** Floats per record. The WGSL structs Puff, Bit and Mark read the same order. */
-export const PUFF_FLOATS = 24, BIT_FLOATS = 20, MARK_FLOATS = 20;
+export const PUFF_FLOATS = 24, BIT_FLOATS = 20, MARK_FLOATS = 16;
 /** Looks of a puff: rows of the sprites that wgsl/billow.wgsl makes. */
 export const LOOK = { billow: 0, mist: 1 } as const;
 export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4 } as const;
@@ -47,7 +47,11 @@ interface Trace {
   marks: (Point | undefined)[];
   tracks: (Point | undefined)[];
 }
-interface Point { x: number; y: number; z: number; sx: number; sz: number; strength: number; kind: number; along: number; way?: [x: number, z: number] }
+/** Where a stretch of mark begins, half its width, and which record it is growing in. */
+interface Point {
+  x: number; y: number; z: number; sx: number; sz: number; strength: number; kind: number; along: number;
+  way?: [x: number, z: number]; born?: number; record?: number;
+}
 
 export class EffectsRecorder {
   readonly puffs: Ring;
@@ -66,8 +70,8 @@ export class EffectsRecorder {
   constructor(private readonly track?: BuiltTrack, private readonly axles?: Axles, marks = 16384) {
     this.puffs = new Ring(24576, PUFF_FLOATS, 3);
     this.bits = new Ring(16384, BIT_FLOATS, 3);
-    this.marks = new Ring(marks, MARK_FLOATS, 16);
-    this.tracks = new Ring(8192, MARK_FLOATS, 16);
+    this.marks = new Ring(marks, MARK_FLOATS, 15);
+    this.tracks = new Ring(8192, MARK_FLOATS, 15);
     this.soil = SOIL[track?.def.biome ?? 'coastal'];
   }
 
@@ -252,30 +256,32 @@ export class EffectsRecorder {
     if (w.kind === 'grass') { kind = MARK.soil; strength = .5 + .5 * w.gross; }
     else if (w.kind === 'gravel') { kind = MARK.gravel; strength = .7 + .3 * w.gross; }
     else if (trace.dirt[i] * .8 > rubber) { kind = MARK.dirt; strength = trace.dirt[i] * .8; }
-    trace.marks[i] = this.draw(this.marks, trace.marks[i], w, kind, grounded ? strength : 0, 4, born, 0);
-    trace.tracks[i] = this.draw(this.tracks, trace.tracks[i], w, MARK.wet, soft || !grounded ? 0 : Math.min(1, wet * 1.6) * smoothstep(2, 9, speed), 5, born, WET_LIFE);
+    trace.marks[i] = this.draw(this.marks, trace.marks[i], w, kind, grounded ? strength : 0, 4, born);
+    trace.tracks[i] = this.draw(this.tracks, trace.tracks[i], w, MARK.wet, soft || !grounded ? 0 : Math.min(1, wet * 1.6) * smoothstep(2, 9, speed), 5, born);
   }
-  private draw(ring: Ring, last: Point | undefined, w: WheelWork, kind: number, strength: number, step: number, born: number, life: number): Point | undefined {
-    if (strength < .04 && !(last && last.strength >= .04)) return;
+  private draw(ring: Ring, last: Point | undefined, w: WheelWork, kind: number, strength: number, step: number, born: number): Point | undefined {
+    const ends = strength < .04;
+    if (ends && !last) return;
     if (last && last.kind !== kind) last = undefined;
     const dx = last ? w.x - last.x : w.dx, dz = last ? w.z - last.z : w.dz, length = Math.hypot(dx, dz);
-    if (last) {
-      if (length < .3) return last;
-      // One stretch as long as it goes straight on and stays as strong.
-      last.way ??= [dx / length, dz / length];
-      if (length < step && Math.abs(dx * last.way[1] - dz * last.way[0]) < .04 && Math.abs(strength - last.strength) < .15 && strength >= .04) return last;
-    }
+    if (last && length < .05) return last;
     // Across the way it moved, as wide as the patch is seen from there: a tyre that slides sideways draws its length.
-    const nx = length > 1e-4 ? dz / length : w.dz, nz = length > 1e-4 ? -dx / length : -w.dx;
+    const nx = dz / length, nz = -dx / length;
     const turned = Math.abs(nx * w.dx + nz * w.dz), half = w.half * Math.sqrt(1 - turned * turned) + .11 * turned;
-    const point: Point = { x: w.x, y: w.y, z: w.z, sx: nx * half, sz: nz * half, strength: strength < .04 ? 0 : strength, kind, along: (last?.along ?? 0) + (last ? length : 0) };
-    if (last && length < 2 * step) {
+    const point: Point = { x: w.x, y: w.y, z: w.z, sx: nx * half, sz: nz * half, strength: ends ? 0 : strength, kind, along: (last?.along ?? 0) + (last ? length : 0) };
+    if (last) {
       // The first stretch takes its width from where it goes.
       if (last.along === 0) { last.sx = point.sx; last.sz = point.sz; }
-      ring.push([last.x, last.y, last.z, last.strength, point.x, point.y, point.z, point.strength, last.sx, last.sz, point.sx, point.sz,
-        last.along % 512, length, kind, hash(this.car, Math.round(born * TICKS), 5), born, life, 0, 0]);
+      last.born ??= born;
+      const record = [last.x, last.y, last.z, last.strength, point.x, point.y, point.z, point.strength, last.sx, last.sz, point.sx, point.sz,
+        last.along % 512, length, kind, last.born];
+      // It grows with the wheel as long as that goes straight on and presses as hard.
+      if (last.record === undefined) last.record = ring.push(record); else ring.replace(last.record, record);
+      if (length >= .3) last.way ??= [dx / length, dz / length];
+      const { way } = last;
+      if (!ends && length < step && Math.abs(strength - last.strength) < .15 && (!way || Math.abs(dx * way[1] - dz * way[0]) < .04)) return last;
     }
-    return strength < .04 ? undefined : point;
+    return ends ? undefined : point;
   }
 }
 

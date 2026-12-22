@@ -4,8 +4,7 @@ struct Mark {
   p: vec3f, strength: f32,
   q: vec3f, strengthAfter: f32,
   side: vec2f, sideAfter: vec2f,
-  along: f32, long: f32, kind: f32, seed: f32,
-  born: f32, life: f32, spare: vec2f,
+  along: f32, long: f32, kind: f32, born: f32,
 }
 const RUBBER = 0u;
 const SOIL_TRACK = 1u;
@@ -29,7 +28,7 @@ struct Trail {
   let age = f.time - m.born;
   let kind = u32(m.kind);
   // Water closes over a track again; the rest stays for the race.
-  let kept = select(1., 1 - smoothstep(.12, 1, age / max(m.life, .01)), m.life > 0);
+  let kept = select(smoothstep(fx.worn - 45, fx.worn, m.born), 1 - smoothstep(.12, 1, age / WET_LIFE), kind == WET_TRACK);
   let centre = select(m.p, m.q, second);
   let distance = length(centre - f.eye);
   if (m.long == 0 || age < 0 || kept <= 0 || distance > fx.marks) { out.clip = vec4f(2, 2, 2, 1); return out; }

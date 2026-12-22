@@ -1,11 +1,13 @@
 import { LOOK, PUFF_LIFE, type EffectsRecorder } from './recorder';
 
-/** No puff grows larger, and none shows farther away (m). */
-const LARGEST = 4.5, FARTHEST = 900;
+/** The air moves near the ground, east and south (m/s): as the clouds drift (render/layers/clouds.ts), slowed. */
+export const WIND = [1.9, 1.2];
+/** No puff reaches farther from the point its throw and the wind take it to, and none shows farther away (m). */
+const LARGEST = 6.5, FARTHEST = 900;
 /** Spray this near wets the lens (m), and so many puffs of it all of it. */
 const NEAR = 4, SOAKED = 14;
-/** The least share of the puffs that is drawn, however far they are. thinnedTo() in wgsl/puffs.wgsl. */
-const FEWEST = .2;
+/** The least share of the puffs that is drawn, however far they are. As in wgsl/puffs.wgsl. */
+const FEWEST = .3;
 
 export interface Gathered {
   count: number;
@@ -33,8 +35,9 @@ export function createGather(recorder: EffectsRecorder) {
     for (let i = puffs.since(time, PUFF_LIFE); i < puffs.head; i++) {
       const o = puffs.at(i), age = time - data[o + 3];
       if (age < 0 || age > data[o + 7]) continue;
-      const drag = data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;
-      const x = data[o] + data[o + 4] * thrown - eye[0], y = data[o + 1] + data[o + 5] * thrown - eye[1], z = data[o + 2] + data[o + 6] * thrown - eye[2];
+      const drag = data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag, adrift = age - thrown;
+      const x = data[o] + data[o + 4] * thrown + WIND[0] * adrift - eye[0], y = data[o + 1] + data[o + 5] * thrown - eye[1];
+      const z = data[o + 2] + data[o + 6] * thrown + WIND[1] * adrift - eye[2];
       const distance = Math.hypot(x, y, z);
       if (distance < NEAR && data[o + 21] === LOOK.mist && data[o + 22] !== own) near += (1 - distance / NEAR) * (1 - age / data[o + 7]);
       const w = clip[3] * x + clip[7] * y + clip[11] * z;

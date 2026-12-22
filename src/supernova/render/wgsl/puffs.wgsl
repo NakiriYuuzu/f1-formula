@@ -69,11 +69,11 @@ const RAIN_LIGHT_AT = vec4f(0, .362, -2.5, 1);
   var out: Billow;
   // What has the mass of the puff spreads as it grows. Far away fewer puffs stand for all, see effects/gather.ts.
   var depth = p.mass * 1.35 / (3.14159 * radius * radius) * smoothstep(0, .05, age) * (1 - smoothstep(.25, 1, age / p.life));
-  depth *= 1 / clamp(fx.thinning / distance, .2, 1);
+  depth *= 1 / clamp(fx.thinning / distance, .3, 1);
   // Nothing sticks to the lens, and the car one follows stays in sight through its own spray and that of others.
   depth *= smoothstep(.25, 2.6, distance - .3 * radius) * mix(1, select(.55 + .45 * smoothstep(6, 16, distance), .34, p.car == fx.follow), fx.riding);
   let centre = projectWorld(c);
-  if (age < 0 || depth < .004 || centre.w < -radius) { out.clip = vec4f(2, 2, 2, 1); return out; }
+  if (age < 0 || depth < .006 || centre.w < -radius) { out.clip = vec4f(2, 2, 2, 1); return out; }
 
   let front = toEye / max(distance, .001);
   let across = normalize(cross(vec3f(0, 1, 0), front) + vec3f(1e-5, 0, 0));
@@ -82,7 +82,7 @@ const RAIN_LIGHT_AT = vec4f(0, .362, -2.5, 1);
   let right = across * cos(angle) + level * sin(angle);
   let above = level * cos(angle) - across * sin(angle);
   let axes = mat3x3f(right, above, front);
-  let at = vec2f(f32(vertex & 1u), f32(vertex >> 1u)) * 2 - 1;
+  let at = (vec2f(f32(vertex & 1u), f32(vertex >> 1u)) * 2 - 1) * .93; // the clouds end inside their pictures
   let corner = projectWorld(c + (right * at.x + above * at.y) * radius);
   // As near as the front of the cloud, so that the depth test only drops what is hidden whole.
   let nearest = max(centre.w - radius, f.near * 1.01);
