@@ -134,9 +134,12 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
   var tilt = vec2f(0);
   let sunken = 1 - smoothstep(.05, .28, footprint); // depth is worth drawing
   // From afar whole groups of rooms are lit or dark, or a town at night would turn an even grey.
-  let level = max(0, ceil(log2(max(px.x / size.x, px.y / size.y) * 2)));
+  let dense = max(0, log2(max(px.x / size.x, px.y / size.y) * 2));
+  let level = min(ceil(dense), 2);
   let group = floor(cell / exp2(level)) + 7.3 * level;
-  let lit0 = select(hash(group + seed), hash(vec2f(floor(group.x / 5) + seed, group.y * 1.7)), kind == GLASS || kind == RIBBON);
+  var lit0 = hash(group + seed);
+  // Offices go dark by the room and by the floor.
+  if (kind == GLASS || kind == RIBBON) { let mean = .45 * hash(vec2f(floor(group.x / 5) + seed, group.y * 1.7)) + .55 * lit0; lit0 = 2 * mean * mean; }
 
   if (!blank && at.y > 0 && style.size.x > 0) {
     let shop = (state & SHOPS) > 0 && cell.y == 0;
@@ -169,7 +172,7 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
     }
 
     let lights = lampColour(style.warm, hash(cell * 2.7 + seed));
-    let lit = mix(style.lit, step(lit0, style.lit), 1 / (1 + .3 * level)) * (.55 + .9 * mix(h, .5, far));
+    let lit = mix(style.lit * .7, step(lit0, style.lit), clamp(1.1 - .3 * dense, .12, 1)) * (.55 + .9 * mix(h, .5, far));
     if (kind == GLASS) {
       // Floors hide behind darker panes. No pane lies quite flat, and every one mirrors its own piece of sky.
       let spandrel = 1 - mark(q.y - (style.sill + .5 * style.size.y), .5 * style.size.y, px.y, size.y);
@@ -193,7 +196,7 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
         let trade = hash(vec2f(unit + seed, 5));
         bars = 1 - mark(abs(g.x) - hold.x * .5, hold.x * .5 - .04, px.x, period.x * .5);
         let board = mark(q.y - (size.y - .56), .3, px.y, high) * mark(q.x, size.x * .5 - .1, px.x, size.x);
-        let sign = mix(hue(trade) * .5 + .04, vec3f(.55, .53, .5), step(.6, fract(trade * 7)));
+        let sign = select(mix(hue(trade), vec3f(dot(hue(trade), vec3f(.3, .5, .2))), .35) * .4 + .03, vec3f(.5, .48, .45) * step(.2, fract(trade * 17)) + .03, fract(trade * 7) > .45);
         base = mix(base, sign * .7, board);
         glow += sign * board * night * (.5 + 1.4 * fract(trade * 13)) + lights * pane * night * (.8 + .8 * trade);
       } else if (door) {

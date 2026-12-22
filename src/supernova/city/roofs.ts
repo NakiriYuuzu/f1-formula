@@ -1,4 +1,4 @@
-import { areaOf, centreOf, convexPieces, cut, inset, outward, type Piece, type Ring } from './outline';
+import { areaOf, centreOf, convexPieces, cut, inset, inside, outward, type Piece, type Ring } from './outline';
 import type { P3, Paint, Solid } from './solid';
 
 export interface Pitched {
@@ -14,7 +14,7 @@ interface Slope { face: Ring; at(x: number, z: number): number }
 export interface Roof { slopes: Slope[]; gables: { line: [number, number, number, number]; apex: [number, number, number] }[]; eaves: [number, number, number, number][]; rise: number; drop: number }
 
 /** The roof over one convex piece: from every edge a plane rises inwards, and the lowest of them is the roof (heights above the walls). */
-function pieceRoof({ ring, edges: sources }: Piece, { slope, eaves, gabled, joined }: Pitched): Roof | undefined {
+function pieceRoof(whole: Ring, { ring, edges: sources }: Piece, { slope, eaves, gabled, joined }: Pitched): Roof | undefined {
   const n = ring.length, edges = Array.from({ length: n / 2 }, (_, k) => {
     const i = 2 * k, [nx, nz, length] = outward(ring, i), before = outward(ring, (i + n - 2) % n), after = outward(ring, (i + 2) % n);
     return { i, nx, nz, length, inner: sources[k] < 0, facing: before[0] * after[0] + before[1] * after[1] < -.85 };
@@ -27,8 +27,10 @@ function pieceRoof({ ring, edges: sources }: Piece, { slope, eaves, gabled, join
     if (!outer.length) return;
     kinds.forEach((k, i) => { if (k === 'gable') kinds[i] = 'eave'; });
   }
-  // A wing runs on into the body of the house, where its ridge meets the other roof.
-  const wide = inset(ring, i => kinds[i / 2] === 'open' ? -edges[i / 2].length / 2 : -eaves) ?? inset(ring, i => kinds[i / 2] === 'open' ? 0 : -eaves);
+  // A wing runs on into the body of the house, where its ridge meets the other roof, but not out on the other side of it. The eaves of
+  // a very sharp corner would reach far beyond the walls.
+  const far = (wide: Ring) => edges.some(({ i }) => Math.hypot(wide[i] - ring[i], wide[i + 1] - ring[i + 1]) > 4 * eaves && !inside(whole, wide[i], wide[i + 1]));
+  const wide = [.5, 0].map(share => inset(ring, i => kinds[i / 2] === 'open' ? -edges[i / 2].length * share : -eaves)).find(wide => wide && !far(wide));
   if (!wide) return;
   const planes = edges.flatMap((e, k) => {
     if (kinds[k] !== 'eave') return [];
@@ -61,7 +63,7 @@ function pieceRoof({ ring, edges: sources }: Piece, { slope, eaves, gabled, join
 export function pitched(ring: Ring, options: Pitched): Roof[] | undefined {
   const pieces = convexPieces(ring);
   if (!pieces) return;
-  const roofs = pieces.map(piece => pieceRoof(piece, options));
+  const roofs = pieces.map(piece => pieceRoof(ring, piece, options));
   return roofs.every(roof => !!roof) ? roofs as Roof[] : undefined;
 }
 

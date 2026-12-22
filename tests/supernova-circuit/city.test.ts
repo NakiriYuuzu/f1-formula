@@ -5,7 +5,9 @@ import { areaOf, convexPieces, inset, reversed } from '../../src/supernova/city/
 import { ROW_WORDS } from '../../src/supernova/city/stands';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { groundOf } from '../../src/supernova/circuit/ground';
+import { siteOf } from '../../src/supernova/circuit/site';
 import { buildWorld } from '../../src/supernova/circuit/world';
+import { inRangeS } from '../../src/track/loop';
 import { projectToTrack } from '../../src/track/project';
 import { landOf } from './land';
 
@@ -57,6 +59,19 @@ test('the cells of a town hold every wall, triangle and row of people once, and 
     const { lateral, halfWidth } = projectToTrack(track, (seats[r] + seats[r + 2]) / 2, (seats[r + 1] + seats[r + 3]) / 2);
     expect(Math.abs(lateral) - halfWidth).toBeGreaterThan(4);
   }
+}, 30000);
+
+test('nothing of Monaco stands in its tunnel or on the road, and the hotel over the tunnel is there', async () => {
+  const track = buildLayout('monaco'), town = layTown(track, await landOf(track)), { frame, tunnels } = siteOf(track).ctx;
+  let over = 0;
+  for (const [ax, az, bx, bz, bottom, top] of wallsOf(town)) for (let k = 0, n = Math.ceil(Math.hypot(bx - ax, bz - az) / 3); k <= n; k++) {
+    const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n, at = frame.nearestWithin(x, z, 20);
+    if (!at || Math.abs(at.lateral) > frame.occupiedTo(at.index, Math.sign(at.lateral) || 1) - .3) continue;
+    const road = track.py[at.index];
+    expect(bottom > road + 5 || top < road).toBe(true);
+    over += +(bottom > road + 5 && tunnels.some(({ s0, s1 }) => inRangeS(track, track.s[at.index], s0, s1)));
+  }
+  expect(over).toBeGreaterThan(5);
 }, 30000);
 
 test('Suzuka has its wheel by the final corner', async () => {

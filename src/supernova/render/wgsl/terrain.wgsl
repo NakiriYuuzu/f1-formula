@@ -262,6 +262,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   s.rough = rough;
   s.dielectric = mix(.022, .04, max(max(paved, water), f.wet));
   s.water = water * .6;
-  s.glow = colour * vec3f(1, .7, .42) * (lie.lamps * f.night * 2.2);
+  // Streets are dark by day and still the brightest thing at night: the lamps stand along them.
+  s.glow = mix(colour, vec3f(.15, .14, .125), .65) * vec3f(1, .7, .42) * (lie.lamps * f.night * 2.2);
   return vec4f(shade(s), 1);
 }

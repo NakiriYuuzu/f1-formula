@@ -27,9 +27,11 @@ function scenery(group: Group): Part[] {
     const lamp = /glow|light/.test(material.name);
     const glass = /windows|glass|towers/.test(node.name);
     const geometry = node.geometry.applyMatrix4(node.matrixWorld);
+    // The WebGL edition paints the light in a tunnel onto its walls. Here they are concrete.
+    const inner = material.name === 'tunnel-inner';
     parts.push({ name: `${group.name}-${parts.length}-${node.name}`, geometry,
-      color: material.color.getHex(), roughness: glass ? .21 : material.roughness ?? .85, metalness: material.metalness,
-      finish: lamp ? 'lamp' : glass ? 'glass' : undefined });
+      color: inner ? 0x7d776b : material.color.getHex(), roughness: glass ? .21 : material.roughness ?? .85, metalness: material.metalness,
+      finish: lamp ? 'lamp' : glass ? 'glass' : inner ? 'barrier' : undefined });
   });
   return parts;
 }
@@ -144,12 +146,21 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   // Monaco's timing line cuts across the exit ramp. Anchor the post beyond it, not in the merge.
   const support = racing ? (f.pitStraight[0] ? Math.abs(t.pit.wallOffset) : f.barrierAt(0, f.pitSign)) : span;
   const centre = -f.pitSign * (support - span) / 2;
-  for (const sign of [-1, 1]) {
-    const u = sign * (sign === -f.pitSign ? support : span);
-    metal.beam(p(u, home.y - .5, 0), p(u, home.y + 7.2, 0), .4);
+  // A truss on two legs, with a plain board along its middle.
+  const ends = [centre - (span + support) / 2, centre + (span + support) / 2], [under, over] = [home.y + 6.16, home.y + 7.4];
+  for (const u of ends) for (const du of [-.2, .2]) for (const v of [-.5, .5]) {
+    metal.beam(p(u + du, home.y - .5, v), p(u + du, over, v), .11);
+    if (du > 0) for (let k = 0; k < 6; k++) metal.beam(p(u - du, home.y + k * 1.03, v), p(u + du, home.y + (k + 1) * 1.03, v), .06);
+    if (v > 0) for (let k = 0; k < 6; k++) metal.beam(p(u + du, home.y + k * 1.03, k % 2 ? v : -v), p(u + du, home.y + (k + 1) * 1.03, k % 2 ? -v : v), .06);
   }
-  fascia.box(...p(centre, home.y + 6.7, 0), span + support + .5, 1.4, 1.1, home.yaw);
-  white.box(...p(centre, home.y + 7.38, 0), span + support + .6, .14, 1.2, home.yaw);
+  const bays = Math.round((ends[1] - ends[0]) / 1.3), bay = (k: number) => ends[0] + (ends[1] - ends[0]) * k / bays;
+  for (const v of [-.5, .5]) {
+    for (const y of [under, over]) metal.beam(p(ends[0], y, v), p(ends[1], y, v), .12);
+    for (let k = 0; k < bays; k++) metal.beam(p(bay(k), k % 2 ? over : under, v), p(bay(k + 1), k % 2 ? under : over, v), .07);
+  }
+  for (let k = 0; k <= bays; k++) for (const y of [under, over]) metal.beam(p(bay(k), y, -.5), p(bay(k), y, .5), .07);
+  fascia.box(...p(centre, home.y + 6.78, 0), span + support - .6, .74, 1.16, home.yaw);
+  white.box(...p(centre, home.y + 6.38, 0), span + support - .6, .06, 1.18, home.yaw);
   for (let i = -2; i <= 2; i++) {
     metal.box(...p(i * .8, home.y + 5.6, 0), .72, .94, .46, home.yaw);
     light.box(...p(i * .8, home.y + 5.6, -.25), .4, .34, .08, home.yaw);

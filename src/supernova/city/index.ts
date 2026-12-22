@@ -29,7 +29,7 @@ const CELLS = [160, 320, 640];
 /** Balconies hang where they can be seen from the lap this near (m). */
 const TERRACES = 190;
 /** What stands inside a circuit: workshops, hospitality, offices. */
-const PADDOCK: Region['low'] = [[.4, 'shed', 'd9dbda c3c8ca aab3b8 e6e6e2 8f9aa1'], [.35, 'ribbon', 'e4e4df d3d2cb eeeeea'], [.25, 'plaster', 'efece4 e2ddd0']];
+const PADDOCK: Region['low'] = [[.42, 'shed', 'd9dbda c3c8ca aab3b8 e6e6e2 8f9aa1'], [.4, 'ribbon', 'e4e4df d3d2cb eeeeea'], [.18, 'glass', '8fa3ad a9b3b6 7f929c']];
 
 export interface Cell { x: number; y: number; z: number; radius: number; zone: number; walls: [first: number, count: number]; roofs: [first: number, count: number]; details: [first: number, count: number]; people: [first: number, count: number] }
 export interface Town {
@@ -75,11 +75,8 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     return i < 0 || j < 0 || i >= SIZE || j >= SIZE ? 0 : Math.min(1, light[j * SIZE + i]);
   };
 
-  // The game's own stands fill in where the survey has none.
-  const real = buildings.filter(({ kind }) => kind === 'stand').flatMap(({ ring }) => Array.from({ length: ring.length / 2 }, (_, i) => [ring[2 * i] / scale, ring[2 * i + 1] / scale])).filter(([x, z]) => distance(x, z) < 60);
-  const planned = plannedStands(track, ctx, ground.heightAt, (x, z) => real.some(p => Math.hypot(p[0] - x, p[1] - z) < 26));
-
   /** What the lap leaves of an outline: cut off along the barriers, or behind the stand on them. */
+  let planned: ReturnType<typeof plannedStands> | undefined;
   function besideLap(outline: Ring, away: number): Ring | undefined {
     if (away > 130) return outline;
     let ring = outline;
@@ -92,7 +89,7 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
         for (let k = 0; k < steps; k++) {
           const x = ring[i] + dx * k / steps, z = ring[i + 1] + dz * k / steps, at = frame.nearestWithin(x, z, 45);
           if (!at || buried[at.index]) continue;
-          const n = at.index, reach = (side: number) => frame.occupiedTo(n, side) + (planned.at(n, side) ? 18.5 : street ? 1.6 : 4), over = reach(Math.sign(at.lateral) || 1) - Math.abs(at.lateral);
+          const n = at.index, reach = (side: number) => frame.occupiedTo(n, side) + (planned?.at(n, side) ? 18.5 : street ? 1.6 : 4), over = reach(Math.sign(at.lateral) || 1) - Math.abs(at.lateral);
           if (over <= worst) continue;
           worst = over;
           const side = Math.sign((cx - track.px[n]) * track.rx[n] + (cz - track.pz[n]) * track.rz[n]) || 1, nx = side * track.rx[n], nz = side * track.rz[n];
@@ -107,7 +104,13 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
 
   interface House { b: Building; ring: Ring; holes: Ring[]; x: number; z: number; area: number; away: number; zone: number; seed: number; low: number; bottom: number; top: number; cell: number }
   const houses: House[] = [], stands: { stand: Stand; zone: number; seed: number }[] = [], stadiums: House[] = [];
-  for (const b of buildings) {
+  // The stands of the survey first: the game's own fill in where there is none.
+  for (const b of buildings) if (b.kind === 'stand') place(b);
+  const seen = stands.flatMap(({ stand: { front } }) => Array.from({ length: front.length / 2 }, (_, i) => [front[2 * i], front[2 * i + 1]]));
+  planned = plannedStands(track, ctx, ground.heightAt, (x, z) => seen.some(p => Math.hypot(p[0] - x, p[1] - z) < 24));
+  for (const b of buildings) if (b.kind !== 'stand') place(b);
+
+  function place(b: Building) {
     const { ring: outline, height: mapped, base, source, kind } = b;
     let x = 0, z = 0;
     for (let i = 0; i < outline.length; i += 2) { x += outline[i]; z += outline[i + 1]; }
@@ -117,30 +120,38 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     let ring = simplified(Array.from(outline, v => v / scale), [.12, .4, 1][zone]);
     if (areaOf(ring) < 0) ring = reversed(ring);
     const full = areaOf(ring);
-    if (full < [6, 14, 45][zone] || (zone === 2 && mapped < 5 && full < 90) || (kind === 'roof' && zone)) continue;
-    if (gone.some(g => Math.hypot(x * scale - g.x, z * scale - g.z) < g.r && (!g.parts || base > 0) && (!g.tall || mapped > g.tall))) continue;
-    if (exclusions.some(e => Math.hypot(x - e.x, z - e.z) < e.r) || (away < 130 && exclusions.some(e => ring.some((_, i) => i % 2 === 0 && Math.hypot(ring[i] - e.x, ring[i + 1] - e.z) < e.r)))) continue;
+    if (full < [6, 14, 45][zone] || (zone === 2 && mapped < 5 && full < 90) || (kind === 'roof' && zone)) return;
+    if (gone.some(g => Math.hypot(x * scale - g.x, z * scale - g.z) < g.r && (!g.parts || base > 0) && (!g.tall || mapped > g.tall))) return;
+    if (exclusions.some(e => Math.hypot(x - e.x, z - e.z) < e.r) || (away < 130 && exclusions.some(e => ring.some((_, i) => i % 2 === 0 && Math.hypot(ring[i] - e.x, ring[i + 1] - e.z) < e.r)))) return;
     const kept = besideLap(ring, away);
-    if (!kept) continue;
+    if (!kept) return;
     if (kept !== ring) { ring = kept; [x, z] = centreOf(ring); }
     // No tower fills a block: where the map gives the height of one to its whole site, it stands in the middle.
     if (areaOf(ring) > 6000 && mapped > 120) ring = ring.map((v, i) => { const c = i % 2 ? z : x; return c + (v - c) * .5; });
     const area = areaOf(ring);
-    // Kiosks take the height of the towers around them for want of a better guess.
-    // Models of whole blocks see hangars and stands as tall as hotels.
+    // Models of whole blocks see hangars and stands as tall as hotels, and kiosks take the height of the towers around them.
     const guess = source === 'estimate' || source === 'model', most = guess && !street && away < 200 && kind !== 'apartments' && kind !== 'house' ? (kind === 'stand' ? 19 : area > 700 ? 12 : 7) : Infinity;
     const height = Math.min(most, source === 'estimate' ? Math.min(mapped, (area < 120 ? 2.2 : 5) * Math.sqrt(area)) : mapped);
     let low = Infinity, high = -Infinity;
     for (let i = 0; i < ring.length; i += 2) { const h = heightAt(ring[i], ring[i + 1]); low = Math.min(low, h); high = Math.max(high, h); }
     const holes = kept === ring && zone < 2 ? b.holes.map(hole => simplified(Array.from(hole, v => v / scale), .3)).filter(hole => Math.abs(areaOf(hole)) > 12).map(hole => areaOf(hole) > 0 ? reversed(hole) : hole) : [];
+    // Over a tunnel a house stands on its roof, and what reaches beyond it on piers.
+    let roof = -Infinity;
+    if (tunnels.length && away < 130) for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length, steps = Math.ceil(Math.hypot(ring[j] - ring[i], ring[j + 1] - ring[i + 1]) / 3) || 1;
+      for (let k = 0; k < steps; k++) {
+        const at = frame.nearestWithin(ring[i] + (ring[j] - ring[i]) * k / steps, ring[i + 1] + (ring[j + 1] - ring[i + 1]) * k / steps, 30);
+        if (at && buried[at.index] && Math.abs(at.lateral) < frame.occupiedTo(at.index, Math.sign(at.lateral) || 1) + 2) roof = Math.max(roof, track.py[at.index] + TUNNEL_HEIGHT + .9);
+      }
+    }
     const size = CELLS[zone], seed = Math.abs(Math.round(x * 7.3 + z * 17.9)) % 65521;
     if (kind === 'stand' && area < 9000) {
       const at = zone < 2 && area > .6 * full ? frame.nearestWithin(x, z, 420) : undefined;
       const stand = at && surveyedStand(ring, height, [track.px[at.index], track.pz[at.index]], heightAt, area > 500);
       if (stand) stands.push({ stand, zone, seed });
-      continue;
+      return;
     }
-    (kind === 'stand' ? stadiums : houses).push({ b, ring, holes, x, z, area, away, zone, seed, low, bottom: base ? high + base : low - 1,
+    (kind === 'stand' ? stadiums : houses).push({ b, ring, holes, x, z, area, away, zone, seed, low, bottom: base ? high + base : Math.max(low - 1, roof),
       top: Math.max((low + high) / 2 + height, high + Math.min(2.4, height)), cell: zone * 1e8 + Math.floor((z - near.z0) / size) * 1e4 + Math.floor((x - near.x0) / size) });
   }
 
@@ -290,13 +301,13 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     if (zone) return;
     solid.into = details;
     const [ux, uz, long] = longest(ring), yaw = Math.atan2(ux, uz);
-    if (kind === 'roof') {
-      const under = inset(ring, .5) ?? ring, look = paint('9a9d9e', 'steel');
+    if (kind === 'roof' || (!b.base && bottom > low)) {
+      const under = inset(ring, .5) ?? ring, look = paint('9a9d9e', kind === 'roof' ? 'steel' : 'concrete'), thick = kind === 'roof' ? .28 : .8;
       for (let i = 0; i < under.length && under.length <= 24; i += 2) {
         const y = heightAt(under[i], under[i + 1]);
-        if (bottom - y > 1.5) solid.box(under[i], y - .3, under[i + 1], .28, bottom - y + .3, .28, yaw, look);
+        if (bottom - y > 1.5) solid.box(under[i], y - .3, under[i + 1], thick, bottom - y + .3, thick, yaw, look);
       }
-      return;
+      if (kind === 'roof') return;
     }
     if (!done && height > 9 && area > 110) plant(ring, holes, deck, yaw, long, area, height, seed, colour);
     if (small && slope && look.chimney && r(11) < look.chimney && done) {

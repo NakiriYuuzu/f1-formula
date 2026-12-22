@@ -59,10 +59,12 @@ fn capsule(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
   var shirt = clothes(two, fract(three * 7.7));
   if (one * 255 / .9 < f32(in.look >> 24)) { shirt = fan; }
   let skin = mix(vec3f(.62, .4, .28), vec3f(.13, .07, .045), pow(fract(one * 13), 1.6));
-  let hair = select(mix(vec3f(.02, .014, .01), vec3f(.32, .2, .09), fract(two * 23)), shirt * .9 + .03, fract(three * 31) < .45);
+  let hair = select(mix(vec3f(.02, .014, .01), vec3f(.32, .2, .09), fract(two * 23)), shirt * .9 + .03, fract(three * 31) < .2);
   var colour = select(shirt, vec3f(.03, .04, .075) + .1 * fract(one * 5), legs < min(body, arm) && p.y < .5);
   if (arm < body && p.y > mix(.6, 1.1, waves)) { colour = skin; }
-  if (head < body) { colour = select(skin, hair, p.y > 1.18 - .06 * fract(two * 3)); }
+  if (head < body) { colour = select(skin, hair, p.y > 1.2 - .05 * fract(two * 3)); }
+  // Neighbours stand apart by the shade at their edges.
+  colour *= mix(.5, 1, smoothstep(0, .07, -shape));
   if (far > 0) {
     // From afar a pixel holds several people: draw groups of them, the fewer colours the larger the group.
     let level = max(0, floor(log2(px / .2)));
