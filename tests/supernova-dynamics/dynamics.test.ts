@@ -78,7 +78,7 @@ test('positive steering turns towards -X and loads the outside left wheels', () 
 
 test('only FR touches the raised wet kerb at rotated world coordinates; suspension settles after exit', () => {
   const car = createVehicle(10, -5, Math.PI / 2, 30);
-  stepVehicle(car, coast, (x, z) => Math.hypot(x - 11.7, z + 4.21) < 0.05
+  stepVehicle(car, coast, (x, z) => Math.hypot(x - 11.8, z + 4.1525) < 0.05
     ? { height: 0.035, water: 0.002, kind: 'kerb' } : dry(x, z));
   const [fl, fr, rl, rr] = car.wheels;
   expect(fr.height).toBe(0.035);

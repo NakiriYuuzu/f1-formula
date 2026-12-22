@@ -3,6 +3,7 @@ import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'thr
 import type { CarRenderState, PitWork } from '../../src/core/types';
 import { carDims } from '../../src/render/car/dims';
 import { PitCrew } from '../../src/render/track/pitCrew';
+import { CORNERS } from '../../src/supernova/contract';
 import { crewInstances } from '../../src/supernova/crew';
 import { makeContext } from '../renderHarness';
 import { FILM_GRID } from '../../src/data/filmGrid';
@@ -94,9 +95,20 @@ test('scene meshes follow id, custom livery, driver number and helmet rather tha
   const cars = raceCars({ ghost: true, cars: [entry(45, a, 1), entry(3, b, 22), entry(20, a, 88),
     { ...entry(90, a, 1), livery: { ...a.livery, primary: '#04ed7c' } }, { ...entry(87, a, 1), helmet: b.livery }] });
   expect(cars.get(45)!.car).toBe(cars.get(20)!.car);
+  const { car, mid, far } = cars.get(45)!;
+  expect(cars.get(20)!.mid).toBe(mid!);
+  expect(mid!.indices.length).toBeLessThan(car.indices.length / 3);
+  expect(far!.indices.length).toBeLessThan(mid!.indices.length / 2);
   expect(cars.get(45)!.decals!.indices.length).not.toBe(cars.get(20)!.decals!.indices.length);
   expect(cars.get(45)!.decals!.vertices).not.toEqual(cars.get(87)!.decals!.vertices);
   expect(cars.get(45)!.car.vertices.some((v, i) => i % VERTEX_FLOATS === 6 && v !== cars.get(90)!.car.vertices[i])).toBe(true);
+  // the endplates and all that lies on them bend with a damaged rear wing (the marker lights excepted)
+  const kinds = new Set<number>();
+  for (let i = 0; i < car.vertices.length; i += VERTEX_FLOATS) {
+    const [x, y, z] = car.vertices.subarray(i, i + 3);
+    if (car.vertices[i + 12] === 1 && Math.abs(x) > .5 && Math.abs(x) < .53 && y > .7 && z < -2.1) kinds.add(car.vertices[i + 11]);
+  }
+  expect([...kinds].sort()).toEqual([19, 8]);
   for (const id of [3, -1, SAFETY_CAR]) {
     const mesh = cars.get(id)!.car;
     expect(mesh.indices.length).toBeGreaterThan(3000);
@@ -142,10 +154,10 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   expect(projected.z).toBeGreaterThan(0);
   expect(projected.z).toBeLessThan(1);
   const value = (car: number, joint: number, field: number) => scene.poses[(1 + car * JOINTS + joint) * 20 + field];
-  expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 + .03 * 1.7 + .04, 4);
+  expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 + .03 * 1.8 + .04, 4);
   expect(value(23, 1, 16)).toBeCloseTo(.77);
   expect(value(23, 1, 19)).toBe(2300);
-  expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 + .01 * 1.7, 4);
+  expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 + .01 * 1.8, 4);
   expect(value(23, 2, 5)).toBeCloseTo(0);
   expect(value(24, 1, 16)).toBe(0);
   expect(value(25, 4, 13)).toBeCloseTo(cars[25].y + .34, 4);
@@ -155,8 +167,10 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   const spec = createCarSpec(FILM_GRID.teams[0], DEFAULT_SETUP);
   const level = { ...target, yaw: 0, x: 0, z: 0, pitch: 0 };
   scene.update([level], { ...view, axles: axleGeometry() }, 600, 600);
-  expect(value(0, 1, 12)).toBeCloseTo(spec.trackWidth / 2);
+  // the drawn tyres reach the car's full width on both axles
+  expect(value(0, 1, 12)).toBeCloseTo(CORNERS[0].x * axleGeometry().width / 2);
+  expect(value(0, 3, 12)).toBeCloseTo(CORNERS[2].x * axleGeometry().width / 2);
   expect(value(0, 1, 14)).toBeCloseTo(spec.cgToFront);
   expect(value(0, 3, 14)).toBeCloseTo(-spec.cgToRear);
-  expect(value(0, 0, 10) * 3.4).toBeCloseTo(spec.wheelbase);
+  expect(value(0, 0, 10) * 3.6).toBeCloseTo(spec.wheelbase);
 });

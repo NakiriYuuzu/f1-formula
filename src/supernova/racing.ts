@@ -16,9 +16,11 @@ import { PitCrew } from '../render/track/pitCrew';
 import { crewInstances } from './crew';
 import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
-import { buildCar } from './car';
+import { buildCar, type Lod } from './car';
 import { rearNumber } from './car/aero';
 import { noseNumber } from './car/body';
+import { buildHelmet } from './car/cockpit';
+import { DETAILS } from './car/geometry';
 import { livery } from './car/livery';
 import { Batch, frame as localFrame } from './circuit/geometry';
 import { sites } from './circuit/sites';
@@ -53,36 +55,37 @@ function safetyCar(): Mesh {
   return packed;
 }
 
+/** The team's bodywork at one level, with the parts that damage and the DRS move marked for the shader. */
+function bodywork(team: TeamDef, lod: Lod): Mesh {
+  // The far mesh keeps a helmet in team colours: the driver's own is not drawn there.
+  const parts = buildCar(team, false, lod).filter(({ name }) => lod === 'far' || !name.startsWith('helmet'));
+  for (const part of parts) {
+    const { name } = part;
+    if (name.includes('-compound-')) part.finish = 'compound';
+    else if (name.startsWith('rear-swept-flap')) part.finish = 'flap';
+    else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
+    else if (/^rear-(cranked|scroll|tip-slot)/.test(name)) part.finish = 'rearWing';
+  }
+  return pack(parts);
+}
+
 // Keep each driver's helmet and both numbers separate from the shared team bodywork.
 export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMeshes['cars'] {
   const cars: RaceMeshes['cars'] = new Map();
-  const bodies = new Map<string, { car: Mesh; helmet: Part[] }>();
+  const bodies = new Map<string, { car: Mesh; mid: Mesh; far: Mesh }>();
   for (const entry of opts.cars) {
     const team: TeamDef = { ...FILM_GRID.teams[0], id: entry.teamId ?? entry.teamShort, livery: entry.livery };
     const key = JSON.stringify([team.id, team.livery]);
     let body = bodies.get(key);
     if (!body) {
-      const helmet: Part[] = [];
-      const parts = buildCar(team, false).filter(part => {
-        const { name } = part;
-        if (name.startsWith('helmet')) { helmet.push(part); return false; }
-        if (name.includes('-compound-')) part.finish = 'compound';
-        else if (/^rear-(swept-flap|crown|split-flash|flash|flap-tip|flap-stencil|flap-rivet)/.test(name)) part.finish = 'flap';
-        else if (/^front-(mainplane|swept|slot|cascade|tracing|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
-        else if (/^rear-(cranked|leading-trace|scroll)/.test(name)) part.finish = 'rearWing';
-        return true;
-      });
-      body = { car: pack(parts), helmet };
+      body = { car: bodywork(team, 'full'), mid: bodywork(team, 'mid'), far: bodywork(team, 'far') };
       bodies.set(key, body);
     }
     const paint = livery(team);
-    const helmet = livery({ ...team, livery: entry.helmet });
     const number = rearNumber(entry.number, paint);
     number.finish = 'flap';
-    const decals = pack([noseNumber(entry.number, paint), number, ...body.helmet.map(part => ({ ...part,
-      color: (part.name === 'helmet-trim' ? helmet.accent : part.name === 'helmet-chin' ? helmet.secondary : helmet.primary).color,
-    }))]);
-    cars.set(entry.carId, { car: body.car, decals });
+    const decals = pack([noseNumber(entry.number, paint), number, ...buildHelmet(entry.helmet, DETAILS.full)]);
+    cars.set(entry.carId, { ...body, decals });
   }
   if (opts.ghost) {
     const ghost = { ...FILM_GRID.teams[0], id: opts.cars[0]?.teamId ?? FILM_GRID.teams[0].id,
@@ -131,10 +134,10 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
     const edge = poseAt(track, s, Math.sign(side) * track.halfWidth[index]);
     position.set(edge.x, edge.y + 10, edge.z);
   }
-  // Supernova's helmet ends at +0.27 m, ahead of the original model's camera mount.
+  // Supernova's helmet ends at +0.25 m, ahead of the original model's camera mount.
   const axles = axleGeometry();
   const offset = (axles.cgToFront - axles.cgToRear) / 2;
-  const dims = { ...carDims(), eyeY: .735, eyeZ: offset + .29 * axles.wheelbase / 3.4, frontAxleZ: axles.cgToFront };
+  const dims = { ...carDims(), eyeY: .735, eyeZ: offset + .29 * axles.wheelbase / 3.6, frontAxleZ: axles.cgToFront };
   const rig: RigContext = { track, frame, time: 0, tvSpots, tunnels, settings: opts.settings, dims };
   const lamps: number[] = [];
   const models: Models = {

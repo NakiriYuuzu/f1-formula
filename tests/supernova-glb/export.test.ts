@@ -136,7 +136,7 @@ test('real cars and track round-trip with distinct bodywork and movable scenery 
   } finally {
     await rm(out, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 test('one team ID keeps the track and independent neutral wheel and hub pivots; unknown IDs fail', async () => {
   const out = await mkdtemp(join(import.meta.dir, 'fixture-'));

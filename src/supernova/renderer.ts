@@ -1,4 +1,5 @@
 import { Frustum, Matrix4, Sphere, WebGPUCoordinateSystem } from 'three';
+import { lodAt } from './car';
 import { JOINTS, VERTEX_FLOATS, type Mesh, type Models } from './mesh';
 import { batchTrack } from './trackBatches';
 import type { crewInstances } from './crew';
@@ -124,12 +125,15 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     car: upload(device, car), numbers: numbers.map(mesh => upload(device, mesh)),
   }));
   type DrawMesh = ReturnType<typeof upload>;
-  const entries = new Map<number, { car: DrawMesh; decals?: DrawMesh }>();
+  const entries = new Map<number, { full: DrawMesh; mid: DrawMesh; far: DrawMesh; decals?: DrawMesh }>();
   const bodies = new Map<Mesh, DrawMesh>();
-  for (const [id, entry] of models.race?.cars ?? []) {
-    const car = bodies.get(entry.car) ?? upload(device, entry.car);
-    bodies.set(entry.car, car);
-    entries.set(id, { car, decals: entry.decals && upload(device, entry.decals) });
+  const body = (mesh: Mesh) => {
+    const shared = bodies.get(mesh) ?? upload(device, mesh);
+    bodies.set(mesh, shared);
+    return shared;
+  };
+  for (const [id, { car, mid = car, far = mid, decals }] of models.race?.cars ?? []) {
+    entries.set(id, { full: body(car), mid: body(mid), far: body(far), decals: decals && upload(device, decals) });
   }
   bodies.clear();
   const lines = {
@@ -241,8 +245,10 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
           if (!('carId' in car) || ('visible' in car && (!car.visible || (car.ghost && pipe !== paintPipe)))) continue;
           const entry = entries.get(car.carId);
           if (!entry || !visible(car, mirror)) continue;
-          entry.car(pass, 1, i);
-          if (pipe !== shadowPipe) entry.decals?.(pass, 1, i);
+          const eye = view.camera.position;
+          const lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z), view.camera.fov);
+          entry[lod](pass, 1, i);
+          if (pipe !== shadowPipe && lod !== 'far') entry.decals?.(pass, 1, i);
         }
         return;
       }
@@ -341,7 +347,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       for (const number of team.numbers) number.destroy();
     }
     const unique = new Set<DrawMesh>();
-    for (const { car, decals } of entries.values()) { unique.add(car); decals?.destroy(); }
+    for (const { full, mid, far, decals } of entries.values()) { unique.add(full).add(mid).add(far); decals?.destroy(); }
     for (const car of unique) car.destroy();
     crewParts?.forEach(part => part.draw.destroy());
     lines.full?.destroy();

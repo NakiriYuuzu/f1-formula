@@ -17,7 +17,7 @@ function follow(car: Vehicle, lane: number, s: number, wet: boolean, route?: Rou
   const dx = aim.x - car.x, dz = aim.z - car.z;
   const right = dz * Math.sin(car.yaw) - dx * Math.cos(car.yaw);
   const curvature = 2 * right / Math.max(1, dx * dx + dz * dz);
-  const turn = Math.atan(3.4 * curvature) / steeringLock(car.speed);
+  const turn = Math.atan(3.6 * curvature) / steeringLock(car.speed);
   let target: number;
   if (route) {
     const plan = wet ? route.wet : route.dry;

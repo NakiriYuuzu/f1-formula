@@ -119,7 +119,7 @@ export class SceneData {
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
       for (let w = 0; w < 4; w++) {
         const wheel = safety ? undefined : car.wheels?.[w];
-        const x = (w % 2 ? -1 : 1) * (safety ? SC_WHEEL_X : axles ? axles.trackWidth / 2 : CORNERS[0].x);
+        const x = safety ? (w % 2 ? -SC_WHEEL_X : SC_WHEEL_X) : CORNERS[w].x * (axles ? axles.width / 2 : 1);
         const z = safety ? (w < 2 ? SC_AXLE_Z : -SC_AXLE_Z) : axles ? (w < 2 ? axles.cgToFront : -axles.cgToRear) : CORNERS[w].z;
         const offset = start + (1 + w) * POSE_FLOATS;
         const hub = offset + 4 * POSE_FLOATS;

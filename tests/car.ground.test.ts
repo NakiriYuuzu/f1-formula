@@ -29,6 +29,37 @@ function state(over: Partial<CarRenderState> & { groundPitch?: number }): CarRen
   } as CarRenderState;
 }
 
+describe('front wheel fairings', () => {
+  test('the winglets turn with the steered wheels, and nothing on the car reaches into the tyre', () => {
+    const model = createCarModel({ livery: LIVERY, number: 7, teamShort: 'TST', helmet: LIVERY, quality: 'low' });
+    const { frontTyreWidth, frontWheelRadius: R } = carDims();
+    const v = new THREE.Vector3();
+    for (const steerAngle of [-0.35, 0, 0.35]) {
+      model.apply(state({ steerAngle }), 0);
+      model.root.updateMatrixWorld(true);
+      for (const pivot of model.nodes.wheelPivots.slice(0, 2)) {
+        const toWheel = pivot.matrixWorld.clone().invert();
+        let inside = 0, over = 0;
+        model.nodes.lod!.levels[0].object.traverse((node) => {
+          if (!(node instanceof THREE.Mesh) || node.name === 'wheel' || node.name === 'brakeGlow') return;
+          const pos = (node.geometry as THREE.BufferGeometry).getAttribute('position');
+          const local = toWheel.clone().multiply(node.matrixWorld);
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(local);
+            const r = Math.hypot(v.y, v.z);
+            if (Math.abs(v.x) > frontTyreWidth / 2 - 0.004 || r < 0.24 || r > R + 0.05) continue;
+            if (r < R - 0.004) inside++;
+            else over++;
+          }
+        });
+        expect(inside).toBe(0);
+        expect(over).toBeGreaterThan(20);
+      }
+    }
+    model.dispose();
+  });
+});
+
 /** Lowest height (m) of the four tyres above the ground plane (grade `gp`, nose up) through the root origin; per wheel. */
 function tyreClearances(model: ReturnType<typeof createCarModel>, gp: number): number[] {
   model.root.updateMatrixWorld(true);

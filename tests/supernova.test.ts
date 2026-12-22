@@ -122,7 +122,7 @@ test('22 cars fit the storage array and the projection uses the canvas aspect ra
   for (const [width, height] of [[1280, 720], [750, 1334]]) {
     scene.update(sim.cars, view, width, height);
     expect(scene.poses.every(Number.isFinite)).toBe(true);
-    expect(scene.poses.at(-6)).toBeCloseTo(sim.cars.at(-1)!.z - 1.7, 3);
+    expect(scene.poses.at(-6)).toBeCloseTo(sim.cars.at(-1)!.z - 1.8, 3);
     const clip = new Matrix4().fromArray(scene.frame);
     const a = new Vector3(x, y + .5, z).applyMatrix4(clip);
     const b = new Vector3(x + 1, y + .5, z).applyMatrix4(clip);

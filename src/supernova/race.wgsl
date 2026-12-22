@@ -53,11 +53,19 @@ fn poseIndex(v: Vertex) -> u32 {
 }
 fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let kind = u32(v.material.z);
+  if (kind == 27u) {
+    // Steering wheel: turn about its tilted column with the left front upright.
+    let chassis = poses[1u + v.instance * 9u].model;
+    let steer = asin(clamp(dot(normalize(chassis[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
+    let axis = vec3f(0, -sin(.3), cos(.3));
+    let d = p - vec3f(0, .6, .5) * point;
+    return p - d + d * cos(9 * steer) - cross(axis, d) * sin(9 * steer) + axis * dot(axis, d) * (1 - cos(9 * steer));
+  }
   if (kind < 17u || kind > 19u) { return p; }
   let state = poses[1u + v.instance * 9u].data;
   var yz = p.yz;
   if (kind == 17u && state.z > .5) {
-    let hinge = vec2f(.987, -2.459) * point;
+    let hinge = vec2f(.955, -2.505) * point;
     let d = yz - hinge;
     yz = hinge + vec2f(.8 * d.x + .6 * d.y, -.6 * d.x + .8 * d.y);
   }
@@ -147,8 +155,8 @@ struct Contact { @builtin(position) clip: vec4f, @location(0) local: vec2f }
 }
 @fragment fn contactShade(i: Contact) -> @location(0) vec4f {
   let p = abs(i.local);
-  let underbody = 1 - smoothstep(.08, .89, length(max(p - vec2f(.56, 1.74), vec2f(0))));
-  let tyre = 1 - smoothstep(.12, .51, length((p - vec2f(.79, 1.7)) * vec2f(1.15, .82)));
+  let underbody = 1 - smoothstep(.08, .89, length(max(p - vec2f(.62, 1.84), vec2f(0))));
+  let tyre = 1 - smoothstep(.12, .51, length((p - vec2f(.82, 1.8)) * vec2f(1.15, .82)));
   let floor = 1 - smoothstep(.27, .92, length(max(p - vec2f(.28, 1.03), vec2f(0))));
   return vec4f(.004, .005, .009, max(underbody * .62 + floor * .24, tyre * .94));
 }

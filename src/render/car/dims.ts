@@ -1,7 +1,7 @@
 /**
  * Car dimensions (model space: +Z nose, +Y up, +X = car's LEFT, origin on the ground midway between the axles).
- * Every car is still drawn with a 2026-style body (narrower, shorter wheelbase, smaller tyres than the physics car).
- * Shared by the geometry builder, livery painter, cameras and effects.
+ * A ground-effect car with DRS (2022-2025 rules): 2.0 m wide on a 3.6 m wheelbase with 305 / 405 mm tyres. Shared by the
+ * geometry builder, livery painter, cameras and effects.
  */
 export interface CarDims {
   length: number;
@@ -28,6 +28,8 @@ export interface CarDims {
   rearWingZ1: number;
   /** nose tip z */
   noseTipZ: number;
+  /** where the nose cone bolts to the monocoque */
+  bulkheadZ: number;
   /** cockpit opening z range + driver */
   cockpitZ0: number;
   cockpitZ1: number;
@@ -43,8 +45,6 @@ export interface CarDims {
   /** shark fin extent (side-projected livery panel) */
   finZ0: number;
   finZ1: number;
-  finY0: number;
-  finY1: number;
   /** livery decal anchors */
   noseNumberZ: number;
   sidepodTextZ: number;
@@ -57,25 +57,26 @@ export interface CarDims {
 }
 
 const DIMS: CarDims = {
-  length: 5.4,
-  width: 1.9,
-  wheelbase: 3.4,
-  frontAxleZ: 1.7,
-  rearAxleZ: -1.7,
-  frontHalfTrack: 0.76,
-  rearHalfTrack: 0.735,
-  wheelRadius: 0.355,
-  frontWheelRadius: 0.3525,
-  rearWheelRadius: 0.355,
-  frontTyreWidth: 0.28,
-  rearTyreWidth: 0.375,
-  frontWingHalfSpan: 0.95,
-  frontWingZ0: 2.1,
-  frontWingZ1: 2.7,
-  rearWingHalfSpan: 0.46,
-  rearWingZ0: -2.7,
-  rearWingZ1: -2.24,
-  noseTipZ: 2.52,
+  length: 5.7,
+  width: 2,
+  wheelbase: 3.6,
+  frontAxleZ: 1.8,
+  rearAxleZ: -1.8,
+  frontHalfTrack: 0.8475,
+  rearHalfTrack: 0.7975,
+  wheelRadius: 0.36,
+  frontWheelRadius: 0.36,
+  rearWheelRadius: 0.36,
+  frontTyreWidth: 0.305,
+  rearTyreWidth: 0.405,
+  frontWingHalfSpan: 1,
+  frontWingZ0: 2.24,
+  frontWingZ1: 2.84,
+  rearWingHalfSpan: 0.49,
+  rearWingZ0: -2.62,
+  rearWingZ1: -2.16,
+  noseTipZ: 2.68,
+  bulkheadZ: 1.42,
   cockpitZ0: -0.32,
   cockpitZ1: 0.54,
   helmetZ: -0.14,
@@ -85,16 +86,14 @@ const DIMS: CarDims = {
   eyeZ: -0.06,
   wheelHubY: 0.6,
   wheelHubZ: 0.35,
-  finZ0: -2.08,
+  finZ0: -2.18,
   finZ1: -0.82,
-  finY0: 0.7,
-  finY1: 0.96,
-  noseNumberZ: 1.98,
+  noseNumberZ: 2.05,
   sidepodTextZ: -0.25,
-  rainLightZ: -2.48,
+  rainLightZ: -2.52,
   rainLightY: 0.34,
-  wrapZMin: -2.85,
-  wrapZMax: 2.85,
+  wrapZMin: -2.95,
+  wrapZMax: 2.95,
 };
 
 export function carDims(): CarDims {

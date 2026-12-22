@@ -11,18 +11,11 @@ export type UVMap =
   /** body wrap around a long axis whose height `axisY(z)` follows the body sections */
   | { kind: 'wrap'; axisY: (z: number) => number }
   | { kind: 'swatch'; name: Swatch }
-  | { kind: 'fin' }
+  /** side panel; `span` = lower and upper edge of the fin at z */
+  | { kind: 'fin'; span: (z: number) => [number, number] }
   | { kind: 'helmet'; centre: THREE.Vector3 }
-  /**
-   * per-vertex `key` attribute (from revolve) -> fixed UV per key; the `around` key instead tiles its atlas row
-   * around the X axle (u = angle / 2π · repeats, v across the row from radius r[0] to r[1])
-   */
-  | {
-      kind: 'keyed';
-      keys: string[];
-      uv: Record<string, [number, number]>;
-      around?: { key: string; repeats: number; r: [number, number]; v: [number, number] };
-    };
+  /** per-vertex `key` attribute (from revolve) -> fixed UV per key (without the attribute: the first key) */
+  | { kind: 'keyed'; keys: string[]; uv: Record<string, [number, number]> };
 
 export class PartList {
   private readonly parts: THREE.BufferGeometry[] = [];
@@ -141,9 +134,7 @@ export class PartList {
           fn.subVectors(b, a).cross(c.clone().sub(a));
           let right = fn.x < 0;
           if (fn.lengthSq() < 1e-14 && nor) right = nor.getX(t) < 0;
-          const ua = finUV(d, a.y, a.z, right);
-          const ub = finUV(d, b.y, b.z, right);
-          const uc = finUV(d, c.y, c.z, right);
+          const [ua, ub, uc] = [a, b, c].map((p) => finUV(d, map.span(p.z), p.y, p.z, right));
           set(0, ua[0], ua[1]);
           set(1, ub[0], ub[1]);
           set(2, uc[0], uc[1]);
@@ -168,24 +159,8 @@ export class PartList {
           break;
         }
         case 'keyed': {
-          const ar = map.around;
-          let phi: number[] | null = null;
           for (let k = 0; k < 3; k++) {
-            const ki = key ? Math.round(key.getX(t + k)) : 0;
-            const name = map.keys[ki] ?? map.keys[0];
-            if (ar && name === ar.key) {
-              const p = [a, b, c];
-              if (!phi) {
-                phi = p.map((q) => Math.atan2(q.z, q.y));
-                // keep the triangle on one side of the ±π seam
-                if (Math.max(...phi) - Math.min(...phi) > Math.PI) phi = phi.map((f) => (f < 0 ? f + Math.PI * 2 : f));
-              }
-              const q = p[k];
-              const s = Math.min(1, Math.max(0, (Math.hypot(q.y, q.z) - ar.r[0]) / (ar.r[1] - ar.r[0])));
-              set(k, (phi[k] / (Math.PI * 2)) * ar.repeats, ar.v[0] + (ar.v[1] - ar.v[0]) * s);
-              continue;
-            }
-            const v = map.uv[name] ?? [0.5, 0.5];
+            const v = map.uv[map.keys[key ? Math.round(key.getX(t + k)) : 0] ?? map.keys[0]] ?? [0.5, 0.5];
             set(k, v[0], v[1]);
           }
           break;

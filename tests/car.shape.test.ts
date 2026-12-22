@@ -1,7 +1,8 @@
 /**
- * Car shape (src/render/car): every car is a 2026 car (1.90 m wide, 3.40 m wheelbase, 280 / 375 mm 18" tyres with a
- * smaller front radius) in its team's body design (designs.ts); per-axle wheel geometry that still touches the
- * ground, wing spans, 2026 parts (no beam wing, rear lights, active flaps), per-team differences, triangle budgets
+ * Car shape (src/render/car): every car is a ground-effect car with DRS (2.00 m wide, 3.60 m wheelbase, 305 / 405 mm 18"
+ * tyres of one radius) in its team's body design (designs.ts); wheel geometry that still touches the ground, wing spans,
+ * the parts of the generation (four-element front wing, beam wing, one DRS flap, wheel covers and winglets, rear lights),
+ * per-team differences, triangle budgets
  * against the pre-rework model, and the livery wrap (no stretched triangles, swatches clear of the fin panel).
  */
 import { describe, expect, test } from 'bun:test';
@@ -23,27 +24,27 @@ const box = (g: THREE.BufferGeometry): THREE.Box3 => {
   return (g.boundingBox ?? new THREE.Box3()).clone();
 };
 
-/** Triangle counts of the 2026 model before the realism rework (LOD0 / LOD1 / LOD2, summed like car.lod.test.ts). */
+/** Triangle counts of the model before the realism rework (LOD0 / LOD1 / LOD2, summed like car.lod.test.ts). */
 const BASELINE = [12408, 2510, 372] as const;
 
-describe('2026 dimensions', () => {
-  test('1.90 m wide, 3.40 m wheelbase, 280 / 375 mm tyres, front radius smaller than rear', () => {
+describe('dimensions', () => {
+  test('2.00 m wide, 3.60 m wheelbase, 305 / 405 mm tyres of 0.72 m diameter', () => {
     const d = carDims();
-    expect(d.width).toBe(1.9);
-    expect(d.wheelbase).toBeCloseTo(3.4, 6);
+    expect(d.width).toBe(2);
+    expect(d.wheelbase).toBeCloseTo(3.6, 6);
     expect(d.frontAxleZ - d.rearAxleZ).toBeCloseTo(d.wheelbase, 6);
-    expect(d.frontTyreWidth).toBeCloseTo(0.28, 6);
-    expect(d.rearTyreWidth).toBeCloseTo(0.375, 6);
-    expect(d.frontWheelRadius).toBeCloseTo(0.3525, 6);
-    expect(d.rearWheelRadius).toBeCloseTo(0.355, 6);
+    expect(d.frontTyreWidth).toBeCloseTo(0.305, 6);
+    expect(d.rearTyreWidth).toBeCloseTo(0.405, 6);
+    expect(d.frontWheelRadius).toBeCloseTo(0.36, 6);
+    expect(d.rearWheelRadius).toBeCloseTo(0.36, 6);
   });
   test('tyres stay inside the maximum width and the spans follow the regulation', () => {
     const d = carDims();
     expect(d.frontHalfTrack + d.frontTyreWidth / 2).toBeLessThanOrEqual(d.width / 2);
     expect(d.rearHalfTrack + d.rearTyreWidth / 2).toBeLessThanOrEqual(d.width / 2);
     expect(d.frontWingHalfSpan).toBeLessThanOrEqual(d.width / 2);
-    expect(d.rearWingHalfSpan).toBeLessThan(d.width / 4);
-    expect(d.frontWingHalfSpan * 2).toBeGreaterThan(1.85);
+    expect(d.rearWingHalfSpan * 2).toBeLessThan(1.05);
+    expect(d.frontWingHalfSpan * 2).toBeGreaterThan(1.95);
   });
 });
 
@@ -105,7 +106,7 @@ describe('geometry extents', () => {
       }
       // front wing spans the regulation width; the damaged wing lost its +X half
       const fw = box(s.frontWing);
-      expect(fw.max.x - fw.min.x).toBeGreaterThan(1.85);
+      expect(fw.max.x - fw.min.x).toBeGreaterThan(1.95);
       expect(box(s.frontWingDamaged).max.x).toBeLessThan(0.5);
       // per-axle wheels: radius, nominal width (+ drum behind the inner face) and the ground
       for (const [g, w, r] of [
@@ -126,13 +127,9 @@ describe('geometry extents', () => {
       expect(box(s.lod2).min.y).toBeCloseTo(0, 2);
     });
   }
-  test('front wheels are smaller than the rears', () => {
-    const s = buildCarGeometry();
-    expect(box(s.wheelFront).max.y).toBeLessThan(box(s.wheelRear).max.y);
-  });
 });
 
-describe('2026 parts', () => {
+describe('parts of the 2022-2025 generation', () => {
   /** vertices of the body with |x| in [x0, x1], z in [z0, z1] and y in [y0, y1] */
   const count = (g: THREE.BufferGeometry, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): number => {
     const p = g.getAttribute('position');
@@ -143,10 +140,27 @@ describe('2026 parts', () => {
     }
     return n;
   };
-  test('no beam wing between the rear tyres below the mainplane, on any design', () => {
+  test('a beam wing between the endplates below the mainplane, on any design and in the simplified body too', () => {
     for (const design of DESIGNS) {
       const s = buildCarGeometry(design);
-      expect(count(s.body, 0.3, 0.46, s.dims.rearWingZ0, s.dims.rearWingZ1, 0.36, 0.56)).toBe(0);
+      for (const g of [s.body, s.lod1.body]) expect(count(g, 0.3, 0.5, s.dims.rearWingZ0, s.dims.rearWingZ1 - 0.08, 0.4, 0.54)).toBeGreaterThan(0);
+    }
+  });
+  test('winglets over the inner shoulder of the front tyres', () => {
+    const { wheelFairing, dims: d } = buildCarGeometry();
+    expect(count(wheelFairing, 0, d.frontTyreWidth / 2, -0.3, 0.3, 0.7 - d.frontWheelRadius, 0.8 - d.frontWheelRadius)).toBeGreaterThan(0);
+    expect(box(wheelFairing).max.x).toBeLessThan(0);
+  });
+  test('the front wheel is closed by a cover: no way through from the rim to the nut', () => {
+    const { wheelFront: g, dims: d } = buildCarGeometry();
+    // rays along the axle from outside hit the outer half of the wheel at every radius
+    const ray = new THREE.Raycaster();
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    for (const r of [0.02, 0.05, 0.1, 0.15, 0.2, 0.22]) {
+      for (let k = 0; k < 7; k++) {
+        ray.set(new THREE.Vector3(1, r * Math.cos(k), r * Math.sin(k)), new THREE.Vector3(-1, 0, 0));
+        expect(ray.intersectObject(mesh)[0]?.point.x).toBeGreaterThan(d.frontTyreWidth / 2 - 0.04);
+      }
     }
   });
   test('three rear lights and two lateral lights', () => {
@@ -156,13 +170,23 @@ describe('2026 parts', () => {
     // two of them sit at the sides of the tail (x ~ 0.13)
     expect(count(b, 0.1, 0.15, -3, 0, 0, 1)).toBeGreaterThan(0);
   });
-  test('active front flaps and a two-element rear flap', () => {
+  test('four front wing elements stacked up to the nose, and one DRS flap that opens flat', () => {
     const s = buildCarGeometry();
-    expect(tris(s.frontFlap)).toBeGreaterThan(0);
-    expect(tris(s.rearFlap)).toBeGreaterThan(0);
-    // two elements: the flap spans more chord than one 0.14 m element
-    const rf = box(s.rearFlap);
-    expect(rf.max.z - rf.min.z).toBeGreaterThan(0.2);
+    // walk back from the leading edge at x = 0.6: each element starts above the tail of the one ahead of it (a slot)
+    const ray = new THREE.Raycaster();
+    const wing = new THREE.Mesh(s.frontWing, new THREE.MeshBasicMaterial());
+    let slots = 0;
+    let stacked = false;
+    for (let z = s.dims.frontWingZ1; z > s.dims.frontWingZ0; z -= 0.005) {
+      ray.set(new THREE.Vector3(0.6, 1, z), new THREE.Vector3(0, -1, 0));
+      const two = ray.intersectObject(wing).length > 1;
+      if (two && !stacked) slots++;
+      stacked = two;
+    }
+    expect(slots).toBe(3);
+    const f = box(s.rearFlap);
+    expect(f.max.x - f.min.x).toBeGreaterThan(0.8);
+    expect(s.rearFlapOpen).toBeLessThan(s.rearFlapClosed - 0.4);
   });
 });
 
@@ -170,7 +194,7 @@ describe('triangle budgets', () => {
   for (const design of DESIGNS) {
     test(`${design.id}: LOD0 <= +35 %, LOD1 <= +10 %, LOD2 <= 400 against the pre-rework model`, () => {
       const s = buildCarGeometry(design);
-      const lod0 = tris(s.body) + tris(s.frontWing) + tris(s.frontFlap) + tris(s.rearFlap) + 2 * tris(s.wheelFront) + 2 * tris(s.wheelRear);
+      const lod0 = tris(s.body) + tris(s.frontWing) + tris(s.rearFlap) + 2 * tris(s.wheelFairing) + 2 * tris(s.wheelFront) + 2 * tris(s.wheelRear);
       const lod1 = tris(s.lod1.body) + tris(s.lod1.frontWing) + 2 * tris(s.lod1.wheelFront) + 2 * tris(s.lod1.wheelRear);
       const [b0, b1] = BASELINE;
       expect(lod0).toBeLessThanOrEqual(b0 * 1.35);
