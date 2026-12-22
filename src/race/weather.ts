@@ -122,6 +122,4 @@ export function stepWeather(world: WorldState, track: BuiltTrack, dt: number): v
   const tt = trackTemperature(world.config, w.airTemp, w.kind) - 10 * w.wetness;
   w.trackTemp = moveToward(fin(w.trackTemp, tt), tt, dt / 40);
   const rubber = clamp01(fin(w.rubber));
-  w.rubber = clamp(rubber + dt * (w.wetness < 0.15 ? 0.0004 * (1 - rubber) : -0.0012 * w.rain), 0, 1);
-  if (w.wetness > world.race.maxWetness) world.race.maxWetness = w.wetness;
-}
+  w.rubber = clamp(rubber + dt * (w.wetness < 0.15 ? 0.0004 * (1 - rubber) : -0.0012 * w.rain), 0, 1);}

@@ -137,7 +137,6 @@ function race(id: string) {
 test('Monaco: three sets even in rain, and two dry compounds unless the car ran rain tyres', () => {
   const w = race('monaco');
   const [rain, dry, same] = w.cars;
-  w.race.maxWetness = .8;
   expect(mandatoryStopsDue(w, rain)).toBe(2);
   rain.race.usedWetTyre = true;
   rain.pit.stops = 1;

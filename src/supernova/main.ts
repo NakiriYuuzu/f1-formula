@@ -150,7 +150,7 @@ async function start() {
   controls();
   function showCircuit() {
     const name = circuit.selectedOptions[0].text;
-    document.title = `F1 Formula Supernova ｜ ${name}`;
+    document.title = `試車場・${name}｜新星方程式`;
     canvas.setAttribute('aria-label', `Supernova ${name}，使用方向鍵或 WASD 駕駛`);
     return mapFor(sim);
   }

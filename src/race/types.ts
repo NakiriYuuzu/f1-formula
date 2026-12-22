@@ -190,8 +190,6 @@ export interface WorldRaceInternal {
   bestSectors: (number | null)[];
   /** solo qualifying: best simulated AI lap a lap must beat to count as overall best (null = none) */
   benchLap: number | null;
-  /** highest wetness seen this session (dry-race test for the mandatory stop) */
-  maxWetness: number;
   finalLapAnnounced: boolean;
   /** forecast entry already announced on the radio (index), -1 none */
   forecastWarned: number;

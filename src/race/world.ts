@@ -400,7 +400,6 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       cpSpacing,
       bestSectors: bench ? [...bench.sectors] : [null, null, null],
       benchLap: bench ? bench.lap : null,
-      maxWetness: weather.wetness,
       finalLapAnnounced: false,
       forecastWarned: -1,
       endRequested: false,
