@@ -32,6 +32,8 @@ export interface RaceView {
   axles?: ReturnType<typeof axleGeometry>;
   target: CarRenderState;
   camera: PerspectiveCamera;
+  /** the camera goes along with the car, it does not stand beside the track */
+  rides: boolean;
   rect: { x: number; y: number; w: number; h: number }; // place on the canvas
   scale?: number; // share of its width and height the scene is drawn at, 1 by default
   slot?: number; // which view of a split screen, 0 by default

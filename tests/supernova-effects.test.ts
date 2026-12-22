@@ -130,3 +130,16 @@ test('puffs are drawn from the farthest to the nearest, those behind the eye not
   expect(look(200).count).toBe(0);
   expect(look(-10, 20).count).toBeLessThan(.6 * count);
 });
+
+test('the more spray there is before the car one follows, the less of it stays; what is behind the car does not count', () => {
+  /** Share of the spray that may stay for an eye `z` metres ahead of the car. */
+  const clear = (spray: number, z: number) => {
+    const recorder = new EffectsRecorder();
+    run(recorder, 0, 2, 60, { spray }, 1);
+    return createGather(recorder)(2, [5, 2.2, 120 + z], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], 1000, undefined, [0, -1.7, -z]).clear;
+  };
+  expect(clear(0, -7)).toBe(1);
+  expect(clear(1, -7)).toBeLessThan(.3);
+  expect(clear(.1, -7)).toBeWithin(clear(1, -7) + .1, 1);
+  expect(clear(1, 9)).toBeGreaterThan(.95);
+});

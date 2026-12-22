@@ -56,7 +56,7 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
   return {
     upload() { recorder.puffs.upload(device.queue, births); },
     /** Chooses what this view shows. */
-    gather(view: FrameView, own?: number) { return gathered = gather(view.view.time, frame.subarray(FRAME.eye), frame.subarray(FRAME.clip), tier.puffReach, own); },
+    gather(view: FrameView, own?: number, subject?: ArrayLike<number>) { return gathered = gather(view.view.time, frame.subarray(FRAME.eye), frame.subarray(FRAME.clip), tier.puffReach, own, subject); },
     draw(encoder: GPUCommandEncoder, view: FrameView, inputs: GPUBindGroup) {
       targets = sized.get(view);
       if (!gathered.count) return;

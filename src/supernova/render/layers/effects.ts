@@ -21,11 +21,10 @@ import { createWeather, fallen, lensSize } from './weather';
 /** What the effects of one view share. */
 const FX = uniformStruct('Fx', {
   motion: 'vec3f', // velocity of the eye (m/s)
-  riding: 'f32', // 1 when the eye goes along with the followed car
   wind: 'vec2f', // near the ground, east and south (m/s)
   small: 'vec2f', // pixels of the picture the puffs are drawn in
-  follow: 'f32', // id of the followed car
   thinning: 'f32', // see gather.ts
+  clear: 'vec2f', // up to this distance along the view (m) only this share of the puffs is there
   soil: 'vec3f', // bare ground under the grass
   marks: 'f32', // tyre marks are drawn up to this distance (m)
   worn: 'f32', // the oldest of them fade out up to this time of their birth (s)
@@ -34,8 +33,12 @@ const FX = uniformStruct('Fx', {
   lens: 'vec2f', // pixels of the picture of the lens
   blown: 'f32', // the wind of driving on the drops on it, 0..1
 });
-/** An eye this near the followed car goes along with it (m). */
-const RIDING = [9, 14], ONBOARD = 2.6;
+/** An eye this near the followed car goes along with it (m), and from on board the road is seen up to AHEAD. */
+const RIDING = [13.5, 16], ONBOARD = 2.6, AHEAD = 5;
+/** From the middle of a car to its nose, with some room (m). */
+const NOSE = 3;
+/** The air before it clears within this time (s). */
+const CLEARS = .25;
 
 /** When there is no room for more marks, those go that were born first: within this time (s). */
 const WEAR = 45;
@@ -89,23 +92,28 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
   }
 
   let soaked = 0, falling = 0;
-  const eyes: { at: Float32Array; time: number; motion: number[] }[] = [];
+  const eyes: { at: Float32Array; time: number; motion: number[]; clear: number }[] = [];
   function describe(view: FrameView) {
     const { slot, cut, focus, view: { time } } = view;
     const at = data.frame.slice(FRAME.eye, FRAME.eye + 3), away = Math.hypot(at[0] - focus.x, at[1] - focus.y, at[2] - focus.z);
-    const riding = 1 - Math.min(1, Math.max(0, (away - RIDING[0]) / (RIDING[1] - RIDING[0])));
+    const riding = 'rides' in view.view && !view.view.rides ? 0 : 1 - Math.min(1, Math.max(0, (away - RIDING[0]) / (RIDING[1] - RIDING[0])));
     const last = eyes[slot], passed = last ? time - last.time : 0;
     let motion = last?.motion;
     // After a cut the eye's own motion is not known yet: it has the car's, or none.
     if (!motion || cut) motion = [Math.sin(focus.yaw), 0, Math.cos(focus.yaw)].map(v => v * focus.speed * Math.round(riding));
     else if (passed > 0) motion = motion.map((_, i) => (at[i] - last.at[i]) / passed);
-    eyes[slot] = { at, time, motion };
+    // The spray a car drives through hides neither itself nor the next metres of road from the eye that rides with it.
+    const onboard = away < ONBOARD, ahead = onboard ? AHEAD : 0;
+    const subject = [focus.x + Math.sin(focus.yaw) * ahead - at[0], focus.y + .5 - at[1], focus.z + Math.cos(focus.yaw) * ahead - at[2]];
+    const id = 'carId' in focus ? focus.carId : 0, { spray, clear: now } = puffs.gather(view, riding ? id : undefined, riding ? subject : undefined);
+    const clear = last && !cut ? now + (last.clear - now) * Math.exp(-Math.max(0, passed) / CLEARS) : now;
+    eyes[slot] = { at, time, motion, clear };
+    const { clip } = FRAME, reach = data.frame[clip + 3] * subject[0] + data.frame[clip + 7] * subject[1] + data.frame[clip + 11] * subject[2] + (onboard ? 0 : NOSE);
     // A visor or an onboard camera sits in the weather, a camera that floats behind the car is let off lightly.
-    const id = 'carId' in focus ? focus.carId : 0, { spray } = puffs.gather(view, riding ? id : undefined);
-    const exposed = away < ONBOARD ? 1 : .35, rain = 'rain' in view.view ? view.view.rain : 0;
+    const exposed = onboard ? 1 : .35, rain = 'rain' in view.view ? view.view.rain : 0;
     soaked = exposed * Math.min(1, .75 * rain + spray);
     falling = rain && !roofed(at) ? rain : 0;
-    FX.set(values, { motion, riding, wind: WIND, small: smallSize(view, tier.puffScale), follow: id, thinning: tier.puffReach,
+    FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
       soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
       fallen: fallen(time, at, WIND), soaked, lens: lensSize(view), blown: riding * Math.min(1, Math.abs(focus.speed) / 45) });
     device.queue.writeBuffer(uniform, 0, values);
