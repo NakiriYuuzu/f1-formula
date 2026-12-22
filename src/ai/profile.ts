@@ -1,11 +1,11 @@
 /**
  * Speed planning for AI drivers (and the human braking assist): racing-line curvature per track (cached), per-car
- * capability fitted from the physics helpers, and the look-ahead braking target speed at a position.
+ * capability and the look-ahead braking target speed at a position.
  *
- * Capability model: physics/limits.ts, solved from the forces the car is stepped with. Braking target: backward recurrence over the horizon with
- * the friction circle (braking reduced by the lateral demand of curved samples; a trail-braking driver keeps more of
- * it). Kerb use: a second minimum-curvature line whose box reaches over the kerbs (cached per track); a driver's line
- * and speed plan blend toward it by its kerb use.
+ * Capability model: physics/limits.ts, solved from the forces the car is stepped with. Braking target: backward
+ * recurrence over the horizon with the friction circle (braking reduced by the lateral demand of curved samples; a
+ * trail-braking driver keeps more of it). Kerb use: a second racing line whose box reaches over the kerbs (cached per
+ * track); a driver's line and speed plan blend toward it by its kerb use.
  */
 import type { AeroWake, BuiltTrack, CarSpec } from '../core/types';
 import { angleDiff, clamp, clamp01 } from '../core/math';
@@ -92,7 +92,7 @@ export function lineData(track: BuiltTrack): LineData {
   return data;
 }
 
-/** Full-kerb-use line of a track: the minimum-curvature line with its box widened over the kerbs (cached). */
+/** Full-kerb-use line of a track: the racing line with its box widened over the kerbs (cached). */
 export function kerbData(track: BuiltTrack): KerbData {
   const cached = kerbCache.get(track);
   if (cached) return cached;

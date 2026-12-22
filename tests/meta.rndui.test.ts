@@ -81,7 +81,7 @@ describe('labels', () => {
     expect(PART_EFFECT.weight).toContain('2 kg');
     expect(PART_EFFECT.powerUnit).toContain('1.2%');
     // brakes (§10 D4): the braking limit, not only the brake force
-    expect(PART_EFFECT.brakes).toContain('煞車減速度最多 +3%、最大煞車力 +15%');
+    expect(PART_EFFECT.brakes).toContain('滿級時煞車減速度約 +3%');
     // the season rule change is part of the shared rules note
     expect(RND_RULES_NOTE).toContain('所有車隊的零件都會下降一級');
   });

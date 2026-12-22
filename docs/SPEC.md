@@ -68,7 +68,7 @@
 | F1 25 功能 | 本作對應 | 負責 |
 |---|---|---|
 | 2025 賽季賽車、10 隊 20 車手 | 電影《F1》的賽季：2023 年 10 隊加 APXGP，11 隊 22 位車手 + 6 位候補，整季不換人（data/filmGrid.ts）；錦標賽為電影的九站（data/filmSeason.ts），駕駛 APXGP 時九站須贏一場，否則車隊遭出售；原創名單 10 支虛構車隊、20 位車手 + 6 位候補（data/teams.ts） | 已提供 |
-| 新物理與操控 | 動態自行車模型 + 簡化 Pacejka 輪胎、空力下壓、重量轉移近似 | physics |
+| 新物理與操控 | 四輪各自的荷重與複合滑移輪胎（荷重敏感）、空力下壓、每條賽道的翼面 | physics |
 | 賽道（含 LiDAR 掃描重建） | 5 條原創賽道，程式化建模（高度起伏、路緣石、碎石區、護欄、看台、維修區） | track / render |
 | 反向賽道 | 每條賽道皆可反向（共 10 種佈局） | track |
 | Grand Prix（自訂單場） | 大獎賽：自選賽道/車隊/圈數/天氣/AI 難度/規則/賽制（練習→排位→正賽） | menus / race |
@@ -166,17 +166,17 @@
   高度（平滑）、路緣石（|曲率| 夠大的彎道兩側或內外側，寬 ~1.2–1.6 m）、緩衝區寬度與材質（街道賽 2–4 m 牆；一般 10–25 m；
   高速彎外側碎石）、**自動夾限緩衝區**避免護欄穿入鄰近路段、維修道幾何（`pit.laneOffset` = side × (halfWidth + ~9)，
   `wallOffset` = side × (halfWidth + ~3)，入口/出口各 ~120 m 漸變）、維修道所在側的緩衝區在維修區範圍內需 ≥ laneOffset + 5。
-- 行車線：在路寬內（留 1.3 m 車身邊距）用迭代最小曲率法求 `racingLine`；`speedProfile` 用 REFERENCE_CAR（含下壓力）
+- 行車線：在路寬內（留 1.3 m 車身邊距）迭代求 `racingLine`（最小化曲率絕對值三次方的積分）；`speedProfile` 用這條賽道的 `referenceCar`
   先算彎道極速，再做正向加速 / 反向煞車兩段傳遞（閉合迴圈收斂），`referenceLapTime` = Σ ds / v。
 - `corners`：依曲率與速度谷值偵測彎道並編號。
 - `projectToTrack` 有 hint 時只在 ±40 個樣本窗口搜尋，無 hint 用空間格網全域搜尋；回傳 surface（asphalt/kerb/runoff 材質/pitlane）。
 - `getLayoutOutline`：正規化小地圖折線。反向佈局：點序反轉、`s=0` 仍是同一條起終點線、DRS/計時段/維修道換算到新方向。
 - 測試（`tests/track.test.ts`）：所有佈局都能建置；原創賽道長度在 4.2–6.2 km（真實賽道見 §4.1b）；閉合連續（相鄰樣本距離 ≈ spacing）；不自交且間距符合 4.1；
-  投影往返（poseAt→projectToTrack 誤差 < 0.05 m）；referenceLapTime 在 70–110 秒；DRS / 計時段 / 維修道在反向後順序正確。
+  投影往返（poseAt→projectToTrack 誤差 < 0.05 m）；原創賽道 referenceLapTime 在 65–110 秒；DRS / 計時段 / 維修道在反向後順序正確。
 
 ### 6.2 physics
-- 動態自行車模型（前後軸側向力用簡化 Pacejka，含下壓力增加的法向力、前後空力平衡、簡化縱向重量轉移、低速（< 3 m/s）
-  平滑混入運動學模型以避免奇異）；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
+- 四輪各自的荷重（彈簧、防傾桿、下壓力、縱向與側向轉移）與複合滑移胎力（`tyreForce.ts`，荷重敏感），低速（< 3 m/s）
+  平滑混入運動學模型以避免奇異；翼面依賽道（`trim.ts`）；極限由同一套力解出（`limits.ts`），AI、煞車輔助、排位模擬、參考圈速共用；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
   模式 none/medium/hotlap/overtake；`overtakeHeld` 且 `overtakeAvailable` 時 100% 輸出）；
   DRS 開啟時降阻；煞車或離開區域即關閉；`drsAssist` 自動開。
 - 輔助：轉向輔助（高速降低轉角 + 反打穩定）、煞車輔助（`assistTargetSpeed`）、ABS、TC（off/medium/full）、自排、限速器（80 km/h）。
@@ -186,8 +186,8 @@
 - 油料：質量影響加速；`fuelPerKm` ≈ 0.33 kg/km。
 - 尺寸：長 5.6 m、寬 2.0 m、軸距 3.6 m、乾重 800 kg。
 - 碰撞：護欄（推回、移除法向速度、摩擦減速、回傳衝量）、車對車（兩圓近似或 OBB，衝量交換、無穿透）。
-- 測試（`tests/physics.test.ts`）：直線極速（無 DRS）320–345 km/h、DRS +8–18 km/h；0–100 km/h 2.4–3.4 s（TC full）；
-  300→100 km/h 煞車距離 < 120 m；右轉向使車往右（yaw 遞減）；100 m 半徑穩態轉彎可達 ≥ 2.8 g；
+- 測試（`tests/physics.acceptance.test.ts`）：翼面 0／0.5／1 的極速（無 DRS）345–355／320–332／300–312 km/h、DRS +10–22 km/h；
+  0–100 km/h 2.4–2.8 s、0–200 4.4–5.1 s；300→100 km/h 煞車 80–95 m；各速度的側向 g。`tests/physics.test.ts`：右轉向使車往右（yaw 遞減）；
   隨機輸入 60 秒無 NaN；靜止不漂移；溼地抓地符合上述；磨耗率符合；ERS 電量不超出 0..1。
 
 ### 6.3 race-ai（依賴 track + physics 完成後）

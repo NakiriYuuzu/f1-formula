@@ -1,6 +1,6 @@
 /**
  * buildTrack: TrackDef → BuiltTrack. Samples the closed centripetal Catmull-Rom spline at uniform arc length,
- * derives frames / curvature / elevation / widths, the minimum-curvature racing line and reference speed
+ * derives frames / curvature / elevation / widths, the racing line and reference speed
  * profile, corners, roadside (kerbs, runoff, surfaces, barrier clamping), pit geometry and lap metadata.
  */
 import type { BuiltTrack, TrackDef } from '../core/types';

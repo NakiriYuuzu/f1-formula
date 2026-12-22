@@ -31,7 +31,7 @@ import { TAU, wrapAngle } from '../core/math';
 import type { Wheel } from '../supernova/contract';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 

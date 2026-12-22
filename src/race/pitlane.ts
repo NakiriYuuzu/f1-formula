@@ -102,7 +102,7 @@ export const PIT_SPEEDING_PENALTY = 5;
 const STOP_TIME = 2.75;
 /**
  * A racing car's lap against the reference speed profile (the fastest car, soft tyres, light fuel): on race fuel and
- * medium tyres the AI (difficulty 90) laps 1.047–1.080 × referenceLapTime on 10 layouts.
+ * medium tyres the median AI car (difficulty 90, 20 of them) laps 1.045–1.113 × referenceLapTime on 14 layouts.
  */
 const RACE_PACE = 1.065;
 /** Lateral rate (m/s) the AI moves across to line up for the entry (ai/traffic.ts: a plan with no car around). */
@@ -132,8 +132,9 @@ const pitLossCache = new WeakMap<BuiltTrack, number>();
 /**
  * Estimated time lost by a stop under green, against racing past: lining up on the pit side over the last PIT_LINE_UP
  * before the entry, the autopilot's drive through the zone (entry road, the lane at the limit with the box stop, exit
- * road) and the stop, then getting back up to racing speed after the exit: within 0.45 s of one AI car's simulated stop
- * on 12 layouts (tools/bench/pit/loss.ts). Shared by the HUD (MFD) and the AI strategy; cached per track.
+ * road) and the stop, then getting back up to racing speed after the exit: within 0.7 s of one AI car's simulated stop
+ * on 12 of 14 layouts, 1.1 s short at Silverstone and 0.9 s over at Monaco (tools/bench/pit/loss.ts).
+ * Shared by the HUD (MFD) and the AI strategy; cached per track.
  */
 export function estimatePitLoss(track: BuiltTrack): number {
   const hit = pitLossCache.get(track);
