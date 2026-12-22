@@ -1,0 +1,49 @@
+/** Records in order of birth, the oldest overwritten first. One Float32Array, mirrored into a GPU buffer. */
+export class Ring {
+  readonly data: Float32Array<ArrayBuffer>;
+  /** records written so far: number `i` stands at i % capacity */
+  head = 0;
+  private lost = 0;
+  private sent = 0;
+
+  /** `born` is the place of the birth time in a record. */
+  constructor(readonly capacity: number, readonly floats: number, private readonly born: number) {
+    this.data = new Float32Array(capacity * floats);
+  }
+
+  /** The place of record `i` in `data`. */
+  at(i: number) { return i % this.capacity * this.floats; }
+  bornAt(i: number) { return this.data[this.at(i) + this.born]; }
+
+  push(record: ArrayLike<number>) {
+    this.data.set(record, this.at(this.head++));
+    this.lost = Math.max(this.lost, this.head - this.capacity);
+  }
+
+  /** The first record that is younger than `age` at `time`, or the oldest there is. */
+  since(time: number, age: number) {
+    let low = this.lost, high = this.head;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.bornAt(middle) < time - age) low = middle + 1; else high = middle;
+    }
+    return low;
+  }
+
+  /** The clock went back: what was born at `time` or later has not happened. */
+  forget(time: number) {
+    while (this.head > this.lost && this.bornAt(this.head - 1) >= time) this.head--;
+    this.sent = Math.min(this.sent, this.head);
+  }
+
+  /** Copies what is new into `buffer`, which has the size of `data`. */
+  upload(queue: GPUQueue, buffer: GPUBuffer) {
+    const { capacity, floats, head } = this;
+    for (let i = Math.max(this.sent, this.lost); i < head;) {
+      const slot = i % capacity, count = Math.min(head - i, capacity - slot);
+      queue.writeBuffer(buffer, slot * floats * 4, this.data, slot * floats, count * floats);
+      i += count;
+    }
+    this.sent = head;
+  }
+}

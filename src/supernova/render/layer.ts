@@ -1,7 +1,7 @@
 /**
  * The seam between the frame graph (../renderer.ts) and what is drawn.
  *
- * A SceneLayer is one subject: the meshes of circuit and cars, the spray, the sky with its haze. It owns its shaders,
+ * A SceneLayer is one subject: the meshes of circuit and cars, their smoke and spray, the sky with its haze. It owns its shaders,
  * pipelines and buffers, and the graph only calls it. To add one:
  *   1. write layers/<name>.ts exporting a LayerFactory, with its WGSL in wgsl/<name>.wgsl,
  *   2. add one line to layers/index.ts. Layers draw in that order within a stage.
@@ -16,7 +16,7 @@
  *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
  *   draw.transparent      main pass, blended over, depth tested but not written
- *   after(encoder, depth) own passes that need the depth of the main pass: occlusion, froxels, reflections
+ *   after(encoder, depth) own passes that need the depth of the main pass: occlusion, froxels, particles
  *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, soft particles,
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0)
  *
@@ -87,8 +87,8 @@ export interface FrameView {
 
 export interface SceneLayer {
   before?(encoder: GPUCommandEncoder, view: FrameView): void;
-  /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. */
-  after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView): void;
+  /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. `inputs` is gpu.air, bound: group 1 for own passes. */
+  after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView, inputs: GPUBindGroup): void;
   readonly draw: Partial<Record<Stage, (pass: GPURenderPassEncoder, view: FrameView, sees: Sees) => void>>;
   dispose(): void;
 }
@@ -113,10 +113,11 @@ export interface PipelineOptions {
   primitive?: GPUPrimitiveState;
 }
 
-/** A pass that fills its target from textures: groups 0 and `input`, no depth. */
-export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' | 'vertex'> {
+/** A pass that fills its target from textures: groups 0 and `input`, without MSAA, and without depth unless given. */
+export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' | 'vertex' | 'groups' | 'primitive'> {
   fragment: string;
   input: GPUBindGroupLayout;
+  depthStencil?: GPUDepthStencilState;
 }
 export type LightingInput = 'shadowMap' | 'reflection' | 'surroundings' | 'dome';
 
@@ -141,7 +142,7 @@ export interface SceneGpu {
   /** Begins a labelled compute pass with groups 0 and 1 set. */
   computePass(encoder: GPUCommandEncoder, label: string): GPUComputePassEncoder;
   /** For own render passes in after() and in post.ts. */
-  screen(options: ScreenOptions, target: GPUColorTargetState): Promise<GPURenderPipeline>;
+  screen(options: ScreenOptions, target?: GPUColorTargetState): Promise<GPURenderPipeline>;
   /** Begins a render pass with group 0 set. */
   screenPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor): GPURenderPassEncoder;
 }

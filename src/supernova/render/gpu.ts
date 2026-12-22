@@ -77,8 +77,8 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       pass.setBindGroup(1, none);
       return pass;
     },
-    screen: ({ label, module, vertex, fragment, input }: ScreenOptions, target) => device.createRenderPipelineAsync({ label,
-      layout: layout(label, input), vertex: { module, entryPoint: vertex }, fragment: { module, entryPoint: fragment, targets: [target] } }),
+    screen: ({ label, module, vertex, fragment, input, groups = [], primitive, depthStencil }: ScreenOptions, target) => device.createRenderPipelineAsync({ label, primitive, depthStencil,
+      layout: layout(label, input, ...groups), vertex: { module, entryPoint: vertex }, fragment: { module, entryPoint: fragment, targets: target ? [target] : [] } }),
     screenPass(encoder, descriptor) {
       const pass = encoder.beginRenderPass(descriptor);
       pass.setBindGroup(0, frame);

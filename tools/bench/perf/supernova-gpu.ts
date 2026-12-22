@@ -136,14 +136,15 @@ try {
     const spray = await capture(`night-${count}`);
     render(1, 'chase', true);
     assert.equal(difference(spray, await capture(`paused-${count}`)), 0, 'Paused particles drifted');
-    simulation.wet = false;
+    // A renderer that did not see them drive knows of no spray. After a cut both take their exposure at once.
+    render(1, 'front', true);
     render(1, 'chase', true);
-    simulation.wet = true;
-    render(1, 'chase', true);
-    const noSpray = await capture(`no-spray-${count}`);
-    const changed = difference(spray, noSpray);
+    const settled = await capture();
+    const late = await createRenderer(device, format, models, tier);
+    late(target, simulation.cars, { team: 1, camera: 'chase', night: true, wet: true, dt: 0, time: simulation.ticks / 120 });
+    const changed = difference(settled, await capture(`no-spray-${count}`));
     console.log(`${count} cars: pixels changed by spray alone`, changed);
-    assert(changed > 50, 'Missing wet wheel spray');
+    assert(changed > 5000, 'Missing wet wheel spray');
     simulation.wet = false;
   }
   // Exposure follows the light slowly, but a camera cut or a jump in time takes the new one at once.

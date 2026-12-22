@@ -49,7 +49,7 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 
 Quote the fastest frame of all runs. Other processes add time, and the recorded frames are the same in every run. On an M2 Pro at load 27 to 62, eight baseline jobs of 3 runs each were repeated with the same sources: the fastest frame moved by 5% or less in seven of them and by 11% in one, while the medians of single runs were up to 94% apart. So a change under about 10% needs more runs.
 
-The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `spray` (compute), `probe`, `shadow`, `mirror` (wet), `scene`, `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
+The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `probe`, `shadow`, `mirror` (wet), `scene`, `puffs depth` and `puffs` (smoke, dust and spray, when there is any in view), `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
 
 ## compare: before and after
 
@@ -63,7 +63,7 @@ BENCH_ROOT=../before bun run tools/bench/render/run.ts race /tmp/before spa:day:
 
 ## check: the car showroom
 
-`tools/bench/perf/supernova-gpu.ts`. It submits the showroom's meshes, pose buffers and WGSL to a 1280 x 720 texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled and enabled, a frozen wet scene before and after clearing the spray buffer, and the exposure after a camera cut, a seek and a change of light. A pixel counts as different if its sum of absolute RGB differences exceeds 15. It is not a timing benchmark or an approval of the liveries.
+`tools/bench/perf/supernova-gpu.ts`. It submits the showroom's meshes, pose buffers and WGSL to a 1280 x 720 texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled and enabled, a frozen wet scene with and without the spray of the last moments, and the exposure after a camera cut, a seek and a change of light. A pixel counts as different if its sum of absolute RGB differences exceeds 15. It is not a timing benchmark or an approval of the liveries.
 
 ## What it does not show
 

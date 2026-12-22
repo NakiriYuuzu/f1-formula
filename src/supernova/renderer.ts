@@ -111,7 +111,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     }
     pass(targets.lighting, sees, ['opaque', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }], depthStencilAttachment: cleared(targets.depth, 'store') });
-    for (const layer of layers) layer.after?.(encoder, current, targets.depth);
+    for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
     pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] });
 
     const last = race?.last ?? true;
