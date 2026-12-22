@@ -14,9 +14,10 @@ export function buildCity({ track, frame, exclusions }: SceneryContext, { data: 
   const trim = new Batch('Roof coping', 0xccc7ba, .74);
   const plant = new Batch('Service rooms', 0x888984, .68);
   const balconies = new Batch('Balcony glass', 0x48616c, .22, 'glass', .4);
-  for (const { height, base: underside, ring: outline } of buildings) {
+  for (const { height: mapped, base: underside, source, kind, ring: outline } of buildings) {
     const away = Math.max(minX - outline[0] / scale, outline[0] / scale - maxX, minZ - outline[1] / scale, outline[1] / scale - maxZ);
-    if (away > (height < TALL ? NEAR : FAR)) continue;
+    // Grandstands have no windows: world.ts builds those of the circuit.
+    if (kind === 'stand' || away > (mapped < TALL ? NEAR : FAR)) continue;
     const ring: Vector2[] = [];
     let x = 0, z = 0;
     for (let i = 0; i < outline.length; i += 2) {
@@ -27,6 +28,8 @@ export function buildCity({ track, frame, exclusions }: SceneryContext, { data: 
     }
     x /= ring.length;
     z /= ring.length;
+    // Kiosks take the height of the towers around them for want of a better guess.
+    const height = source === 'estimate' ? Math.min(mapped, 5 * Math.sqrt(Math.abs(ShapeUtils.area(ring)))) : mapped;
     const free = (x: number, z: number) => frame.isClear(x, z, 4) && !exclusions.some(e => Math.hypot(x - e.x, z - e.z) < e.r);
     const clear = ring.every((p, i) => {
       const next = ring[(i + 1) % ring.length], steps = Math.ceil(p.distanceTo(next) / 6);
@@ -35,7 +38,8 @@ export function buildCity({ track, frame, exclusions }: SceneryContext, { data: 
     });
     if (!clear || !free(x, z)) continue;
     const base = ring.map(p => heightAt(p.x, p.y));
-    const top = Math.max(...base) + height, bottom = underside ? Math.max(...base) + underside : Math.min(...base) - 1;
+    const lowest = Math.min(...base), highest = Math.max(...base);
+    const top = Math.max((lowest + highest) / 2 + height, highest + 2.5), bottom = underside ? highest + underside : lowest - 1;
     const seed = Math.abs(Math.round(x * 7 + z * 17));
     const wall = walls[seed % walls.length], roof = roofs[seed % (height > 12 ? 2 : 3)];
     const rim: Point[] = ring.map(p => [p.x, top, p.y]);

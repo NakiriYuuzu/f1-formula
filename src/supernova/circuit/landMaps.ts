@@ -23,24 +23,24 @@ export interface Climate {
   tiles: [verge: number, grass: number, bare: number];
   /** Rock shows from this slope on, where nothing grows. */
   crag: number;
-  /** How much grass grows on open ground between the buildings of the country. */
-  green: number;
+  /** How much grass grows on open ground between the buildings of the country: at most, and where the photograph shows none. */
+  green: [number, number];
 }
 const { turf, meadow, dirt, sand } = TILES;
 const common = { built: [.128, .125, .119], water: [.012, .03, .034], rock: [.2, .185, .16], snow: [.78, .81, .85] } satisfies Partial<Climate['land']>;
 export const CLIMATES: Record<Biome, Climate> = {
   temperate: { land: { ...common, forest: [.03, .047, .017], grass: [.076, .108, .034], crop: [.13, .125, .05], bare: [.18, .145, .1] },
-    verge: [.062, .1, .027], tiles: [turf, turf, dirt], crag: .8, green: .85 },
+    verge: [.062, .09, .03], tiles: [turf, turf, dirt], crag: .8, green: [.85, .45] },
   autumn: { land: { ...common, forest: [.075, .058, .02], grass: [.1, .112, .038], crop: [.17, .14, .065], bare: [.18, .14, .095] },
-    verge: [.082, .104, .032], tiles: [turf, meadow, dirt], crag: .8, green: .85 },
+    verge: [.082, .104, .032], tiles: [turf, meadow, dirt], crag: .8, green: [.85, .45] },
   tropical: { land: { ...common, forest: [.024, .046, .013], grass: [.07, .115, .03], crop: [.085, .115, .035], bare: [.23, .145, .085] },
-    verge: [.058, .108, .024], tiles: [turf, turf, dirt], crag: .9, green: .85 },
+    verge: [.058, .097, .027], tiles: [turf, turf, dirt], crag: .9, green: [.85, .45] },
   coastal: { land: { ...common, forest: [.043, .055, .025], grass: [.13, .128, .062], crop: [.17, .15, .075], bare: [.42, .355, .25], rock: [.3, .275, .225] },
-    verge: [.085, .108, .036], tiles: [turf, meadow, sand], crag: .7, green: .6 },
+    verge: [.085, .108, .036], tiles: [turf, meadow, sand], crag: .7, green: [.6, 0] },
   desert: { land: { ...common, forest: [.075, .08, .038], grass: [.2, .17, .095], crop: [.12, .13, .055], bare: [.4, .305, .2], built: [.27, .24, .2], rock: [.27, .205, .145] },
-    verge: [.36, .28, .185], tiles: [sand, dirt, sand], crag: .45, green: 0 },
+    verge: [.36, .28, .185], tiles: [sand, dirt, sand], crag: .45, green: [0, 0] },
   city: { land: { ...common, forest: [.04, .055, .022], grass: [.105, .115, .045], crop: [.14, .13, .06], bare: [.32, .255, .18], rock: [.255, .215, .17] },
-    verge: [.068, .1, .03], tiles: [turf, meadow, dirt], crag: .55, green: .5 },
+    verge: [.068, .1, .03], tiles: [turf, meadow, dirt], crag: .55, green: [.5, 0] },
 };
 
 /** Levels of detail: the node spacing doubles from each to the next, from STEPS[0]. The first two exist only beside the lap. */
@@ -73,6 +73,8 @@ export interface LandMaps {
   beside: Picture;
   /** Of the near and the far ring: slope, 0, how open the place is to the sky. */
   relief: Picture[];
+  /** Mean colour of each kind of land in the order of LAND, linear. */
+  colours: Colour[];
   /** Near, near, far, far: the channels of LAND. */
   cover: Picture[];
   /** How the colour of a place differs from the mean of its kind of land, over TINT, near and far. */
@@ -273,7 +275,12 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
   const kinds: Partial<Record<number, Land>> = { [COVER.forest]: 'forest', [COVER.crop]: 'crop', [COVER.built]: 'built', [COVER.bare]: 'bare', [COVER.water]: 'water', [COVER.snow]: 'snow' };
   const kindOf = (value: number): Land => kinds[value] ?? 'grass';
   const lawn = lawns(ground, climate, kindOf, photo);
-  const tints = colours(ground, k => slope(near.heights, SIZE, SIZE, near.step, k), kindOf, lawn, photo);
+  const { maps: tints, means } = colours(ground, k => slope(near.heights, SIZE, SIZE, near.step, k), kindOf, lawn, photo);
+  // The photograph knows how pale the sand and how dry the grass of a place is, but it was taken through haze and in contrasts of its own.
+  const colour = (Object.keys(LAND) as Land[]).map((kind, n): Colour => {
+    const own = climate.land[kind], seen = means?.[n];
+    return seen ? own.map((v, c) => v ** (1 - TRUST[kind]) * Math.max(.01, seen[c] - HAZE[c]) ** TRUST[kind]) as Colour : own;
+  });
   const cover = [near, far].flatMap((field: Field, ring) => {
     const a = new Uint8Array(4 * count), b = new Uint8Array(4 * count);
     for (let k = 0; k < count; k++) {
@@ -290,11 +297,17 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
 
   const tint = tints.map(data => picture(padded(data, SIZE, SIZE, RING, RING, 4), RING, RING, mipsOf(RING)));
   const roads = picture(roadMap(ground.roads, near.x0 * scale, near.z0 * scale, (SIZE - 1) * STEPS[1] / ROADS, ROADS, ROADS, .5), ROADS, ROADS, 6, 1);
-  return { heights, base: [nearBase, farBase], step: [nearStep, farStep], beside, relief: reliefs, cover, tint, roads };
+  return { heights, base: [nearBase, farBase], step: [nearStep, farStep], beside, relief: reliefs, colours: colour, cover, tint, roads };
 }
 
 /** How far the photograph decides the differences within one kind of land. Roofs and streets seen from space are not on the ground. */
 const PHOTO: Record<Land, number> = { forest: .75, grass: .85, crop: 1, built: .5, bare: .8, water: .3, rock: .6, snow: .3 };
+
+/** How far it decides the colour of a kind of land as a whole, and the light that haze adds to it. */
+const TRUST: Record<Land, number> = { forest: .25, grass: .4, crop: .4, built: .45, bare: .4, water: 0, rock: 0, snow: 0 };
+const HAZE = [.018, .02, .028];
+/** Reflectance of a white pixel. The values between are proportional: Sentinel-2's true-colour pictures have no gamma. */
+const WHITE = .3558;
 
 /**
  * How much of the built or bare ground around a node is grass. The survey calls a node built for a path or a roof in it: the
@@ -317,18 +330,18 @@ function lawns({ cover: [cover], buildings, roads, near, scale }: GroundData, { 
   // Haze and the season decide how green the meadows of a photograph are, so measure this one's.
   let sum = 0, count = 0;
   for (let k = 0; k < out.length; k += 7) if (cover[k] === COVER.grass || cover[k] === COVER.crop) { sum += greenness(k); count++; }
-  const grey = .338, meadow = Math.max(.36, sum / Math.max(count, 1));
+  const grey = .338, meadow = Math.max(.385, sum / Math.max(count, 1));
   for (let k = 0; k < out.length; k++) {
     const kind = kindOf(cover[k]);
     if (kind !== 'built' && kind !== 'bare') continue;
     const seen = photo ? Math.min(1, Math.max(0, (greenness(k) - grey) / (.55 * (meadow - grey)))) : 0;
-    const open = kind === 'built' && tiles[0] !== TILES.sand ? green * (1 - smoothstep(.02, .07, dense[k])) : 0;
+    const open = kind === 'built' && tiles[0] !== TILES.sand ? (1 - smoothstep(.02, .07, dense[k])) * (green[1] + (green[0] - green[1]) * (photo ? smoothstep(.336, .348, greenness(k)) : 1)) : 0;
     out[k] = Math.max(seen, open);
   }
   return out;
 }
 
-/** The photograph over the mean of each kind of land in it, near and far, in steps of TINT / 255. */
+/** The photograph over the mean of each kind of land in it, near and far, in steps of TINT / 255, and those means where there is enough of a kind. */
 function colours({ cover, near, far }: GroundData, slope: (k: number) => readonly [number, number], kindOf: (value: number) => Land, lawn: Float32Array, photo?: ArrayLike<number>) {
   const count = SIZE * SIZE, size = SIZE - 1, maps = [new Uint8Array(4 * count).fill(255), new Uint8Array(4 * count).fill(255)];
   const names = Object.keys(LAND) as Land[];
@@ -339,6 +352,7 @@ function colours({ cover, near, far }: GroundData, slope: (k: number) => readonl
     return [v * (1 + .2 * parcel), v, v];
   };
   const [nearMap, farMap] = maps, encode = (v: number) => Math.round(255 / TINT * Math.min(TINT, v));
+  let means: (Colour | undefined)[] | undefined;
   const kind = Uint8Array.from(cover[0], (value, k) => LAND[lawn[k] > .5 ? 'grass' : kindOf(value)]);
   if (photo) {
     // The mean of the four pixels around each node, without the light of the day it was taken.
@@ -350,6 +364,7 @@ function colours({ cover, near, far }: GroundData, slope: (k: number) => readonl
     const normal = (k: number) => { const [x, z] = slope(k), l = Math.hypot(x, 1, z); return [x / l, z / l] as const; };
     const sums = names.map(() => [0, 0, 0, 0]);
     for (let k = 0; k < count; k++) { const s = sums[kind[k]]; s[3]++; for (let c = 0; c < 3; c++) s[c] += seen[3 * k + c]; }
+    means = sums.map(([r, g, b, n]) => n > count / 200 ? [r / n * WHITE, g / n * WHITE, b / n * WHITE] : undefined);
     const mean = sums.map(([r, g, b, n]) => (r + g + b) / Math.max(n, 1));
     const light = bakedLight(brightness.map((v, k) => v / Math.max(mean[kind[k]], .01)), normal, k => kind[k] <= LAND.crop);
     // Where paths and meadow share a node, what the two look like together.
@@ -366,5 +381,5 @@ function colours({ cover, near, far }: GroundData, slope: (k: number) => readonl
     const tint = plain(kindOf(values[k]), field.x0 + k % SIZE * field.step, field.z0 + Math.floor(k / SIZE) * field.step);
     for (let c = 0; c < 3; c++) map[4 * k + c] = encode(tint[c]);
   }
-  return maps;
+  return { maps, means };
 }

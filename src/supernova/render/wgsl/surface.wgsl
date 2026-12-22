@@ -89,8 +89,7 @@ fn grass(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f) {
   let beside = select(20., place.x, lap);
   // Mowers go along the track, and earth shows where cars run wide.
   (*s).base *= 1 + .1 * sin(beside * 1.7) * (1 - smoothstep(.4, 2, footprint));
-  let patches = noise(vec2f(place.y * .13, beside * .5)) + .5 * noise(uv * 1.3) + .35 * (tile.height - .5) * nearTile(footprint);
-  let worn = (1 - smoothstep(.05, .5 + 1.5 * noise(vec2f(place.y * .031, 5)), beside)) * smoothstep(.45, .95, patches);
+  let worn = saturate(wornAt(beside, place.y, uv) * (1 + (tile.height - .5) * nearTile(footprint)));
   let earth = vec3f(.135, .102, .067) * mix(1, dot(tile.tint, LUMA), .5);
   (*s).base = mix((*s).base, earth, worn * .85);
 }

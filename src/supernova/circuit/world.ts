@@ -16,6 +16,7 @@ import { raceDetails } from './racing';
 import { kerbRise } from './route';
 import { siteOf, standAt } from './site';
 import { tunnelShell } from './tunnel';
+import { besideTrack } from './verge';
 
 // Keep the shapes of the WebGL landmarks and tunnel tubes, not their materials. The land over a tunnel is ours: tunnel.ts.
 function scenery(group: Group): Part[] {
@@ -42,7 +43,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
   const stripes = [new Batch('Red kerbs', 0xdd2436, .65, 'kerb'), new Batch('White kerbs', 0xf7f5ed, .65, 'kerb')];
   const { verge: soil, tiles: [ground] } = CLIMATES[t.def.biome];
   const verge = new Batch('Verges', new Color(...soil).getHex(), .97, ground === TILES.sand ? 'sand' : 'grass');
-  const gravel = new Batch('Gravel traps', 0xa79f8f, .96, 'gravel');
+  const gravel = new Batch('Gravel traps', 0x8e877a, .96, 'gravel');
   const besideUV = new Map([[verge, [] as number[]], [gravel, []]]); // metres from the tarmac, metres along the lap
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
   const wall = new Batch('Concrete barriers', 0xa7aeb4, .82, 'barrier');
@@ -63,13 +64,12 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
     if (t.deck[i]) steel.quad(at(i, -a, -.55), at(j, -b, -.55), at(j, b, -.55), at(i, a, -.55));
     for (const side of [-1, 1]) {
       const kerb = side > 0 ? t.kerbRight : t.kerbLeft;
-      const surf = side > 0 ? t.runoffSurfaceRight : t.runoffSurfaceLeft;
       const barrier = side > 0 ? f.barrierR : f.barrierL;
       const w = kerb[i], v = kerb[j];
       const strip = (m: Batch, p: Point, q: Point, r: Point, s: Point) => {
         if (side === 1) m.quad(p, q, r, s); else m.quad(q, p, s, r);
       };
-      const pitSide = racing && side === f.pitSign && (f.inPit[i] || f.inPit[j]);
+      const beside = besideTrack(t, f, i, side, racing), pitSide = beside === 'pit';
       if (!pitSide || f.pitStraight[i] || i % 3 === 0) {
         strip(edge, at(i, side * (a - .32), .009), at(i, side * (a - .14), .009),
           at(j, side * (b - .14), .009), at(j, side * (b - .32), .009));
@@ -87,8 +87,8 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
         taper(mid, at(i, side * (a + w)), at(j, side * (b + v)), next);
       }
       const left = side * barrier[i], right = side * barrier[j];
-      const surface = surf[i] === 1 ? gravel : surf[i] === 2 || t.def.street || t.deck[i] ? runoff : verge;
-      strip(pitSide ? pit : surface, at(i, side * (a + w)), at(i, left), at(j, right), at(j, side * (b + v)));
+      const surface = { pit, gravel, runoff, verge }[beside];
+      strip(surface, at(i, side * (a + w)), at(i, left), at(j, right), at(j, side * (b + v)));
       if (!pitSide) {
         const near = [0, s], out = [barrier[i] - a - w, s], next = [barrier[j] - b - v, end], back = [0, end];
         besideUV.get(surface)?.push(...(side === 1 ? [near, out, next, back] : [out, near, back, next]).flat());

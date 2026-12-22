@@ -1,5 +1,6 @@
 import type { LayerFactory } from '../layer';
 import { atmosphere } from './atmosphere';
+import { grass } from './grass';
 import { meshes } from './meshes';
 import { spray } from './spray';
 import { terrain } from './terrain';
@@ -8,6 +9,7 @@ import { terrain } from './terrain';
 export const LAYERS: readonly LayerFactory[] = [
   meshes,
   terrain, // after what hides it
+  grass,
   spray,
   atmosphere,
 ];

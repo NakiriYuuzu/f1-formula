@@ -1,5 +1,5 @@
 import { CANOPY_FROM } from '../../circuit/ground';
-import { CLIMATES, LAND as KINDS, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
+import { CLIMATES, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
 import { bindings } from '../bindings';
 import { uploadImage } from '../images';
 import { setFrame } from '../frame';
@@ -83,7 +83,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
     beside: texel(corridor.x0, corridor.z0, corridor.step, maps.beside.width, maps.beside.height),
     rings: [near, far].flatMap(({ x0, z0, step }) => texel(x0, z0, step, RING)),
     roads: [RING * near.step / (ROADS * road), -near.step / 2 / (ROADS * road)],
-    colours: [...(Object.keys(KINDS) as (keyof typeof KINDS)[]).map(kind => climate.land[kind]), climate.verge].flatMap(colour => [...colour, 0]), tiles: climate.tiles,
+    colours: [...maps.colours, climate.verge].flatMap(colour => [...colour, 0]), tiles: climate.tiles,
   });
   device.queue.writeBuffer(uniform, 0, values);
   const group = materials.bind({ land: { buffer: uniform }, besideHeights: besideHeights.createView({ dimension: '2d' }), ringHeights: ringHeights.createView(array), beside: beside.createView({ dimension: '2d' }),
