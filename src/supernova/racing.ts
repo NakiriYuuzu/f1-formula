@@ -29,6 +29,7 @@ import { startLights } from './circuit/propMeshes';
 import { sites } from './circuit/sites';
 import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
+import { CameraMotion } from './cameraMotion';
 import type { Part } from './contract';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
@@ -139,7 +140,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
   const axles = axleGeometry();
   const offset = (axles.cgToFront - axles.cgToRear) / 2;
   const dims = { ...carDims(), eyeY: .735, eyeZ: offset + .29 * axles.wheelbase / 3.6, frontAxleZ: axles.cgToFront };
-  const rig: RigContext = { track, frame, time: 0, tvSpots, tunnels, settings: opts.settings, dims };
+  const rig: RigContext = { track, frame, time: 0, tvSpots, tunnels, settings: opts.settings, dims, steady: true };
   const lamps: number[] = [];
   const models: Models = {
     layout: track, track: trackMesh(track, lamps, city, opts.teamColors), lamps: new Float32Array(lamps), teams: [], circuits: [],
@@ -181,7 +182,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let resolution = new DynamicResolution(tier.minScale);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
   catch (error) { draw.dispose(); disposer.dispose(); throw error; }
-  const rigs: CameraRig[] = [];
+  const rigs: CameraRig[] = [], motions: CameraMotion[] = [];
   const lines: RacingLineMode[] = [];
   let defaultLine = opts.racingLine;
   let disposed = false;
@@ -288,7 +289,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           cam.fov = Math.min(110, Math.max(44, 360 / Math.PI * Math.atan(.84 * rect.h / rect.w)));
           cam.updateProjectionMatrix();
           cam.updateMatrixWorld();
-        }
+        } else if (opts.settings.cameraShake && !opts.settings.reduceMotion) (motions[index] ??= new CameraMotion()).apply(camera.camera, car, view.camera, frame.time);
         draw(target, cars, {
           target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,

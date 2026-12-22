@@ -28,7 +28,12 @@ export const MAX_YOUTUBE_LINKS = 50;
 
 /** Deep copy of the default settings (never hand out the shared default objects). */
 export function defaultSettings(): Settings {
-  return cloneSettings(DEFAULT_SETTINGS);
+  return { ...cloneSettings(DEFAULT_SETTINGS), reduceMotion: asksForCalm() };
+}
+
+/** The system setting for less motion holds until the player decides. */
+function asksForCalm(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function cloneSettings(s: Settings): Settings {
@@ -100,6 +105,7 @@ export function sanitizeSettings(v: unknown): Settings {
     units: oneOf(r.units, ['kmh', 'mph'] as const, d.units),
     defaultCamera: oneOf(r.defaultCamera, CAMERAS, d.defaultCamera),
     cameraShake: bool(r.cameraShake, d.cameraShake),
+    reduceMotion: bool(r.reduceMotion, asksForCalm()),
     // `false` = the earlier on/off toggle switched off
     speedBlur: r.speedBlur === false ? 0 : num(r.speedBlur, 0, 1, d.speedBlur),
     steeringSensitivity: num(r.steeringSensitivity, 0.5, 1.5, d.steeringSensitivity),

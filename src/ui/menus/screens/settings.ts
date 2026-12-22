@@ -241,7 +241,8 @@ export class SettingsScreen extends Screen {
           value: s.defaultCamera,
           onChange: (v) => this.patch({ defaultCamera: v }),
         }).el,
-        toggle('鏡頭震動', s.cameraShake, (v) => this.patch({ cameraShake: v })).el,
+        toggle('鏡頭震動', s.cameraShake, (v) => this.patch({ cameraShake: v }), '高速、路緣石、撞擊與爆胎時的晃動').el,
+        toggle('減少鏡頭動態', s.reduceMotion, (v) => this.patch({ reduceMotion: v }), '關閉鏡頭震動、側傾，以及視野隨車速變寬').el,
         slider({
           label: '速度模糊',
           min: 0,

@@ -214,6 +214,7 @@ export const DEFAULT_SETTINGS: Settings = {
   units: 'kmh',
   defaultCamera: 'chase',
   cameraShake: true,
+  reduceMotion: false,
   speedBlur: 0.5,
   steeringSensitivity: 1,
   deadzone: 0.08,
