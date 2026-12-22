@@ -20,7 +20,7 @@ const TOW_RANGE = 80;
 /**
  * Dirty air: front / rear downforce loss right behind a car, gone at DIRTY_RANGE (m). It is the front wing that loses
  * its air (the follower understeers and drops back in fast corners); a rear loss as well made followers snap into spins
- * when they closed in mid-corner.
+ * when they closed in mid-corner. CarSpec.dirtyAir scales both per car.
  */
 export const DIRTY_FRONT = 0.15;
 export const DIRTY_REAR = 0;
@@ -47,5 +47,6 @@ export function aeroWake(world: WorldState, track: BuiltTrack, car: CarEntry): A
     if (ds < DIRTY_RANGE) dirty = Math.max(dirty, (1 - ds / DIRTY_RANGE) * inLine);
   }
   if (tow === 0 && dirty === 0) return CLEAN_AIR;
+  dirty *= car.spec.dirtyAir;
   return { drag: 1 - TOW_DRAG * tow, frontDownforce: 1 - DIRTY_FRONT * dirty, rearDownforce: 1 - DIRTY_REAR * dirty };
 }

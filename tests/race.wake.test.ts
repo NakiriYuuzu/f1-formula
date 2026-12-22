@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import type { AeroWake, CarEntry, ControlInput, PhysicsEnv, WorldState } from '../src/core/types';
 import { capability, cornerSpeed } from '../src/ai/index';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
 import { buildQuickStart } from '../src/meta/sessionBuilder';
@@ -60,6 +61,19 @@ describe('aero wake', () => {
     expect(far.drag).toBeLessThan(1);
     expect(far.drag).toBeGreaterThan(near.drag);
     expect(far.frontDownforce).toBe(1);
+  });
+
+  test('a car that loses more in dirty air: APXGP, and no other of the season', () => {
+    const w = world();
+    const { a } = pair(w, 15);
+    const normal = aeroWake(w, track, a);
+    a.spec = { ...a.spec, dirtyAir: 1.25 };
+    const worse = aeroWake(w, track, a);
+    expect(1 - worse.frontDownforce).toBeCloseTo(1.25 * (1 - normal.frontDownforce), 9);
+    expect(worse).toMatchObject({ drag: normal.drag, rearDownforce: normal.rearDownforce });
+    const loss = (t: (typeof TEAMS)[number]) => createCarSpec(t, DEFAULT_SETUP).dirtyAir;
+    expect(FILM_GRID.teams.filter((t) => loss(t) !== 1).map((t) => [t.id, loss(t)])).toEqual([['apxgp', 1.25]]);
+    expect(TEAMS.map(loss)).toEqual(TEAMS.map(() => 1));
   });
 
   test('clean air: off line, alongside, a much slower car ahead, or not a race', () => {

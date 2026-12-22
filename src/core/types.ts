@@ -120,6 +120,8 @@ export interface TeamDef {
   powerUnit: string;
   /** car ratings 0..1 (front-runner ≈ 0.97-1.0, back-marker ≈ 0.86) */
   rating: { aero: number; power: number; chassis: number; reliability: number };
+  /** how much of the field's normal downforce loss the car takes in another car's wake; 1 when missing, above 1 loses more */
+  dirtyAir?: number;
   driverIds: [string, string];
 }
 

@@ -104,6 +104,8 @@ export interface CarSpec {
   reverseRatio: number;
   /** impact-damage multiplier from the team's reliability rating (sturdier parts take less damage) */
   damageScale: number;
+  /** share of the field's normal downforce loss in dirty air (1 = normal), read by race/wake.ts */
+  dirtyAir: number;
 }
 
 /** Physics-private per-car integration state (plain data). Other modules: read-only, except via the exported helpers. */

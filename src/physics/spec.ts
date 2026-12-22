@@ -156,6 +156,7 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, parts: CarPartGain
     launchRpm: 8500,
     reverseRatio: gearRatios[0] ?? 6,
     damageScale: clamp(clamp(1 + (0.93 - reliability) * 3, 0.75, 1.3) * (1 - 0.04 * g('reliability')), 0.6, 1.3),
+    dirtyAir: clamp(finiteOr(team.dirtyAir ?? 1, 1), 0, 2),
   };
 }
 

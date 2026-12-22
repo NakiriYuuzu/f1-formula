@@ -53,7 +53,7 @@ const teams: TeamDef[] = [
   },
   {
     id: 'apxgp', name: 'APXGP', shortName: 'APX', base: '英國', powerUnit: 'Mercedes', driverIds: ['hayes', 'pearce'],
-    rating: { aero: 0.83, power: 0.975, chassis: 0.83, reliability: 0.9 }, livery: LIVERIES_2023.apxgp,
+    rating: { aero: 0.83, power: 0.975, chassis: 0.83, reliability: 0.9 }, dirtyAir: 1.25, livery: LIVERIES_2023.apxgp,
   },
 ];
 
