@@ -269,7 +269,7 @@ test('APXGP is black with a gold nose, a gold line along the pods and a gold spi
 });
 
 test('the shader turns the DRS flap and the steering wheel about the points they are built on', async () => {
-  const wgsl = await Bun.file(new URL('../../src/supernova/race.wgsl', import.meta.url)).text();
+  const wgsl = await Bun.file(new URL('../../src/supernova/render/wgsl/mesh.wgsl', import.meta.url)).text();
   const numbers = (source: string) => [...source.matchAll(/-?\d*\.?\d+/g)].map(m => Number(m[0]));
   const flap = /let hinge = vec2f\(([^)]*)\)/.exec(wgsl)!, column = /let d = p - vec3f\(([^)]*)\)/.exec(wgsl)!;
   expect(numbers(flap[1])).toEqual([...FLAP_HINGE]);

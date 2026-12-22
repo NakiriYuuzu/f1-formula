@@ -54,7 +54,7 @@ afterEach(() => {
 
 describe('the WebGPU race view', () => {
   test('draws on its own canvas while the race runs', async () => {
-    gpu(async () => ({ requestDevice: async () => device() }));
+    gpu(async () => ({ features: new Set(), requestDevice: async () => device() }));
     const view = await webgpuRaceView(stage, racing(async () => scene()))(track, options);
     expect(onPage).toHaveLength(1);
     view!.dispose();
@@ -63,7 +63,7 @@ describe('the WebGPU race view', () => {
   });
 
   test('a race that stays slow asks for a lower quality tier, one that runs at 60 fps does not', async () => {
-    gpu(async () => ({ requestDevice: async () => device() }));
+    gpu(async () => ({ features: new Set(), requestDevice: async () => device() }));
     for (const [frameMs, asked] of [[16.6, 0], [30, 1], [150, 1]] as const) {
       let starved = 0;
       let drawn = 0;
@@ -90,7 +90,7 @@ describe('the WebGPU race view', () => {
       expect(await webgpuRaceView(stage, load)(track, options)).toBeNull();
     }
     expect(loads).toBe(0);
-    gpu(async () => ({ requestDevice: async () => { throw Error('no device'); } }));
+    gpu(async () => ({ features: new Set(), requestDevice: async () => { throw Error('no device'); } }));
     const factory = webgpuRaceView(stage, load);
     expect(await factory(track, options)).toBeNull();
     expect(await factory(track, options)).toBeNull();
@@ -100,7 +100,7 @@ describe('the WebGPU race view', () => {
   test('a device lost while the race loads: null at once, the late scene is released, the next race opens a new device', async () => {
     const devices = [device(), device()];
     let opened = 0;
-    gpu(async () => ({ requestDevice: async () => devices[opened++] }));
+    gpu(async () => ({ features: new Set(), requestDevice: async () => devices[opened++] }));
     const slow = Promise.withResolvers<Scene>();
     const scenes = [slow.promise, Promise.resolve(scene())];
     const factory = webgpuRaceView(stage, racing(() => scenes.shift()!));
@@ -118,7 +118,7 @@ describe('the WebGPU race view', () => {
 
   test('a scene that fails to load: null, and the device is kept for the next race', async () => {
     let opened = 0;
-    gpu(async () => ({ requestDevice: async () => (opened++, device()) }));
+    gpu(async () => ({ features: new Set(), requestDevice: async () => (opened++, device()) }));
     const scenes = [Promise.reject(Error('無法載入材質')), Promise.resolve(scene())];
     const factory = webgpuRaceView(stage, racing(() => scenes.shift()!));
     expect(await factory(track, options)).toBeNull();

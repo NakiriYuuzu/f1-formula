@@ -8,9 +8,9 @@ export const CORNERS = [
   { x: 0.8475, z: 1.80 }, { x: -0.8475, z: 1.80 },
   { x: 0.7975, z: -1.80 }, { x: -0.7975, z: -1.80 },
 ] as const;
-/** Trailing edge of the DRS flap (y, z): race.wgsl turns the flap about it. */
+/** Trailing edge of the DRS flap (y, z): render/wgsl/mesh.wgsl turns the flap about it. */
 export const FLAP_HINGE = [0.955, -2.505] as const;
-/** Steering wheel hub, the column's tilt and how far the rim turns per road-wheel angle, as in race.wgsl. */
+/** Steering wheel hub, the column's tilt and how far the rim turns per road-wheel angle, as in mesh.wgsl. */
 export const STEERING = { y: 0.6, z: 0.5, tilt: 0.3, ratio: 9 } as const;
 export type Four<T> = [T, T, T, T]; // FL, FR, RL, RR
 export interface Surface {

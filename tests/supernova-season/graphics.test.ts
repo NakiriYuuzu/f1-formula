@@ -12,6 +12,7 @@ import { DEFAULT_SETUP } from '../../src/core/defaults';
 import { poseAt } from '../../src/track/project';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { raceCars, viewportRect } from '../../src/supernova/racing';
+import { plainSky } from '../../src/supernova/daylight';
 import { RACE_CAPACITY, SAFETY_CAR, SceneData, type DrawCar, type RaceView } from '../../src/supernova/pose';
 import { JOINTS, VERTEX_FLOATS } from '../../src/supernova/mesh';
 import { smoothFrame } from '../../src/supernova/motion';
@@ -134,7 +135,7 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   camera.position.copy(focus).add(new Vector3(0, 2, -7));
   camera.lookAt(focus);
   camera.updateMatrixWorld();
-  const view: RaceView = { target, camera, time: .25, dt: .016, night: 1, wet: .6, rain: .8, line: 'full', lit: 3,
+  const view: RaceView = { target, camera, time: .25, dt: .016, sky: plainSky(true, true), wet: .6, rain: .8, line: 'full', lit: 3,
     first: false, last: true, seek: false, rect: { x: 600, y: 0, w: 600, h: 600 } };
   const cars: DrawCar[] = Array.from({ length: 23 }, (_, id) => state(id, -8 * id));
   cars.push({ ...target, wheels: [{ compression: .04, spin: 0, load: 2300, water: .0012, slip: .31, spray: .77 }] });

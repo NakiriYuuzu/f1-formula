@@ -1,0 +1,107 @@
+import { expect, test } from 'bun:test';
+import { bindings } from '../src/supernova/render/bindings';
+import { FRAME, FRAME_FLOATS, FRAME_WGSL, setFrame } from '../src/supernova/render/frame';
+import { perSize } from '../src/supernova/render/perSize';
+import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
+import { VERTEX_FLOATS, finishes } from '../src/supernova/mesh';
+import { batchTrack } from '../src/supernova/trackBatches';
+
+test('Frame offsets follow the WGSL uniform rules, and the struct names every field', () => {
+  // A vec3f starts on 16 bytes and the scalar after it fills the gap; matrices and arrays start on 16 bytes.
+  expect(FRAME.unproject).toBe(32);
+  expect([FRAME.eye, FRAME.time, FRAME.sun, FRAME.night]).toEqual([48, 51, 52, 55]);
+  expect([FRAME.size, FRAME.wet, FRAME.dt, FRAME.cars]).toEqual([56, 58, 59, 60]);
+  expect([FRAME.lamps, FRAME.roadPlane]).toEqual([64, 96]);
+  for (const field of ['eye', 'sun', 'probe', 'earth', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
+  expect(FRAME_FLOATS % 4).toBe(0);
+  for (const name of Object.keys(FRAME)) expect(FRAME_WGSL).toContain(`  ${name}: `);
+  const data = new Float32Array(FRAME_FLOATS);
+  setFrame(data, { sun: [1, 2, 3], night: 4 });
+  expect([...data.subarray(FRAME.sun, FRAME.sun + 5)]).toEqual([1, 2, 3, 4, 0]);
+});
+
+test('a bindings table numbers its layout and its WGSL alike, and rejects an unknown type', () => {
+  const made: unknown[] = [];
+  const device = {
+    createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => { made.push(...d.entries); return {}; },
+    createBindGroup: (d: GPUBindGroupDescriptor) => d,
+  } as unknown as GPUDevice;
+  const own = bindings(device, 2, 'own', { height: 'texture_2d<f32>', depth: 'texture_depth_multisampled_2d', trees: 'read array<Tree>',
+    seen: 'read_write array<u32>', output: 'texture_storage_3d<rgba16float, write>', wind: 'uniform Wind' });
+  expect(own.wgsl.split('\n')).toEqual([
+    '@group(2) @binding(0) var height: texture_2d<f32>;',
+    '@group(2) @binding(1) var depth: texture_depth_multisampled_2d;',
+    '@group(2) @binding(2) var<storage, read> trees: array<Tree>;',
+    '@group(2) @binding(3) var<storage, read_write> seen: array<u32>;',
+    '@group(2) @binding(4) var output: texture_storage_3d<rgba16float, write>;',
+    '@group(2) @binding(5) var<uniform> wind: Wind;',
+  ]);
+  expect(made).toMatchObject([
+    { binding: 0, texture: { viewDimension: '2d' } }, { binding: 1, texture: { sampleType: 'depth', multisampled: true } },
+    { binding: 2, visibility: 7, buffer: { type: 'read-only-storage' } }, { binding: 3, visibility: 6, buffer: { type: 'storage' } },
+    { binding: 4, storageTexture: { format: 'rgba16float', viewDimension: '3d' } }, { binding: 5, buffer: { type: 'uniform' } },
+  ]);
+  const resource = {} as GPUTextureView;
+  const group = own.bind({ height: resource, depth: resource, trees: resource, seen: resource, output: resource, wind: resource });
+  expect((group as unknown as GPUBindGroupDescriptor).entries).toHaveLength(6);
+  expect(() => bindings(device, 2, 'wrong', { height: 'texture_2d<i32>' })).toThrow('texture_2d<i32>');
+});
+
+test('track batches keep every triangle once and never mix solid with cut-out finishes', () => {
+  const kinds = [finishes.asphalt, finishes.leaves, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.leaves];
+  const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
+  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 5 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
+  const mesh = batchTrack({ vertices, indices: Uint32Array.from({ length: kinds.length * 3 }, (_, i) => i) });
+  expect([...mesh.indices].sort((a, b) => a - b)).toEqual(Array.from({ length: kinds.length * 3 }, (_, i) => i));
+  const drawn = mesh.batches.map(({ group, start, count }) => ({ group,
+    kinds: [...new Set(Array.from(mesh.indices.subarray(start, start + count), v => vertices[v * VERTEX_FLOATS + 11]))] }));
+  expect(drawn).toEqual([
+    { group: 'solid', kinds: [finishes.asphalt, finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
+    { group: 'fence', kinds: [finishes.meshFence] }, { group: 'crowd', kinds: [finishes.spectator] }, { group: 'leaves', kinds: [finishes.leaves] },
+  ]);
+});
+
+test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {
+  const tiers = (['low', 'medium', 'high', 'ultra'] as const).map(quality => renderTier({ quality, shadows: true, antialias: true }));
+  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen'] as const) {
+    const values = tiers.map(tier => tier[key]);
+    expect(values).toEqual(values.toSorted((a, b) => a - b));
+  }
+  expect(tiers.every(tier => tier.samples === 4 && tier.shadowSize > 0)).toBe(true);
+  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, samples: 1 });
+});
+
+test('dynamic resolution settles inside the budget, returns when the load is gone and never passes its limits', () => {
+  const resolution = new DynamicResolution(.6);
+  // A frame costs a fixed part and a part for each pixel.
+  const run = (fixed: number, pixels: number) => {
+    const scales: number[] = [];
+    for (let i = 0; i < 1500; i++) {
+      resolution.timed(fixed + pixels * resolution.scale ** 2);
+      if (scales.at(-1) !== resolution.scale) scales.push(resolution.scale);
+    }
+    return scales;
+  };
+  expect(run(2, 8)).toEqual([1]);
+  const heavy = run(3, 14);
+  expect(3 + 14 * resolution.scale ** 2).toBeLessThan(13.5);
+  expect(resolution.scale).toBeGreaterThan(.75);
+  expect(heavy.length).toBeLessThan(5);
+  run(5, 60);
+  expect(resolution.scale).toBe(.6);
+  run(1, 5);
+  expect(resolution.scale).toBe(1);
+});
+
+test('a view size is kept while a frame uses it, and freed one frame later', () => {
+  const freed: string[] = [];
+  const sized = perSize((width, height) => ({ dispose() { freed.push(`${width}x${height}`); } }));
+  const full = sized.get({ first: true, width: 8, height: 4 });
+  expect(sized.get({ first: false, width: 8, height: 4 })).toBe(full);
+  const half = sized.get({ first: true, width: 4, height: 4 });
+  expect(freed).toEqual([]);
+  expect(sized.get({ first: true, width: 4, height: 4 })).toBe(half);
+  expect(freed).toEqual(['8x4']);
+  sized.dispose();
+  expect(freed).toEqual(['8x4', '4x4']);
+});

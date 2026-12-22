@@ -4,12 +4,12 @@ import type { Controls } from './contract';
 import type { Models } from './mesh';
 import type { Camera } from './pose';
 import { createRenderer } from './renderer';
+import { requestDevice } from './render/device';
+import { renderTier } from './render/quality';
 import { loadCity } from './circuit/city';
 import { Simulation } from './simulation';
 import { mapFor } from './minimap';
 import { LENGTH, project } from './circuit';
-import race from './race.wgsl?raw';
-import spray from './spray.wgsl?raw';
 import page from './practice.html?raw';
 
 document.querySelector('#game')!.remove();
@@ -123,11 +123,12 @@ async function start() {
   const candidate = canvas.getContext('webgpu');
   if (!adapter || !candidate || !('configure' in candidate)) throw Error('無法取得 WebGPU 裝置。請確認硬體加速已啟用。');
   const context = candidate;
-  const [device, models] = await Promise.all([adapter.requestDevice(), prepareModels(params.get('track') ?? 'coast', true)]);
+  const [device, models] = await Promise.all([requestDevice(adapter), prepareModels(params.get('track') ?? 'coast', true)]);
   sim = new Simulation(models.layout);
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
-  const draw = await createRenderer(device, format, models, race + '\n' + spray);
+  const tier = renderTier({ quality: 'high', shadows: true, antialias: true });
+  let draw = await createRenderer(device, format, models, tier);
   device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或回到主選單。')));
   device.addEventListener('uncapturederror', event => fail(Error(event.error.message)));
   const calendar = circuit.querySelector('#calendar')!, classic = circuit.querySelector('#classic')!;
@@ -163,7 +164,9 @@ async function start() {
     document.querySelector('#message')!.textContent = `正在建立${circuit.selectedOptions[0].text}…`;
     try {
       const next = await prepareModels(circuit.value, false);
-      await draw.changeTrack(next);
+      const replacement = await createRenderer(device, format, { ...next, teams: models.teams }, tier);
+      draw.dispose();
+      draw = replacement;
       const previous = sim;
       sim = new Simulation(next.layout);
       sim.wet = previous.wet;

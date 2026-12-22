@@ -1,0 +1,89 @@
+import { bindings } from './bindings';
+import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
+import type { RenderTier } from './quality';
+import { COMMON, DECLARATIONS } from './shaders';
+import { DOME_MIPS, SKYLIGHT_BYTES } from './skylight';
+
+// The DOM lib includes WebGPU interfaces but not these WebIDL namespaces.
+declare global {
+  var GPUBufferUsage: Record<'VERTEX' | 'INDEX' | 'COPY_DST' | 'COPY_SRC' | 'STORAGE' | 'UNIFORM' | 'INDIRECT' | 'QUERY_RESOLVE' | 'MAP_READ', number>;
+  var GPUTextureUsage: Record<'RENDER_ATTACHMENT' | 'TEXTURE_BINDING' | 'STORAGE_BINDING' | 'COPY_DST' | 'COPY_SRC', number>
+    & { TRANSIENT_ATTACHMENT?: number };
+  var GPUMapMode: Record<'READ', number>;
+}
+
+/** Reversed: near 1, far 0. */
+export const DEPTH = 'depth32float';
+export const SHADOW_DEPTH = 'depth24plus';
+/** Linear light, before exposure and tone mapping. */
+export const HDR = 'rgba16float';
+
+const visible: GPUDepthStencilState = { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' };
+const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
+const LIT = { shadowMap: 'texture_depth_2d', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', dome: 'texture_2d<f32>' };
+
+/** `uniforms` and `poses` are written by the frame graph before a view is submitted. */
+export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GPUBuffer, poses: GPUBuffer) {
+  const { samples } = tier;
+  const shared = bindings(device, 0, 'frame', {
+    f: 'uniform Frame', skylight: 'uniform Skylight', poses: 'read array<Pose>', linearSampler: 'sampler', tileSampler: 'sampler', shadowSampler: 'sampler_comparison',
+  });
+  const lighting = bindings(device, 1, 'lighting', LIT);
+  const air = bindings(device, 1, 'air', { ...LIT, sceneDepth: samples > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d' });
+  const empty = bindings(device, 1, 'empty', {});
+
+  const main = { inputs: lighting.layout, targets: [{ format: HDR }] satisfies GPUColorTargetState[], multisample: { count: samples } };
+  const blended: GPUColorTargetState[] = [{ format: HDR, blend: { color: over, alpha: over } }];
+  const single = { inputs: empty.layout, targets: [{ format: HDR }] satisfies GPUColorTargetState[], depthStencil: visible };
+  const stages: Record<Stage, { inputs: GPUBindGroupLayout; targets: GPUColorTargetState[] } & Pick<GPURenderPipelineDescriptor, 'multisample' | 'depthStencil'>> = {
+    probe: single,
+    shadow: { inputs: empty.layout, targets: [],
+      depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.2 } },
+    mirror: single,
+    opaque: { ...main, depthStencil: visible },
+    cutout: { ...main, depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
+    sky: { ...main, depthStencil: { ...visible, depthCompare: 'greater-equal', depthWriteEnabled: false } },
+    transparent: { ...main, targets: blended, depthStencil: { ...visible, depthWriteEnabled: false } },
+    air: { inputs: air.layout, targets: blended },
+  };
+  const layout = (label: string, ...groups: GPUBindGroupLayout[]) =>
+    device.createPipelineLayout({ label, bindGroupLayouts: [shared.layout, ...groups] });
+
+  const skylight = device.createBuffer({ label: 'skylight', size: SKYLIGHT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const dome = device.createTexture({ label: 'dome', size: [tier.domeSize, tier.domeSize], mipLevelCount: DOME_MIPS, format: HDR,
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
+  const frame = shared.bind({
+    f: { buffer: uniforms }, skylight: { buffer: skylight }, poses: { buffer: poses },
+    linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
+    tileSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear',
+      magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: tier.anisotropy }),
+    shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
+  });
+  const none = empty.bind({});
+  const gpu: SceneGpu = {
+    device, tier, lighting, air, poses, skylight, dome,
+    module: (label, ...sources) => device.createShaderModule({ label,
+      code: [DECLARATIONS, `const SAMPLES = ${samples};`, shared.wgsl, COMMON, ...sources].join('\n') }),
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive }: PipelineOptions) {
+      const { inputs, targets, multisample, depthStencil } = stages[stage];
+      return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
+        vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets } : undefined });
+    },
+    compute: ({ label, module, entry, groups = [] }) =>
+      device.createComputePipelineAsync({ label, layout: layout(label, empty.layout, ...groups), compute: { module, entryPoint: entry } }),
+    computePass(encoder, label) {
+      const pass = encoder.beginComputePass({ label });
+      pass.setBindGroup(0, frame);
+      pass.setBindGroup(1, none);
+      return pass;
+    },
+    screen: ({ label, module, vertex, fragment, input }: ScreenOptions, target) => device.createRenderPipelineAsync({ label,
+      layout: layout(label, input), vertex: { module, entryPoint: vertex }, fragment: { module, entryPoint: fragment, targets: [target] } }),
+    screenPass(encoder, descriptor) {
+      const pass = encoder.beginRenderPass(descriptor);
+      pass.setBindGroup(0, frame);
+      return pass;
+    },
+  };
+  return { gpu, none, dispose() { skylight.destroy(); dome.destroy(); } };
+}

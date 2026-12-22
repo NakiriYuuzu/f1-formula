@@ -1,0 +1,86 @@
+// The vertex format of mesh.ts, shared by the circuit, the cars and the crew.
+struct Vertex {
+  @location(0) p: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) color: vec3f,
+  @location(3) material: vec4f, // roughness, metalness, finish, joint
+  @location(4) waterMM: f32,
+  @builtin(instance_index) instance: u32,
+}
+struct Fragment {
+  @builtin(position) clip: vec4f,
+  @location(0) p: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) color: vec3f,
+  @location(3) material: vec4f,
+  @location(4) @interpolate(flat) signals: vec4f,
+  @location(5) @interpolate(flat) kind: u32,
+  @location(6) local: vec3f,
+  @location(7) @interpolate(flat) vehicle: u32,
+}
+fn poseIndex(v: Vertex) -> u32 {
+  if (u32(v.material.z) == CREW) { return v.instance; }
+  return u32(v.material.w) + 9u * v.instance;
+}
+fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
+  let kind = u32(v.material.z);
+  if (kind == STEERING) {
+    // Turns about its tilted column with the left front upright.
+    let chassis = poses[1u + v.instance * 9u].model;
+    let steer = asin(clamp(dot(normalize(chassis[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
+    let axis = vec3f(0, -sin(.3), cos(.3));
+    let d = p - vec3f(0, .6, .5) * point;
+    return p - d + d * cos(9 * steer) - cross(axis, d) * sin(9 * steer) + axis * dot(axis, d) * (1 - cos(9 * steer));
+  }
+  if (kind < FLAP || kind > REAR_WING) { return p; }
+  let state = poses[1u + v.instance * 9u].data;
+  var yz = p.yz;
+  if (kind == FLAP && state.z > .5) {
+    let hinge = vec2f(.955, -2.505) * point;
+    let d = yz - hinge;
+    yz = hinge + vec2f(.8 * d.x + .6 * d.y, -.6 * d.x + .8 * d.y);
+  }
+  let repair = poses[8u + v.instance * 9u].data.xy;
+  yz += select(vec2f(.11, -.08) * repair.y, vec2f(.16, .33) * repair.x, kind == FRONT_WING) * point;
+  let damage = select(state.y, state.x, kind == FRONT_WING);
+  let bend = select(.46, .23, kind == FRONT_WING) * damage;
+  return vec3f(p.x, yz.x - bend * (p.x + .36 * point), yz.y);
+}
+// mirror: 1 as it stands, -1 reflected in the road plane.
+fn transform(v: Vertex, mirror: f32) -> Fragment {
+  let model = poses[poseIndex(v)].model;
+  let p = model * vec4f(articulated(v, v.p, 1), 1);
+  let projected = p.xyz - f.roadPlane.xyz * ((1 - mirror) * dot(f.roadPlane, p));
+  var signals = vec4f(0);
+  var color = v.color;
+  let crew = u32(v.material.z) == CREW;
+  if (crew) {
+    color *= mix(vec3f(1), poses[v.instance].data.rgb, v.material.w);
+  } else if (v.material.w > 0) {
+    signals = poses[6u + v.instance * 9u].data;
+    if (u32(v.material.z) == COMPOUND) { color = poses[7u + v.instance * 9u].data.xyz; }
+  }
+  var normal = articulated(v, v.normal, 0);
+  if (!crew && v.material.w == 1) {
+    normal.x /= dot(model[0].xyz, model[0].xyz);
+    normal.z /= dot(model[2].xyz, model[2].xyz);
+  }
+  return Fragment(projectWorld(projected), p.xyz,
+    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, v.waterMM), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew));
+}
+@vertex fn scene(v: Vertex) -> Fragment { return transform(v, 1); }
+@vertex fn mirrorScene(v: Vertex) -> Fragment { return transform(v, -1); }
+
+fn emission(in: Fragment) -> vec3f {
+  switch (in.kind) {
+    case LAMP: { return vec3f(1, .88, .66) * (.15 + f.night * 6); }
+    case BRAKE: { return vec3f(1, .09, .002) * pow(in.signals.w, 3); }
+    case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * step(.38, fract(f.time * 3.2)); }
+    case LINE: { return in.color * 1.5; }
+    case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
+    case POD_LEFT, POD_RIGHT: { return vec3f(8, 2.1, .01) * select(0., 1., u32(in.signals.z) == in.kind - 11u); }
+    case CENTRE: { return in.color * step(.5, in.signals.z); }
+    case HEADLIGHT: { return in.color * 2.; }
+    default: { return vec3f(0); }
+  }
+}

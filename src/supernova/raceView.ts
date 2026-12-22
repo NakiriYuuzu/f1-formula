@@ -2,6 +2,7 @@ import './raceView.css';
 import { reportError, showFatal } from '../app/errorOverlay';
 import type { RaceViewFactory } from '../app/sceneCars';
 import { AdaptiveResolution } from '../render/core/post';
+import { requestDevice } from './render/device';
 
 // Its own chunk: a browser without WebGPU never downloads it.
 const loadRacing = () => import('./racing');
@@ -15,7 +16,7 @@ export function webgpuRaceView(stage: HTMLCanvasElement, racing = loadRacing): R
     try {
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
       if (!adapter) return null;
-      const [device, { createRaceScene }] = await Promise.all([adapter.requestDevice(), racing()]);
+      const [device, { createRaceScene }] = await Promise.all([requestDevice(adapter), racing()]);
       device.addEventListener('uncapturederror', event => reportError(event.error, 'WebGPU'));
       // A lost device stays lost: the next race opens a new one.
       void device.lost.then(() => { opening = undefined; });

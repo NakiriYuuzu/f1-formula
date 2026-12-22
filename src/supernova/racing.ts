@@ -14,6 +14,7 @@ import { RacingLineOverlay } from '../render/track/racingLine';
 import { TrackFrame } from '../render/track/trackFrame';
 import { PitCrew } from '../render/track/pitCrew';
 import { crewInstances } from './crew';
+import { COVER, siteOf, skyAt, startHour } from './daylight';
 import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
 import { buildCar, type Lod } from './car';
@@ -30,8 +31,7 @@ import type { Part } from './contract';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
 import { createRenderer } from './renderer';
-import race from './race.wgsl?raw';
-import spray from './spray.wgsl?raw';
+import { DynamicResolution, renderTier } from './render/quality';
 
 function safetyCar(): Mesh {
   const g = buildSafetyCarGeometry();
@@ -157,14 +157,24 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
   return { x, y, w: Math.round((v.x + v.w) * width) - x, h: Math.round((v.y + v.h) * height) - y };
 }
 
-export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions):
+/** Seconds in which most of a change in the clouds has arrived. */
+const CLOUDING = 25;
+
+/**
+ * `dynamicResolution` false draws every frame at the size the settings ask for, whatever it costs: for measurements.
+ * `hour` is the local time at race second 0 (17.5 is half past five), by default what the time of day means at this circuit.
+ */
+export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions,
+  { dynamicResolution = true, hour }: { dynamicResolution?: boolean; hour?: number } = {}):
 Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'>> {
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
   const { models, rig, axles, crew, disposer } = prepare(track, opts, await loadCity(track.def.id));
-  const draw = await createRenderer(device, format, models, race + '\n' + spray, crewInstances(crew))
-    .catch(error => { disposer.dispose(); throw error; });
+  const people = crewInstances(crew);
+  let tier = renderTier(opts.settings);
+  let draw = await createRenderer(device, format, models, tier, people).catch(error => { disposer.dispose(); throw error; });
+  let resolution = new DynamicResolution(tier.minScale);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
   catch (error) { draw.dispose(); disposer.dispose(); throw error; }
   const rigs: CameraRig[] = [];
@@ -172,13 +182,36 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let defaultLine = opts.racingLine;
   let disposed = false;
   let lastTime = NaN;
+  const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
+  let cover = COVER[opts.weather];
+  let lastDrawn = NaN;
+  let building = false;
+  /** Quality, shadows or antialiasing changed in the menu. The old renderer draws on until the new one is ready. */
+  async function followSettings() {
+    const next = renderTier(opts.settings);
+    if (building || JSON.stringify(next) === JSON.stringify(tier)) return;
+    building = true;
+    tier = next;
+    try {
+      const replacement = await createRenderer(device, format, models, next, people);
+      if (disposed) { replacement.dispose(); return; }
+      draw.dispose();
+      draw = replacement;
+      resolution = new DynamicResolution(next.minScale);
+    } finally { building = false; }
+  }
   return {
     render(frame, views, dt) {
       if (disposed || !frame.cars.length || !views.length) return;
+      void followSettings();
+      const now = performance.now(), gpuTime = draw.gpuTime();
+      if (draw.timed && gpuTime !== undefined) resolution.timed(gpuTime);
+      if (!draw.timed) resolution.untimed((now - lastDrawn) / 1000);
+      lastDrawn = now;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch) {
-        const scale = Math.min((globalThis.devicePixelRatio || 1) * opts.settings.resolutionScale, 1.5,
-          Math.sqrt(3686400 / (cw * ch)), device.limits.maxTextureDimension2D / Math.max(cw, ch));
+        const scale = Math.min(globalThis.devicePixelRatio || 1, tier.pixelRatio,
+          Math.sqrt(tier.maxPixels / (cw * ch)), device.limits.maxTextureDimension2D / Math.max(cw, ch));
         const w = Math.max(1, Math.floor(cw * scale)), h = Math.max(1, Math.floor(ch * scale));
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       }
@@ -195,6 +228,11 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         crew.reset();
       }
       lastTime = rig.time = frame.time;
+      const { kind, rain, wetness: wet } = frame.weather;
+      // Rain never falls from a blue sky, whatever the weather is turning to.
+      const clouding = Math.max(COVER[kind], rain > .02 ? .9 + .1 * rain : 0);
+      cover = seek ? clouding : cover + (clouding - cover) * (1 - Math.exp(-(elapsed > 0 ? elapsed : 0) / CLOUDING));
+      const sky = skyAt(site, start + frame.time / 3600, { cover, rain, wet });
       const fallback = frame.cars.find(c => c.visible && !c.ghost) ?? frame.cars[0];
       crew.update(frame.cars, frame.time, list.map(({ view, index }) => {
         if (!seek && rigs[index]) return rigs[index].camera.position;
@@ -226,10 +264,10 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           cam.updateMatrixWorld();
         }
         draw(target, cars, {
-          target: car, axles, camera: camera.camera, rect, first: i === 0, last: i === list.length - 1, seek,
+          target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
+          scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          night: opts.timeOfDay === 'night' ? 1 : opts.timeOfDay === 'dusk' ? .55 : 0,
-          wet: frame.weather.wetness, rain: frame.weather.rain, time: frame.time,
+          sky, wet, rain, time: frame.time,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });
