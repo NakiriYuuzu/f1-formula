@@ -146,10 +146,10 @@ describe('parts of the 2022-2025 generation', () => {
       for (const g of [s.body, s.lod1.body]) expect(count(g, 0.3, 0.5, s.dims.rearWingZ0, s.dims.rearWingZ1 - 0.08, 0.4, 0.54)).toBeGreaterThan(0);
     }
   });
-  test('winglets over the inner shoulder of the front tyres, inside the car width', () => {
-    const { body, dims: d } = buildCarGeometry();
-    const inner = d.frontHalfTrack - d.frontTyreWidth / 2;
-    expect(count(body, inner, d.frontHalfTrack, d.frontAxleZ - 0.3, d.frontAxleZ + 0.3, 0.7, 0.8)).toBeGreaterThan(0);
+  test('winglets over the inner shoulder of the front tyres', () => {
+    const { wheelFairing, dims: d } = buildCarGeometry();
+    expect(count(wheelFairing, 0, d.frontTyreWidth / 2, -0.3, 0.3, 0.7 - d.frontWheelRadius, 0.8 - d.frontWheelRadius)).toBeGreaterThan(0);
+    expect(box(wheelFairing).max.x).toBeLessThan(0);
   });
   test('the front wheel is closed by a cover: no way through from the rim to the nut', () => {
     const { wheelFront: g, dims: d } = buildCarGeometry();
@@ -194,7 +194,7 @@ describe('triangle budgets', () => {
   for (const design of DESIGNS) {
     test(`${design.id}: LOD0 <= +35 %, LOD1 <= +10 %, LOD2 <= 400 against the pre-rework model`, () => {
       const s = buildCarGeometry(design);
-      const lod0 = tris(s.body) + tris(s.frontWing) + tris(s.rearFlap) + 2 * tris(s.wheelFront) + 2 * tris(s.wheelRear);
+      const lod0 = tris(s.body) + tris(s.frontWing) + tris(s.rearFlap) + 2 * tris(s.wheelFairing) + 2 * tris(s.wheelFront) + 2 * tris(s.wheelRear);
       const lod1 = tris(s.lod1.body) + tris(s.lod1.frontWing) + 2 * tris(s.lod1.wheelFront) + 2 * tris(s.lod1.wheelRear);
       const [b0, b1] = BASELINE;
       expect(lod0).toBeLessThanOrEqual(b0 * 1.35);

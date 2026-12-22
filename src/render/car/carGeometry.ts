@@ -1,8 +1,8 @@
 /**
  * Procedural geometry of a ground-effect open-wheel race car (2022-2025 rules) (shared by every car of one body design, designs.ts). Builds the merged
  * static body (monocoque + nose, engine cover, airbox, sidepods with undercut, floor + edges, diffuser,
- * faired suspension, wheel aero, halo, driver, mirrors, rear wing, fin, crash structure), the front wing (intact + damaged),
- * DRS flap, wheels, steering wheel, brake-glow rings and the rain light, plus the simplified LOD1 / LOD2
+ * faired suspension, floor fences, halo, driver, mirrors, rear wing, fin, crash structure), the front wing (intact + damaged),
+ * DRS flap, wheels, the front uprights' fairings, steering wheel, brake-glow rings and the rain light, plus the simplified LOD1 / LOD2
  * sets (carLodGeometry; shared numbers live in sharedParts). Geometry is cached per design with reference
  * counting (acquireCarGeometry / releaseCarGeometry).
  */
@@ -15,15 +15,16 @@ import { loft, mergeNonIndexed, revolve, rod, type RevolveStrip } from './shapes
 import {
   addDesignDetails,
   addPodInlet,
-  addWheelAero,
   addFin,
   addFloor,
+  addFloorFences,
   addFrontWing,
   addHalo,
   addRearEnd,
   addRearFlap,
   addRearWing,
   addSuspension,
+  addWheelFairing,
   airboxIntake,
   bodyWrap,
   carBodyStations,
@@ -49,6 +50,8 @@ export interface CarGeometrySet {
   rearFlapOpen: number;
   wheelFront: THREE.BufferGeometry;
   wheelRear: THREE.BufferGeometry;
+  /** left front upright's fairing and winglets, about the wheel centre (mirrored for the right wheel) */
+  wheelFairing: THREE.BufferGeometry;
   glowFront: THREE.BufferGeometry;
   glowRear: THREE.BufferGeometry;
   steeringWheel: THREE.BufferGeometry;
@@ -82,7 +85,7 @@ export function releaseCarGeometry(design: CarDesign = BASE_DESIGN): void {
   cache.delete(design.id);
   const s = hit.set;
   const l1 = s.lod1;
-  for (const g of [s.body, s.frontWing, s.frontWingDamaged, s.rearFlap, s.wheelFront, s.wheelRear, s.glowFront, s.glowRear, s.steeringWheel, s.rainLight]) {
+  for (const g of [s.body, s.frontWing, s.frontWingDamaged, s.rearFlap, s.wheelFront, s.wheelRear, s.wheelFairing, s.glowFront, s.glowRear, s.steeringWheel, s.rainLight]) {
     g?.dispose();
   }
   for (const g of [l1.body, l1.frontWing, l1.frontWingDamaged, l1.wheelFront, l1.wheelRear, s.lod2]) g.dispose();
@@ -128,7 +131,7 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
 
   // ── suspension: wishbones, push / pull rods, track rods, driveshafts ──
   addSuspension(body, d, design, true, 6);
-  addWheelAero(body, d);
+  addFloorFences(body);
 
   // ── halo + centre pillar, pitot on the halo apex ──
   addHalo(body, 64, 16, 8);
@@ -227,6 +230,8 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
   // ── wheels & glow rings ──
   const wheelFront = buildWheel(d, d.frontTyreWidth, d.frontWheelRadius);
   const wheelRear = buildWheel(d, d.rearTyreWidth, d.rearWheelRadius);
+  const fairing = new PartList(d);
+  addWheelFairing(fairing, d);
   const glowFront = buildGlow(d.frontTyreWidth);
   const glowRear = buildGlow(d.rearTyreWidth);
 
@@ -251,6 +256,7 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
     rearFlapOpen: REAR_FLAP_OPEN,
     wheelFront,
     wheelRear,
+    wheelFairing: fairing.build(),
     glowFront,
     glowRear,
     steeringWheel,

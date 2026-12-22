@@ -183,7 +183,7 @@ describe('LOD geometry budgets', () => {
     test(`${design.id}: LOD1 ≤ 25 % and LOD2 ≤ 400 triangles; silhouettes match LOD0`, () => {
       const s = buildCarGeometry(design);
       const d = s.dims;
-      const lod0 = tris(s.body) + tris(s.frontWing) + tris(s.rearFlap) + 2 * tris(s.wheelFront) + 2 * tris(s.wheelRear);
+      const lod0 = tris(s.body) + tris(s.frontWing) + tris(s.rearFlap) + 2 * tris(s.wheelFairing) + 2 * tris(s.wheelFront) + 2 * tris(s.wheelRear);
       const lod1 = tris(s.lod1.body) + tris(s.lod1.frontWing) + 2 * tris(s.lod1.wheelFront) + 2 * tris(s.lod1.wheelRear);
       const lod2 = tris(s.lod2);
       expect(lod1).toBeLessThan(lod0 * 0.25);

@@ -423,17 +423,20 @@ export function addSuspension(list: PartList, d: CarDims, design: CarDesign, ful
 }
 
 /**
- * Wheel aero (LOD0): the fairing inside each front wheel with its two winglets over the tyre's inner shoulder, and the
- * fences standing on the front edge of the floor.
+ * Fairing on the upright of the left front wheel (LOD0) with its two winglets over the tyre's inner shoulder, about the
+ * wheel centre: it turns with the steering and does not spin.
  */
-export function addWheelAero(list: PartList, d: CarDims): void {
-  const fz = d.frontAxleZ;
+export function addWheelFairing(list: PartList, d: CarDims): void {
   const R = d.frontWheelRadius;
-  const inner = d.frontHalfTrack - d.frontTyreWidth / 2;
-  list.add(plateZY([[fz + 0.2, 0.2], [fz + 0.05, 0.5], [fz + 0.04, 0.745], [fz - 0.06, 0.745], [fz - 0.16, 0.5], [fz - 0.22, 0.2]], inner - 0.03, 0.014), CARBON, true);
-  const arch = (from: number, to: number, r: number, n: number): [number, number][] => [...arcPoints(fz, R, R + r + 0.01, from, to, n), ...arcPoints(fz, R, R + r, to, from, n)];
-  list.add(plateZY(arch(0.95, 2.5, 0.02, 8), inner - 0.016, 0.12), CARBON, true);
-  list.add(plateZY(arch(2.56, 3.05, 0.016, 3), inner - 0.016, 0.07), CARBON, true);
+  const inner = -d.frontTyreWidth / 2;
+  list.add(plateZY([[0.2, 0.2 - R], [0.05, 0.5 - R], [0.04, 0.745 - R], [-0.06, 0.745 - R], [-0.16, 0.5 - R], [-0.22, 0.2 - R]], inner - 0.03, 0.014), CARBON);
+  const arch = (from: number, to: number, r: number, n: number): [number, number][] => [...arcPoints(0, 0, R + r + 0.01, from, to, n), ...arcPoints(0, 0, R + r, to, from, n)];
+  list.add(plateZY(arch(0.95, 2.5, 0.02, 8), inner - 0.016, 0.12), CARBON);
+  list.add(plateZY(arch(2.56, 3.05, 0.016, 3), inner - 0.016, 0.07), CARBON);
+}
+
+/** Fences standing on the front edge of the floor (LOD0). */
+export function addFloorFences(list: PartList): void {
   for (const [x, lead] of [[0.33, 1.2], [0.46, 1.12], [0.59, 1.0]]) {
     list.add(plateZY([[lead, 0.05], [lead - 0.03, 0.21], [lead - 0.14, 0.2], [0.62, 0.09], [0.62, 0.05]], x, 0.008), CARBON, true);
   }
