@@ -89,11 +89,11 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   for (var i = 0; i < 12; i++) {
     let ray = 1 - f32(i) / 12;
     let gap = ray - textureSampleLevel(tileRelief, tileSampler, at / CROWNS, TILE_CANOPY, level).b;
-    if (gap < 0) { return vec3f(at + step * (gap / (gap - above - .0001)), .45 + .75 * ray); }
+    if (gap < 0) { return vec3f(at + step * (gap / (gap - above - .0001)), .6 + .7 * ray); }
     above = gap;
     at -= step;
   }
-  return vec3f(at, .45);
+  return vec3f(at, .6);
 }
 
 @fragment fn terrain(in: GroundPoint) -> @location(0) vec4f {
@@ -225,7 +225,8 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   var paved = 0.;
   if (road < 2 + footprint) {
     let free = (1 - closed) * (1 - water) * inner;
-    paved = (1 - smoothstep(-.35 - footprint, .35 + footprint, road + .5 * (noise(at / 1.3) - .5))) * free;
+    let edge = .15 + .6 * footprint;
+    paved = (1 - smoothstep(-edge, edge, road + .5 * (noise(at / 1.3) - .5))) * free;
     let kerbside = (1 - smoothstep(.2, 1.8 + footprint, road)) * free;
     colour = mix(colour, vec3f(.15, .137, .115), kerbside * .45 * (1 - lie.low.w));
     let grey = vec3f(.068, .07, .073) * (.85 + .3 * noise(at / 7) + .12 * noise(at * 9) * (1 - smoothstep(.02, .1, footprint)));
