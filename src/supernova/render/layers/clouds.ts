@@ -1,6 +1,7 @@
 import type { Sky } from '../../daylight';
 import { bindings } from '../bindings';
 import type { SceneGpu } from '../layer';
+import { createPanoramas } from '../panoramas';
 import cloudSource from '../wgsl/clouds.wgsl?raw';
 import medium from '../wgsl/medium.wgsl?raw';
 import noiseSource from '../wgsl/noise.wgsl?raw';
@@ -8,15 +9,8 @@ import { uniformStruct } from '../uniform';
 
 /** How the wind moves the clouds, east and south (km/s). */
 const WIND = [.0055, .0034] as const;
-/** Frames a new panorama is spread over, so that none of them takes long, and the seconds it is blended in for. */
-const STRIPS = 128, BLEND = 2.5;
-/** A panorama is stale after this many seconds of wind, this turn of the light (cosine) or this change of cover. */
-const STALE = { seconds: 150, turn: Math.cos(1.5 * Math.PI / 180), cover: .04 };
-/** Changes this large are not weather but another scene: paint it in one go. */
-const CUT = { seconds: 1, turn: Math.cos(8 * Math.PI / 180), cover: .2 };
 
 const BRUSH = uniformStruct('Brush', { light: 'vec3f', cover: 'f32', blown: 'vec2f', overcast: 'f32', column: 'f32' });
-type Painted = Pick<Sky, 'light' | 'cover' | 'overcast'> & { time: number };
 
 /** Two panoramas of the clouds around the circuit: one is shown while the other is painted. */
 export async function createClouds(gpu: SceneGpu, air: { layout: GPUBindGroupLayout; wgsl: string; group: GPUBindGroup }) {
@@ -51,13 +45,12 @@ export async function createClouds(gpu: SceneGpu, air: { layout: GPUBindGroupLay
 
   const wrap = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear' });
   const palettes = maps.map(map => palette.bind({ b: { buffer: brush }, shape: shape.createView(), detail: detail.createView(), wrap, written: map.createView() }));
-  const painted: Painted[] = [];
+  const panoramas = createPanoramas(), { painted } = panoramas;
   const data = new Float32Array(BRUSH.floats);
-  let shown = 0, strip = -1, blend = 0, lastTime = 0;
 
-  function stroke(encoder: GPUCommandEncoder, map: number, first: number, columns: number) {
-    const { light, cover, overcast, time } = painted[map];
-    BRUSH.set(data, { light, cover, overcast, blown: [-WIND[0] * time, -WIND[1] * time], column: first });
+  function paintColumns(encoder: GPUCommandEncoder, map: number, first: number, columns: number) {
+    const { light, cover, overcast, wind } = painted[map];
+    BRUSH.set(data, { light, cover, overcast, blown: [-WIND[0] * wind, -WIND[1] * wind], column: first });
     device.queue.writeBuffer(brush, 0, data);
     const pass = gpu.computePass(encoder, 'clouds');
     pass.setPipeline(paint);
@@ -72,33 +65,10 @@ export async function createClouds(gpu: SceneGpu, air: { layout: GPUBindGroupLay
      * Call once per frame. `turnover` is the share of the second panorama, `blown` how far the wind has carried both since
      * they were painted (km), `fresh` whether the one on show is a new one.
      */
-    update(encoder: GPUCommandEncoder, sky: Sky, time: number, dt: number) {
-      const other = 1 - shown, old = painted[shown];
-      let fresh = false;
-      const scene: Painted = { light: sky.light, cover: sky.cover, overcast: sky.overcast, time };
-      const beyond = (limit: typeof STALE) => !old || Math.abs(sky.cover - old.cover) > limit.cover
-        || sky.light[0] * old.light[0] + sky.light[1] * old.light[1] + sky.light[2] * old.light[2] < limit.turn;
-      if (beyond(CUT) || Math.abs(time - lastTime) > CUT.seconds) {
-        painted[shown] = scene;
-        strip = -1;
-        blend = 0;
-        fresh = true;
-        stroke(encoder, shown, 0, width);
-      } else if (strip < 0 && !blend && (beyond(STALE) || time - old.time > STALE.seconds)) {
-        painted[other] = scene;
-        strip = 0;
-      }
-      lastTime = time;
-      if (strip >= 0) {
-        stroke(encoder, other, strip * width / STRIPS, width / STRIPS);
-        if (++strip === STRIPS) { strip = -1; blend = 1e-6; }
-      } else if (blend) {
-        blend += dt / BLEND;
-        if (blend >= 1) { shown = other; blend = 0; fresh = true; }
-      }
-      const share = shown ? 1 - blend : blend;
-      const age = (map: number) => time - (painted[map] ?? painted[shown]).time;
-      return { fresh, turnover: share, blown: [age(0) * WIND[0], age(0) * WIND[1], age(1) * WIND[0], age(1) * WIND[1]] };
+    update(encoder: GPUCommandEncoder, sky: Sky, time: number, dt: number, seek: boolean) {
+      const { stroke, fresh, turnover, ages } = panoramas.next(sky, time, dt, seek);
+      if (stroke) paintColumns(encoder, stroke.map, stroke.first * width, stroke.columns * width);
+      return { fresh, turnover, blown: ages.flatMap(age => [age * WIND[0], age * WIND[1]]) };
     },
     dispose() { for (const resource of [shape, detail, ...maps, brush]) resource.destroy(); },
   };

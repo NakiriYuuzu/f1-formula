@@ -109,10 +109,10 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
     AIR_AT.set(values, { sun, solar, moon, lunar, light, night, glow, deck, haze: [.79 ** blue * haze, haze, 1.29 ** blue * haze], mist, ground, altitude: altitude / 1000, overcast });
   }
   return {
-    before(encoder, { first, view, sky: now }) {
+    before(encoder, { first, view, seek, sky: now }) {
       if (!first) return;
       describe(now);
-      const { fresh, turnover, blown } = clouds.update(encoder, now, view.time, view.dt);
+      const { fresh, turnover, blown } = clouds.update(encoder, now, view.time, view.dt, seek);
       AIR_AT.set(values, { turnover, blown });
       device.queue.writeBuffer(uniform, 0, values);
       const moved = (limit: number) => tabled.some((old, i) => Math.abs(old - values[i]) > limit * (Math.abs(old) + Math.abs(values[i]) + .1));
