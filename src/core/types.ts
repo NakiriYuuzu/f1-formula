@@ -1071,7 +1071,14 @@ export interface RenderFrame {
   /** safety car pose while it is on track (absent / null otherwise) */
   safetyCar?: SafetyCarRenderState | null;
   /** trackside marshal light panels: mode + per-sector flags (0 green, 1 yellow, 2 double yellow) */
-  raceControl?: { mode: RaceControlMode; sectorFlags: number[] };
+  raceControl?: {
+    mode: RaceControlMode;
+    sectorFlags: number[];
+    /** cars that are shown the blue flag */
+    blue?: number[];
+    /** race time at which the chequered flag came out */
+    chequered?: number;
+  };
 }
 
 export interface ViewSpec {

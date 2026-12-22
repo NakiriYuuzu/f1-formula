@@ -1,0 +1,210 @@
+import { expect, test } from 'bun:test';
+import type { CarRenderState, RenderFrame } from '../src/core/types';
+import { FILM_GRID } from '../src/data/filmGrid';
+import { SEASON_CIRCUITS } from '../src/data/filmSeason';
+import { getLayout } from '../src/data/tracks';
+import { layoutFeatures } from '../src/render/track/features';
+import { BONE } from '../src/render/track/pitCrewPose';
+import { TrackFrame } from '../src/render/track/trackFrame';
+import { buildCar, type Lod } from '../src/supernova/car';
+import { breakable, Breakage, brokenOff, harmOf, loosen, PIECE, PIECES, type Harm } from '../src/supernova/car/pieces';
+import { furnish } from '../src/supernova/circuit/furniture';
+import { sites } from '../src/supernova/circuit/sites';
+import type { Part } from '../src/supernova/contract';
+import { marshal } from '../src/supernova/effects/marshal';
+import { EffectsRecorder } from '../src/supernova/effects/recorder';
+import { Signals, SIGNAL } from '../src/supernova/effects/signals';
+import { along, tumble, type Ground, type Shape, type Thrown } from '../src/supernova/effects/tumble';
+import { STAY, Wreckage } from '../src/supernova/effects/wreckage';
+import { pack } from '../src/supernova/mesh';
+import { installSeasonTracks } from '../src/supernova/seasonTracks';
+import { inRangeS } from '../src/track/loop';
+import { barrierLimits, poseAt, projectToTrack } from '../src/track/project';
+
+installSeasonTracks();
+const track = getLayout('monza');
+const place = (id: string) => {
+  const t = getLayout(id), tunnels = layoutFeatures(t, sites[id]).filter(f => f.kind === 'tunnel');
+  return { t, tunnels, furniture: furnish(t, new TrackFrame(t), tunnels) };
+};
+const harm = (damage: Partial<Harm>): Harm => ({ frontWing: 0, rearWing: 0, floor: 0, suspension: 0, corner: 0, ...damage });
+const count = (mask: number) => PIECES.filter(piece => mask >> piece & 1).length;
+
+test('more damage never puts a piece back, and an intact car has all of them', () => {
+  for (let id = 0; id < 22; id++) for (let corner = 0; corner < 4; corner++) for (const part of ['frontWing', 'rearWing', 'floor', 'suspension'] as const) {
+    let last = 0;
+    for (let amount = 0; amount <= 1.001; amount += .05) {
+      const gone = brokenOff(harm({ [part]: amount, corner }), id);
+      expect(last & ~gone).toBe(0);
+      last = gone;
+    }
+    expect(brokenOff(harm({ corner }), id)).toBe(0);
+    if (part !== 'suspension') expect(count(last)).toBeGreaterThan(2);
+  }
+});
+
+test('a car keeps what it lost on the left when it is hit on the right, until the crew has changed the wing', () => {
+  const breakage = new Breakage(), left = 1 << PIECE.tip, right = 1 << PIECE.tip + 1;
+  expect(breakage.follow(1, harm({ frontWing: .4, corner: 0 })) & (left | right)).toBe(left);
+  expect(breakage.follow(1, harm({ frontWing: .5, corner: 1 })) & (left | right)).toBe(left | right);
+  const at = (progress: number) => harmOf({ damage: { frontWing: .5, rearWing: 0, corner: 1 }, pitWork: { kind: 'frontWing', progress, compound: 'hard' } });
+  expect(breakage.follow(1, at(.2)) & (left | right)).toBe(left | right);
+  expect(breakage.follow(1, at(.9))).toBe(0);
+});
+
+test('cutting a car at its tears loses none of it, and every piece can come off', () => {
+  const area = (parts: Part[]) => {
+    const { vertices, indices } = pack(parts);
+    let sum = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => vertices.subarray(indices[i + k] * 14, indices[i + k] * 14 + 3));
+      const u = [0, 1, 2].map(k => b[k] - a[k]), v = [0, 1, 2].map(k => c[k] - a[k]);
+      sum += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+    }
+    return sum;
+  };
+  for (const lod of ['full', 'mid', 'far'] as Lod[]) {
+    const whole = buildCar(FILM_GRID.teams[0], false, lod), parts = breakable(whole);
+    expect(area(parts) / area(whole)).toBeCloseTo(1, 3);
+    if (lod !== 'mid') continue;
+    const mesh = pack(parts);
+    for (const piece of PIECES) {
+      const loose = loosen(mesh, piece)!;
+      expect(loose.mesh.indices.length).toBeGreaterThan(30);
+      expect(Math.max(...loose.half)).toBeWithin(.05, 1.2);
+    }
+  }
+});
+
+const flat = (x: number): Ground => ({ height: 0, normal: [0, 1, 0], room: 8 - x, away: [-1, 0] });
+const wing: Shape = { half: [.35, .1, .3], heavy: 7, bounce: .28, grip: .42 };
+const thrown: Thrown = { at: [0, .4, 0], turn: [0, 0, 0, 1], velocity: [6, 3, 30], spin: [8, 3, -5] };
+
+test('what is thrown comes to rest on the ground, on this side of the barrier, and the same throw goes the same way', () => {
+  for (const shape of [wing, { ...wing, half: [.18, .36, .36], round: .36, heavy: 80, bounce: .55 } as Shape]) {
+    const way = tumble(thrown, shape, x => flat(x)), again = tumble(thrown, shape, x => flat(x)), size = Math.hypot(...shape.half);
+    expect(again.samples).toEqual(way.samples);
+    expect(way.rest).toBeWithin(1, 14);
+    for (let t = 0; t <= way.rest + 1; t += .1) {
+      const { at, turn } = along(way, t);
+      expect(at[1]).toBeWithin(-.02, .4 + 9 / (2 * 9.81) + size);
+      expect(at[0]).toBeLessThan(8 + .1);
+      expect(Math.hypot(...turn)).toBeCloseTo(1, 5);
+    }
+    const [end, later] = [way.rest, way.rest + 30].map(t => along(way, t));
+    expect(later).toEqual(end);
+    expect(end.at[1]).toBeLessThan(size);
+  }
+});
+
+/** Drives along the lap at `speed`, `side` metres right of the middle. */
+function drive(wreck: Wreckage, from: number, to: number, { s, side, speed, damage, control }: { s: number; side: number; speed: number; damage?: (t: number) => Partial<Harm>; control?: RenderFrame['raceControl'] }, rate = 60, recorder = new EffectsRecorder(track, undefined, 1024, wreck), coarse = false) {
+  for (let i = 0; from + i / rate <= to + 1e-9; i++) {
+    const t = from + i / rate, at = poseAt(track, s + speed * t, side);
+    const car = { carId: 3, ...at, heave: 0, pitch: 0, roll: 0, speed, steerAngle: 0, throttle: 0, brake: 0, slip: 0, lockup: 0, impact: 0, visible: true, ghost: false, surface: 'asphalt',
+      damage: harm(damage?.(t) ?? {}) } as unknown as CarRenderState;
+    recorder.record(t, [car], 0, control, coarse);
+  }
+  return recorder;
+}
+const pieces = () => ({ mesh: { vertices: new Float32Array(), indices: new Uint32Array() }, centre: [.6, .2, 2.6] as [number, number, number], half: [.3, .1, .3] as [number, number, number] });
+
+test('a wing that breaks lies where it fell until the caution ends, and a flashback puts it back on', () => {
+  const wreck = new Wreckage(track, undefined, pieces), state = { s: 200, side: 0, speed: 50, damage: (t: number) => t >= 1 ? { frontWing: .5 } : {} };
+  const recorder = drive(wreck, 0, 9, state);
+  expect(wreck.scraps).toHaveLength(1);
+  const [{ scrap, at, size }] = [...wreck.lying(9)];
+  expect([scrap.owner, scrap.piece, size]).toEqual([3, PIECE.tip, 1]);
+  const fell = projectToTrack(track, at[0], at[2]);
+  expect(fell.s).toBeWithin(250, 330);
+  expect(at[1] - fell.height).toBeWithin(0, .5);
+  // The caution of its sector comes and goes.
+  const yellow = { mode: 'green' as const, sectorFlags: [1, 0, 0] };
+  drive(wreck, 9, 12, { ...state, control: yellow }, 60, recorder);
+  expect([...wreck.lying(12)]).toHaveLength(1);
+  drive(wreck, 12, 14, { ...state, control: { ...yellow, sectorFlags: [0, 0, 0] } }, 60, recorder);
+  expect([...wreck.lying(14)]).toHaveLength(0);
+  drive(wreck, 11, 11.1, { ...state, control: yellow }, 60, recorder);
+  expect([...wreck.lying(11.1)]).toHaveLength(1);
+  drive(wreck, .5, .6, state, 60, recorder);
+  expect(wreck.scraps).toHaveLength(0);
+});
+
+test('a replay that looks back in large steps finds the pieces where the live race left them', () => {
+  const state = { s: 200, side: 0, speed: 50, damage: (t: number) => t >= 1 ? { frontWing: .8 } : {} };
+  const live = new Wreckage(track, undefined, pieces), seen = new Wreckage(track, undefined, pieces);
+  drive(live, 0, 20, state);
+  drive(seen, 0, 20, state, 30, undefined, true);
+  expect(live.scraps.length).toBeGreaterThan(2);
+  expect(seen.scraps.length).toBe(live.scraps.length);
+  live.scraps.forEach((scrap, i) => scrap.end.forEach((v, k) => expect(Math.abs(seen.scraps[i].end[k] - v)).toBeLessThan(3)));
+});
+
+test('a brake marker breaks when a car runs over it and is stood up again; soft blocks give way and stay on this side of the barrier', () => {
+  const { furniture } = place('monza'), wreck = new Wreckage(track, furniture), { boards, blocks } = furniture;
+  const board = boards[0], { lateral } = projectToTrack(track, board.x, board.z);
+  drive(wreck, 0, 2, { s: board.s - 40, side: lateral, speed: 40 });
+  expect(wreck.boardGone(0, .5)).toBe(false);
+  expect(wreck.boardGone(0, 2)).toBe(true);
+  expect(wreck.scraps.filter(({ owner }) => typeof owner === 'string').length).toBeGreaterThanOrEqual(6);
+  expect(wreck.boardGone(0, 1 + STAY)).toBe(false);
+  const n = 5, block = blocks[n], from = projectToTrack(track, block.x, block.z);
+  drive(wreck, 100, 101.5, { s: block.s - 30 * 100 - 20, side: from.lateral - block.side * 1.2, speed: 30 });
+  const pushed = wreck.shoves.map(shove => shove.block);
+  expect(pushed).toContain(n);
+  for (const i of new Set(pushed)) {
+    const { at } = wreck.blockAt(i, 103), hit = projectToTrack(track, at[0], at[2]), limits = barrierLimits(track, hit.s, hit.lateral);
+    expect(Math.hypot(at[0] - blocks[i].x, at[2] - blocks[i].z)).toBeWithin(.01, 4);
+    expect(Math.abs(hit.lateral)).toBeLessThan((hit.lateral > 0 ? limits.max : -limits.min) + .1);
+    expect(wreck.blockAt(i, 101.5 + STAY).at).toEqual([blocks[i].x, blocks[i].y, blocks[i].z]);
+  }
+});
+
+test('every circuit has marshals in each sector, and nothing of theirs stands on the road', () => {
+  for (const { id } of SEASON_CIRCUITS) {
+    const { t, furniture: { posts, boards, blocks }, tunnels } = place(id);
+    for (const sector of [0, 1, 2]) expect(posts.filter(post => post.sector === sector).length).toBeGreaterThan(1);
+    for (const thing of [...posts, ...boards, ...blocks]) {
+      const { lateral, halfWidth, s } = projectToTrack(t, thing.x, thing.z, undefined, thing.y);
+      expect(Math.abs(lateral)).toBeGreaterThan(halfWidth + .4);
+      expect(tunnels.some(({ s0, s1 }) => inRangeS(t, s, s0, s1))).toBe(false);
+    }
+  }
+});
+
+test('posts show the caution of their sector, green when it ends, blue ahead of a car that is lapped, and the finish', () => {
+  const signals = new Signals(track), post = { s: 1000, sector: 0 }, elsewhere = { s: 5000, sector: 2 };
+  const green = { mode: 'green' as const, sectorFlags: [0, 0, 0] };
+  const shows = (time: number, control: RenderFrame['raceControl'], cars: CarRenderState[] = []) => { signals.update(time, cars, control); return [signals.at(post), signals.at(elsewhere)]; };
+  expect(shows(0, green)).toEqual([SIGNAL.none, SIGNAL.none]);
+  expect(shows(1, { ...green, sectorFlags: [1, 0, 0] })).toEqual([SIGNAL.yellow, SIGNAL.none]);
+  expect(shows(2, { ...green, sectorFlags: [2, 0, 0] })).toEqual([SIGNAL.doubleYellow, SIGNAL.none]);
+  expect(shows(3, { mode: 'sc', sectorFlags: [2, 0, 0] })).toEqual([SIGNAL.sc, SIGNAL.sc]);
+  expect(shows(4, { mode: 'vscEnding', sectorFlags: [0, 0, 0] })).toEqual([SIGNAL.vsc, SIGNAL.vsc]);
+  expect(shows(5, { mode: 'red', sectorFlags: [0, 0, 0] })).toEqual([SIGNAL.red, SIGNAL.red]);
+  expect(shows(6, green)).toEqual([SIGNAL.green, SIGNAL.green]);
+  for (let t = 7; t < 13; t++) shows(t, green);
+  expect(shows(13, green)).toEqual([SIGNAL.none, SIGNAL.none]);
+  const lapped = { carId: 7, ...poseAt(track, 900, 0) } as unknown as CarRenderState;
+  expect(shows(14, { ...green, blue: [7] }, [lapped])).toEqual([SIGNAL.blue, SIGNAL.none]);
+  shows(15, { ...green, chequered: 14.5 });
+  expect([signals.finished, signals.at({ s: track.length - 60, sector: 2 }), signals.at(post)]).toEqual([true, SIGNAL.chequered, SIGNAL.none]);
+});
+
+test('a marshal keeps the length of the arms, and both hands stay on the pole', () => {
+  for (const task of ['rest', 'watch', 'wave', 'show'] as const) for (let t = 0; t < 4; t += .07) {
+    const { segments, pole, cloth, board } = marshal(task, t, .3);
+    expect(segments).toHaveLength(10);
+    expect([!!pole, !!cloth, !!board]).toEqual([task === 'wave', task === 'wave', task === 'show']);
+    for (const [name, m] of segments) {
+      expect(m.determinant()).toBeCloseTo(1, 5);
+      if (name === 'foreArm' && pole) {
+        // The wrist, in the frame of the pole: on its line and near its lower end.
+        const e = m.elements, wrist = [12, 13, 14].map((k, i) => e[k] + BONE.foreArm * e[4 + i]), p = pole.elements;
+        const d = wrist.map((v, i) => v - p[12 + i]), up = d[0] * p[4] + d[1] * p[5] + d[2] * p[6];
+        expect(up).toBeWithin(-.05, .45);
+        expect(Math.hypot(...d.map((v, i) => v - up * p[4 + i]))).toBeLessThan(.12);
+      }
+    }
+  }
+});

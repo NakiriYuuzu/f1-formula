@@ -16,6 +16,7 @@
 import type { BuiltTrack, SurfaceKind } from '../../core/types';
 import { angleDiff, clamp, clamp01, lerp, smoothstep } from '../../core/math';
 import { projectToTrack } from '../../track/project';
+import { brokenOff, harmOf, type Harm } from '../car/pieces';
 import { CORNERS, type Wheel } from '../contract';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 
@@ -27,6 +28,8 @@ export interface Moment {
   pitch: number; grade: number;
   roll: number; heave: number; steer: number; throttle: number; brake: number;
   slip: number; lockup: number; impact: number;
+  /** what is broken, and the pieces it has lost (car/pieces.ts) */
+  harm?: Harm; gone: number;
   surface?: SurfaceKind;
   wheels?: Contact[];
 }
@@ -38,8 +41,9 @@ export function momentOf(car: DrawCar): Moment | undefined {
   if ('visible' in car && (!car.visible || car.ghost)) return;
   const state = 'damage' in car ? car : undefined;
   const grade = state?.groundPitch ?? (state?.wheels ? 0 : car.pitch);
-  const wheels = 'wheels' in car ? car.wheels : undefined;
+  const wheels = 'wheels' in car ? car.wheels : undefined, harm = state && harmOf(state);
   return {
+    harm, gone: state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0,
     x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch - grade, grade, roll: car.roll, heave: state?.heave ?? 0, steer: car.steerAngle,
     throttle: state?.throttle ?? 0, brake: state?.brake ?? 0, slip: state?.slip ?? 0, lockup: state?.lockup ?? 0, impact: state?.impact ?? 0,
     surface: state?.surface,

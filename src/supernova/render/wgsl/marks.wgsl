@@ -11,6 +11,7 @@ const SOIL_TRACK = 1u;
 const FURROW = 2u;
 const DIRT = 3u;
 const WET_TRACK = 4u;
+const SCAR = 5u; // on a barrier: its sides point away from it, as long as it is high
 
 struct Trail {
   @builtin(position) clip: vec4f,
@@ -39,6 +40,7 @@ struct Trail {
   let widened = max(1., .0009 * distance / half);
   let across = vec3f(side.x, 0, side.y) * widened;
   out.p = centre + across * edge + vec3f(0, .006, 0);
+  if (kind == SCAR) { out.p = centre + vec3f(0, edge * half, 0) + across / half * .012; }
   out.clip = projectWorld(out.p);
   // Drawn as if a little nearer: the road is a mesh of its own and not exactly where the wheel felt it.
   out.clip.z *= 1.006 + .03 / max(out.clip.w, .5);
@@ -85,6 +87,15 @@ struct Trail {
       cover = edge * in.strength * smoothstep(.42, .9, .25 + .4 * grain + .5 * patchy * in.strength) * .85;
       s.base = fx.soil * 1.15;
       s.rough = 1;
+    }
+    case SCAR: {
+      // Paint and carbon rubbed off along the wall, and the bare concrete under it.
+      let lines = noise(vec2f(x * 17 + 3 * noise(vec2f(in.at.y * .4, 5)), in.at.y * .5));
+      let broken = noise(vec2f(in.at.y * 2.3, x * 6));
+      cover = (1 - smoothstep(.55, 1, abs(x) + .5 * (noise(vec2f(in.at.y * .9, 3 * sign(x))) - .3))) * in.strength * smoothstep(.3, .75, lines + .35 * broken);
+      s.n = in.across;
+      s.base = mix(vec3f(.025), vec3f(.34, .33, .31), smoothstep(.62, .7, noise(vec2f(x * 29, in.at.y * .8 + 9))));
+      s.rough = .9;
     }
     default: {
       // Pressed out of the water: the road shows, rough and darker, without its mirror.

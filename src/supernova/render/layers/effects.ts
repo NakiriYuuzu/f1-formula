@@ -1,15 +1,21 @@
 import { axleGeometry } from '../../../physics/spec';
-import { layoutFeatures, tunnelRanges } from '../../../render/track/features';
+import { layoutFeatures } from '../../../render/track/features';
 import { inRangeS } from '../../../track/loop';
 import { projectToTrack } from '../../../track/project';
+import { TrackFrame } from '../../../render/track/trackFrame';
+import { furnish } from '../../circuit/furniture';
 import { sites } from '../../circuit/sites';
 import { WIND } from '../../effects/gather';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
+import { Signals } from '../../effects/signals';
+import { STAY, Wreckage } from '../../effects/wreckage';
 import { FRAME } from '../frame';
+import type { RaceView } from '../../pose';
 import type { FrameView, LayerFactory } from '../layer';
 import { uniformStruct } from '../uniform';
 import { createBits } from './bits';
 import { createMarks } from './marks';
+import { createProps, loosePieces } from './props';
 import { createPuffs, smallSize } from './puffs';
 import { createWeather, fallen, lensSize } from './weather';
 
@@ -36,26 +42,51 @@ const RIDING = [9, 14], ONBOARD = 2.6;
 const WEAR = 45;
 /** After a jump of the clock the last seconds are looked up, as far as anything flies (s). */
 const LOOK_BACK = 4.5;
+/** Before that only for what has broken off and lies about, at this interval (s). */
+const COARSE = .1, STEP = 1 / 30;
 
 export interface EffectsUniform { wgsl: string; resource: GPUBindingResource }
 
 /** What the cars throw up and leave behind: smoke, dust, spray, sparks, stones and tyre marks, and the rain. One recorder for all views, see effects/recorder.ts. */
 export const effects: LayerFactory = async (gpu, { models, data }) => {
-  const { device, tier } = gpu;
-  const recorder = new EffectsRecorder(models.layout, models.race && axleGeometry(), tier.marks);
+  const { device, tier } = gpu, track = models.layout;
+  const tunnels = track ? layoutFeatures(track, sites[track.def.id]).filter(feature => feature.kind === 'tunnel') : [];
+  const racing = track && models.race, furniture = racing && furnish(track, new TrackFrame(track), tunnels), signals = racing && new Signals(track);
+  const loose = loosePieces(models), wreck = racing && new Wreckage(track, furniture, loose);
+  const recorder = new EffectsRecorder(track, models.race && axleGeometry(), tier.marks, wreck);
   const uniform = device.createBuffer({ label: 'effects', size: FX.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const values = new Float32Array(FX.floats);
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
-  const [puffs, bits, marks, weather] = await Promise.all([
+  const [puffs, bits, marks, weather, props] = await Promise.all([
     createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx), createWeather(gpu, fx),
+    wreck && createProps(gpu, { furniture, wreck, signals, loose }),
   ]);
 
-  const track = models.layout, tunnels = track ? tunnelRanges(layoutFeatures(track, sites[track.def.id])) : [];
   /** Under the roof of a tunnel it does not rain. */
   function roofed([x, y, z]: ArrayLike<number> & Iterable<number>) {
     if (!track || !tunnels.length) return false;
     const { s, lateral, halfWidth, height } = projectToTrack(track, x, z, undefined, y);
     return Math.abs(lateral) < halfWidth + 3 && y < height + 6 && tunnels.some(({ s0, s1 }) => inRangeS(track, s, s0, s1));
+  }
+
+  /** From this race time on, up to the last frame, everything that broke is known. */
+  let knownFrom = -Infinity, knownTo = NaN;
+  function lookBack(time: number, history: NonNullable<RaceView['history']>) {
+    const recall = (then: ReturnType<typeof history>, coarse?: boolean) => { if (then) recorder.record(then.time, then.cars, then.wet, then.control, coarse); };
+    let t = Math.min(time, knownTo), hurt = Infinity;
+    if (!(knownFrom <= time - STAY && time - t < STAY)) {
+      recorder.forget(-Infinity);
+      knownFrom = t = time - STAY;
+    }
+    for (; t < time - LOOK_BACK; t += COARSE) {
+      const then = history(t);
+      const now = then?.cars.reduce((sum, car) => 'damage' in car ? sum + car.damage.frontWing + car.damage.rearWing + (car.damage.floor ?? 0) + (car.damage.suspension ?? 0) : sum, 0) ?? 0;
+      // Something broke since the last look: when and where, to the thirtieth of a second.
+      if (now > hurt + .01) for (let fine = t - COARSE + STEP; fine < t - .01; fine += STEP) recall(history(fine), true);
+      hurt = now;
+      recall(then, true);
+    }
+    for (t = time - LOOK_BACK; t < time; t += STEP) recall(history(t));
   }
 
   let soaked = 0, falling = 0;
@@ -85,30 +116,31 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     before(_, view) {
       if (view.first) {
         const { time, wet } = view.view, history = 'history' in view.view ? view.view.history : undefined;
-        if (view.seek && history) {
-          for (let t = time - LOOK_BACK; t < time; t += 1 / 30) {
-            const then = history(t);
-            if (then) recorder.record(then.time, then.cars, then.wet);
-          }
-        }
-        recorder.record(time, view.cars, +wet);
+        if (view.seek && history) lookBack(time, history);
+        const control = 'control' in view.view ? view.view.control : undefined;
+        recorder.record(time, view.cars, +wet, control);
+        knownTo = time;
+        signals?.update(time, view.cars, control);
         puffs.upload();
         bits.upload(view);
         marks.upload();
       }
       describe(view);
+      props?.update(view, data.frame.subarray(FRAME.eye));
     },
     after(encoder, view, _, inputs) {
       puffs.draw(encoder, view, inputs);
       weather.draw(encoder, view, inputs, data.frame.subarray(FRAME.eye), soaked);
     },
     draw: {
-      opaque(pass) { bits.opaque(pass); },
+      shadow(pass, view, sees) { props?.draw.shadow(pass, view, sees); },
+      mirror(pass, view, sees) { props?.draw.mirror(pass, view, sees); },
+      opaque(pass, view, sees) { props?.draw.opaque(pass, view, sees); bits.opaque(pass); },
       transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); weather.transparent(pass, falling); },
       air(pass, view) { puffs.compose(pass, view); },
     },
     dispose() {
-      for (const part of [puffs, bits, marks, weather]) part.dispose();
+      for (const part of [puffs, bits, marks, weather, props]) part?.dispose();
       uniform.destroy();
     },
   };

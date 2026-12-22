@@ -42,14 +42,31 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   }
   let repair = poses[8u + v.instance * 9u].data.xy;
   yz += select(vec2f(.11, -.08) * repair.y, vec2f(.16, .33) * repair.x, kind == FRONT_WING) * point;
-  let damage = select(state.y, state.x, kind == FRONT_WING);
-  let bend = select(.46, .23, kind == FRONT_WING) * damage;
-  return vec3f(p.x, yz.x - bend * (p.x + .36 * point), yz.y);
+  // The front wing hangs on the side that was hit, the rear wing leans to it.
+  if (kind == FRONT_WING) { return vec3f(p.x, yz.x - select(0., state.x, v.p.x * state.x > 0) * (p.x - .1 * sign(v.p.x) * point), yz.y); }
+  return vec3f(p.x, yz.x - state.y * (p.x + .5 * sign(state.y) * point), yz.y);
+}
+// A piece of a car that has come off, see car/pieces.ts.
+fn missing(v: Vertex) -> bool {
+  if (v.material.w == 0 || v.waterMM < 1 || u32(v.material.z) == CREW) { return false; }
+  return ((u32(poses[9u + v.instance * 9u].data.x) >> u32(v.waterMM)) & 1u) == 1u;
+}
+const NOWHERE = vec4f(2, 2, 2, 1);
+// Where a vertex of the car stands in the world. A flat tyre lies on the road under its rim and bulges.
+fn placed(v: Vertex) -> vec3f {
+  let model = poses[poseIndex(v)].model;
+  var p = (model * vec4f(articulated(v, v.p, 1), 1)).xyz;
+  if (u32(v.material.z) == RUBBER && v.material.w > 0 && poses[9u + v.instance * 9u].data.y == v.material.w) {
+    let below = model[3].y - .285 - p.y;
+    if (below > 0) { p += normalize(model[0].xyz) * sign(v.p.x) * below * .9 + vec3f(0, below, 0); }
+  }
+  return p;
 }
 // mirror: 1 as it stands, -1 reflected in the road plane.
 fn transform(v: Vertex, mirror: f32) -> Fragment {
   let model = poses[poseIndex(v)].model;
-  let p = model * vec4f(articulated(v, v.p, 1), 1);
+  if (missing(v)) { var none: Fragment; none.clip = NOWHERE; return none; }
+  let p = vec4f(placed(v), 1);
   let projected = p.xyz - f.roadPlane.xyz * ((1 - mirror) * dot(f.roadPlane, p));
   var signals = vec4f(0);
   var color = v.color;
@@ -66,7 +83,7 @@ fn transform(v: Vertex, mirror: f32) -> Fragment {
     normal.z /= dot(model[2].xyz, model[2].xyz);
   }
   return Fragment(projectWorld(projected), p.xyz,
-    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, v.waterMM), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew));
+    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, select(v.waterMM, 0, v.material.w > 0)), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew));
 }
 @vertex fn scene(v: Vertex) -> Fragment { return transform(v, 1); }
 @vertex fn mirrorScene(v: Vertex) -> Fragment { return transform(v, -1); }

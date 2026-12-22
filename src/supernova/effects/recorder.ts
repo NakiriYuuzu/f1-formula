@@ -5,11 +5,15 @@
  *
  * Births fall on a fixed grid of race time, whatever the frame rate, and every random number comes from car, tick and count.
  */
-import type { Biome, BuiltTrack } from '../../core/types';
+import type { Biome, BuiltTrack, RenderFrame } from '../../core/types';
 import { angleDiff, clamp01, smoothstep } from '../../core/math';
+import { barrierLimits, projectToTrack } from '../../track/project';
+import { isWheel, PIECE, PIECES, PUNCTURE } from '../car/pieces';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 import { Ring } from './ring';
+import type { Vec3 } from './tumble';
 import { blend, hash, momentOf, strike, wheelWork, type Axles, type Moment, type WheelWork } from './work';
+import type { Fallout, Wreckage } from './wreckage';
 
 /** Ticks per second of race time. */
 export const TICKS = 60;
@@ -19,16 +23,18 @@ const GAP = .5, FASTEST = 140;
 const lastTick = (time: number) => Math.floor(time * TICKS + 1e-6);
 /** No puff and no bit lives longer (s). */
 export const PUFF_LIFE = 5, BIT_LIFE = 2.5, WET_LIFE = 7;
+/** Splinters stay on the road for so long (s). */
+export const LITTER_LIFE = 70;
 
 /** Floats per record. The WGSL structs Puff, Bit and Mark read the same order. */
 export const PUFF_FLOATS = 24, BIT_FLOATS = 20, MARK_FLOATS = 16;
 /** Looks of a puff: rows of the sprites that wgsl/billow.wgsl makes. */
 export const LOOK = { billow: 0, mist: 1 } as const;
-export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4 } as const;
-export const MARK = { rubber: 0, soil: 1, gravel: 2, dirt: 3, wet: 4 } as const;
+export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4, shard: 5 } as const;
+export const MARK = { rubber: 0, soil: 1, gravel: 2, dirt: 3, wet: 4, scar: 5 } as const;
 
 type Colour = readonly [number, number, number];
-const SMOKE: Colour = [.76, .8, .86], WATER: Colour = [.9, .92, .94], CARBON: Colour = [.035, .033, .032];
+const SMOKE: Colour = [.76, .8, .86], WATER: Colour = [.9, .92, .94], CARBON: Colour = [.035, .033, .032], CONCRETE: Colour = [.42, .4, .38], FOAM: Colour = [.86, .87, .85], RUBBER: Colour = [.022, .021, .021];
 const GRAVEL: Colour = [.52, .41, .28];
 /** Bare ground under the grass. */
 export const SOIL: Record<Biome, Colour> = {
@@ -39,6 +45,10 @@ const TURF: Colour = [.075, .12, .025];
 /** What of a car lives on from tick to tick. */
 interface Trace {
   last: Moment;
+  /** the way it moved before this frame (m/s) */
+  v?: Vec3;
+  /** the scar it is scratching into a barrier */
+  scar?: { at: Vec3; along: number };
   hint?: number;
   heat: number[];
   /** dirt that still sticks to each tyre, 0..1 */
@@ -56,6 +66,8 @@ interface Point {
 export class EffectsRecorder {
   readonly puffs: Ring;
   readonly bits: Ring;
+  /** splinters of carbon and foam that stay where they fall */
+  readonly litter: Ring;
   readonly marks: Ring;
   /** tyre tracks in standing water: they close again */
   readonly tracks: Ring;
@@ -67,22 +79,24 @@ export class EffectsRecorder {
   private tick = 0;
   private count = 0;
 
-  constructor(private readonly track?: BuiltTrack, private readonly axles?: Axles, marks = 16384) {
+  /** `paint`: the colour of a car's bodywork. */
+  constructor(private readonly track?: BuiltTrack, private readonly axles?: Axles, marks = 16384, readonly wreck?: Wreckage, private readonly paint: (id: number) => Colour | undefined = () => undefined) {
     this.puffs = new Ring(24576, PUFF_FLOATS, 3);
     this.bits = new Ring(16384, BIT_FLOATS, 3);
+    this.litter = new Ring(6144, BIT_FLOATS, 3);
     this.marks = new Ring(marks, MARK_FLOATS, 15);
     this.tracks = new Ring(8192, MARK_FLOATS, 15);
     this.soil = SOIL[track?.def.biome ?? 'coastal'];
   }
 
-  /** Takes in the next frame. Earlier than the last one: what lies between is undone. */
-  record(time: number, cars: readonly DrawCar[], wet: number) {
+  /** Takes in the next frame. Earlier than the last one: what lies between is undone. `coarse`: only what lies about for long, for a look far back. */
+  record(time: number, cars: readonly DrawCar[], wet: number, control?: RenderFrame['raceControl'], coarse = false) {
     const from = this.time, elapsed = time - from;
     if (elapsed === 0) return;
     this.time = time;
-    if (elapsed < 0) for (const ring of [this.puffs, this.bits, this.marks, this.tracks]) ring.forget((lastTick(time) + 1) * DT - 1e-3);
+    if (elapsed < 0) this.forget((lastTick(time) + 1) * DT - 1e-3);
     if (!(elapsed > 0 && elapsed < GAP)) this.traces.clear();
-    const moved: { id: number; trace: Trace; last: Moment; now: Moment; v: [x: number, y: number, z: number]; turn: number }[] = [];
+    const moved: { id: number; trace: Trace; last: Moment; now: Moment; v: Vec3; turn: number; hit: number; lost: number }[] = [];
     cars.forEach((car, i) => {
       const id = 'carId' in car ? car.carId : i;
       const now = momentOf(car), trace = this.traces.get(id);
@@ -90,16 +104,29 @@ export class EffectsRecorder {
       if (!trace) { this.traces.set(id, { last: now, heat: [0, 0, 0, 0], dirt: [0, 0, 0, 0], marks: [], tracks: [] }); return; }
       const { last } = trace;
       trace.last = now;
-      if (Math.hypot(now.x - last.x, now.z - last.z) > FASTEST * elapsed) { trace.marks = []; trace.tracks = []; return; }
-      moved.push({ id, trace, last, now, v: [(now.x - last.x) / elapsed, (now.y - last.y) / elapsed, (now.z - last.z) / elapsed], turn: angleDiff(last.yaw, now.yaw) / elapsed });
+      if (Math.hypot(now.x - last.x, now.z - last.z) > FASTEST * elapsed) { trace.marks = []; trace.tracks = []; trace.v = trace.scar = undefined; return; }
+      moved.push({ id, trace, last, now, hit: now.impact - last.impact, lost: now.gone & ~last.gone, v: [(now.x - last.x) / elapsed, (now.y - last.y) / elapsed, (now.z - last.z) / elapsed], turn: angleDiff(last.yaw, now.yaw) / elapsed });
     });
     // Tick by tick, so that the records stand in order of birth.
-    for (let tick = lastTick(from) + 1; tick <= lastTick(time); tick++) for (const { id, trace, last, now, v, turn } of moved) {
-      this.car = id;
-      this.tick = tick;
-      this.count = 0;
-      this.step(id, trace, blend(last, now, (tick * DT - from) / elapsed), now.impact - last.impact, v, turn, wet);
+    for (let tick = lastTick(from) + 1; tick <= lastTick(time); tick++) {
+      this.wreck?.begin(tick * DT, control);
+      for (const car of moved) {
+        const { id, trace, last, now, v, turn } = car, m = blend(last, now, (tick * DT - from) / elapsed);
+        this.car = id;
+        this.tick = tick;
+        this.count = 0;
+        this.step(id, trace, m, car.hit, car.lost, v, turn, wet, coarse);
+        // A hit and what it costs count once, however many ticks a frame has.
+        car.hit = car.lost = 0;
+      }
     }
+    for (const { trace, v } of moved) trace.v = v;
+  }
+
+  /** What came at `time` or later has not happened. */
+  forget(time: number) {
+    for (const ring of [this.puffs, this.bits, this.litter, this.marks, this.tracks]) ring.forget(time);
+    this.wreck?.forget(time);
   }
 
   private random() { return hash(this.car, this.tick, this.count++); }
@@ -107,14 +134,30 @@ export class EffectsRecorder {
   /** So many a second, as a whole number for this tick. */
   private births(rate: number) { return Math.floor(rate * DT + this.random()); }
 
-  private step(id: number, trace: Trace, m: Moment, hit: number, [vx, vy, vz]: [number, number, number], turn: number, wet: number) {
+  private step(id: number, trace: Trace, m: Moment, hit: number, lost: number, v: Vec3, turn: number, wet: number, coarse: boolean) {
+    const [vx, vy, vz] = v, speed = Math.hypot(vx, vz), born = this.tick * DT;
+    const at: Place = { born, id, ground: m.y, vx, vy, vz, speed, grade: speed > 3 ? vy / speed : m.grade, sin: Math.sin(m.yaw), cos: Math.cos(m.yaw) };
+    if (!coarse) this.drive(at, trace, m, turn, wet);
+    if (id === SAFETY_CAR) return;
+    // The impulse of a contact decays: a rise is a new one.
+    if (hit > 300) this.crash(at, m, hit, v, trace.v ?? v);
+    if (lost) for (const piece of PIECES) if (lost >> piece & 1) {
+      const from = this.wreck?.shed(id, piece, born, m, v, trace.v ?? v, trace.hint);
+      if (from && !isWheel(piece)) this.splinters(at, from, 8 + 10 * this.random(), .5);
+    }
+    this.wreck?.meet(id, born, m, v, this.fallout(at), trace.hint);
+  }
+
+  /** What tyres, floor and broken parts do to the road and the air. */
+  private drive(at: Place, trace: Trace, m: Moment, turn: number, wet: number) {
+    const { born, id, vx, vz, speed } = at;
     const { wheels, ahead, index } = wheelWork(m, id, vx, vz, turn, wet, this.axles, this.track, trace.hint);
     trace.hint = index;
-    const born = this.tick * DT;
-    const speed = Math.hypot(vx, vz), grade = speed > 3 ? vy / speed : m.grade;
-    const at: Place = { born, id, vx, vy, vz, speed, grade, sin: Math.sin(m.yaw), cos: Math.cos(m.yaw) };
     let spray = 0;
+    const flat = m.harm && m.harm.suspension >= PUNCTURE ? m.harm.corner : -1;
     wheels.forEach((w, i) => {
+      if (m.gone >> (PIECE.wheel + i) & 1) { trace.marks[i] = trace.tracks[i] = undefined; return; }
+      if (i === flat) this.shred(at, w);
       trace.heat[i] += (w.power * (.3 + w.gross) - trace.heat[i]) * (1 - Math.exp(-DT / .12));
       const soft = w.kind === 'grass' || w.kind === 'gravel';
       if (soft) this.dig(at, w, wet);
@@ -130,8 +173,86 @@ export class EffectsRecorder {
     if (id === SAFETY_CAR) return;
     const { depth, at: skid } = strike(m, wheels.some(w => w.kind === 'kerb'));
     if (depth > 0 && ahead > 30 && wheels.every(w => w.kind !== 'grass' && w.kind !== 'gravel')) this.sparks(at, m, skid, smoothstep(0, .016, depth) * (1 - .6 * wet));
-    // The impulse of a contact decays: a rise is a new one.
-    if (hit > 300) this.crash(at, m, hit);
+    this.drag(at, m, 1 - .6 * wet);
+    this.scrape(at, trace, m, turn);
+  }
+
+  /** Splinters and dust of what the car ran into. */
+  private fallout(at: Place): Fallout {
+    return (kind, [x, y, z], _, amount) => {
+      if (kind === 'carbon') { this.splinters(at, [x, y + .1, z], 12 * amount, .4); return; }
+      for (let n = Math.round(70 * amount); n > 0; n--) {
+        const shade = .75 + .25 * this.random();
+        this.fragment(at, x + .6 * this.spread(), y + .45 * this.spread(), z + .6 * this.spread(), .25 + .6 * this.random(), 1 + 5 * this.random(), 5 * this.spread(),
+          { kind: BIT.shard, size: .014 + .05 * this.random() ** 2, drag: 1.6 + 2 * this.random(), bounce: .25 }, [FOAM[0] * shade, FOAM[1] * shade, FOAM[2] * shade]);
+      }
+    };
+  }
+
+  /** Flakes of carbon and paint that stay on the road. */
+  private splinters(at: Place, [x, y, z]: Vec3, count: number, wide: number) {
+    const paint = this.paint(at.id);
+    for (let n = Math.round(count); n > 0; n--) {
+      const bare = !paint || this.random() < .6, shade = .6 + .6 * this.random(), [r, g, b] = bare ? CARBON : paint;
+      this.fragment(at, x + wide * this.spread(), y + .2 * this.random(), z + wide * this.spread(), .15 + .65 * this.random(), .8 + 4.6 * this.random() ** 2, 5 * this.spread(),
+        { kind: BIT.shard, size: .014 + .06 * this.random() ** 3, drag: .5 + .8 * this.random(), bounce: .3 }, [r * shade, g * shade, b * shade]);
+    }
+  }
+
+  /** A flat tyre comes apart: chunks and strips of rubber, and black dust. */
+  private shred(at: Place, w: WheelWork) {
+    const amount = smoothstep(4, 40, at.speed);
+    for (let n = this.births(34 * amount); n > 0; n--) this.fragment(at, w.x, w.y + .1 + .4 * this.random(), w.z, .2 + .5 * this.random(), 1 + 4 * this.random(), 2.5 * this.spread(),
+      { kind: BIT.shard, size: .02 + .075 * this.random() ** 2, drag: .6, bounce: .4 }, RUBBER);
+    for (let n = this.births(30 * amount); n > 0; n--) this.puff(at, w.x, w.y + .1, w.z, w.y, .2 + .3 * this.random(), .3 + this.random(), this.spread(),
+      { life: .7 + this.random(), size: .16, growth: .9, drag: 2.6, rise: .2, look: LOOK.billow }, [.13, .13, .135], .35 * amount);
+  }
+
+  /** What hangs down or has lost its wheel scrapes over the road. */
+  private drag(at: Place, m: Moment, dry: number) {
+    const { harm } = m, amount = smoothstep(5, 30, at.speed) * dry;
+    if (!harm || !amount) return;
+    const side = harm.corner % 2 ? -1 : 1, ends: [left: number, ahead: number, share: number][] = [];
+    if (harm.frontWing > .42 && !(m.gone >> (PIECE.wing + harm.corner % 2) & 1)) ends.push([side * (.35 + .2 * this.random()), 2.55, .45]);
+    if (m.gone >> (PIECE.wheel + harm.corner) & 1) ends.push([side * .72, harm.corner < 2 ? 1.05 : -1.5, 1]);
+    else if (harm.suspension >= PUNCTURE) ends.push([side * .7, harm.corner < 2 ? .9 : -1.4, .16]);
+    for (const [left, ahead, share] of ends) {
+      const x = m.x + at.cos * left + at.sin * ahead, z = m.z + at.cos * ahead - at.sin * left, ground = m.y + m.grade * ahead;
+      for (let n = this.births(520 * share * amount); n > 0; n--) this.spark(at, x, ground + .02, z, ground, .3 + .55 * this.random(), .4 + 2.8 * this.random() ** 3, 2.6 * this.spread() * this.random());
+      if (this.random() < .7 * share * amount) this.bit(at, x, ground + .02, z, ground, .8, 0, 0, .07, { kind: BIT.flash, size: 1.1, drag: 0, bounce: 0 }, [.8, .48, .2]);
+    }
+  }
+  private spark(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number) {
+    this.bit(at, x, y, z, ground, follow, up, out, .16 + .75 * this.random() ** 2, { kind: BIT.spark, size: .005 + .006 * this.random(), drag: 1.5, bounce: .42 }, [1, .6 + .2 * this.random(), .28]);
+  }
+
+  /** Along a barrier: sparks, dust and a scar on it, as long as the car touches it. */
+  private scrape(at: Place, trace: Trace, m: Moment, turn: number) {
+    const { track } = this;
+    const hit = track && at.speed > 3 ? projectToTrack(track, m.x, m.z, trace.hint, m.y) : undefined;
+    const outside = hit && hit.lateral >= 0 ? 1 : -1, limits = hit && barrierLimits(track!, hit.s, hit.lateral);
+    const wall = limits ? outside > 0 ? limits.max : -limits.min : Infinity;
+    const rel = hit ? angleDiff(hit.heading, m.yaw) : 0, across = Math.abs(Math.sin(rel)) * 2.75 + Math.abs(Math.cos(rel));
+    if (!hit || wall - Math.abs(hit.lateral) - across > .14 || Math.abs(turn) > 3) { trace.scar = undefined; return; }
+    // The corner of the car nearest to the barrier: ahead of the middle when it points at it.
+    const right: Vec3 = [-Math.cos(hit.heading), 0, Math.sin(hit.heading)], way: Vec3 = [Math.sin(hit.heading), 0, Math.cos(hit.heading)];
+    const towards = -Math.sin(rel) * outside, along = Math.abs(towards) < .03 ? this.spread() * 1.6 : Math.sign(towards) * 2.6 * Math.cos(rel);
+    // The pit wall is a beam about its line.
+    const face = Math.abs(wall - Math.abs(track!.pit.wallOffset)) < .01 && outside === track!.pit.side ? .24 : .015;
+    const reach = outside * (wall - face), x = m.x + right[0] * (reach - hit.lateral) + way[0] * along, z = m.z + right[2] * (reach - hit.lateral) + way[2] * along;
+    const strength = smoothstep(3, 25, at.speed), y = hit.height + .3 + .2 * this.random();
+    for (let n = this.births(420 * strength); n > 0; n--) this.spark(at, x, y + .25 * this.spread(), z, hit.height, .35 + .55 * this.random(), .2 + 3 * this.random() ** 2, -outside * 3 * this.random());
+    for (let n = this.births(46 * strength); n > 0; n--) this.puff(at, x, y, z, hit.height, .25 + .3 * this.random(), .3 + this.random(), -outside * (.3 + this.random()),
+      { life: .8 + 1.4 * this.random(), size: .2, growth: 1.1, drag: 2.4, rise: .1, look: LOOK.billow }, CONCRETE, .4 * strength);
+    const { scar } = trace, here: Vec3 = [x, hit.height + .42 + .1 * Math.sin(m.x + m.z), z];
+    if (Math.abs(towards) >= .03 || !scar) trace.scar = { at: here, along: scar?.along ?? 0 };
+    if (!scar) return;
+    // Where the whole side rubs, the contact jumps up and down the car: the scar goes on from its last end.
+    const run = (here[0] - scar.at[0]) * way[0] + (here[2] - scar.at[2]) * way[2];
+    if (Math.abs(run) < .3) { trace.scar = scar; return; }
+    const long = Math.min(6, Math.abs(run)), high = .26;
+    this.marks.push([...scar.at, strength, ...here, strength, -right[0] * outside * high, -right[2] * outside * high, -right[0] * outside * high, -right[2] * outside * high, scar.along % 512, long, MARK.scar, at.born]);
+    trace.scar = { at: here, along: scar.along + long };
   }
 
   /** `up`, `out`: velocity upwards and to the left on top of `follow` times the car's. */
@@ -216,9 +337,15 @@ export class EffectsRecorder {
     }
   }
 
-  private bit(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, life: number,
-    { kind, size, drag, bounce }: { kind: number; size: number; drag: number; bounce: number }, colour: Colour) {
-    this.bits.push([
+  private bit(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, life: number, look: Bit, colour: Colour) {
+    this.throw(this.bits, at, x, y, z, ground, follow, up, out, life, look, colour);
+  }
+  /** As a bit, but it stays where it falls. */
+  private fragment(at: Place, x: number, y: number, z: number, follow: number, up: number, out: number, look: Bit, colour: Colour) {
+    this.throw(this.litter, at, x, y, z, at.ground, follow, up, out, LITTER_LIFE * (.7 + .3 * this.random()), look, colour);
+  }
+  private throw(ring: Ring, at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, life: number, { kind, size, drag, bounce }: Bit, colour: Colour) {
+    ring.push([
       x, y, z, at.born + this.random() * DT,
       at.vx * follow + at.cos * out, at.vy * follow + up, at.vz * follow - at.sin * out, life,
       ...colour, size,
@@ -237,11 +364,26 @@ export class EffectsRecorder {
     }
     if (this.random() < strength) this.bit(at, x, ground + .02, z, ground, .8, 0, 0, .07, { kind: BIT.flash, size: 1.5, drag: 0, bounce: 0 }, [1, .6, .25]);
   }
-  private crash(at: Place, m: Moment, impulse: number) {
-    const x = m.x + at.sin * 1.4, z = m.z + at.cos * 1.4;
-    for (let n = Math.min(90, Math.round(impulse / 60)); n > 0; n--) {
-      this.bit(at, x + .8 * this.spread(), m.y + .15 + .4 * this.random(), z + .8 * this.spread(), m.y, .15 + .5 * this.random(), 1 + 4 * this.random(), 3.5 * this.spread(),
-        .25 + .8 * this.random() ** 2, { kind: BIT.spark, size: .006 + .006 * this.random(), drag: 1.2, bounce: .4 }, [1, .55 + .2 * this.random(), .25]);
+  /** A hit: the change of the car's motion tells from where. */
+  private crash(at: Place, m: Moment, impulse: number, now: Vec3, before: Vec3) {
+    const dx = now[0] - before[0], dz = now[2] - before[2], hard = Math.min(1, impulse / 9000);
+    const left = dx * at.cos - dz * at.sin, ahead = dx * at.sin + dz * at.cos, size = Math.hypot(left, ahead);
+    // It was pushed away from there: the point of the car's outline on the other side.
+    const u = size > .3 ? -left / size : 0, v = size > .3 ? -ahead / size : 1, scale = 1 / Math.max(Math.abs(u) / .95, Math.abs(v) / 2.6);
+    const away = size > .3 ? [dx / size, dz / size] : [0, 0];
+    const x = m.x + at.cos * u * scale + at.sin * v * scale + .15 * away[0], z = m.z + at.cos * v * scale - at.sin * u * scale + .15 * away[1];
+    // What flies off still has some of the speed from before the hit, but none into what was hit.
+    const vx = (now[0] + before[0]) / 2, vz = (now[2] + before[2]) / 2, into = Math.min(0, vx * away[0] + vz * away[1]) - 1.5;
+    const fling = { ...at, vx: vx - into * away[0], vy: now[1], vz: vz - into * away[1] };
+    for (let n = Math.min(150, Math.round(impulse / 60)); n > 0; n--) this.spark(fling, x + .4 * this.spread(), m.y + .1 + .5 * this.random(), z + .4 * this.spread(), m.y,
+      .15 + .7 * this.random(), 1 + 5 * this.random() ** 2, 4.5 * this.spread());
+    if (impulse > 900) this.splinters(fling, [x, m.y + .2, z], 5 + 70 * hard, .5);
+    // Carbon dust, and the dust of what was hit.
+    for (let n = Math.round(4 + 26 * hard); n > 0; n--) {
+      const black = this.random() < .45, shade = .8 + .4 * this.random(), base = black ? CARBON : CONCRETE;
+      this.puff(at, x + .5 * this.spread(), m.y + .15 + .6 * this.random(), z + .5 * this.spread(), m.y, .1 + .35 * this.random(), .4 + 2.4 * this.random(), 2.4 * this.spread(),
+        { life: 1 + 2.6 * this.random() ** 2, size: .22 + .25 * this.random(), growth: 1.5, drag: 2.6, rise: .25, look: LOOK.billow },
+        [base[0] * shade, base[1] * shade, base[2] * shade], (black ? .5 : .75) * hard);
     }
   }
 
@@ -286,7 +428,8 @@ export class EffectsRecorder {
 }
 
 /** The car at one tick: how it moves over the ground, and the way it points. */
-interface Place { born: number; id: number; vx: number; vy: number; vz: number; speed: number; grade: number; sin: number; cos: number }
+interface Bit { kind: number; size: number; drag: number; bounce: number }
+interface Place { born: number; id: number; ground: number; vx: number; vy: number; vz: number; speed: number; grade: number; sin: number; cos: number }
 interface Shape {
   /** seconds, metres, metres after a second, 1/s, m/s */
   life: number; size: number; growth: number; drag: number; rise: number;

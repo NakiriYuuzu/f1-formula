@@ -22,6 +22,7 @@ import { rearNumber } from './car/aero';
 import { noseNumber } from './car/body';
 import { buildHelmet } from './car/cockpit';
 import { DETAILS } from './car/geometry';
+import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
 import { livery } from './car/livery';
 import { Batch, frame as localFrame } from './circuit/geometry';
 import { sites } from './circuit/sites';
@@ -66,7 +67,7 @@ function bodywork(team: TeamDef, lod: Lod): Mesh {
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
     else if (/^rear-(cranked|scroll|tip-slot)/.test(name)) part.finish = 'rearWing';
   }
-  return pack(parts);
+  return pack(breakable(parts));
 }
 
 // Keep each driver's helmet and both numbers separate from the shared team bodywork.
@@ -84,6 +85,7 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
     const paint = livery(team);
     const number = rearNumber(entry.number, paint);
     number.finish = 'flap';
+    number.piece = PIECE.rearWing;
     const decals = pack([noseNumber(entry.number, paint), number, ...buildHelmet(entry.helmet, DETAILS.full)]);
     cars.set(entry.carId, { ...body, decals });
   }
@@ -184,6 +186,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let disposed = false;
   let lastTime = NaN;
   let past: Past | undefined;
+  const breakage = new Breakage();
   const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
@@ -209,7 +212,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   }
   const history = (time: number) => {
     const frame = past?.(time);
-    return frame ? { time: frame.time, cars: carsOf(frame), wet: frame.weather.wetness } : undefined;
+    return frame ? { time: frame.time, cars: carsOf(frame), wet: frame.weather.wetness, control: frame.raceControl } : undefined;
   };
   return {
     /** A replay can tell what happened before the moment it jumps to: the spray in the air and the marks on the road. */
@@ -237,6 +240,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       if (seek) {
         for (const camera of rigs) camera.reset();
         crew.reset();
+        breakage.forget();
       }
       lastTime = rig.time = frame.time;
       const { kind, rain, wetness: wet } = frame.weather;
@@ -252,9 +256,9 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       }));
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (!('pitService' in car) || car.pitService === undefined) continue;
-        const lift = crew.liftFor(car.carId);
-        if (lift) cars[i] = { ...car, y: car.y + lift };
+        if (!('damage' in car) || car.ghost) continue;
+        const gone = breakage.follow(car.carId, harmOf(car));
+        cars[i] = { ...car, gone, y: car.y + (car.pitService === undefined ? 0 : crew.liftFor(car.carId)) };
       }
       list.forEach(({ view, index, rect }, i) => {
         const car = frame.cars.find(c => c.carId === view.carId) ?? fallback;
@@ -278,7 +282,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time, history,
+          sky, wet, rain, time: frame.time, control: frame.raceControl, history,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

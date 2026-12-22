@@ -10,6 +10,7 @@ struct Bit {
 const SPARK = 0.;
 const FLASH = 3.;
 const DROP = 4.;
+const SHARD = 5.;
 const GRAVITY = 9.81;
 const EXPOSURE = .011; // seconds that the shutter is open. Drops are drawn shorter: pale lines would read as scratches
 
@@ -42,6 +43,13 @@ fn flight(b: Bit, age: f32) -> Flight {
   return Flight(p, moving);
 }
 
+// Seconds until it lies still.
+fn flying(b: Bit) -> f32 {
+  let strike = sqrt(b.v.y * b.v.y + 2 * GRAVITY * max(b.p.y - b.ground, 0.));
+  let k = b.bounce;
+  return (b.v.y + strike * (1 + 2 * (k + k * k + k * k * k))) / GRAVITY;
+}
+
 struct Solid {
   @builtin(position) clip: vec4f,
   @location(0) p: vec3f,
@@ -62,15 +70,24 @@ fn turned(v: vec3f, axis: vec3f, angle: f32) -> vec3f { return v * cos(angle) + 
   let angle = 6.28 * b.seed + at.turning * (9 + 22 * fract(b.seed * 5.1));
   // A bit fades by shrinking, never smaller than half a pixel while it is young.
   let distance = length(at.p - f.eye);
-  let size = max(b.size, distance / f.size.y * .55) * (1 - smoothstep(.8, 1, age / b.life));
+  let flake = b.kind == SHARD;
+  let shrunk = 1 - smoothstep(select(.8, .97, flake), 1, age / b.life);
+  let size = select(max(b.size, distance / f.size.y * .55), b.size, flake) * shrunk;
+  if (flake && size < distance / f.size.y * .3) { out.clip = vec4f(2, 2, 2, 1); return out; }
   var corners: array<vec3f, 3>;
   for (var i = 0u; i < 3u; i++) {
     var corner = vec3f(0);
     corner[i] = sign[i] * (.65 + .7 * fract(b.seed * (17.1 + 7.3 * f32(i) + 3.7 * sign[i])));
-    corners[i] = turned(corner, axis, angle) * size;
+    if (flake) {
+      // Thin and long. It tumbles about a level axis and comes to lie flat.
+      let bearing = 6.28 * fract(b.seed * 3.3);
+      corner *= vec3f(1.1, .09, .35 + .5 * fract(b.seed * 41.3));
+      corner = turned(corner, vec3f(0, 1, 0), bearing + 3 * at.turning);
+      corners[i] = turned(corner, vec3f(cos(bearing), 0, sin(bearing)), max(flying(b) - age, 0) * (14 + 26 * fract(b.seed * 5.1))) * size;
+    } else { corners[i] = turned(corner, axis, angle) * size; }
   }
   let n = normalize(cross(corners[1] - corners[0], corners[2] - corners[0])) * sign.x * sign.y * sign.z;
-  out.p = at.p + vec3f(0, .5 * size, 0) + corners[vertex % 3];
+  out.p = at.p + vec3f(0, select(.5, .12, flake) * size, 0) + corners[vertex % 3];
   out.clip = projectWorld(out.p);
   out.normal = n;
   out.colour = b.colour;
