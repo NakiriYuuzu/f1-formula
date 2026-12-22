@@ -36,7 +36,7 @@ Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖�
 
 重建時先執行 `bun tools/supernova/import-satellite.ts` 產生地理座標，再執行 `uv run tools/supernova/import-city.py`，最後以 `uv run tools/supernova/registration.py` 檢查中心線與實際道路的距離。`import-city.py` 將處理過的建築外框和路網、水系遮罩寫入 `public/supernova/city/`，這份衍生資料庫以 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
 
-真實地形、地表分類、樹冠高度、建築、水域與道路放在 `public/geo/`，由 `uv run tools/supernova/bake-geo.py <賽道>` 產生，`uv run tools/supernova/check-geo.py` 以獨立資料檢查全部場地，並輸出對照表與預覽圖。40 個真實場地都有這份資料，合計約 49 MB。其中 23 個採用各國的地面高程測量，17 個由 30 公尺的 GLO-30 表面模型濾除建築與樹木而得。圖資沒有高度的建築以衛星模型或鄰近建築估算，並在檔案中標明。格式見 `src/geo/codec.ts`，來源與授權見 [CREDITS](public/geo/CREDITS.txt)。
+真實地形、地表分類、樹冠高度、建築、水域與道路放在 `public/geo/`，由 `uv run tools/supernova/bake-geo.py <賽道>` 產生，`uv run tools/supernova/check-geo.py` 以獨立資料檢查全部場地，並輸出對照表與預覽圖；通過時結束碼為 0，參考資料本身有誤的場地連同理由列在該檔的 `ACCEPTED`。40 個真實場地都有這份資料，合計約 49 MB。其中 22 個採用各國的地面高程測量，18 個由 30 公尺的 GLO-30 表面模型濾除建築與樹木而得。圖資沒有高度的建築以衛星模型或鄰近建築估算，並在檔案中標明。格式見 `src/geo/codec.ts`，來源與授權見 [CREDITS](public/geo/CREDITS.txt)。
 
 底圖為 EOX IT Services GmbH 的 [Sentinel-2 cloudless](https://cloudless.eox.at/)（含修改過的 2016 Copernicus Sentinel 資料，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。2016 年之後興建或改線的場地可能與影像不符。賽道、看台、樹木與建築仍是模擬模型，並非實地掃描。柏油和天空來自 Poly Haven，詳見[影像來源與授權](public/supernova/CREDITS.txt)。
 

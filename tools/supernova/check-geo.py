@@ -5,8 +5,9 @@
 """uv run tools/supernova/check-geo.py <id>...: the baked files against samples the bake did not use.
 
 Height: Copernicus GLO-30 on open ground, map summits, and for Monaco the French height service. Shore: ESA WorldCover.
-Forest: WorldCover class against canopy height. Prints the errors and a table, writes pictures with the lap on top to
-~/.cache/f1-geo/check/ and one sheet of them all, and exits 1 when a limit is broken.
+Forest: WorldCover class against canopy height. Water levels: the terrain under them, before the bake cuts them in.
+Prints the errors and a table, writes pictures with the lap on top to ~/.cache/f1-geo/check/ and one sheet of them all, and
+exits 1 when a limit is broken. Where the reference is wrong, ACCEPTED holds the value it was accepted at, and why.
 """
 import gzip
 import json
@@ -15,24 +16,44 @@ import struct
 import subprocess
 import sys
 import tempfile
+from importlib import import_module
 from pathlib import Path
 
 import numpy as np
 import shapely
-from geo_sources import CACHE, FAR, NEAR, SIZE, Frame, glo30, ign, overture, worldcover
+from geo_sources import CACHE, FAR, NEAR, SIZE, Frame, finest, glo30, ign, overture, sample, worldcover
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
+bake = import_module('bake-geo')
 out = CACHE / 'check'
 out.mkdir(parents=True, exist_ok=True)
 meta = json.loads(Path('src/geo/meta.json').read_text())
 SOURCES = ['survey', 'map', 'floors', 'model', 'estimate']
 # Height of the national datum's zero against EGM2008, metres. Belgium counts from low water at Ostend.
 DATUM = {'spa': 2.33}
+# At all of these four in five summits or more are wooded, and the ring is within 0.6 m of its source.
+TREES = 'GLO-30 is a surface: the far ring keeps the trees on the summits, whose mapped height is the ground'
+ACCEPTED = {
+    'singapore': {'far summits': (5.7, TREES)},
+    'hungaroring': {'far summits': (6.5, TREES)},
+    'istanbul': {'far summits': (6.5, TREES)},
+    'sepang': {'far summits': (5.6, TREES)},
+    'sochi': {'far summits': (8.1, TREES)},
+    'zandvoort': {'shoreline': (15.5, 'the beach at another tide: 53 m along the sea, 9 m around the lakes')},
+    'lusail': {'shoreline': (73, 'a flat tidal coast: the image has land in our sea along 98% of it')},
+    'bahrain': {'shoreline': (15.5, 'one coast, where the water of the image reaches 14 m further inland along 91% of it')},
+    'yas-marina': {'shoreline': (21.5, 'reclaimed islands: a tenth of the shore differs by over 450 m, and no shift brings it below 19 m')},
+    'interlagos': {'shoreline': (12.6, 'reservoirs: the image has land in the mapped water along 74% of the shore, while the river fits to 5 m')},
+}
 broken = []
 
 
 def limit(key, name, value, most):
+    accepted, reason = ACCEPTED.get(key, {}).get(name, (most, ''))
+    if most < value <= accepted:
+        print(f'accepted: {name} {value:.2f} > {most}, {reason}')
+    most = max(most, accepted)
     if value > most:
         broken.append(f'{key}: {name} {value:.2f} > {most}')
 
@@ -135,7 +156,9 @@ def check(key, track):
     built = ndimage.binary_dilation(cover == 4, iterations=4)
     gz, gx = np.gradient(near, NEAR)
     clear = (ndimage.maximum_filter(trees, 9) < 3) & ~built & ~ndimage.binary_dilation(cover == 6, iterations=4)
-    opened = clear & (np.hypot(gx, gz) < .2) & np.isfinite(reference)
+    # The last 320 m run into the far ring, which holds its summits up.
+    inside = np.maximum(abs(x - frame.x), abs(z - frame.z)) < bake.HALF - 320
+    opened = clear & (np.hypot(gx, gz) < .2) & np.isfinite(reference) & inside
     # Its archive leaves out Azerbaijan.
     print('height, GLO-30 on open ground:', errors((near - reference)[opened]) if opened.any() else 'no tile')
     if opened.sum() > 500:
@@ -155,24 +178,34 @@ def check(key, track):
             around = np.meshgrid(geometry.x + np.arange(-30, 31, 10), geometry.y + np.arange(-30, 31, 10))
             print(f'height, {name}: map {tags["elevation"]} m, highest within 30 m: ours {at(near, frame, *around).max():.1f}, GLO-30 {at(reference, frame, *around).max():.1f}')
 
-    # The far ring, against summits that no bake rule was chosen on except for half of Singapore's.
+    # The far ring, against summits that no bake rule was chosen on except for half of Singapore's, and against its own source.
+    archive = key in bake.ARCHIVE
     drop = np.maximum(0, np.hypot(*(a - c for a, c in zip(frame.nodes(FAR), (frame.x, frame.z))))**2 - 3840**2) * .87 / (2 * 6371000)
-    misses = []
+    whole, misses, lost = far + drop, [], []
     for geometry, tags in overture(frame, 'land', 30000):
         if tags.get('elevation') is None or geometry.geom_type != 'Point' or tags.get('class') not in ('peak', 'hill'):
             continue
         if 4000 < max(abs(geometry.x - frame.x), abs(geometry.y - frame.z)) < 30500:
-            around = np.meshgrid(geometry.x + np.arange(-80, 81, 80), geometry.y + np.arange(-80, 81, 80))
-            misses.append(at(far + drop, frame, *around, FAR).max() - tags['elevation'])
-    if misses:
+            # Every 10 m of the surface as it is drawn. Samples 80 m apart pass its summits by.
+            around = np.meshgrid(geometry.x + np.arange(-80, 81, 10), geometry.y + np.arange(-80, 81, 10))
+            top = at(whole, frame, *around, FAR).max()
+            misses.append(top - tags['elevation'])
+            lost.append(top - (glo30(frame, *around) if archive else sample(frame, 'terrain', 12, *around)).max())
+    # The median of a few says nothing. Baku has one.
+    if len(misses) >= 5:
         print(f'height, far ring at {len(misses)} mapped summits: median {np.median(misses):+.1f}, mean distance {np.mean(np.abs(misses)):.1f}, p10 {np.percentile(misses, 10):+.1f}, p90 {np.percentile(misses, 90):+.1f} m')
+        print(f'height, far ring against its source at the same summits: median {np.nanmedian(lost):+.1f} m')
         limit(key, 'far summits', abs(np.median(misses)), 5)
+        limit(key, 'far summits against the source', abs(np.nanmedian(lost)), 2)
 
     wet = cover == 6
     sea = [b for b in water['polygons'] if b['kind'] == 'sea']
     if any(b['level'] != entry['seaLevel'] for b in sea):
         broken.append(f'{key}: a sea at another level')
-    level, worst, count = np.full(near.shape, np.nan), 0, 0
+    # The terrain under each water. A trench lies below the lowest ground within 50 m, a dyke above the highest within 30 m.
+    source = bake.heights(frame, NEAR, 12 if archive else finest(frame, 14), entry['seaLevel'])
+    lowest, highest = ndimage.minimum_filter(source, footprint=bake.disk(50, NEAR)), ndimage.maximum_filter(source, footprint=bake.disk(30, NEAR))
+    level, worst, count, wrong, steep = np.full(near.shape, np.nan), 0, 0, np.zeros(1), 0
     for body in water['polygons']:
         if body['kind'] == 'pool':
             continue
@@ -187,7 +220,15 @@ def check(key, track):
             count += 1
             worst = max(worst, float(abs(near[rows, columns][hit] - body['level']).max()))
             level[rows, columns] = np.where(hit, body['level'], level[rows, columns])
+            if body['kind'] != 'sea':
+                error = np.maximum(lowest[rows, columns][hit] - body['level'], body['level'] - highest[rows, columns][hit])
+                wrong = np.append(wrong, error)
+                # Trees and roofs stand over the banks of a pond in a surface model.
+                steep = max(steep, float(np.median(error)) if len(error) >= 50 else 0)
     limit(key, 'water not flat', worst, .051)
+    print(f'water against the terrain under it: over 3 m off at {100 * (wrong > 3).mean():.1f}% of nodes, over 6 m at {100 * (wrong > 6).mean():.1f}%, worst median of a body of half a hectare {steep:.1f} m')
+    limit(key, 'water over 6 m off the terrain, % of nodes', 100 * float((wrong > 6).mean()), 1)
+    limit(key, 'water body off the terrain', steep, 5)
     shore = ndimage.binary_dilation(wet, iterations=1) & ~wet
     nearest = ndimage.distance_transform_edt(np.isnan(level), return_distances=False, return_indices=True)
     under = (level[tuple(nearest)] - near)[shore] if count else np.zeros(1)
@@ -197,12 +238,25 @@ def check(key, track):
     image_water = (image_water == 80) | (image_water == 0)
     large = ndimage.binary_opening(wet, iterations=4)
     if large.any():
-        # Signed distance to our water at every place where the image changes between water and land.
-        edge = ndimage.binary_dilation(ndimage.binary_opening(image_water, iterations=4)) ^ ndimage.binary_opening(image_water, iterations=4)
+        # Waters of the image that are 90 m across somewhere. What the map does not have at all, such as the shadows of Las
+        # Vegas's towers, has no shore to compare.
+        bodies, _ = ndimage.label(image_water)
+        numbers = np.unique(bodies[ndimage.binary_opening(image_water, iterations=4)])
+        numbers = numbers[numbers > 0]
+        ours_too = ndimage.mean(wet, bodies, numbers) > .5
+        unknown = int(np.isin(bodies, numbers[~ours_too]).sum())
+        shown = np.isin(bodies, numbers[ours_too])
         ours = shapely.union_all([shapely.make_valid(shapely.Polygon(np.array(b['ring']).reshape(-1, 2), [np.array(h).reshape(-1, 2) for h in b['holes']])) for b in water['polygons'] if b['kind'] != 'pool'])
-        inner = np.maximum(abs(x - frame.x), abs(z - frame.z)) < 3700
-        points = shapely.points(x[edge & inner], z[edge & inner])
-        away = shapely.distance(points, shapely.boundary(ours))
+        # Halfway between the nodes where the image changes between water and land.
+        middles = []
+        for down, right in ((1, 0), (0, 1)):
+            change = shown[down:, right:] != shown[:SIZE - down, :SIZE - right]
+            middles.append(np.stack([v[down:, right:][change] - NEAR / 2 * d for v, d in ((x, right), (z, down))], 1))
+        middles = np.concatenate(middles)
+        middles = middles[np.maximum(abs(middles[:, 0] - frame.x), abs(middles[:, 1] - frame.z)) < 3700]
+        away = shapely.distance(shapely.points(middles), shapely.boundary(ours))
+        print(f'water only the image has: {unknown / 100:.1f} ha')
+        limit(key, 'hectares of water only the image has', unknown / 100, 10)
         if len(away):
             print(f'shoreline against WorldCover: n {len(away)}, median {np.median(away):.1f} m, p90 {np.percentile(away, 90):.1f} m; water in both {100 * (wet & image_water).sum() / (wet | image_water).sum():.1f}% of either')
             limit(key, 'shoreline', float(np.median(away)), 12)
@@ -215,7 +269,9 @@ def check(key, track):
     close = [b for b in buildings if route.distance(shapely.Polygon(b[0][0])) < 250]
     over = [b for b in buildings if b[2] < 5 and route.intersects(shapely.Polygon(b[0][0]))]
     print(f'   within 250 m of the lap: {len(close)}, with a sourced height {100 * np.mean([b[3] < 4 for b in close]):.0f}%; footprints the centre line crosses at ground level: {len(over)}')
-    difference = at(near, frame, *lap.T) - entry['offset'] - np.array(track['y'])
+    # Under Monaco's tunnel the ground is the hill above the road.
+    tunnels = shapely.MultiLineString([np.reshape(r[3:], (-1, 2)) for r in roads['roads'] if r[2] & 2 and key == 'monaco']).buffer(12)
+    difference = (at(near, frame, *lap.T) - entry['offset'] - np.array(track['y']))[~shapely.contains_xy(tunnels, lap)]
     print(f'lap profile: offset {entry["offset"]}, ground minus profile p5 {np.percentile(difference, 5):+.1f}, p95 {np.percentile(difference, 95):+.1f}, worst {difference[np.argmax(abs(difference))]:+.1f} m')
     seam = np.concatenate([near[0], near[-1], near[:, 0], near[:, -1]]) - np.concatenate([at(far, frame, x[e], z[e], FAR) for e in ((0,), (-1,), (slice(None), 0), (slice(None), -1))]).ravel()
     print(f'rings: near minus far on their shared edge, median {np.median(seam):+.2f}, p95 {np.percentile(abs(seam), 95):.1f} m')
