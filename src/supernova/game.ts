@@ -6,12 +6,13 @@ import { DeviceWatcher } from '../app/device';
 import { installErrorOverlay, reportError, showFatal } from '../app/errorOverlay';
 import type { RaceViewFactory } from '../app/sceneCars';
 import { createRaceScene } from './racing';
+import { requestDevice } from './render/device';
 
 export async function startGame() {
   installErrorOverlay();
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw Error('此頁需要 WebGPU。請透過 HTTPS 或 localhost 開啟，並確認瀏覽器已啟用硬體加速。');
-  const gpu = await adapter.requestDevice();
+  const gpu = await requestDevice(adapter);
   gpu.addEventListener('uncapturederror', event => reportError(event.error, 'WebGPU'));
   void gpu.lost.then(info => {
     if (info.reason !== 'destroyed') showFatal('WebGPU 連線中斷', '請重新載入頁面。');

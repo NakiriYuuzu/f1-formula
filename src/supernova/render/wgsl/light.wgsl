@@ -72,7 +72,7 @@ fn shade(s: Surface) -> vec3f {
   let reflectedRay = reflect(-v, n);
   var env = mix(vec3f(.05, .052, .057), sky(reflectedRay), smoothstep(-.19, .06, reflectedRay.y));
   if (s.wet > .02) {
-    let uv = (s.pixel - f.origin) / f.size + s.ripple * vec2f(.003, .023);
+    let uv = s.pixel / f.size + s.ripple * vec2f(.003, .023);
     let image = textureSampleLevel(reflection, linearSampler, uv, 0);
     let local = 1 - smoothstep(.15, 1.4, abs(dot(f.roadPlane, vec4f(s.p, 1))));
     env = mix(env, image.rgb, image.a * s.wet * local);

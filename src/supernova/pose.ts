@@ -23,7 +23,9 @@ export interface RaceView {
   axles?: ReturnType<typeof axleGeometry>;
   target: CarRenderState;
   camera: PerspectiveCamera;
-  rect: { x: number; y: number; w: number; h: number };
+  rect: { x: number; y: number; w: number; h: number }; // place on the canvas
+  scale?: number; // share of its width and height the scene is drawn at, 1 by default
+  slot?: number; // which view of a split screen, 0 by default
   first: boolean;
   last: boolean;
   seek: boolean;
@@ -191,11 +193,11 @@ export class SceneData {
     for (const i of [12, 13]) shadow.elements[i] = Math.round(shadow.elements[i] * 1024) / 1024;
     shadow.toArray(frame, FRAME.lightClip);
     const race = 'target' in view ? view : undefined;
-    setFrame(frame, {
+    setFrame(frame, { // the renderer sets what depends on the split screen and the quality tier
       eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: +view.night,
-      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, depthOffset, depthScale, speed: car.speed,
+      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, depthOffset, depthScale,
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
-      origin: race ? [race.rect.x, race.rect.y] : [0, 0], startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
+      startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);

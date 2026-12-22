@@ -11,10 +11,13 @@ const FIELDS = {
   eye: 'vec3f', time: 'f32', // metres, race seconds
   sun: 'vec3f', night: 'f32', // unit vector towards the light; 0 day, 0.55 dusk, 1 night
   size: 'vec2f', wet: 'f32', dt: 'f32', // pixels of this view; standing water 0..1; seconds, 0 while paused
-  cars: 'f32', depthOffset: 'f32', depthScale: 'f32', speed: 'f32', // reversed depth = depthScale + depthOffset / w
+  cars: 'f32', depthOffset: 'f32', depthScale: 'f32', // reversed depth = depthScale + depthOffset / w
   lamps: `array<vec4f, ${LIGHTS}>`, // nearest floodlights at night: position, strength
   roadPlane: 'vec4f', // plane of the wet-road mirror, under the followed car
-  origin: 'vec2f', startLights: 'f32', rain: 'f32', // view's first pixel; lit start lights 0..5; 0..1
+  slot: 'f32', cut: 'f32', // which view of a split screen 0..3; 1 when the camera or the clock jumped
+  startLights: 'f32', rain: 'f32', // lit start lights 0..5; 0..1
+  rect: 'vec4f', // the view's place on the canvas: first pixel, size
+  glow: 'f32', sharpen: 'f32', saturation: 'f32', contrast: 'f32', // see composite.wgsl
   probe: 'vec3f', // where the car reflection probe stands
   earth: 'vec4f', // survey centre XZ, inverse map span, race-to-survey scale
 } as const;

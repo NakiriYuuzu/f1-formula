@@ -16,17 +16,18 @@ fn noise(p: vec2f) -> f32 {
   return mix(mix(hash(i), hash(i + vec2f(1, 0)), t.x),
     mix(hash(i + vec2f(0, 1)), hash(i + 1), t.x), t.y);
 }
-@vertex fn fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
-  return vec4f(f32((id << 1u) & 2u) * 2 - 1, f32(id & 2u) * 2 - 1, 0, 1);
-}
+// One triangle over the whole view, at the depth of the sky.
+fn covering(id: u32) -> vec4f { return vec4f(f32((id << 1u) & 2u) * 2 - 1, f32(id & 2u) * 2 - 1, 0, 1); }
+@vertex fn fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f { return covering(id); }
 // Unit vector from the eye through a pixel of this view.
 fn viewRay(pixel: vec2f) -> vec3f {
-  let ndc = (pixel - f.origin) / f.size * vec2f(2, -2) + vec2f(-1, 1);
+  let ndc = pixel / f.size * vec2f(2, -2) + vec2f(-1, 1);
   let w = f.unproject * vec4f(ndc, .998, 1);
   return normalize(w.xyz / w.w - f.eye);
 }
-fn film(c: vec3f) -> vec3f {
-  let x = max(c, vec3f(0));
-  let aces = (x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14);
-  return pow(saturate(aces), vec3f(1.0 / 2.2));
+// The light at the bottom of the sky, which haze and spray scatter towards the eye.
+fn horizon() -> vec3f {
+  return mix(mix(vec3f(.41, .45, .53), vec3f(.42, .47, .54), f.wet), vec3f(.03, .038, .068), f.night);
 }
+// How much of the view the air hides over a distance in metres.
+fn hazeOver(distance: f32) -> f32 { return 1 - exp(-distance * mix(.00022, .0024, max(f.wet, f.rain))); }

@@ -1,4 +1,5 @@
 import type { LayerFactory } from '../layer';
+import { haze } from './haze';
 import { meshes } from './meshes';
 import { sky } from './sky';
 import { spray } from './spray';
@@ -8,4 +9,5 @@ export const LAYERS: readonly LayerFactory[] = [
   meshes,
   sky,
   spray,
+  haze,
 ];

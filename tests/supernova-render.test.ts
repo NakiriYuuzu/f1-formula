@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { bindings } from '../src/supernova/render/bindings';
 import { FRAME, FRAME_FLOATS, FRAME_WGSL, setFrame } from '../src/supernova/render/frame';
+import { perSize } from '../src/supernova/render/perSize';
+import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
 import { VERTEX_FLOATS, finishes } from '../src/supernova/mesh';
 import { batchTrack } from '../src/supernova/trackBatches';
 
@@ -57,4 +59,49 @@ test('track batches keep every triangle once and never mix solid with cut-out fi
     { group: 'solid', kinds: [finishes.asphalt, finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
     { group: 'fence', kinds: [finishes.meshFence] }, { group: 'crowd', kinds: [finishes.spectator] }, { group: 'leaves', kinds: [finishes.leaves] },
   ]);
+});
+
+test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {
+  const tiers = (['low', 'medium', 'high', 'ultra'] as const).map(quality => renderTier({ quality, shadows: true, antialias: true }));
+  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen'] as const) {
+    const values = tiers.map(tier => tier[key]);
+    expect(values).toEqual(values.toSorted((a, b) => a - b));
+  }
+  expect(tiers.every(tier => tier.samples === 4 && tier.shadowSize > 0)).toBe(true);
+  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, samples: 1 });
+});
+
+test('dynamic resolution settles inside the budget, returns when the load is gone and never passes its limits', () => {
+  const resolution = new DynamicResolution(.6);
+  // A frame costs a fixed part and a part for each pixel.
+  const run = (fixed: number, pixels: number) => {
+    const scales: number[] = [];
+    for (let i = 0; i < 1500; i++) {
+      resolution.timed(fixed + pixels * resolution.scale ** 2);
+      if (scales.at(-1) !== resolution.scale) scales.push(resolution.scale);
+    }
+    return scales;
+  };
+  expect(run(2, 8)).toEqual([1]);
+  const heavy = run(3, 14);
+  expect(3 + 14 * resolution.scale ** 2).toBeLessThan(13.5);
+  expect(resolution.scale).toBeGreaterThan(.75);
+  expect(heavy.length).toBeLessThan(5);
+  run(5, 60);
+  expect(resolution.scale).toBe(.6);
+  run(1, 5);
+  expect(resolution.scale).toBe(1);
+});
+
+test('a view size is kept while a frame uses it, and freed one frame later', () => {
+  const freed: string[] = [];
+  const sized = perSize((width, height) => ({ dispose() { freed.push(`${width}x${height}`); } }));
+  const full = sized.get({ first: true, width: 8, height: 4 });
+  expect(sized.get({ first: false, width: 8, height: 4 })).toBe(full);
+  const half = sized.get({ first: true, width: 4, height: 4 });
+  expect(freed).toEqual([]);
+  expect(sized.get({ first: true, width: 4, height: 4 })).toBe(half);
+  expect(freed).toEqual(['8x4']);
+  sized.dispose();
+  expect(freed).toEqual(['8x4', '4x4']);
 });

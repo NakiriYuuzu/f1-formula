@@ -12,5 +12,5 @@ struct Contact { @builtin(position) clip: vec4f, @location(0) local: vec2f }
   let underbody = 1 - smoothstep(.08, .89, length(max(p - vec2f(.56, 1.74), vec2f(0))));
   let tyre = 1 - smoothstep(.12, .51, length((p - vec2f(.79, 1.7)) * vec2f(1.15, .82)));
   let floor = 1 - smoothstep(.27, .92, length(max(p - vec2f(.28, 1.03), vec2f(0))));
-  return vec4f(.004, .005, .009, max(underbody * .62 + floor * .24, tyre * .94));
+  return vec4f(0, 0, 0, 1 - pow(1 - max(underbody * .62 + floor * .24, tyre * .94), 2.2));
 }

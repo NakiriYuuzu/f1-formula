@@ -6,6 +6,7 @@ import { PNG } from 'pngjs';
 import { REAL_GRID } from '../../../src/data/realGrid';
 import { buildModels } from '../../../src/supernova/assets';
 import { createRenderer } from '../../../src/supernova/renderer';
+import { renderTier } from '../../../src/supernova/render/quality';
 import { VERTEX_FLOATS } from '../../../src/supernova/mesh';
 import { Simulation } from '../../../src/supernova/simulation';
 import type { Camera } from '../../../src/supernova/pose';
@@ -25,6 +26,7 @@ device.createShaderModule = descriptor => {
 };
 const width = 1280, height = 720, bytesPerRow = width * 4;
 const format = 'rgba8unorm';
+const tier = renderTier({ quality: 'high', shadows: true, antialias: true });
 const models = buildModels();
 console.log(adapter.info.vendor, adapter.info.architecture, 'teams', models.teams.length, 'masts', models.lamps.length / 3);
 assert.equal(models.teams.length, REAL_GRID.teams.length);
@@ -70,7 +72,7 @@ try {
     }
     return { car: { ...car, vertices }, numbers: models.teams[0].numbers };
   });
-  const shape = await createRenderer(device, format, { ...models, teams: grey });
+  const shape = await createRenderer(device, format, { ...models, teams: grey }, tier);
   const clay: Buffer[] = [];
   let least = width * height;
   for (const team of grey.keys()) {
@@ -81,7 +83,7 @@ try {
   }
   assert(least > 100, 'Duplicate bodywork after removing all livery and number differences');
   console.log('Minimum changed pixels among unpainted pairs:', least);
-  const draw = await createRenderer(device, format, models);
+  const draw = await createRenderer(device, format, models, tier);
   for (const code of new Set(sources)) {
     device.pushErrorScope('validation');
     compile({ code: code + '\nfn deliberate_error() -> f32 { return vec3f(0); }' });
@@ -119,7 +121,7 @@ try {
     if (count === 22) {
       let changes = 0;
       sabotage = code => code.replace('image.a * s.wet', () => { changes++; return 'image.a * s.wet * 0.0'; });
-      const noMirror = await createRenderer(device, format, models);
+      const noMirror = await createRenderer(device, format, models, tier);
       assert(changes, 'The reflection term was not found');
       sabotage = code => code;
       noMirror(target, simulation.cars, { team: 1, camera: 'chase', night: false, wet: true, dt: 0, time: 0 });
@@ -144,10 +146,30 @@ try {
     assert(changed > 50, 'Missing wet wheel spray');
     simulation.wet = false;
   }
+  // Exposure follows the light slowly, but a camera cut or a jump in time takes the new one at once.
+  simulation.reset(20);
+  const fresh = await createRenderer(device, format, models, tier);
+  const look = (renderer: typeof draw, camera: Camera, night: boolean, time: number) =>
+    renderer(target, simulation.cars, { team: 0, camera, night, wet: false, dt: 1 / 60, time });
+  look(fresh, 'front', true, 100);
+  const night = await capture();
+  look(draw, 'chase', false, 100);
+  look(draw, 'front', true, 100);
+  assert.equal(difference(night, await capture()), 0, 'A camera cut kept the old exposure');
+  look(draw, 'chase', false, 100);
+  look(draw, 'front', false, 100);
+  look(draw, 'front', true, 99);
+  assert.equal(difference(night, await capture()), 0, 'A seek kept the old exposure');
+  look(draw, 'chase', false, 100);
+  look(draw, 'front', false, 100);
+  look(draw, 'front', true, 100);
+  const adapting = difference(night, await capture());
+  console.log('Pixels changed while the exposure adapts:', adapting);
+  assert(adapting > 1000, 'The exposure does not adapt over time');
   const validation = await device.popErrorScope();
   assert(!validation, validation?.message);
   assert.deepEqual(errors, []);
-  console.log('PASS: native render, negative control, teams, camera, fields, wet surface, compute spray, pause');
+  console.log('PASS: native render, negative control, teams, camera, fields, wet surface, compute spray, pause, exposure');
 } finally {
   device.destroy();
 }

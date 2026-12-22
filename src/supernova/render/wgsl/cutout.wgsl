@@ -41,6 +41,7 @@ fn leaves(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
     case SPECTATOR: { coverage = spectator(&s, k, in.material.xy); }
     default: {}
   }
-  if (coverage < .1) { discard; }
-  return vec4f(misted(shade(s), in.p), coverage);
+  // Without MSAA a pixel is all or nothing.
+  if (coverage < select(.5, .1, SAMPLES > 1)) { discard; }
+  return vec4f(shade(s), coverage);
 }

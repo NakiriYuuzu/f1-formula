@@ -47,9 +47,10 @@ const QUAD = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(1,1), vec2f(-1,-1)
   let t = f.time * (.65 + phase * .8);
   let center = fract(vec2f(hash(seed + 2), hash(seed + 5)) + vec2f(.035, -1) * t) * 2 - 1;
   let streak = vec2f(uv.x - uv.y * .7, uv.y * (5 + 13 * phase)) / f.size;
-  return Sprite(vec4f(center + streak, .5, 1), uv, .09 + .17 * phase);
+  return Sprite(vec4f(center + streak, .5, 1), uv, .07 + .13 * phase);
 }
 @fragment fn mist(in: Sprite) -> @location(0) vec4f {
   let alpha = in.alpha * (1 - smoothstep(.02, 1, dot(in.uv, in.uv)));
-  return vec4f(mix(vec3f(.82, .87, .91), vec3f(.56, .64, .75), f.night), alpha);
+  // Droplets scatter the sky, at night the floodlights.
+  return vec4f((horizon() * 1.25 + vec3f(.11, .16, .24) * f.night) * alpha, alpha);
 }

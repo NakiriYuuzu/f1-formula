@@ -50,15 +50,17 @@ fn barrier(s: ptr<function, Surface>, k: Slopes) {
   (*s).base *= mix(.39, 1., smoothstep(.002, .009, joint));
 }
 fn facade(s: ptr<function, Surface>, k: Slopes, tile: vec2f) {
+  // One seed per pane: taken before the concrete varies the colour from pixel to pixel.
+  let wall = (*s).base;
+  let variation = hash(floor(tile) + floor(wall.rb * 15));
+  let office = step(wall.r, wall.b);
   concrete(s, k);
   let base = (*s).base;
   let edge = abs(fract(tile) - .5);
-  let office = step(base.r, base.b);
   let span = mix(vec2f(.315, .325), vec2f(.47, .405), office);
   let lod = smoothstep(.09, .42, max(length(k.du), length(k.dv)));
   let pane = 1 - smoothstep(-.014, .014, max(edge.x - span.x, edge.y - span.y));
   let glass = mix(pane, mix(.41, .75, office), lod);
-  let variation = hash(floor(tile) + floor(base.rb * 15));
   let frame = (1 - smoothstep(.008, .022, edge.x)) * (1 - lod);
   let blind = step(fract(tile.y), variation * .7) * step(.64, variation) * (1 - office);
   let reflected = sky(reflect(-(*s).v, (*s).n)) * (.08 + .13 * variation);
@@ -152,11 +154,5 @@ fn solid(in: Fragment) -> vec3f {
   // Added last: a branch right before the lighting makes the compiled shader much slower (scene pass 4.1 against 2.5 ms).
   return shade(s) + emission(in);
 }
-fn misted(light: vec3f, p: vec3f) -> vec3f {
-  let mist = 1 - exp(-length(f.eye - p) * mix(.00068, .0042, max(f.wet, f.rain)));
-  return mix(film(light), film(horizon()), mist);
-}
-@fragment fn opaque(in: Fragment) -> @location(0) vec4f { return vec4f(misted(solid(in), in.p), 1); }
-@fragment fn ghost(in: Fragment) -> @location(0) vec4f {
-  return vec4f(mix(film(solid(in)), vec3f(.4, .84, 1), .55), .45);
-}
+@fragment fn opaque(in: Fragment) -> @location(0) vec4f { return vec4f(solid(in), 1); }
+@fragment fn ghost(in: Fragment) -> @location(0) vec4f { return vec4f(mix(solid(in), vec3f(.13, .62, 1.1), .6), .45); }

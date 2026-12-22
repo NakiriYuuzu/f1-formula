@@ -1,7 +1,4 @@
 // The sky as light source and background. Reads group 1.
-fn horizon() -> vec3f {
-  return mix(mix(vec3f(1.14, .92, .68), vec3f(.61, .70, .80), f.wet), vec3f(.068, .086, .15), f.night);
-}
 fn sky(ray: vec3f) -> vec3f {
   let sun = max(0.0, dot(ray, f.sun));
   let angle = atan2(ray.z, ray.x) - atan2(f.sun.z, f.sun.x);

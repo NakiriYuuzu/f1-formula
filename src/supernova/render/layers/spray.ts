@@ -42,7 +42,7 @@ export const spray: LayerFactory = async (gpu, { data }) => {
         }
         if (rain) {
           pass.setPipeline(streak);
-          pass.draw(6, Math.round(rain * width * height / 1100), 0, cars.length * 4 * DROPS_PER_WHEEL);
+          pass.draw(6, Math.round(rain * width * height / 1100));
         }
       },
     },
