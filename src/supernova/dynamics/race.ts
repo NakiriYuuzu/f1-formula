@@ -71,6 +71,14 @@ export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams
   return { normal, drag: drag / Math.max(1, normal) };
 }
 
+/**
+ * Cornering grip per unit of the braking grip. The axle capabilities (physics/spec maxLateralAccel, which the AI, the
+ * braking assist and the qualifying simulation plan with) know neither the load sensitivity of a loaded outside tyre
+ * nor the drag of the steered front wheels. This gives the four wheels the cornering limit those capabilities state
+ * (steady circles at 20-50 m/s: 0.92-0.94 of it without this, 0.97-0.99 with it).
+ */
+const CORNERING_GRIP = 1.06;
+
 /** Solve tread inertia against tyre stiffness implicitly, with no braking torque past zero wheel speed. */
 export function axleForces(c: RaceContacts, spec: CarSpec, p: ChassisParams, body: BodyState, first: 0 | 2,
   mu: number, drive: number, brake: number, pac: number, h: number) {
@@ -92,7 +100,8 @@ export function axleForces(c: RaceContacts, spec: CarSpec, p: ChassisParams, bod
     const tread = w.omega * spec.wheelRadius;
     let force = 0;
     if (limit > 0) {
-      const compliance = speed / (14 * limit);
+      // better brakes also stiffen the tread under braking: the same share of the limit costs the same slip (and wear)
+      const compliance = speed / (14 * limit * (braking > Math.abs(motor) ? spec.brakeGrip : 1));
       const free = (tread - along + step * motor) / (compliance + step);
       const bound = step * braking / (compliance + step);
       const demand = clamp(-along / compliance, free - bound, free + bound);
@@ -111,7 +120,7 @@ export function axleForces(c: RaceContacts, spec: CarSpec, p: ChassisParams, bod
     if (force * along < 0) lock = Math.max(lock, skid);
     else spin = Math.max(spin, skid);
     const used = force * along < 0 ? force / spec.brakeGrip : force;
-    const side = -pac * Math.sqrt(Math.max(0, limit * limit - used * used)) * (1 - 0.7 * skid);
+    const side = -pac * CORNERING_GRIP * Math.sqrt(Math.max(0, limit * limit - used * used)) * (1 - 0.7 * skid);
     fx += force;
     fy += side;
     yaw += x * (force * cos - side * sin);

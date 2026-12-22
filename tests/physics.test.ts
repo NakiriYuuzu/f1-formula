@@ -449,6 +449,29 @@ describe('handling', () => {
     expect(best / 9.81).toBeGreaterThanOrEqual(2.8);
   }, 20_000);
 
+  test('the four wheels corner at the limit the AI, the assists and the simulated qualifying plan with', () => {
+    // steady turns at a held speed, the best of every steering input (the wheels alone gave 0.92-0.94 of the axle limit:
+    // AI cars ran wide wherever they drove at it)
+    for (const speed of [20, 30, 50]) {
+      let best = 0;
+      for (let steer = 0.5; steer <= 1.001; steer += 0.05) {
+        const { spec, car } = makeCar();
+        car.vz = speed;
+        car.speed = speed;
+        car.gear = Math.round(speed / 10);
+        car.tire.temp = 95;
+        const env = { ...makeEnv({ traction: 'medium', ersAssist: true }), wearMultiplier: 0, fuelMultiplier: 0 };
+        for (let i = 0; i < 3 / SIM_DT; i++) {
+          stepCarPhysics(car, spec, makeInput({ steer, throttle: Math.min(1, Math.max(0, 0.3 + (speed - car.speed) * 0.5)) }), env, SIM_DT);
+        }
+        if (Math.abs(car.speed - speed) > 1) continue;
+        best = Math.max(best, (Math.abs(car.yawRate) * car.speed) / maxLateralAccel(spec, car.speed, 1, car.fuelKg));
+      }
+      expect(best).toBeGreaterThan(0.95);
+      expect(best).toBeLessThan(1.03);
+    }
+  });
+
   test('front-wing damage reduces front grip (lower sustained cornering speed)', () => {
     const steady = (frontWing: number): number => {
       const { spec, car } = makeCar();

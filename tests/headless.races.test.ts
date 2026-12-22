@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { createWorld, getStandings, isSessionOver, stepWorld } from '../src/race/index';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
+import { FILM_GRID } from '../src/data/filmGrid';
 import { LAYOUTS, getLayout } from '../src/data/tracks/index';
 import type { BuiltTrack, ControlInput, GameEvent, SessionConfig, TireCompound, WeatherKind, WorldState } from '../src/core/types';
 
@@ -136,6 +137,34 @@ describe('20-car 3-lap dry races at difficulty 90 on every layout', () => {
       30_000,
     );
   }
+});
+
+describe('Monaco at the limit', () => {
+  test(
+    'the film grid qualifies: every car sets a time, none is caught over the track limits',
+    () => {
+      // the hairpin is tighter than the steering lock turns at the speed the grip alone allows: a car that does not plan
+      // for it runs wide there every lap (all laps deleted, a penalty a stint)
+      const track = getLayout('monaco');
+      const racers = FILM_GRID.drivers.filter((d) => d.teamId !== '');
+      const config: SessionConfig = {
+        ...raceConfig('monaco'),
+        kind: 'qualifying',
+        laps: 2,
+        timeLimit: 300,
+        qualifyingLaps: 2,
+        grid: racers.map((d) => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: 'soft' })),
+        teams: FILM_GRID.teams,
+        drivers: FILM_GRID.drivers,
+      };
+      const { world, events } = runRace(config, track, 700);
+      expect(world.cars).toHaveLength(22);
+      expect(world.cars.filter((c) => c.timing.bestLap === null)).toHaveLength(0);
+      expect(count(events, 'trackLimits')).toBe(0);
+      expect(world.cars.every((c) => c.penalties.timeSec === 0)).toBe(true);
+    },
+    60_000,
+  );
 });
 
 describe('weather', () => {
