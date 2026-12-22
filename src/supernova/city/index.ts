@@ -68,7 +68,7 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     const h = ground.heightAt(x, z), at = tunnels.length ? frame.nearestWithin(x, z, 30) : undefined;
     return at && buried[at.index] ? Math.max(h, track.py[at.index] + TUNNEL_HEIGHT + 1.2) : h;
   };
-  const decks = decksOf(data, ground, track, frame), { lamps, light, farLight } = lampsOf(data, ground, frame, distance, decks);
+  const decks = decksOf(data, ground, track, frame), { lamps, light, farLight } = lampsOf(data, ground, frame, distance, street ? 450 : 0, decks);
   lightGround(maps, [light, farLight]);
   const lightAt = (x: number, z: number) => {
     const i = Math.round((x - near.x0) / near.step), j = Math.round((z - near.z0) / near.step);
@@ -127,7 +127,9 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     if (areaOf(ring) > 6000 && mapped > 120) ring = ring.map((v, i) => { const c = i % 2 ? z : x; return c + (v - c) * .5; });
     const area = areaOf(ring);
     // Kiosks take the height of the towers around them for want of a better guess.
-    const height = source === 'estimate' ? Math.min(mapped, (area < 120 ? 2.2 : 5) * Math.sqrt(area)) : mapped;
+    // Models of whole blocks see hangars and stands as tall as hotels.
+    const guess = source === 'estimate' || source === 'model', most = guess && !street && away < 200 && kind !== 'apartments' && kind !== 'house' ? (kind === 'stand' ? 19 : area > 700 ? 12 : 7) : Infinity;
+    const height = Math.min(most, source === 'estimate' ? Math.min(mapped, (area < 120 ? 2.2 : 5) * Math.sqrt(area)) : mapped);
     let low = Infinity, high = -Infinity;
     for (let i = 0; i < ring.length; i += 2) { const h = heightAt(ring[i], ring[i + 1]); low = Math.min(low, h); high = Math.max(high, h); }
     const holes = kept === ring && zone < 2 ? b.holes.map(hole => simplified(Array.from(hole, v => v / scale), .3)).filter(hole => Math.abs(areaOf(hole)) > 12).map(hole => areaOf(hole) > 0 ? reversed(hole) : hole) : [];
@@ -156,13 +158,26 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     return top;
   }
 
+  // Models and guesses give a villa the height of its district. Towers on so small a site stand in rows, not alone.
+  houses.forEach((house, n) => {
+    const { b: { source }, ring, area, zone, low } = house;
+    if (zone > 1 || area > 400 || (source !== 'model' && source !== 'estimate') || house.top - low < 1.1 * Math.sqrt(area) + 3) return;
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length, [nx, nz] = outward(ring, i);
+      if (neighbour((ring[i] + ring[j]) / 2 + nx * .7, (ring[i + 1] + ring[j + 1]) / 2 + nz * .7, n) > low) return;
+    }
+    house.top = low + 1.1 * Math.sqrt(area) + 3;
+  });
+
   const order = houses.map((_, n) => n).sort((a, b) => houses[a].cell - houses[b].cell);
   const walls: number[] = [], people: number[] = [], indices: number[] = [], cells: Cell[] = [];
   let roofs: number[] = [], details: number[] = [];
 
-  function styleOf({ b: { kind }, ring, area, away, seed, top, low }: House): { style: Style; colour: string; look: Region; flags: number } {
+  function styleOf({ b: { kind, base }, ring, area, away, seed, top, low }: House): { style: Style; colour: string; look: Region; flags: number } {
     const known = looks.find(({ x, z }) => inside(ring, x / scale, z / scale));
     if (known) return { style: known.style, colour: known.colour, look: known.mansard ? { ...region, mansard: 1 } : region, flags: 0 };
+    // What hangs over a passage.
+    if (base && kind !== 'roof') return { style: top - low > 38 ? 'glass' : 'ribbon', colour: pick('d9dbda e4e4df c3c8ca', random(seed, 2)), look: region, flags: 0 };
     const high = top - low, r = random(seed, 1), hue = random(seed, 2), of = (list: Region['low']) => {
       let sum = r;
       const [, style, colours] = list.find(([share]) => (sum -= share) < 0) ?? list[0];
@@ -199,7 +214,7 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
 
     // The roof decides how high the walls are.
     let eaves = top;
-    const own = b.roof, small = kind === 'house' || kind === 'outbuilding' || (area < 460 && height < 17), shaped = own === 'gabled' || own === 'hipped' || own === 'pyramidal';
+    const own = looks.some(({ flat, x, z }) => flat && inside(ring, x / scale, z / scale)) ? 'flat' : b.roof, small = kind === 'house' || kind === 'outbuilding' || (area < 460 && height < 17), shaped = own === 'gabled' || own === 'hipped' || own === 'pyramidal';
     const mansard = style === 'stone' || style === 'plaster' ? look.mansard ?? 0 : 0;
     let slope = 0;
     if (kind === 'roof' || own === 'flat') slope = 0;
@@ -256,7 +271,7 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
       const over = party > from + 2 && eaves - party > 9, foot = over ? party - .3 : bottom;
       const mx = (outline[i] + outline[j]) / 2, mz = (outline[i + 1] + outline[j + 1]) / 2, lit = lightAt(mx + nx * 7, mz + nz * 7), blank = (party > from + 2 && !over) || (length < 1.4 && style !== 'glass');
       let state = flags | (blank ? FLAGS.blank : 0);
-      const open = !blank && !over && outline === ring;
+      const open = !blank && !over && outline === ring && !b.base;
       if (open && height > 6.5 && length > 4 && style !== 'shed' && style !== 'rubble' && kind !== 'house' && (lit > .22 || away < 40) && (kind === 'commercial' || r(9) < .62)) state |= FLAGS.shops;
       if (open && i === front && !(state & FLAGS.shops)) state |= FLAGS.door;
       if ((style === 'stone' || style === 'plaster') && eaves === top && height > 9) state |= FLAGS.crowned;

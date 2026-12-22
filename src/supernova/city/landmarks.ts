@@ -15,7 +15,7 @@ export interface Landmarks {
   /** Buildings of the survey that make way: around a place (survey metres), only those off the ground with `parts`. */
   gone?: readonly { x: number; z: number; r: number; parts?: boolean; tall?: number }[];
   /** How the building over a place looks. */
-  looks?: readonly { x: number; z: number; style: Style; colour: string; mansard?: boolean; flat?: string }[];
+  looks?: readonly { x: number; z: number; style: Style; colour: string; mansard?: boolean; flat?: boolean }[];
   draw?(site: Site): void;
 }
 
@@ -138,19 +138,31 @@ export const LANDMARKS: Partial<Record<string, Landmarks>> = {
     looks: [{ x: 202, z: -299, style: 'stone', colour: 'efe0c0', mansard: true }, { x: 244, z: -222, style: 'stone', colour: 'f0e4cb', mansard: true }, { x: 151, z: -310, style: 'stone', colour: 'efe3cc' },
       { x: -434, z: 653, style: 'stone', colour: 'eadcb8' }, { x: -37, z: 692, style: 'stone', colour: 'e9e0cc' }, { x: 352, z: -253, style: 'slab', colour: 'efe6d6' }],
   },
-  'yas-marina': { draw({ solid, at, heightAt }) {
-    // The shell of steel and glass over the two wings of the hotel: a net of diamonds that glows after dark.
-    const net = paint('dfe3e8', 'steel'), glow = paint('6a5cff', 'neon'), long = 108, wide = 40, [x, z] = at(30, 9), y = heightAt(x, z), columns = 54, rows = 14;
-    const p = (i: number, j: number): P3 => {
-      const u = i / columns * 2 - 1, v = j / rows * 2 - 1, taper = 1 - .45 * u * u + .12 * Math.sin(u * 5);
-      return [x + u * long * .94 - v * wide * taper * .34, y + 41 - 20 * v * v * v * v - 6 * u * u - 7 * v * v + 3.5 * Math.sin(u * 4.2 + v), z + v * wide * taper * .94 + u * long * .34];
-    };
-    for (let i = 0; i < columns; i++) for (let j = 0; j < rows; j++) if ((i + j) % 2 === 0) {
-      const middle = p(i, j);
-      for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (i + a >= 0 && i + a <= columns && j + b >= 0 && j + b <= rows) solid.beam(middle, p(i + a, j + b), .3, .3, net);
-      solid.round(middle[0], middle[2], [[.01, middle[1] - .5], [.55, middle[1]], [.01, middle[1] + .5]], 5, glow);
-    }
-  } },
+  'yas-marina': {
+    gone: [{ x: 95, z: 242, r: 20 }],
+    looks: [{ x: 123, z: 241, style: 'ribbon', colour: 'e8eaec', flat: true }, { x: -19, z: 260, style: 'ribbon', colour: 'e8eaec', flat: true }],
+    draw({ solid, at, heightAt }) {
+      const net = paint('dfe3e8', 'steel'), glow = paint('7a5cff', 'neon'), [x, z] = at(52, 251), y = Math.max(heightAt(...at(123, 241)), heightAt(...at(-19, 260))), columns = 62, rows = 18;
+      // The wing over the lap that joins the two halves of the hotel.
+      const [bx, bz] = at(80, 246);
+      solid.box(bx, y + 11, bz, 92, 8.5, 15, .13, paint('b9c4cb', 'pane'), false);
+      solid.box(bx, y + 10.4, bz, 93, .6, 16, .13, white, false);
+      solid.box(bx, y + 19.5, bz, 93, .5, 16, .13, white, false);
+      // Over all of it a shell of steel and glass: a net of diamonds that glows after dark.
+      const p = (i: number, j: number): P3 => {
+        const u = i / columns * 2 - 1, v = j / rows * 2 - 1, wide = 44 * (1 - .5 * u ** 4) + 5 * Math.sin(u * 6), long = 116;
+        const crown = 47 + 9 * Math.cos(u * 4.2) + 4 * Math.sin(u * 2.6), side = Math.abs(v) ** 2.6, end = Math.abs(u) ** 6;
+        return [x + u * long * .991 - v * wide * .131, y + 15 + crown * (1 - side) * (1 - .8 * end), z - u * long * .131 + v * wide * .991];
+      };
+      for (let i = 0; i <= columns; i++) for (let j = 0; j <= rows; j++) if ((i + j) % 2 === 0) {
+        const middle = p(i, j);
+        for (const b of [-1, 1]) if (i < columns && j + b >= 0 && j + b <= rows) solid.beam(middle, p(i + 1, j + b), .32, .32, net);
+        if (i + 2 <= columns && (j === 0 || j === rows)) solid.beam(middle, p(i + 2, j), .6, .6, net);
+        solid.round(middle[0], middle[2], [[.01, middle[1] - .7], [.75, middle[1]], [.01, middle[1] + .7]], 5, glow);
+      }
+    },
+  },
+  jeddah: { looks: [{ x: 315, z: 902, style: 'glass', colour: 'b9c6cc' }] },
   cota: { gone: [{ x: -278, z: 117, r: 14 }], draw({ solid, at, heightAt }) {
     const [x, z] = at(-278, 117), y = heightAt(x, z), red = paint('b3202b', 'steel');
     stack(solid, x, z, y, [[0, 3.4], [68, 3]], 12, white);

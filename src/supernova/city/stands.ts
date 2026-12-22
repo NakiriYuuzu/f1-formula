@@ -80,10 +80,20 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
         solid.beam(at(i, rear - .3, high + 1.6), at(i, rear * .55, tall + lift * .4 - .3), .14, .14, steel);
       }
     }
-    // Its two ends.
+    // Its two ends: a parapet along the steps, and the frame that carries them.
     for (const [k, turn] of [[i, i === 0], [j, j === n - 1]] as const) if (turn) {
-      const side = [at(k, -1.7, low), at(k, rear, low), at(k, rear, high + 1.2), at(k, rear - STEP, high + 1.2), at(k, 0, first + .9), at(k, -1.7, first + .9)];
-      solid.face(k === i ? side : side.reverse(), cladding);
+      const y = (d: number) => first + Math.max(0, d / STEP - 1) * rise, side = [at(k, -1.7, first - .8), at(k, STEP, first - .8), at(k, rear, high - 1.1), at(k, rear, high + 1.2), at(k, STEP, first + 1), at(k, -1.7, first + 1)];
+      solid.face(side, cladding);
+      solid.face([...side].reverse(), cladding);
+      if (!detailed) continue;
+      const bays = Math.max(1, Math.round(rear / 3.4));
+      for (let b = 0; b <= bays; b++) {
+        const d = rear * b / bays, e = rear * (b + 1) / bays;
+        solid.beam(at(k, d, low), at(k, d, y(d) - .6), .2, .2, steel);
+        if (b === bays) break;
+        solid.beam(at(k, d, low + .8), at(k, e, y(e) - .9), .1, .1, steel);
+        if (y(d) - low > 3) solid.beam(at(k, d, y(d) - .9), at(k, e, low + .8), .1, .1, steel);
+      }
     }
     along += length;
   }
@@ -165,25 +175,38 @@ export function surveyedStand(ring: Ring, height: number, lap: readonly [number,
   return { front, back, ground, first: level + 1.2, rows, rise, roof, holds: n > 5 ? (x, z) => inside(ring, x, z) : undefined };
 }
 
-/** A stadium: a ring of tiers under a roof around a pitch. */
+/** A stadium: a ring of tiers under a roof around a pitch, with rounded corners whatever the survey says. */
 export function drawStadium(solid: Solid, people: number[], ring: Ring, height: number, low: number, id: string, seed: number, look: { wall: string; roof: string; seats: string }) {
-  const [cx, cz] = centreOf(ring), n = ring.length / 2, size = Math.sqrt(areaOf(ring) / Math.PI);
-  // Rings drawn together towards the middle: outside, edge of the roof, front row.
-  const shrink = (metres: number) => { const s = Math.max(.12, 1 - metres / size); return Array.from({ length: n }, (_, i): [number, number] => [cx + (ring[2 * i] - cx) * s, cz + (ring[2 * i + 1] - cz) * s]); };
-  const outer = shrink(0), lip = shrink(Math.min(34, size * .36)), pit = shrink(Math.min(46, size * .5)), top = low + height, wall = paint(look.wall, 'cladding'), roof = paint(look.roof, 'sheet'), seats = paint(look.seats, 'seats');
-  const p = (r: [number, number][], i: number, y: number): P3 => [r[i % n][0], y, r[i % n][1]];
-  for (let i = 0; i < n; i++) {
-    const j = i + 1;
-    solid.face([p(outer, i, low - 2), p(outer, j, low - 2), p(outer, j, top), p(outer, i, top)], wall);
-    solid.face([p(outer, i, top), p(outer, j, top), p(lip, j, top + height * .1), p(lip, i, top + height * .1)], roof);
-    solid.face([p(outer, i, top - 1), p(lip, i, top + height * .1 - .8), p(lip, j, top + height * .1 - .8), p(outer, j, top - 1)], paint('8b9093', 'steel'));
-    solid.face([p(lip, i, top + height * .1 - .8), p(lip, i, top + height * .1), p(lip, j, top + height * .1), p(lip, j, top + height * .1 - .8)], paint('fff4e0', 'neon'));
-    solid.face([p(outer, i, top - height * .22), p(outer, j, top - height * .22), p(pit, j, low + 1.5), p(pit, i, low + 1.5)], seats);
-    const rows = Math.min(24, Math.floor(height * 1.1));
-    for (let r = 0; r < rows; r++) {
-      const s = (r + .5) / rows, a = [0, 1].map(k => pit[(i) % n][k] + (outer[i % n][k] - pit[i % n][k]) * s), b = [0, 1].map(k => pit[j % n][k] + (outer[j % n][k] - pit[j % n][k]) * s);
-      people.push(asBits(b[0]), asBits(b[1]), asBits(a[0]), asBits(a[1]), asBits(low + 1.5 + (height * .78 - 1.5) * s), asBits(i * 11), (rgb565(FANS[id] ?? '2a4d8f') | (seed + r * 7) % 256 << 16 | 40 << 24) >>> 0, 0);
-    }
+  const [cx, cz] = centreOf(ring), n = 56, size = Math.sqrt(areaOf(ring) / Math.PI), far = Array.from({ length: n }, (_, k) => {
+    const c = Math.cos(-2 * Math.PI * k / n), s = Math.sin(-2 * Math.PI * k / n);
+    let r = size * 2;
+    while (r > size * .4 && !inside(ring, cx + c * r, cz + s * r)) r -= size * .02;
+    return r;
+  });
+  const smooth = far.map((_, k) => [-2, -1, 0, 1, 2].reduce((sum, d) => sum + far[(k + d + n) % n], 0) / 5);
+  const p = (k: number, metres: number, y: number): P3 => { const a = -2 * Math.PI * k / n, r = Math.max(size * .12, smooth[k % n] - metres); return [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r]; };
+  const loop = (metres: number, y: number) => Array.from({ length: n }, (_, k) => p(k, metres, y));
+  const wall = paint(look.wall, 'cladding'), roof = paint(look.roof, 'sheet'), concrete = paint('b9b5ab', 'concrete'), top = low + height, lip = Math.min(34, size * .36), pit = Math.min(48, size * .5), lean = size * .06;
+  // Galleries behind columns, then the bowl that leans out over them, then the roof with its lights along the inner edge.
+  solid.lathe([loop(lean, low - 2), loop(lean, low + height * .1)], concrete);
+  solid.lathe([loop(lean + 2, low + height * .1), loop(lean + 2, low + height * .3)], paint('3c4a52', 'pane'));
+  solid.lathe([loop(lean, low + height * .3), loop(lean, low + height * .36)], concrete);
+  solid.lathe([loop(lean + 2, low + height * .36), loop(lean + 2, low + height * .52)], paint('3c4a52', 'pane'));
+  solid.lathe([loop(lean + 2, low + height * .52), loop(lean, low + height * .52), loop(0, top * .97 + low * .03)], wall);
+  solid.lathe([loop(-1.5, top - .8), loop(-1.5, top), loop(lip, top + height * .13)], roof);
+  solid.lathe([loop(lip, top + height * .13), loop(lip, top + height * .13 - 1)], paint('fff4e0', 'neon'));
+  solid.lathe([loop(lip, top + height * .13 - 1), loop(-1.5, top - .8)], paint('9ba1a4', 'steel'));
+  for (let k = 0; k < n; k += 2) {
+    solid.beam(p(k, lean - .4, low - 1), p(k, lean - .4, low + height * .52), .9, .9, concrete);
+    solid.beam(p(k, -1, top + .3), p(k, lip, top + height * .13 + .4), .5, .8, paint('eceeee', 'steel'));
   }
-  solid.level(pit.flat(), [], low + .3, paint('4f7a38'));
+  const rows = Math.min(26, Math.floor(height * 1.1)), rake = (s: number) => pit + (lean + 3 - pit) * s, level = (s: number) => low + 1.5 + (height * .8 - 1.5) * s;
+  solid.lathe([loop(rake(1), level(1)), loop(rake(0), level(0)), loop(rake(0), low - 1)], paint(look.seats, 'seats'));
+  for (let k = 0; k < n; k++) for (let r = 0; r < rows; r++) {
+    // A walk halfway up.
+    if (r === Math.floor(rows * .45)) continue;
+    const s = (r + .5) / rows, a = p(k, rake(s), level(s)), b = p(k + 1, rake(s), level(s));
+    people.push(asBits(a[0]), asBits(a[2]), asBits(b[0]), asBits(b[2]), asBits(level(s)), asBits(k * 11), (rgb565(FANS[id] ?? '2a4d8f') | (seed + r * 7) % 256 << 16 | 40 << 24) >>> 0, 0);
+  }
+  solid.level(loop(pit, 0).flatMap(([x, , z]) => [x, z]), [], low + .3, paint('4f7a38'));
 }

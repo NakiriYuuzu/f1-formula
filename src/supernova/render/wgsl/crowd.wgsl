@@ -21,6 +21,12 @@ const TALL = 1.62;
   let p = vec3f(row.line.x + run.x * u, row.place.x + v * TALL, row.line.y + run.y * u);
   return RowPoint(projectWorld(p), p, vec2f(row.place.y + u * long, v * TALL), vec2f(run.y, -run.x) / long, row.look.x);
 }
+// What people wear: mostly white, grey, black and denim, the rest in colours that were washed before.
+fn clothes(a: f32, b: f32) -> vec3f {
+  if (b > .38) { return vec3f(.02 + .6 * a * a) * mix(vec3f(1), vec3f(.55, .75, 1.25), step(.75, b)); }
+  let bright = hue(a * 5.3);
+  return mix(bright, vec3f(dot(bright, vec3f(.3, .5, .2))), .4) * (.1 + b);
+}
 fn capsule(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
   let d = b - a;
   return length(p - a - d * saturate(dot(p - a, d) / dot(d, d))) - r;
@@ -47,19 +53,30 @@ fn capsule(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
   let legs = max(abs(p.x) - .17, max(p.y - .55, -p.y - up));
   let shape = min(min(head, body), min(arm, legs));
   let far = smoothstep(.12, .4, px);
-  let coverage = mix(saturate(.5 - shape / max(px, .002)) * there, .62 * step(in.at.y, 1.3), far);
-  if (coverage < select(.5, .06, SAMPLES > 1)) { discard; }
+  var coverage = saturate(.5 - shape / max(px, .002)) * there;
 
-  let fan = pow(vec3f(f32((in.look >> 11) & 31) / 31, f32((in.look >> 5) & 63) / 63, f32(in.look & 31) / 31), vec3f(2.2));
-  var shirt = mix(hue(two * 5.3) * (.08 + .5 * three), vec3f(.02 + .62 * fract(two * 9.1)), step(.42, fract(three * 7.7)));
+  let fan = .8 * pow(vec3f(f32((in.look >> 11) & 31) / 31, f32((in.look >> 5) & 63) / 63, f32(in.look & 31) / 31), vec3f(2.2));
+  var shirt = clothes(two, fract(three * 7.7));
   if (one * 255 / .9 < f32(in.look >> 24)) { shirt = fan; }
   let skin = mix(vec3f(.62, .4, .28), vec3f(.13, .07, .045), pow(fract(one * 13), 1.6));
   let hair = select(mix(vec3f(.02, .014, .01), vec3f(.32, .2, .09), fract(two * 23)), shirt * .9 + .03, fract(three * 31) < .45);
   var colour = select(shirt, vec3f(.03, .04, .075) + .1 * fract(one * 5), legs < min(body, arm) && p.y < .5);
   if (arm < body && p.y > mix(.6, 1.1, waves)) { colour = skin; }
   if (head < body) { colour = select(skin, hair, p.y > 1.18 - .06 * fract(two * 3)); }
-  colour = mix(colour, mix(fan, vec3f(.2, .19, .18), 1 - .6 * f32(in.look >> 24) / 255), far);
+  if (far > 0) {
+    // From afar a pixel holds several people: draw groups of them, the fewer colours the larger the group.
+    let level = max(0, floor(log2(px / .2)));
+    let group = floor(in.at.x / (SEAT * exp2(level)));
+    let a = hash(vec2f(group, seed + level));
+    let b = hash(vec2f(group * 1.7 + 3, seed * 1.3));
+    let share = f32(in.look >> 24) / 255;
+    let mean = mix(vec3f(.17, .155, .15), fan * .62 + .03, share * .7);
+    let one = select(clothes(b, fract(a * 7.7)), fan, a < share);
+    colour = mix(colour, mix(mean, one * (.45 + .6 * b), 1 / (1 + .45 * level)), far);
+    coverage = mix(coverage, step(in.at.y, 1.25) * (.45 + .5 * fract(a * 13)), far);
+  }
 
+  if (coverage < select(.5, .06, SAMPLES > 1)) { discard; }
   var s: Surface;
   s.p = in.p;
   s.v = normalize(f.eye - in.p);

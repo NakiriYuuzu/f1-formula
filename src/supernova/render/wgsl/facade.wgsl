@@ -128,12 +128,15 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
 
   var glow = vec3f(0);
   var pane = 0.;
-  var glass = vec3f(.02, .025, .028);
+  var glass = vec3f(.028, .034, .038);
   var paneRough = .1;
-  var f0 = .055;
+  var f0 = .1;
   var tilt = vec2f(0);
   let sunken = 1 - smoothstep(.05, .28, footprint); // depth is worth drawing
-  let lit0 = select(hash(cell + seed), hash(vec2f(floor(cell.x / 5) + seed, cell.y * 1.7)), kind == GLASS || kind == RIBBON);
+  // From afar whole groups of rooms are lit or dark, or a town at night would turn an even grey.
+  let level = max(0, ceil(log2(max(px.x / size.x, px.y / size.y) * 2)));
+  let group = floor(cell / exp2(level)) + 7.3 * level;
+  let lit0 = select(hash(group + seed), hash(vec2f(floor(group.x / 5) + seed, group.y * 1.7)), kind == GLASS || kind == RIBBON);
 
   if (!blank && at.y > 0 && style.size.x > 0) {
     let shop = (state & SHOPS) > 0 && cell.y == 0;
@@ -166,7 +169,7 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
     }
 
     let lights = lampColour(style.warm, hash(cell * 2.7 + seed));
-    let lit = mix(step(lit0, style.lit), style.lit, far) * (.55 + .9 * mix(h, .5, far));
+    let lit = mix(style.lit, step(lit0, style.lit), 1 / (1 + .3 * level)) * (.55 + .9 * mix(h, .5, far));
     if (kind == GLASS) {
       // Floors hide behind darker panes. No pane lies quite flat, and every one mirrors its own piece of sky.
       let spandrel = 1 - mark(q.y - (style.sill + .5 * style.size.y), .5 * style.size.y, px.y, size.y);
@@ -218,8 +221,8 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
       }
       if (footprint < .16 && kind != GARAGE && !door) {
         let inside = room(g, -look, size, h);
-        let day = inside * .05;
-        glass = mix(mix(glass, day, near), cloth * .3, blinds * .8);
+        let day = inside * .1;
+        glass = mix(mix(glass, day, near), cloth * .55, blinds * .85);
         glow += (mix(inside, cloth, blinds * .8) * lights * lit * select(1.3, .8, shop)) * night * pane;
       } else if (!shop && !door && kind != GARAGE) {
         glass = mix(glass, cloth * .3, blinds * .7);

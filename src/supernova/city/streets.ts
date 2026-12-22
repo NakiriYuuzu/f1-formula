@@ -82,8 +82,8 @@ export function drawDeck(solid: Solid, { line, heights, width }: Deck, heightAt:
   }
 }
 
-/** `distance` tells how far a place is from the lap. */
-export function lampsOf(data: GroundData, ground: Ground, frame: TrackFrame, distance: (x: number, z: number) => number, decks: readonly Deck[]) {
+/** `distance` tells how far a place is from the lap. Up to `always` every road has lamps, further out those between houses. */
+export function lampsOf(data: GroundData, ground: Ground, frame: TrackFrame, distance: (x: number, z: number) => number, always: number, decks: readonly Deck[]) {
   const { near, far, cover, roads, scale } = data, count = SIZE * SIZE;
   // Where people live: houses within a block or two.
   const blocks = new Uint8Array(80 * 80), block = (x: number, z: number) => {
@@ -113,7 +113,7 @@ export function lampsOf(data: GroundData, ground: Ground, frame: TrackFrame, dis
       for (; left < length; left += spacing) {
         const mx = ax + dx * left / length, mz = az + dz * left / length, houses = lived(mx, mz);
         n++;
-        if (houses < (major ? 1 : kind === 'service' ? 5 : 2)) continue;
+        if (houses < (major ? 1 : kind === 'service' ? 5 : 2) && distance(mx, mz) >= always) continue;
         for (const side of both ? [1, -1] : [n % 2 ? 1 : -1]) {
           const off = side * (width / 2 + .7), x = mx - dz / length * off, z = mz + dx / length * off;
           if (!frame.isClear(x, z, 4)) continue;

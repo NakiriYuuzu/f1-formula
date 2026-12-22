@@ -45,8 +45,9 @@
       s.rough = select(.95, .52 + .2 * one, in.kind == SLATE);
     }
     case SHEET, CLADDING: {
-      let u = at.x / select(.24, .52, in.kind == SHEET);
-      let seen = 1 - smoothstep(.2, .8, footprint / .4);
+      let pitch = select(.24, .52, in.kind == SHEET);
+      let u = at.x / pitch;
+      let seen = 1 - smoothstep(.12, .45, length(vec2f(dot(dx.xz, vec2f(-down.y, down.x)), dot(dy.xz, vec2f(-down.y, down.x)))) / pitch);
       let seam = smoothstep(.42, .48, abs(fract(u) - .5));
       s.base *= (.82 + .36 * coarse) * (1 - .22 * seam * seen);
       s.base = mix(s.base, vec3f(.13, .07, .035), .3 * smoothstep(.7, .95, noise(vec2f(at.x * .8, at.y * .12))));
@@ -85,15 +86,15 @@
     }
     case LED: {
       // Screens all round: fields of colour that drift into each other, with nothing written on them.
-      let around = vec2f(atan2(n.x, n.z) * 2.1, p.y * .021);
-      let drift = f.time * .05;
-      let a = noise(around * 1.7 + drift);
-      let b = noise(around * 4.3 - drift * 2.1 + 9);
-      let picture = mix(hue(.55 + .35 * a + f.time * .004), hue(.95 + .2 * b), smoothstep(.35, .7, b)) * (.12 + 1.5 * a * b + 1.1 * smoothstep(.62, .8, noise(around * vec2f(9, 3) + drift * 6)));
-      let dots = mix(.6 + .8 * smoothstep(.5, .2, length(fract(p.y * vec2f(1.7) + around * 30) - .5)), 1, smoothstep(.05, .2, footprint));
+      let drift = f.time * .04;
+      let bend = vec2f(noise(n.xz * 1.9 + drift), noise(n.zy * 2.3 - drift));
+      let wave = .5 + .5 * sin(n.y * 7 + 9 * bend.x + 5 * bend.y + f.time * .25);
+      let veil = noise(n.xz * 3.1 + 2.2 * bend) * noise(n.yx * 2.7 - 1.7 * bend.yx + 5);
+      let thread = pow(1 - abs(2 * fract(wave * 1.5 + bend.y) - 1), 9);
+      let picture = mix(vec3f(.015, .03, .2), vec3f(.02, .42, .75), wave * wave) + vec3f(1.1, .08, .55) * smoothstep(.2, .55, veil) + vec3f(1.3, .75, .35) * thread * .7;
       s.base = vec3f(.02);
       s.rough = .4;
-      s.glow = picture * dots * mix(.5, 1.5, f.night);
+      s.glow = picture * mix(.35, 1.15, f.night);
     }
     case FLAME: {
       // Glass by day. After dark the whole tower burns, in one colour after the other.
@@ -120,6 +121,8 @@
   s.n = n;
   s.base *= 1 - .35 * f.wet;
   s.rough = mix(s.rough, .35, f.wet * .6);
+  // Seen from below, a roof is lit by asphalt and concrete rather than by the grass of the horizon.
+  if (n.y < -.3) { s.base *= vec3f(1.12, .92, 1.25); }
   // Roofs of a town at night lie in its glow.
   s.glow += s.base * f.night * vec3f(.045, .034, .024);
   return vec4f(shade(s), 1);
