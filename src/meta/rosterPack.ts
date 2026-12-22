@@ -120,6 +120,7 @@ function parseTeam(v: unknown, index: number, errors: string[]): TeamDef | null 
       chassis: num(rating.chassis, 0.8, 1, 0.9),
       reliability: num(rating.reliability, 0.8, 1, 0.9),
     },
+    ...(v.dirtyAir !== undefined ? { dirtyAir: num(v.dirtyAir, 0, 2, 1) } : {}),
     driverIds: [String(ids[0]), String(ids[1])],
   };
 }

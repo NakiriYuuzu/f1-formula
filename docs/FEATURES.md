@@ -1048,7 +1048,7 @@ for (const l of LAYOUTS) {
 |---|---|
 | `format` | 必須是 `"formula-nova-roster"` |
 | `name` | 名單名稱（最多 40 字） |
-| `teams` | 1–11 支（加上我的車隊共 12 個維修格）；`id` 小寫英數字或 `-`、`shortName` 3 個大寫字母且不重複、`livery` 三色 `#rrggbb`（`pattern` 選填；`parts` 選填：`nose`／`engineCover`／`sidepods`／`lower`／`halo`／`frontWing`／`rearWing`／`rearFlap` 各一色；`finish` 選填：`gloss`／`satin`／`matte`；`ident` 選填：介面辨識色 `#rrggbb`）、`powerUnit`、`rating` 四項（限制在 0.8–1）、`driverIds` 2 位不同車手 |
+| `teams` | 1–11 支（加上我的車隊共 12 個維修格）；`id` 小寫英數字或 `-`、`shortName` 3 個大寫字母且不重複、`livery` 三色 `#rrggbb`（`pattern` 選填；`parts` 選填：`nose`／`engineCover`／`sidepods`／`lower`／`halo`／`frontWing`／`rearWing`／`rearFlap` 各一色；`finish` 選填：`gloss`／`satin`／`matte`；`ident` 選填：介面辨識色 `#rrggbb`）、`powerUnit`、`rating` 四項（限制在 0.8–1）、`dirtyAir` 選填（前車亂流造成的下壓力損失倍率，0–2，省略為 1）、`driverIds` 2 位不同車手 |
 | `drivers` | 正選 + 候補（`teamId` 留空，1–12 位，我的車隊要從候補簽隊友）；縮寫與國籍 3 個大寫字母、車號 1–99，縮寫與車號全名單不重複；`skill` 五項 0–1、`helmet` 三色 |
 | `powerUnits` | 選填：我的車隊可選的動力單元（1–8 個，`power`／`reliability` 限制在 0.85–0.97、`cost` 1–15 M）；省略時用內建的 4 家 |
 
