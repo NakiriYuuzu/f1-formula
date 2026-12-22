@@ -16,7 +16,8 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
   const { device, tier } = gpu;
   const input = bindings(device, 1, 'bloom', { source: 'texture_2d<f32>' });
   const metering = bindings(device, 2, 'exposure', { smallest: 'texture_2d<f32>', exposure: 'read_write array<f32>' });
-  const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', bloom: 'texture_2d<f32>', exposure: 'read array<f32>' });
+  const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', bloom: 'texture_2d<f32>', exposure: 'read array<f32>',
+    sceneDepth: gpu.depthType, halfDepth: 'unfilterable texture_2d<f32>', openness: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   const bloom = gpu.module('bloom', input.wgsl, bloomSource);
   const adapt = gpu.module('exposure', metering.wgsl, exposureSource);
   const composite = gpu.module('composite', output.wgsl, compositeSource);
@@ -28,19 +29,20 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
     gpu.compute({ label: 'exposure', module: adapt, entry: 'adapt', groups: [metering.layout] }),
     gpu.screen({ label: 'composite', module: composite, vertex: 'fullscreen', fragment: 'composite', input: output.layout }, { format }),
   ]);
+  const nearest = device.createSampler();
   // Zero means not set yet: the first frame of a view takes its exposure at once.
   const exposure = device.createBuffer({ label: 'exposure', size: 4 * VIEWS, usage: GPUBufferUsage.STORAGE });
 
   /** What depends on the size of a view. */
-  function targets(scene: GPUTextureView, width: number, height: number) {
+  function targets(inputs: Record<'scene' | 'sceneDepth' | 'halfDepth' | 'openness', GPUTextureView>, width: number, height: number) {
     const levels = Array.from({ length: tier.bloomLevels }, (_, i) => device.createTexture({ label: 'bloom', format: HDR,
       size: [Math.max(1, width >> (FIRST_SHIFT + i)), Math.max(1, height >> (FIRST_SHIFT + i))],
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
     const views = levels.map(level => level.createView());
     return {
-      views, sources: [scene, ...views].map(source => input.bind({ source })),
+      views, sources: [inputs.scene, ...views].map(source => input.bind({ source })),
       metering: metering.bind({ smallest: views.at(-1)!, exposure: { buffer: exposure } }),
-      output: output.bind({ scene, bloom: views[0], exposure: { buffer: exposure } }),
+      output: output.bind({ ...inputs, bloom: views[0], exposure: { buffer: exposure }, nearest }),
       dispose() { for (const level of levels) level.destroy(); },
     };
   }

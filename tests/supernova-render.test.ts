@@ -28,7 +28,8 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
     createBindGroup: (d: GPUBindGroupDescriptor) => d,
   } as unknown as GPUDevice;
   const own = bindings(device, 2, 'own', { height: 'texture_2d<f32>', depth: 'texture_depth_multisampled_2d', trees: 'read array<Tree>',
-    seen: 'read_write array<u32>', output: 'texture_storage_3d<rgba16float, write>', wind: 'uniform Wind' });
+    seen: 'read_write array<u32>', output: 'texture_storage_3d<rgba16float, write>', wind: 'uniform Wind',
+    distances: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   expect(own.wgsl.split('\n')).toEqual([
     '@group(2) @binding(0) var height: texture_2d<f32>;',
     '@group(2) @binding(1) var depth: texture_depth_multisampled_2d;',
@@ -36,15 +37,18 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
     '@group(2) @binding(3) var<storage, read_write> seen: array<u32>;',
     '@group(2) @binding(4) var output: texture_storage_3d<rgba16float, write>;',
     '@group(2) @binding(5) var<uniform> wind: Wind;',
+    '@group(2) @binding(6) var distances: texture_2d<f32>;',
+    '@group(2) @binding(7) var nearest: sampler;',
   ]);
   expect(made).toMatchObject([
     { binding: 0, texture: { viewDimension: '2d' } }, { binding: 1, texture: { sampleType: 'depth', multisampled: true } },
     { binding: 2, visibility: 7, buffer: { type: 'read-only-storage' } }, { binding: 3, visibility: 6, buffer: { type: 'storage' } },
     { binding: 4, storageTexture: { format: 'rgba16float', viewDimension: '3d' } }, { binding: 5, buffer: { type: 'uniform' } },
+    { binding: 6, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } }, { binding: 7, sampler: { type: 'non-filtering' } },
   ]);
   const resource = {} as GPUTextureView;
-  const group = own.bind({ height: resource, depth: resource, trees: resource, seen: resource, output: resource, wind: resource });
-  expect((group as unknown as GPUBindGroupDescriptor).entries).toHaveLength(6);
+  const group = own.bind({ height: resource, depth: resource, trees: resource, seen: resource, output: resource, wind: resource, distances: resource, nearest: resource });
+  expect((group as unknown as GPUBindGroupDescriptor).entries).toHaveLength(8);
   expect(() => bindings(device, 2, 'wrong', { height: 'texture_2d<i32>' })).toThrow('texture_2d<i32>');
 });
 

@@ -1,5 +1,6 @@
 import { bindings } from './bindings';
 import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
+import { OPENNESS } from './occlusion';
 import type { RenderTier } from './quality';
 import { COMMON, DECLARATIONS } from './shaders';
 import { SHADOW_DEPTH } from './shadows';
@@ -22,17 +23,20 @@ const visible: GPUDepthStencilState = { format: DEPTH, depthWriteEnabled: true, 
 const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
 /** Hides what is behind it, and with that its share of light from all around, which alpha holds. */
 const cover: GPUBlendState = { color: over, alpha: { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' } };
+const uncovered: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'zero' } };
+const darker: GPUBlendComponent = { operation: 'min', srcFactor: 'one', dstFactor: 'one' };
 const LIT = { shadowMap: 'texture_depth_2d_array', shadowBlocks: 'texture_depth_2d_array', lampShadow: 'texture_depth_2d_array', lampBlocks: 'texture_depth_2d_array', floodlights: 'read Floodlights', terrainShade: 'texture_2d<f32>', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', dome: 'texture_2d<f32>' };
 
 /** `uniforms` and `poses` are written by the frame graph before a view is submitted. */
 export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GPUBuffer, poses: GPUBuffer) {
-  const { samples } = tier;
+  const { samples } = tier, depthType = samples > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const shared = bindings(device, 0, 'frame', {
     f: 'uniform Frame', skylight: 'uniform Skylight', poses: 'read array<Pose>', linearSampler: 'sampler', tileSampler: 'sampler', shadowSampler: 'sampler_comparison',
   });
   const lighting = bindings(device, 1, 'lighting', LIT);
-  const air = bindings(device, 1, 'air', { ...LIT, sceneDepth: samples > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d' });
+  const air = bindings(device, 1, 'air', { ...LIT, sceneDepth: depthType });
   const casting = bindings(device, 1, 'casting', { caster: 'uniform Caster' });
+  const occlusion = bindings(device, 1, 'half depth', { halfDepth: 'unfilterable texture_2d<f32>' });
   const empty = bindings(device, 1, 'empty', {});
 
   const main = { inputs: lighting.layout, targets: [{ format: HDR }] satisfies GPUColorTargetState[], multisample: { count: samples } };
@@ -44,9 +48,11 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.2 } },
     mirror: single,
     opaque: { ...main, depthStencil: visible },
-    cutout: { ...main, depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
+    // Its alpha is spent on coverage: it takes no ambient occlusion.
+    cutout: { ...main, targets: [{ format: HDR, blend: uncovered }], depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
     sky: { ...main, depthStencil: { ...visible, depthCompare: 'greater-equal', depthWriteEnabled: false } },
     transparent: { ...main, targets: blended, depthStencil: { ...visible, depthWriteEnabled: false } },
+    occlusion: { inputs: occlusion.layout, targets: [{ format: OPENNESS, blend: { color: darker, alpha: darker } }] },
     air: { inputs: air.layout, targets: blended },
   };
   const layout = (label: string, ...groups: GPUBindGroupLayout[]) =>
@@ -65,9 +71,9 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   });
   const none = empty.bind({});
   const gpu: SceneGpu = {
-    device, tier, lighting, air, casting, poses, skylight, dome, terrainShade: unshaded.createView(),
+    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, dome, terrainShade: unshaded.createView(),
     module: (label, ...sources) => device.createShaderModule({ label,
-      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};`, shared.wgsl, COMMON, ...sources].join('\n') }),
+      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
       const { inputs, targets, multisample, depthStencil } = stages[stage];
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),

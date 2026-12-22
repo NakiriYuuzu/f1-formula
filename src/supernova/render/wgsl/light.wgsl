@@ -88,6 +88,6 @@ fn lit(s: Surface) -> vec4f {
   let mirror = env * mirrored(f0, s.rough, saturate(dot(n, v)));
   let all = light + mirror + s.glow + env * s.water * .13;
   // A mirror shows what hides the sky, a matt surface only loses its light.
-  return vec4f(all, saturate(dot(around + mirror * s.rough, LUMA) / max(dot(all, LUMA), .0001)));
+  return vec4f(all, saturate(dot(around + mirror * smoothstep(.2, .7, s.rough), LUMA) / max(dot(all, LUMA), .0001)));
 }
 fn shade(s: Surface) -> vec3f { return lit(s).rgb; }

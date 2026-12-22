@@ -1,0 +1,55 @@
+import { bindings } from './bindings';
+import type { SceneGpu } from './layer';
+import occlusionSource from './wgsl/occlusion.wgsl?raw';
+
+/** The share of the light from all around that reaches a pixel. */
+export const OPENNESS = 'r8unorm';
+
+/** Ambient occlusion at half size, from the depth of the main pass. composite.wgsl takes it from the light it applies to. */
+export async function createOcclusion(gpu: SceneGpu) {
+  const { device, tier } = gpu, on = tier.occlusionSlices > 0;
+  const whole = bindings(device, 1, 'whole depth', { sceneDepth: gpu.depthType });
+  const input = bindings(device, 1, 'occlusion', { halfDepth: 'unfilterable texture_2d<f32>', rawOcclusion: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
+  const nearest = device.createSampler();
+  const module = gpu.module('occlusion', `const SLICES = ${Math.max(1, tier.occlusionSlices)}u;`, whole.wgsl, input.wgsl, occlusionSource);
+  const screen = (fragment: string, layout: GPUBindGroupLayout, format: GPUTextureFormat) =>
+    gpu.screen({ label: `occlusion ${fragment}`, module, vertex: 'fullscreen', fragment, input: layout }, { format });
+  const [halve, horizons, smoothed] = await Promise.all([
+    screen('halve', whole.layout, 'r32float'), screen('horizons', input.layout, OPENNESS), screen('smoothed', input.layout, OPENNESS),
+  ]);
+
+  /** What depends on the size of a view. */
+  function targets(sceneDepth: GPUTextureView, width: number, height: number) {
+    // Tiers without occlusion only need something to bind.
+    const size = on ? [Math.ceil(width / 2), Math.ceil(height / 2)] : [1, 1];
+    const [depths, raw, smooth] = (['r32float', OPENNESS, OPENNESS] as const).map(format => device.createTexture({ label: 'occlusion', size, format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
+    const halfDepth = depths.createView(), rawOcclusion = raw.createView(), openness = smooth.createView();
+    return {
+      halfDepth, rawOcclusion, openness,
+      whole: whole.bind({ sceneDepth }),
+      // The first pass writes what the second reads, so it cannot have it bound.
+      horizons: input.bind({ halfDepth, rawOcclusion: openness, nearest }),
+      smoothed: input.bind({ halfDepth, rawOcclusion, nearest }),
+      stage: gpu.occlusion.bind({ halfDepth }),
+      dispose() { for (const texture of [depths, raw, smooth]) texture.destroy(); },
+    };
+  }
+
+  /** `more` draws the occlusion stage of the layers. */
+  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, more: (pass: GPURenderPassEncoder) => void) {
+    if (!on) return;
+    const fill = (target: GPUTextureView, pipeline: GPURenderPipeline, group: GPUBindGroup, then?: (pass: GPURenderPassEncoder) => void) => {
+      const pass = gpu.screenPass(encoder, { label: 'occlusion', colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }] });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(1, group);
+      pass.draw(3);
+      then?.(pass);
+      pass.end();
+    };
+    fill(view.halfDepth, halve, view.whole);
+    fill(view.rawOcclusion, horizons, view.horizons);
+    fill(view.openness, smoothed, view.smoothed, pass => { pass.setBindGroup(1, view.stage); more(pass); });
+  }
+  return { targets, encode };
+}

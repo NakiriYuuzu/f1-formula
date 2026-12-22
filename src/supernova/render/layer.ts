@@ -16,7 +16,8 @@
  *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
  *   draw.transparent      main pass, blended over, depth tested but not written
- *   after(encoder, depth) own passes that need the depth of the main pass: occlusion, froxels, reflections
+ *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
+ *   after(encoder, depth) own passes that need the depth of the main pass: froxels, reflections
  *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, soft particles,
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0)
  *
@@ -49,8 +50,10 @@
  * middle of the sun, green half the height over which the light then comes in. visibility() multiplies it in for every surface.
  * It belongs to one direction of the sun: bake it again when view.sky.light has turned.
  *
- * Ambient occlusion darkens only light that comes from all around. The alpha of the opaque stage tells how much of a colour that
- * is, so return lit(s) as it is. Alpha 1 is for what has no light of its own direction, 0 for what gives off light.
+ * Ambient occlusion (occlusion.ts) darkens only light that comes from all around, and only at the end, in composite.wgsl. The
+ * alpha of the opaque stage tells how much of a colour that is, so return lit(s) as it is: 0 is for what gives off light. The
+ * cutout stage spends its alpha on coverage and takes no occlusion. The occlusion stage draws at half size without a depth test,
+ * returns the share of that light which is left, and the darkest of all that is drawn there counts.
  *
  * Light comes from ../daylight.ts: one Sky per frame, from place, date, hour and weather, with the camera's exposure for that
  * hour in it. layers/atmosphere.ts turns it into the uniform `skylight` (skylight.ts, group 0) and the texture `dome`. Do not
@@ -76,7 +79,7 @@ import type { DrawCar, RaceView, SceneData, View } from '../pose';
 import type { Bindings } from './bindings';
 import type { RenderTier } from './quality';
 
-export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'air';
+export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
 export type Sees = (center: { x: number; y: number; z: number }, radius: number) => boolean;
 
@@ -157,12 +160,16 @@ export type LightingInput = 'shadowMap' | 'shadowBlocks' | 'lampShadow' | 'lampB
 export interface SceneGpu {
   readonly device: GPUDevice;
   readonly tier: RenderTier;
+  /** WGSL type of the depth of the main pass: multisampled at tier.samples 4 */
+  readonly depthType: string;
   /** group 1 of the main pass */
   readonly lighting: Bindings<LightingInput>;
   /** group 1 of the air stage: the same, and the depth of the main pass */
   readonly air: Bindings<LightingInput | 'sceneDepth'>;
   /** group 1 of the shadow stage: the map being drawn */
   readonly casting: Bindings<'caster'>;
+  /** group 1 of the occlusion stage: the raw depth of every other pixel, see fromEye() */
+  readonly occlusion: Bindings<'halfDepth'>;
   /** Joint transforms, POSE_FLOATS each. The cars' come first, see pose.ts. */
   readonly poses: GPUBuffer;
   /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */

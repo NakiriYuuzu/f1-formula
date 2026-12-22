@@ -1,4 +1,18 @@
-// Linear light to the canvas: exposure, glow, sharpening, tone curve, grading. The only place that knows display colour.
+// Linear light to the canvas: ambient occlusion, exposure, glow, sharpening, tone curve, grading. The only place that knows
+// display colour.
+
+// Ambient occlusion at a pixel of the scene, from the pixels of half size on the same surface.
+fn opennessAt(at: vec2f) -> f32 {
+  let depth = textureLoad(sceneDepth, vec2i(at), 0);
+  if (depth <= 0) { return 1.; }
+  // Pixel i of half size stands for pixel 2i.
+  let place = (at + .5) * .5 - .5;
+  let corner = (floor(place) + 1) / vec2f(textureDimensions(halfDepth));
+  let t = fract(place);
+  let close = abs(textureGather(0, halfDepth, nearest, corner) - depth) / depth;
+  let weight = vec4f((1 - t.x) * t.y, t.x * t.y, t.x * (1 - t.y), (1 - t.x) * (1 - t.y)) / (.02 + close) + .0001;
+  return dot(textureGather(0, openness, nearest, corner), weight) / dot(weight, vec4f(1));
+}
 fn film(c: vec3f) -> vec3f {
   let x = max(c, vec3f(0));
   let aces = (x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14);
@@ -10,8 +24,11 @@ fn film(c: vec3f) -> vec3f {
   let texel = 1 / f.size;
   let glow = textureSampleLevel(bloom, linearSampler, uv, 0).rgb * f.glow;
   let gain = exposure[u32(f.slot)];
-  let keep = 1 - f.glow;
-  let c = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv, 0).rgb + glow));
+  let here = textureSampleLevel(scene, linearSampler, uv, 0);
+  var keep = 1 - f.glow;
+  // Alpha is the share of the light that comes from all around, see lit().
+  if (OCCLUSION) { keep *= 1 - here.a * (1 - opennessAt(uv * f.size)); }
+  let c = film(gain * (keep * here.rgb + glow));
   var sharp = c;
   if (f.sharpen > 0) {
     let n = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0).rgb + glow));

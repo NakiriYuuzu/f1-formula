@@ -24,6 +24,11 @@ fn viewRay(pixel: vec2f) -> vec3f {
   let ndc = pixel / f.size * vec2f(2, -2) + vec2f(-1, 1);
   return normalize((f.unproject * vec4f(ndc, 1, 1)).xyz);
 }
+// Where a pixel of this view lies, in metres from the eye along the world's axes, by its raw depth.
+fn fromEye(pixel: vec2f, depth: f32) -> vec3f {
+  let ndc = pixel / f.size * vec2f(2, -2) + vec2f(-1, 1);
+  return (f.unproject * vec4f(ndc, 1, 1)).xyz * f.near / depth;
+}
 // For culling on the GPU: may this sphere (metres) throw a shadow into a box of the sun? Boxes that are not in use take nothing.
 fn reachesBox(centre: vec3f, radius: f32, box: u32) -> bool {
   let q = (f.sunView * vec4f(centre, 1)).xyz;

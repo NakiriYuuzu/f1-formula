@@ -7,6 +7,7 @@ import { FRAME, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
+import { createOcclusion } from './render/occlusion';
 import { perSize } from './render/perSize';
 import { createPost } from './render/post';
 import type { RenderTier } from './render/quality';
@@ -25,8 +26,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
   const probe = target('probe', tier.probeSize, tier.probeSize, HDR), probeDepth = target('probe', tier.probeSize, tier.probeSize, DEPTH);
   const timer = createTimer(device);
-  const [post, shadows, layers] = await Promise.all([
-    createPost(gpu, format), createShadows(gpu, data), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
+  const [post, shadows, occlusion, layers] = await Promise.all([
+    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
   ]);
 
   const sized = perSize((width, height) => {
@@ -38,11 +39,12 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const mirror = target('mirror', w, h, HDR), mirrorDepth = target('mirror', w, h, DEPTH);
     const views = { depth: depth.createView(), scene: scene.createView(), reflection: mirror.createView(), mirrorDepth: mirrorDepth.createView() };
     const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView() };
-    const glow = post.targets(views.scene, width, height);
+    const open = occlusion.targets(views.depth, width, height);
+    const glow = post.targets({ scene: views.scene, sceneDepth: views.depth, halfDepth: open.halfDepth, openness: open.openness }, width, height);
     return {
-      ...views, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
+      ...views, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
       color: (color ? { view: color.createView(), resolveTarget: views.scene, storeOp: 'discard' } : { view: views.scene, storeOp: 'store' }) as Pick<GPURenderPassColorAttachment, 'view' | 'resolveTarget' | 'storeOp'>,
-      dispose() { glow.dispose(); for (const texture of [color, depth, scene, mirror, mirrorDepth]) texture?.destroy(); },
+      dispose() { open.dispose(); glow.dispose(); for (const texture of [color, depth, scene, mirror, mirrorDepth]) texture?.destroy(); },
     };
   });
   let previousTime = -1;
@@ -84,7 +86,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();
-    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow'>[], descriptor: GPURenderPassDescriptor) {
+    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor) {
       const pass = gpu.screenPass(encoder, descriptor);
       pass.setBindGroup(1, inputs);
       for (const stage of stages) for (const layer of layers) layer.draw[stage]?.(pass, current, sees);
@@ -115,6 +117,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     }
     pass(targets.lighting, sees, ['opaque', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }], depthStencilAttachment: cleared(targets.depth, 'store') });
+    occlusion.encode(encoder, targets.open, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
     for (const layer of layers) layer.after?.(encoder, current, targets.depth);
     pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] });
 
