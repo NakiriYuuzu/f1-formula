@@ -9,11 +9,11 @@ import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { sceneOptionsFor } from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
-import type { CameraMode, SessionConfig, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
+import type { CameraMode, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
 import { setSupernova2025 } from '../../../src/data/championship2025';
 import { DRIVERS, TEAMS } from '../../../src/data/teams';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
-import { buildRenderFrame, createWorld, stepWorld } from '../../../src/race/index';
+import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
 import { CameraRig } from '../../../src/render/cameras';
 import { createRaceScene } from '../../../src/supernova/racing';
 import { installSeasonTracks } from '../../../src/supernova/seasonTracks';
@@ -48,13 +48,14 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) },
-  views: { type: 'string', default: '1' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
 const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
+const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
-assert(views === 1 || (views === 2 && cars > 1), '--views is 1, or 2 with at least two cars');
+assert([1, 2, 4].includes(views) && cars >= views, '--views is 1, 2 or 4, with at least as many cars');
 assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
 
 const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
@@ -64,7 +65,7 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
   assert(CAMERAS.includes(camera), `${name}: camera is one of ${CAMERAS}`);
-  assert(/^\d+(\.\d+)?[sm]$/.test(moment), `${name}: moment is seconds into the race (28s) or metres into the lap (1200m)`);
+  assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
   return { name: [id, timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, weather: weather as WeatherKind, camera, moment };
 });
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
@@ -128,6 +129,8 @@ function screen() {
     await buffer.mapAsync(GPUMapMode.READ);
     const mapped = Buffer.from(buffer.getMappedRange()), png = new PNG({ width, height });
     for (let y = 0; y < height; y++) mapped.copy(png.data, 4 * y * width, y * bytesPerRow, y * bytesPerRow + 4 * width);
+    // The game's canvas is opaque. Alpha left by alpha-to-coverage would make fences and leaves look pale in a viewer.
+    for (let i = 3; i < png.data.length; i += 4) png.data[i] = 255;
     buffer.destroy();
     return png;
   }
@@ -140,6 +143,14 @@ function median(values: number[]) {
 }
 const round = (n: number) => +n.toFixed(3);
 
+/** A ghost beside the followed car and the safety car ahead of it. */
+function invite(frame: RenderFrame, track: ReturnType<typeof getLayout>, target: number) {
+  const car = frame.cars.find(c => c.carId === target)!;
+  const { s } = projectToTrack(track, car.x, car.z, undefined, car.y);
+  frame.cars.push({ ...car, ...poseAt(track, s + 5, 3.4), carId: -1, ghost: true });
+  frame.safetyCar = { ...poseAt(track, s + 13, -2.5), speed: car.speed, wheelSpin: car.wheelSpin, lightsOn: true };
+}
+
 /** Runs the race up to the moment and records the frames to draw. Cameras and runs share one recording. */
 function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
   const track = getLayout(id);
@@ -147,26 +158,36 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
   const step = () => { stepWorld(world, track, [], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(9, cars - 1)].id;
   const value = parseFloat(moment);
-  if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
-  else {
-    assert(value < track.length, `${id} is ${Math.round(track.length)} m long`);
-    const passed = () => {
-      const car = buildRenderFrame(world, track).cars.find(c => c.carId === target)!;
-      const beyond = projectToTrack(track, car.x, car.z, undefined, car.y).s - value;
-      return (beyond + track.length) % track.length < 5;
-    };
-    for (let i = 0; !passed(); i++) {
-      assert(i < 300 / SIM_DT, `The car did not reach ${moment} in 300 s`);
+  const until = (reached: (frame: RenderFrame) => boolean) => {
+    for (let i = 0; !reached(buildRenderFrame(world, track)); i++) {
+      assert(i < 900 / SIM_DT, `The race did not reach ${moment} in 900 s`);
       step();
     }
+  };
+  if (moment === 'lights') until(({ startLights }) => startLights.lit === 3);
+  else if (moment === 'pit') {
+    requestPit(world, target, 'hard');
+    until(({ cars }) => cars.find(car => car.carId === target)?.pitService !== undefined);
+  }
+  else if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
+  else {
+    assert(value < track.length, `${id} is ${Math.round(track.length)} m long`);
+    until(frame => {
+      const car = frame.cars.find(c => c.carId === target)!;
+      const beyond = projectToTrack(track, car.x, car.z, undefined, car.y).s - value;
+      return (beyond + track.length) % track.length < 5;
+    });
   }
   const recorded = Array.from({ length: WARM + frames }, () => {
     step();
     step();
-    return structuredClone(buildRenderFrame(world, track));
+    const frame = structuredClone(buildRenderFrame(world, track));
+    if (flags.guests) invite(frame, track, target);
+    return frame;
   });
-  const second = world.cars.find(c => c.id !== target)?.id ?? target;
-  return { track, options: sceneOptionsFor(world), followed: [target, second].slice(0, views), recorded };
+  const others = world.cars.filter(c => c.id !== target).map(c => c.id);
+  const options = { ...sceneOptionsFor(world), ...(flags.guests && { ghost: true }) };
+  return { track, options, followed: [target, ...others].slice(0, views), recorded };
 }
 const recordings = new Map<string, ReturnType<typeof record>>();
 
@@ -176,11 +197,12 @@ async function measure(job: typeof jobs[number]) {
   recordings.set(key, race);
   const started = performance.now();
   const display = screen();
-  const scene = await createRaceScene(device, display.canvas, race.track, { ...race.options, settings: { ...DEFAULT_SETTINGS } });
+  const scene = await createRaceScene(device, display.canvas, race.track, { ...race.options, settings: { ...settings } },
+    { dynamicResolution: false });
   await device.queue.onSubmittedWorkDone();
   const loadMs = performance.now() - started;
   const list: ViewSpec[] = race.followed.map((carId, i) => ({
-    carId, camera: job.camera as CameraMode, lookBack: false, viewport: { x: i / views, y: 0, w: 1 / views, h: 1 },
+    carId, camera: job.camera as CameraMode, lookBack: false, viewport: views === 4 ? { x: i % 2 / 2, y: (i >> 1) / 2, w: .5, h: .5 } : { x: i / views, y: 0, w: 1 / views, h: 1 },
   }));
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
@@ -214,7 +236,7 @@ async function measure(job: typeof jobs[number]) {
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const report = {
   commit: git('rev-parse', '--short', 'HEAD'), modified: git('status', '--porcelain') !== '', date: new Date().toISOString(),
-  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, views, runs, frames,
+  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, views, settings: flags.settings, guests: flags.guests, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
 const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);

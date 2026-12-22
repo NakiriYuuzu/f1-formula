@@ -81,7 +81,10 @@ export function meter(device: GPUDevice) {
 
   return {
     begin() { passes = []; recording = true; },
-    /** Waits for the GPU. Times are milliseconds since the first pass of the frame. */
+    /**
+     * Waits for the GPU. Times are milliseconds since the first pass of the frame. A tile-based GPU starts the vertices of
+     * a pass while earlier passes still shade, so `ms` is only the time a pass adds after the last earlier one has ended.
+     */
     async end(): Promise<PassSample[]> {
       recording = false;
       const encoder = createCommandEncoder();
@@ -93,7 +96,12 @@ export function meter(device: GPUDevice) {
       readable.unmap();
       const origin = ticks.reduce((a, b) => a < b ? a : b);
       const times = Array.from(ticks, t => Number(t - origin) / 1e6);
-      return passes.map((pass, i) => ({ ...pass, start: times[2 * i], end: times[2 * i + 1], ms: times[2 * i + 1] - times[2 * i] }));
+      let done = 0;
+      return passes.map((pass, i) => {
+        const start = times[2 * i], end = times[2 * i + 1], ms = Math.max(0, end - Math.max(start, done));
+        done = Math.max(done, end);
+        return { ...pass, start, end, ms };
+      });
     },
     memory() {
       const megabytes = (bytes: number) => +(bytes / 2 ** 20).toFixed(2);
