@@ -33,7 +33,7 @@ import { loadCareer, loadMyTeam, saveCareer, saveMyTeam } from '../src/meta/save
 import { DEFAULT_SEASON_SETTINGS } from '../src/meta/season';
 import { buildQuickStart, buildSessionConfig, validateSessionConfig } from '../src/meta/sessionBuilder';
 import { STORY_CHAPTERS, STORY_TEAM_ID, storyRoster } from '../src/meta/story';
-import { MemoryStore, setStore } from '../src/meta/storage';
+import { getStore, MemoryStore, setStore, storageKey } from '../src/meta/storage';
 import { createWorld } from '../src/race/index';
 import { BOX_SLOTS } from '../src/race/world';
 
@@ -241,6 +241,24 @@ describe('active roster', () => {
     expect(setRosterPack(pack)).toBe(true);
     resetRosterPackCache();
     expect(activeRosterPack()).toEqual(pack);
+  });
+
+  test('a pack imported in an earlier game is carried over, and stays away once dropped', () => {
+    const pack = okPack(3);
+    const old = JSON.stringify({ schema: 1, savedAt: '', data: { format: ROSTER_PACK_FORMAT, ...pack } });
+    getStore().setItem(storageKey('rosterPack', ''), old);
+    getStore().setItem(storageKey('rosterChoice', 'supernova-2025:'), JSON.stringify({ schema: 1, savedAt: '', data: 'builtin' }));
+    resetRosterPackCache();
+    expect(activeRosterPack()).toEqual(pack);
+    useDefaultRosterPack();
+    for (const boot of ['now', 'next']) {
+      expect([boot, rosterSource()]).toEqual([boot, 'default']);
+      resetRosterPackCache();
+    }
+    setRosterPack(null);
+    resetRosterPackCache();
+    expect(rosterSource()).toBe('builtin');
+    expect(getStore().getItem(storageKey('rosterPack', ''))).toBe(old);
   });
 
   test('a corrupt stored pack falls back to the default pack', () => {

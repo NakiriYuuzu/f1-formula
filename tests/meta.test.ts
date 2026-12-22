@@ -58,6 +58,7 @@ import {
   loadCareer,
   loadGhost,
   loadMyTeam,
+  loadOnlineSetup,
   loadProfile,
   loadSettings,
   loadSetup,
@@ -66,6 +67,7 @@ import {
   saveCareer,
   saveGhost,
   saveMyTeam,
+  saveProfile,
   saveSettings,
   saveSetup,
 } from '../src/meta/save';
@@ -983,6 +985,45 @@ describe('save', () => {
     saveCareer(null);
     expect(loadSettings().fov).toBe(66);
     for (const [key, value] of old) expect(fresh.getItem(key)).toBe(value);
+  });
+
+  test('a player of both earlier games keeps what each of them holds', () => {
+    const envelope = (data: unknown): string => JSON.stringify({ schema: 1, savedAt: '', data });
+    const stats = { sessions: 3, racesFinished: 2, wins: 1, podiums: 1, poles: 0, fastestLaps: 0 };
+    const [first, second] = STORY_CHAPTERS;
+    const challenge = STORY_CHALLENGES[0]!.id;
+    const old = new Map([
+      // years of the original game
+      [storageKey('profile', ''), envelope({ onboarded: true, stats: { ...stats, racesFinished: 200, wins: 80 }, tt: { ghost: false } })],
+      [storageKey('achievements', ''), envelope({ unlocked: { rdMaxed: '2025-01-01', tenRaces: '2025-02-02' } })],
+      [storageKey('setups', ''), envelope({ monza: { ...DEFAULT_SETUP, rearWing: 10 }, spa: { ...DEFAULT_SETUP, rearWing: 11 } })],
+      [storageKey('onlineSetups', ''), envelope({ spa: { ...DEFAULT_SETUP, rearWing: 13 } })],
+      [storageKey('story', ''), envelope({ completed: [first!.id], challenges: { [challenge]: { completed: true, attempts: 4, bestPosition: 3, bestLap: 91 } } })],
+      // one evening of the newer one
+      [storageKey('profile', 'supernova-2025:'), envelope({ onboarded: true, stats, tt: { ghost: true } })],
+      [storageKey('achievements', 'supernova-2025:'), envelope({ unlocked: { tenRaces: '2026-12-22', firstWin: '2026-12-22' } })],
+      [storageKey('setups', 'supernova-2025:'), envelope({ monza: { ...DEFAULT_SETUP, rearWing: 12 } })],
+      [storageKey('onlineSetups', 'supernova-2025:'), envelope({ suzuka: { ...DEFAULT_SETUP, rearWing: 14 } })],
+      [storageKey('story', 'supernova-2025:'), envelope({ completed: [second!.id], challenges: { [challenge]: { completed: false, attempts: 1, bestPosition: 5, bestLap: 90 } } })],
+    ]);
+    const store = new MemoryStore();
+    for (const [key, value] of old) store.setItem(key, value);
+    setStore(store);
+
+    const profile = loadProfile();
+    expect(profile.stats).toMatchObject({ sessions: 6, racesFinished: 202, wins: 81, podiums: 2 });
+    expect(profile.tt.ghost).toBe(true); // preferences: the newer game's
+    expect(loadAchievements().unlocked).toEqual({ rdMaxed: '2025-01-01', tenRaces: '2025-02-02', firstWin: '2026-12-22' });
+    expect(['monza', 'spa'].map((id) => loadSetup(id).rearWing)).toEqual([12, 11]);
+    expect(['spa', 'suzuka'].map((id) => loadOnlineSetup(id).rearWing)).toEqual([13, 14]);
+    expect(loadStory()).toEqual({
+      completed: [first!.id, second!.id],
+      challenges: { [challenge]: { completed: true, attempts: 5, bestPosition: 3, bestLap: 90 } },
+    });
+    // counted once: what this game saves from here on is its own
+    saveProfile(profile);
+    expect(loadProfile().stats.racesFinished).toBe(202);
+    for (const [key, value] of old) expect(store.getItem(key)).toBe(value);
   });
 
   test('ghost storage validates and compacts samples', () => {
