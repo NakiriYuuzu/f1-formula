@@ -121,7 +121,7 @@ struct Streak {
   var side = cross(along, toEye / distance);
   side = side / max(length(side), .15);
   let pixel = distance / (.5 * f.size.y * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y)));
-  let width = max(b.size, 1.1 * pixel);
+  let width = max(b.size, 1.5 * pixel);
   let end = select(before, here, at.y > 0) + along * at.y * width;
   out.clip = projectWorld(end + side * at.x * width);
   if (out.clip.w < f.near || distance < .3) { out.clip = vec4f(2, 2, 2, 1); return out; }
@@ -131,7 +131,7 @@ struct Streak {
   if (b.kind == SPARK) {
     // From white through yellow and orange to a dull red as it cools.
     let heat = pow(1 - old, .8) * (.75 + .25 * fract(b.seed * 7.7));
-    let glow = vec3f(1, b.colour.g * heat * heat, b.colour.b * heat * heat * heat * heat) * 85 * heat * heat;
+    let glow = vec3f(1, b.colour.g * heat * heat, b.colour.b * heat * heat * heat * heat) * 32 * heat * heat;
     out.light = vec4f(glow * share * clear, 0);
   } else {
     let cover = .42 * min(1, share * 2) * (1 - old) * clear;
@@ -141,6 +141,6 @@ struct Streak {
 }
 @fragment fn glowing(in: Streak) -> @location(0) vec4f {
   let r = dot(in.at, in.at);
-  let soft = select(1 - in.at.x * in.at.x, pow(saturate(1 - r), 2) * .12, in.round > .5);
+  let soft = select(pow(1 - in.at.x * in.at.x, 2), pow(saturate(1 - r), 2) * .12, in.round > .5);
   return in.light * soft;
 }
