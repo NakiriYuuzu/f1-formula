@@ -19,8 +19,8 @@ A job is `circuit[:time[:weather[:camera[:moment]]]]`.
 | circuit | any layout id | |
 | time | `day`, `dusk`, `night`, or a local clock time such as `20h45`, which moves the sun there | the circuit's own |
 | weather | `clear`, `overcast`, `lightRain`, `heavyRain` | `clear` |
-| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `aerial` (130 m up) and `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car) | `chase` |
-| moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop). After a time or a distance, a mistake of the followed car that the AI does not make, by the real physics: `28s+lock` (all wheels locked), `+slide` (full throttle and steering), `+off` (off the road to the right); the picture is 1.7 s into it | `28s` |
+| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `aerial` (130 m up) `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car), and a place to stand and one to look at: `s1200_8_2_to1230_-4_1_40` is 1200 m into the lap, 8 m right of the middle, 2 m up, towards 1230 m, 4 m left, 1 m up, with a 40 degree lens | `chase` |
+| moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop). After a time or a distance, a mistake of the followed car that the AI does not make, by the real physics: `28s+lock` (all wheels locked), `+slide` (full throttle and steering), `+off` (off the road to the right); the picture is 1.7 s into it. `28s+crash@0.4` drives into a barrier and takes the picture 0.4 s after the hit. Race control is on for it, and the AI has the car back after 2 s, so `60s+crash@31` shows the recovery; a picture that late is reached with a jump, as in a replay | `28s` |
 
 The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at night, yas-marina at dusk, suzuka and zandvoort, each clear and in heavy rain, from `chase`, `trackside` and `aerial`: 48 jobs.
 
@@ -32,6 +32,8 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--views` | `2` or `4` for split screen | `1` |
 | `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","antialias":false}'` | `{}` |
 | `--guests` | adds a ghost beside the followed car and the safety car ahead of it | |
+| `--control` | race control for every frame, as JSON over what the race has: `'{"mode":"vsc"}'`, `'{"blue":[4]}'`, `'{"chequered":24}'` (the flag fell at second 24) | `{}` |
+| `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
 
