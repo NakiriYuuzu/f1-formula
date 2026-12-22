@@ -1,6 +1,6 @@
 /**
  * What stands beside the lap for the marshals and for the cars that leave the road: posts with their light panel, brake
- * markers of foam and the soft blocks in front of a barrier. Only places here; render/layers/trackside.ts draws them.
+ * markers of foam and the soft blocks in front of a barrier. Only places here; render/layers/props.ts draws them.
  */
 import type { BuiltTrack } from '../../core/types';
 import type { TrackFrame } from '../../render/track/trackFrame';

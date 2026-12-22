@@ -51,14 +51,13 @@ function run(length: number, { fast, push }: typeof THERE) {
 export class Recovery {
   private jobs: Job[] = [];
   private readonly standing = new Map<number, number>();
-  private readonly last = new Map<number, CarRenderState>();
   private time = NaN;
 
   constructor(private readonly track: BuiltTrack, private readonly bays: readonly Place[]) {}
 
   /** Follows the race. Steps of a few seconds will do. */
   update(time: number, { cars, raceControl: control }: Pick<RenderFrame, 'cars' | 'raceControl'>) {
-    if (!(time > this.time)) { undo(this.jobs, time); for (const job of this.jobs) if (job.taken >= time) job.taken = Infinity; this.standing.clear(); this.last.clear(); }
+    if (!(time > this.time)) { undo(this.jobs, time); for (const job of this.jobs) if (job.taken >= time) job.taken = Infinity; this.standing.clear(); }
     this.time = time;
     if (!this.bays.length || !control) return;
     for (const car of cars) {
@@ -70,7 +69,6 @@ export class Recovery {
         this.standing.delete(carId);
         continue;
       }
-      this.last.set(carId, car);
       // Somebody may still bump into it.
       if (car.speed > (job ? 3 : .6) || car.surface === 'pitlane' || car.pitService !== undefined) {
         this.standing.delete(carId);

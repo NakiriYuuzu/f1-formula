@@ -56,16 +56,19 @@ export const frontSag = (damage: number) => damage < .3 ? .05 * damage / .3 : .0
 
 /** Keeps what a car has lost until it is repaired, also when a later hit does more harm on the other side. */
 export class Breakage {
-  private readonly cars = new Map<number, { gone: number; harm: Harm }>();
+  private readonly cars = new Map<number, { gone: number; worst: Harm }>();
 
   /** What car `id` has lost by now. */
   follow(id: number, harm: Harm) {
-    const last = this.cars.get(id);
+    const last = this.cars.get(id), worst = { ...harm };
     let gone = brokenOff(harm, id);
+    // A repair takes seconds, a sliver of the damage in each frame: only against the worst it was does it show.
     if (last) for (const part of ['frontWing', 'rearWing', 'floor', 'suspension'] as const) {
-      if (harm[part] > last.harm[part] - .04) gone |= last.gone & AT[part];
+      if (harm[part] <= last.worst[part] - .04) continue;
+      gone |= last.gone & AT[part];
+      worst[part] = Math.max(harm[part], last.worst[part]);
     }
-    this.cars.set(id, { gone, harm });
+    this.cars.set(id, { gone, worst });
     return gone;
   }
   /** The clock jumped: only the damage itself is known. */

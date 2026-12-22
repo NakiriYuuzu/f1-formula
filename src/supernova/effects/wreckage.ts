@@ -67,7 +67,11 @@ export class Wreckage {
   }
   private cell(x: number, z: number) { return Math.floor(x / 8) * 8192 + Math.floor(z / 8); }
 
-  forget(time: number) { for (const log of [this.scraps, this.shoves, this.smashed]) undo<Scrap | Shove | Smash>(log, time); }
+  forget(time: number) {
+    for (const log of [this.scraps, this.shoves, this.smashed]) undo<Scrap | Shove | Smash>(log, time);
+    // Whether there is a caution at that time shows in the next frame: it does not end by going back before it.
+    this.under.fill(false);
+  }
 
   /** Once per tick, before the cars. */
   begin(born: number, control: Control) {

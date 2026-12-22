@@ -56,6 +56,16 @@ test('a car keeps what it lost on the left when it is hit on the right, until th
   expect(breakage.follow(1, at(.9))).toBe(0);
 });
 
+test('a new wing is whole at the end of a stop of any length, at any frame rate', () => {
+  for (const kind of ['frontWing', 'rearWing'] as const) for (const rate of [30, 60, 144]) for (const amount of [.3, .5, .8, 1]) {
+    const breakage = new Breakage(), state = (progress?: number) => harmOf({ damage: { frontWing: 0, rearWing: 0, [kind]: amount, corner: 1 },
+      pitWork: progress === undefined ? undefined : { kind, progress, compound: 'hard' } }), lost = breakage.follow(1, state());
+    expect(lost).not.toBe(0);
+    for (let progress = 0; progress < 1; progress += 1 / (8 * rate)) expect(breakage.follow(1, state(progress)) & ~lost).toBe(0);
+    expect(breakage.follow(1, harm({}))).toBe(0);
+  }
+});
+
 test('cutting a car at its tears loses none of it, and every piece can come off', () => {
   const area = (parts: Part[]) => {
     const { vertices, indices } = pack(parts);
@@ -132,6 +142,17 @@ test('a wing that breaks lies where it fell until the caution ends, and a flashb
   expect([...wreck.lying(11.1)]).toHaveLength(1);
   drive(wreck, .5, .6, state, 60, recorder);
   expect(wreck.scraps).toHaveLength(0);
+});
+
+test('going back to before a caution leaves what lay there then', () => {
+  const { furniture } = place('monza'), wreck = new Wreckage(track, furniture, pieces), board = furniture.boards[0], { lateral } = projectToTrack(track, board.x, board.z);
+  const sector = track.sectorStarts.findLastIndex(start => board.s >= start), caution = { mode: 'green' as const, sectorFlags: [0, 1, 2].map(i => +(i === sector)) }, green = { mode: 'green' as const, sectorFlags: [0, 0, 0] };
+  const state = { s: board.s - 40, side: lateral, speed: 40, damage: (t: number) => t >= .5 ? { frontWing: .5 } : {}, control: green }, there = () => [...wreck.lying(5)].length;
+  const recorder = drive(wreck, 0, 5, state), left = there();
+  expect(left).toBeGreaterThan(5);
+  drive(wreck, 5, 8, { ...state, control: caution }, 60, recorder);
+  drive(wreck, 4, 5, state, 60, recorder);
+  expect([there(), wreck.boardGone(0, 5)]).toEqual([left, true]);
 });
 
 test('a replay that looks back in large steps finds the pieces where the live race left them', () => {
