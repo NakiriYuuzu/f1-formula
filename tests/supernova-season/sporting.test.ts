@@ -9,7 +9,7 @@ import { stepRaceControl } from '../../src/race/control';
 import { overtakingBanned, sectorOf } from '../../src/race/legality';
 import { updateDrs } from '../../src/race/drs';
 import { engagePit, stepPitLane } from '../../src/race/pitlane';
-import { finishCar, mandatoryStopsDue, stepSessionClock } from '../../src/race/session';
+import { finishCar, mandatoryStopOpen, stepSessionClock } from '../../src/race/session';
 import { updateCarTiming } from '../../src/race/timing';
 import { applyMirrorToWorld, mirrorView } from '../../src/net/mirror';
 import { circuits } from '../../src/supernova/circuit/catalog';
@@ -50,16 +50,16 @@ test('34.7: Monaco has a 60 km/h override; Zandvoort and Monza stay at 80', () =
   }
 });
 
-test('Qatar note 29: the 25th lap is legal, the 26th requires a new set even under SC', () => {
+test('Lusail 2023: the 18th lap on a set is legal, the 19th requires another set even under SC', () => {
   const w = race('lusail'), track = getLayout('lusail');
   const c = w.cars[0];
   w.session.control.mode = 'sc';
-  for (let i = 0; i < 24; i++) cross(w);
+  for (let i = c.phys.tire.laps; i < 17; i++) cross(w);
   stepRaceControl(w, track, SIM_DT);
   expect(c.flags.mandatoryStop).toBe(true);
   expect(c.penalties.disqualified).not.toBe(true);
   const finish = snapshotWorld(w);
-  finish.session.totalLaps = 25;
+  finish.session.totalLaps = c.timing.lapsCompleted + 1;
   cross(finish);
   expect(finish.cars[0].status).toBe('finished');
   expect(finish.cars[0].penalties.disqualified).not.toBe(true);
@@ -183,18 +183,17 @@ test('56.7: VSC ending has a seeded 10 to 15 second warning, reproducible from a
   expect(durations.size).toBeGreaterThan(1);
 });
 
-test('30.5(m): a fresh set at a red flag counts at Monaco but does not invent a pit stop', () => {
+test('a rain tyre fitted at a red flag waives the two dry compounds and does not invent a pit stop', () => {
   const w = race('monaco'), track = getLayout('monaco');
   const c = w.cars.find(car => car.playerIndex === 0)!;
   w.config.rules.mandatoryPitStop = true;
   c.pit.nextCompound = 'inter';
+  expect(mandatoryStopOpen(w, c)).toBe(true);
   expect(forceIncident(w, track, 'red')).toBe(true);
   for (let n = 0; n < 2400 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
   expect(c.phys.tire.compound).toBe('inter');
   expect(c.pit.stops).toBe(0);
-  expect(mandatoryStopsDue(w, c)).toBe(1);
-  c.pit.stops++;
-  expect(mandatoryStopsDue(w, c)).toBe(0);
+  expect(mandatoryStopOpen(w, c)).toBe(false);
 });
 
 test('the work order follows actual damage and replays without rewinding the pit crew clock', () => {

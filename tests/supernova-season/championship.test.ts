@@ -15,7 +15,7 @@ import { applyWeekendProgress } from '../../src/ui/menus/flow';
 import { buildSessionResult, createWorld, stepWorld } from '../../src/race';
 import { SIM_DT } from '../../src/core/defaults';
 import { updateDrs } from '../../src/race/drs';
-import { finishCar, mandatoryStopsDue } from '../../src/race/session';
+import { finishCar, mandatoryStopOpen } from '../../src/race/session';
 
 const original = [...REAL_TRACK_DEFS];
 const practice = [...circuits];
@@ -134,24 +134,20 @@ function race(id: string) {
   return createWorld(config, getLayout(id));
 }
 
-test('Monaco: three sets even in rain, and two dry compounds unless the car ran rain tyres', () => {
+test('Monaco like every circuit in 2023: two dry compounds unless the car ran rain tyres', () => {
   const w = race('monaco');
   const [rain, dry, same] = w.cars;
-  expect(mandatoryStopsDue(w, rain)).toBe(2);
+  expect(mandatoryStopOpen(w, rain)).toBe(true);
   rain.race.usedWetTyre = true;
-  rain.pit.stops = 1;
-  expect(mandatoryStopsDue(w, rain)).toBe(1);
-  finishCar(w, rain, 220);
-  expect(rain.penalties.disqualified).toBe(true);
-  dry.pit.stops = 2;
+  expect(mandatoryStopOpen(w, rain)).toBe(false);
   dry.race.usedCompounds = ['medium', 'hard'];
-  expect(mandatoryStopsDue(w, dry)).toBe(0);
+  expect(mandatoryStopOpen(w, dry)).toBe(false);
   same.pit.stops = 2;
-  expect(mandatoryStopsDue(w, same)).toBe(1);
-  same.race.usedWetTyre = true;
-  expect(mandatoryStopsDue(w, same)).toBe(0);
+  expect(mandatoryStopOpen(w, same)).toBe(true);
+  finishCar(w, same, 220);
+  expect(same.penalties.disqualified).toBe(true);
   w.config.sprint = true;
-  expect(mandatoryStopsDue(w, w.cars[4])).toBe(0);
+  expect(mandatoryStopOpen(w, w.cars[4])).toBe(false);
 });
 
 test('a race classifies the cars that took the flag, whatever distance a retired car covered', () => {

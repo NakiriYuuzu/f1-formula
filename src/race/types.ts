@@ -3,6 +3,7 @@
  * Other modules must treat these as opaque.
  */
 import type { AeroWake, PitWork, RaceClock, TireCompound } from '../core/types';
+import type { TyreSet } from './tyreSets';
 
 export interface CarRaceInternal {
   /** s (m) of the latest projection, used for progress / crossing detection */
@@ -60,8 +61,8 @@ export interface CarRaceInternal {
   /** dry compounds used (mandatory-stop rule) and whether a wet-weather tyre was used */
   usedCompounds: TireCompound[];
   usedWetTyre: boolean;
-  restartSets: number;
-  setFirstLap: number;
+  /** tyre sets in the garage (tyreSets.ts); null: not counted, outside races */
+  sets: TyreSet[] | null;
   mandatoryPenaltyApplied: boolean;
   /** AI stuck watchdog: seconds without progress and the progress at the start of that window */
   stuckTime: number;

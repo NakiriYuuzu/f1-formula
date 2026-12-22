@@ -210,6 +210,7 @@ describe('FlagStack', () => {
     const world = { cars: [], config, session: { kind: 'race', control: { mode: 'green' } } } as unknown as WorldState;
     const flagged = {
       ...car({ blackOrange: { crossingsLeft: 1 }, mandatoryStop: true }),
+      phys: { tire: { laps: 4 } },
       penalties: { timeSec: 10, servedSec: 5 },
     } as unknown as CarEntry;
     stack.update(flagged, world);

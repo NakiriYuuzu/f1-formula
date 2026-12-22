@@ -19,7 +19,7 @@ import { RULEBOOK } from '../data/rulebook';
 import { clamp, clamp01 } from '../core/math';
 import { COMPOUND_PARAMS, fuelPerKm, wearGrip, wetGrip } from '../physics/index';
 import { predictWetness } from '../race/weather';
-import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../data/filmSeason';
+import { freshestSet, setLapsDue, setLapsLeft } from '../race/tyreSets';
 import { BURN_FACTOR, FILL_MARGIN, FILL_RESERVE_LAPS, fuelFor, fuelTank } from '../race/endurance';
 import { forwardDistance } from '../track/track';
 import { estimatedPace } from './traffic';
@@ -182,7 +182,10 @@ export function wearPerLap(car: CarEntry, track: BuiltTrack): number {
   return Number.isFinite(measured) && measured > 0 ? Math.max(measured, estimate * 0.4) : estimate;
 }
 
-/** Softest dry compound expected to last `laps` laps (given the current per-lap wear), avoiding `exclude`. */
+/**
+ * Softest dry compound with a set in the garage expected to last `laps` laps (given the current per-lap wear), avoiding
+ * `exclude`; if none does, the one that lasts longest.
+ */
 export function chooseDryCompound(
   car: CarEntry,
   track: BuiltTrack,
@@ -193,14 +196,24 @@ export function chooseDryCompound(
   const base = isDry(current)
     ? wearPerLap(car, track) / COMPOUND_PARAMS[current].wearRate
     : WEAR_PER_METER.soft * track.length / COMPOUND_PARAMS.soft.wearRate;
-  const options = DRY_COMPOUNDS.filter((c) => !exclude.includes(c));
-  const pool = options.length > 0 ? options : DRY_COMPOUNDS;
-  for (const c of pool) {
+  const stocked = DRY_COMPOUNDS.filter((c) => car.race.sets === null || freshestSet(car, c) !== null);
+  const options = stocked.filter((c) => !exclude.includes(c));
+  let longest: TireCompound = 'hard';
+  let most = -Infinity;
+  for (const c of options.length > 0 ? options : stocked) {
     const rate = base * COMPOUND_PARAMS[c].wearRate;
-    if (rate <= 0 || PIT_WEAR / rate >= laps + 0.5) return c;
+    const lasts = rate > 0 ? (PIT_WEAR - newWear(car, c)) / rate : Infinity;
+    if (lasts >= laps + 0.5) return c;
+    if (lasts > most) {
+      most = lasts;
+      longest = c;
+    }
   }
-  return pool[pool.length - 1] ?? 'hard';
+  return longest;
 }
+
+/** Wear of the set a stop now would fit. */
+const newWear = (car: CarEntry, compound: TireCompound): number => freshestSet(car, compound)?.wear ?? 0;
 
 // ───────────────────────────── race-time model (C1) ─────────────────────────────
 
@@ -226,11 +239,20 @@ export interface PlanInput {
   mandatory: boolean;
   used: readonly TireCompound[];
   /**
-   * endurance race (fuelLimits): laps after the current one the fuel in the tank reaches a pit entry (the current set
-   * stops by then), and laps a full tank lasts (no stint longer); undefined = no limit
+   * laps after the current one the current set may run: as far as the fuel in the tank (an endurance race) or the
+   * circuit's limit on a set allows; laps a full tank lasts (no stint longer); undefined = no limit
    */
   fuelStay?: number;
   tankLaps?: number;
+  /** dry sets in the garage; undefined = new ones of every compound for every stop */
+  sets?: readonly PlanSet[];
+}
+
+/** A set the plan may fit: its wear and the laps the circuit still allows it (undefined = no limit). */
+export interface PlanSet {
+  compound: TireCompound;
+  wear: number;
+  laps?: number;
 }
 
 export interface RacePlan {
@@ -273,11 +295,20 @@ function beats(cost: number, stay: number, stops: number, b: RacePlan | null): b
   return stay > b.stay || (stay === b.stay && stops < b.stints.length);
 }
 
+/** One stint after a stop: the set (index in the plan's sets) and its laps. */
+interface Stint {
+  set: number;
+  laps: number;
+}
+
 /**
- * C1: remaining race time after the current lap for every plan of no stop / one stop / two stops over the dry
- * compounds, the stop after any number of laps on the current set: a lap costs base × tyreLapFactor at its mid-lap
- * wear, a stop pitLoss. A set that stops runs at most to PIT_WEAR, the last stint to FINISH_WEAR (both short of
- * CLIFF_WEAR — the backstop rules' limits); with the mandatory stop open a compound not yet used must be fitted.
+ * C1: remaining race time after the current lap for every plan of no stop up to MAX_STOPS stops on the sets in the garage,
+ * the first stop after any number of laps on the current set: a lap costs base × tyreLapFactor at its mid-lap wear, a stop
+ * pitLoss. A set that stops runs at most to PIT_WEAR, the last stint to FINISH_WEAR (both short of CLIFF_WEAR — the
+ * backstop rules' limits); with the mandatory stop open a compound not yet used must be fitted.
+ *
+ * Which sets, and how many laps on each, is a knapsack: every set is taken at most once. The order of the stints does not
+ * change the time, so the set run past PIT_WEAR goes last and the others go softest first.
  */
 export function planRace(input: PlanInput): PlanResult {
   const n = Math.max(0, Math.floor(fin(input.laps, 0)));
@@ -290,29 +321,18 @@ export function planRace(input: PlanInput): PlanResult {
   const rc = rateOf(input.compound);
   const loss = Math.max(0, fin(input.pitLoss, DEFAULT_PIT_LOSS));
   const lossNow = Math.max(0, fin(input.nowLoss ?? loss, loss));
-  const dry = DRY_COMPOUNDS;
   const cur = stintTimes(base, input.compound, w0, rc, n);
-  const fresh = dry.map((c) => stintTimes(base, c, 0, rateOf(c), n));
   const fuelStay = input.fuelStay ?? Infinity;
   const tankLaps = input.tankLaps ?? Infinity;
-  const toStop = dry.map((c) => Math.min(lapsTo(0, rateOf(c), PIT_WEAR), tankLaps));
-  const toEnd = dry.map((c) => Math.min(lapsTo(0, rateOf(c), FINISH_WEAR), tankLaps));
-  const isNew = dry.map((c) => !input.mandatory || !input.used.includes(c));
 
-  const offer = (cost: number, stay: number, c1: number, c2: number, m = 0): void => {
+  const offer = (cost: number, stay: number, picks: () => Stint[], stops: number): void => {
     if (cost < res.byStay[stay]) res.byStay[stay] = cost;
-    const stops = c1 < 0 ? 0 : c2 < 0 ? 1 : 2;
     const now = stay === 0 && stops > 0;
     const winBest = beats(cost, stay, stops, res.best);
     const winSlot = beats(cost, stay, stops, now ? res.now : res.later);
     if (!winBest && !winSlot) return;
-    const rest = n - stay;
-    const plan: RacePlan =
-      c1 < 0
-        ? { cost, stay, stints: [], stintLaps: [] }
-        : c2 < 0
-          ? { cost, stay, stints: [dry[c1]], stintLaps: [rest] }
-          : { cost, stay, stints: [dry[c1], dry[c2]], stintLaps: [m, rest - m] };
+    const order = picks();
+    const plan: RacePlan = { cost, stay, stints: order.map((x) => sets[x.set].compound), stintLaps: order.map((x) => x.laps) };
     if (winBest) res.best = plan;
     if (winSlot) {
       if (now) res.now = plan;
@@ -320,148 +340,83 @@ export function planRace(input: PlanInput): PlanResult {
     }
   };
 
-  if (!input.mandatory && lapsTo(w0, rc, FINISH_WEAR) >= n && fuelStay >= n) offer(cur[n], n, -1, -1);
-  const maxStay = Math.min(n - 1, Math.max(0, Math.min(lapsTo(w0, rc, PIT_WEAR), fuelStay)));
-  for (let k = 0; k <= maxStay; k++) {
-    const stop = k === 0 ? lossNow : loss;
-    const rest = n - k;
-    for (let i = 0; i < dry.length; i++) {
-      if (toEnd[i] >= rest && isNew[i]) offer(cur[k] + stop + fresh[i][rest], k, i, -1);
-      const m1 = Math.min(rest - 1, toStop[i]);
-      for (let m = 1; m <= m1; m++) {
-        const head = cur[k] + stop + fresh[i][m] + loss;
-        for (let j = 0; j < dry.length; j++) {
-          if (toEnd[j] < rest - m || !(isNew[i] || isNew[j])) continue;
-          offer(head + fresh[j][rest - m], k, i, j, m);
-        }
-      }
-    }
-  }
   // (stints no longer than a tank may need more stops than MAX_STOPS)
-  morePlans(res, n, cur, fresh, toStop, toEnd, isNew, input.mandatory, maxStay, loss, lossNow, Math.max(MAX_STOPS, Math.ceil(n / tankLaps) + 1));
-  return res;
-}
+  const maxStops = Math.min(n, Math.max(MAX_STOPS, Math.ceil(n / tankLaps) + 1));
+  const sets: readonly PlanSet[] = [...(input.sets ?? DRY_COMPOUNDS.flatMap((compound) => new Array<PlanSet>(maxStops).fill({ compound, wear: 0 })))].sort(
+    (a, b) => DRY_COMPOUNDS.indexOf(a.compound) - DRY_COMPOUNDS.indexOf(b.compound) || a.wear - b.wear,
+  );
 
-/**
- * Plans of three and four stops (a long race on sets that wear quickly: two fresh sets may not reach the flag, or not
- * after a stop now; a cheap stop under a safety car may be worth one more). The stints after the first stop come from
- * tables of the quickest finish over r laps in s stints from a fresh set of each compound (with / without one not used
- * yet): O(laps²) a level, ≈ 0.1–0.3 ms a call for 50–78 laps.
- */
-function morePlans(
-  res: PlanResult,
-  n: number,
-  cur: Float64Array,
-  fresh: Float64Array[],
-  toStop: number[],
-  toEnd: number[],
-  isNew: boolean[],
-  mandatory: boolean,
-  maxStay: number,
-  loss: number,
-  lossNow: number,
-  maxStops: number,
-): void {
-  const C = fresh.length;
-  const dry = DRY_COMPOUNDS;
-  const size = (n + 1) * C;
-  // level s: [cost, laps of the first stint, compound after it] for any compounds ('any') / with a new one ('add')
-  interface Level {
-    any: Float64Array;
-    anyM: Int32Array;
-    anyJ: Int32Array;
-    add: Float64Array;
-    addM: Int32Array;
-    addJ: Int32Array;
-  }
-  const level = (): Level => ({
-    any: new Float64Array(size).fill(Infinity),
-    anyM: new Int32Array(size),
-    anyJ: new Int32Array(size),
-    add: new Float64Array(size).fill(Infinity),
-    addM: new Int32Array(size),
-    addJ: new Int32Array(size),
-  });
-  const first = level();
-  for (let r = 1; r <= n; r++) {
-    for (let i = 0; i < C; i++) {
-      if (toEnd[i] < r) continue;
-      first.any[r * C + i] = fresh[i][r];
-      first.anyM[r * C + i] = r;
-      if (isNew[i]) {
-        first.add[r * C + i] = fresh[i][r];
-        first.addM[r * C + i] = r;
-      }
-    }
-  }
-  const levels: Level[] = [first];
-  for (let s = 2; s <= maxStops; s++) {
-    const prev = levels[s - 2];
-    const lv = level();
-    for (let r = s; r <= n; r++) {
-      for (let i = 0; i < C; i++) {
-        const m1 = Math.min(r - (s - 1), toStop[i]);
-        for (let m = 1; m <= m1; m++) {
-          const head = fresh[i][m] + loss;
-          const q = (r - m) * C;
-          for (let j = 0; j < C; j++) {
-            const a = head + prev.any[q + j];
-            if (a < lv.any[r * C + i]) {
-              lv.any[r * C + i] = a;
-              lv.anyM[r * C + i] = m;
-              lv.anyJ[r * C + i] = j;
-            }
-            // a new compound: this set, or one in the rest
-            const b = head + (isNew[i] ? prev.any[q + j] : prev.add[q + j]);
-            if (b < lv.add[r * C + i]) {
-              lv.add[r * C + i] = b;
-              lv.addM[r * C + i] = m;
-              lv.addJ[r * C + i] = j;
+  if (!input.mandatory && lapsTo(w0, rc, FINISH_WEAR) >= n && fuelStay >= n) offer(cur[n], n, () => [], 0);
+  const maxStay = Math.min(n - 1, Math.max(0, Math.min(lapsTo(w0, rc, PIT_WEAR), fuelStay)));
+  if (maxStops < 1 || sets.length === 0) return res;
+
+  // quickest[s][q][r]: r laps in s stints on some of the sets seen so far. q bit 0: one of them is a compound not used
+  // yet; bit 1: one runs past PIT_WEAR (only the last stint may). from[i] remembers, for each set, the laps it took there
+  // and the q before it (laps × 4 + q; 0: not taken)
+  const width = n + 1;
+  const at = (s: number, q: number, r: number): number => (s * 4 + q) * width + r;
+  const quickest = new Float64Array(at(maxStops + 1, 0, 0)).fill(Infinity);
+  quickest[at(0, 0, 0)] = 0;
+  const from: Int32Array[] = [];
+  const reach: { stop: number; end: number }[] = [];
+  sets.forEach((set, i) => {
+    const rate = rateOf(set.compound);
+    const most = Math.min(tankLaps, set.laps ?? Infinity);
+    const end = Math.min(n, lapsTo(set.wear, rate, FINISH_WEAR), most);
+    const stop = Math.min(end, lapsTo(set.wear, rate, PIT_WEAR));
+    reach.push({ stop, end });
+    const taken = new Int32Array(quickest.length);
+    from.push(taken);
+    if (end < 1) return;
+    const times = stintTimes(base, set.compound, set.wear, rate, end);
+    const isNew = !input.mandatory || !input.used.includes(set.compound) ? 1 : 0;
+    // (most stints first: what this set improves is not read again for the same set)
+    for (let s = Math.min(maxStops, i + 1); s >= 1; s--) {
+      for (let q = 0; q < 4; q++) {
+        for (let m = 1; m <= end; m++) {
+          const long = m > stop ? 2 : 0;
+          if (long & q) break;
+          const read = at(s - 1, q, -m);
+          const write = at(s, q | isNew | long, 0);
+          const t = times[m];
+          for (let r = m + s - 1; r <= n; r++) {
+            const cost = quickest[read + r] + t;
+            if (cost < quickest[write + r]) {
+              quickest[write + r] = cost;
+              taken[write + r] = m * 4 + q;
             }
           }
         }
       }
     }
-    levels.push(lv);
-    if (s < 3) continue;
-    // s stops: the current set k more laps, then the s stints
+  });
+
+  const picksOf = (stops: number, bits: number, laps: number): Stint[] => {
+    const out: Stint[] = [];
+    let s = stops;
+    let q = bits;
+    let r = laps;
+    for (let i = sets.length - 1; i >= 0 && s > 0; i--) {
+      const x = from[i][at(s, q, r)];
+      if (x === 0) continue;
+      out.push({ set: i, laps: x >> 2 });
+      s--;
+      q = x & 3;
+      r -= x >> 2;
+    }
+    const long = (x: Stint): number => (x.laps > reach[x.set].stop ? 1 : 0);
+    const softness = (x: Stint): number => DRY_COMPOUNDS.indexOf(sets[x.set].compound);
+    return out.sort((a, b) => long(a) - long(b) || softness(a) - softness(b) || a.set - b.set);
+  };
+  for (let s = 1; s <= maxStops; s++) {
     for (let k = 0; k <= maxStay; k++) {
-      const rest = n - k;
-      for (let i = 0; i < C; i++) {
-        const tail = (mandatory ? lv.add : lv.any)[rest * C + i];
-        if (tail === Infinity) continue;
-        const cost = cur[k] + (k === 0 ? lossNow : loss) + tail;
-        if (cost < res.byStay[k]) res.byStay[k] = cost;
-        const now = k === 0;
-        const winBest = beats(cost, k, s, res.best);
-        const winSlot = beats(cost, k, s, now ? res.now : res.later);
-        if (!winBest && !winSlot) continue;
-        // follow the back-pointers down the levels
-        const stints: TireCompound[] = [];
-        const stintLaps: number[] = [];
-        let r = rest;
-        let c = i;
-        let needNew = mandatory;
-        for (let l = s; l >= 1; l--) {
-          const t = levels[l - 1];
-          const at = r * C + c;
-          const m = needNew ? t.addM[at] : t.anyM[at];
-          const next = needNew ? t.addJ[at] : t.anyJ[at];
-          stints.push(dry[c]);
-          stintLaps.push(m);
-          if (isNew[c]) needNew = false;
-          r -= m;
-          c = next;
-        }
-        const plan: RacePlan = { cost, stay: k, stints, stintLaps };
-        if (winBest) res.best = plan;
-        if (winSlot) {
-          if (now) res.now = plan;
-          else res.later = plan;
-        }
+      for (let q = input.mandatory ? 1 : 0; q < 4; q += input.mandatory ? 2 : 1) {
+        const tail = quickest[at(s, q, n - k)];
+        if (tail < Infinity) offer(cur[k] + (k === 0 ? lossNow : loss) + (s - 1) * loss + tail, k, () => picksOf(s, q, n - k), s);
       }
     }
   }
+  return res;
 }
 
 /** The model wants the stop at the end of this lap. */
@@ -521,11 +476,11 @@ const newSet = (o: CarEntry): TireCompound => (o.pit.requested || o.pit.phase !=
 const teammateBusy = (world: WorldState, car: CarEntry): boolean =>
   world.cars.some((o) => o !== car && o.teamId === car.teamId && (o.pit.requested || o.pit.phase !== 'none'));
 
-/** Time (s) a fresh `fresh` set gains over the worn `old` one in the next UNDERCUT_LAPS laps. */
-function freshGain(base: number, old: TireCompound, oldWear: number, oldRate: number, fresh: TireCompound, freshRate: number): number {
+/** Time (s) a `fresh` set (from `freshWear`) gains over the worn `old` one in the next UNDERCUT_LAPS laps. */
+function freshGain(base: number, old: TireCompound, oldWear: number, oldRate: number, fresh: TireCompound, freshWear: number, freshRate: number): number {
   let gain = 0;
   for (let j = 1; j <= UNDERCUT_LAPS; j++) {
-    gain += base * (tyreLapFactor(old, oldWear + oldRate * (j - 0.5)) - tyreLapFactor(fresh, freshRate * (j - 0.5)));
+    gain += base * (tyreLapFactor(old, oldWear + oldRate * (j - 0.5)) - tyreLapFactor(fresh, freshWear + freshRate * (j - 0.5)));
   }
   return gain;
 }
@@ -731,7 +686,7 @@ function evaluate(
     nowLoss: loss + (busy ? QUEUE_LOSS : 0),
     mandatory: ctx.mandatoryOpen,
     used: ctx.usedCompounds,
-    ...fuelLimits(world, car, track, toEntry),
+    ...stintLimits(world, car, track, toEntry),
   };
   const plan = planRace(input);
   ev.plan = plan;
@@ -802,6 +757,7 @@ function evaluate(
   const extra = plan.now.cost - plan.best.cost;
   const next = plan.now.stints[0];
   const nextRate = input.rate * COMPOUND_PARAMS[next].wearRate;
+  const nextWear = newWear(car, next);
 
   // C2 undercut: the car ahead within reach, or holding us up (a lap within UNDERCUT_GAP[0] s of it, and its lap slower
   // than ours by `lost`, more than HELD_EDGE), on a set as old as ours, and it has to stop too
@@ -814,9 +770,9 @@ function evaluate(
     const t = a.phys.tire;
     if (isDry(t.compound) && wear >= t.wear - SIMILAR_WEAR && mustStop(world, a, track, ctx)) {
       // a stop into clean air also wins back on it the time lost a lap behind it, until it stops
-      const fresh = stintTimes(base, next, 0, nextRate, UNDERCUT_LAPS)[UNDERCUT_LAPS];
+      const fresh = stintTimes(base, next, nextWear, nextRate, UNDERCUT_LAPS)[UNDERCUT_LAPS];
       const gain =
-        freshGain(base, t.compound, t.wear, wearPerLap(a, track), next, nextRate) + lost * UNDERCUT_LAPS - rejoinDelay(world, car, track, input.nowLoss ?? loss, fresh);
+        freshGain(base, t.compound, t.wear, wearPerLap(a, track), next, nextWear, nextRate) + lost * UNDERCUT_LAPS - rejoinDelay(world, car, track, input.nowLoss ?? loss, fresh);
       if (gain - extra > gap + UNDERCUT_MARGIN) return stop(next, 'undercut');
     }
   }
@@ -827,7 +783,7 @@ function evaluate(
   if (b && stillBehind && ai.behindGap <= COVER_GAP && stopsOf(b) > ai.behindStops && extra <= COVER_SLACK) {
     const theirs = newSet(b);
     if (isDry(theirs)) {
-      const threat = freshGain(base, cur, ev.wearEnd, ev.rate, theirs, input.rate * COMPOUND_PARAMS[theirs].wearRate);
+      const threat = freshGain(base, cur, ev.wearEnd, ev.rate, theirs, b.phys.tire.wear, input.rate * COMPOUND_PARAMS[theirs].wearRate);
       if (threat > ai.behindGap) return stop(next, 'cover');
     }
   }
@@ -875,6 +831,17 @@ function fuelLimits(world: WorldState, car: CarEntry, track: BuiltTrack, toEntry
   return {
     fuelStay: Math.floor(lapsOn(car.phys.fuelKg, burn) - toEntry / Math.max(1, track.length)),
     tankLaps: Math.floor(lapsOn(fuelTank(car.spec, track), burn)),
+  };
+}
+
+/** What ends a stint besides wear: the fuel in an endurance race, a circuit's lap limit on a set; and the sets to choose from. */
+function stintLimits(world: WorldState, car: CarEntry, track: BuiltTrack, toEntry: number): Pick<PlanInput, 'fuelStay' | 'tankLaps' | 'sets'> {
+  const fuel = fuelLimits(world, car, track, toEntry);
+  const left = (laps: number): number => setLapsLeft(world.config, laps);
+  return {
+    fuelStay: Math.min(fuel.fuelStay ?? Infinity, left(car.phys.tire.laps + 1)),
+    tankLaps: fuel.tankLaps,
+    sets: car.race.sets?.filter((set) => isDry(set.compound)).map((set) => ({ ...set, laps: left(set.laps) })),
   };
 }
 
@@ -1026,9 +993,7 @@ export function decidePitStop(
   const after = race ? lapsAfter(world, car) : 99;
   const ev: Evaluation =
     after >= 1 ? evaluate(world, car, track, ctx, want, after, toEntry) : { call: null, plan: null, rate: 0, wearEnd: p.tire.wear, overcut: false };
-  const setsDue = monacoTyreRule(world.config) ? 3 - tyreSetsUsed(car) : 0;
-  const needSet = ctx.mandatoryOpen && after <= Math.max(setsDue, world.session.totalLaps * setsDue / 3);
-  if (!ev.call && after >= 1 && (needSet || qatarSetDue(world, car))) {
+  if (!ev.call && after >= 1 && setLapsDue(world, car)) {
     const cur = p.tire.compound;
     const compound = isDry(cur) ? chooseDryCompound(car, track, after, ctx.usedCompounds) : cur;
     ev.call = { compound, reason: 'mandatory' };

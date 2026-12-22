@@ -4,7 +4,8 @@
  */
 import type { SessionConfig } from '../../../core/types';
 import { COMPOUND_INFO } from '../../../core/defaults';
-import { monacoTyreRule } from '../../../data/filmSeason';
+import { setLapLimit } from '../../../data/rulebook';
+import { raceSets } from '../../../race/tyreSets';
 import { formatLapTime } from '../../../core/math';
 import type { SessionContext } from '../../../meta/context';
 import { detectAssistPreset, findLayout, type WeekendStep } from '../../../meta/options';
@@ -28,6 +29,19 @@ import { minimapCanvas } from '../minimap';
 import { Screen, type Host } from '../screen';
 import { button, heading, infoLine, panel } from '../widgets';
 import { CarSetupScreen } from './carSetup';
+
+/** Dry sets for the race from this grid position, e.g. 硬胎 2・中性胎 2・軟胎 1 新 2 舊. */
+function setsLabel(config: SessionConfig, gridPosition: number): string {
+  const sets = raceSets(config, gridPosition);
+  return (['hard', 'medium', 'soft'] as const)
+    .map((c) => {
+      const own = sets.filter((set) => set.compound === c);
+      const used = own.filter((set) => set.laps > 0).length;
+      const fresh = own.length - used;
+      return `${COMPOUND_INFO[c].label} ${used === 0 ? fresh : fresh === 0 ? `${used} 舊` : `${fresh} 新 ${used} 舊`}`;
+    })
+    .join('・');
+}
 
 export class BriefingScreen extends Screen {
   readonly title: string;
@@ -149,8 +163,8 @@ export class BriefingScreen extends Screen {
       lines.push(infoLine('AI 難度', `${config.aiDifficulty}（${difficultyLabel(config.aiDifficulty)}）`));
     }
     if (config.kind === 'race') lines.push(infoLine('參賽車輛', `${config.grid.length} 台`));
-    if (config.rules.mandatoryPitStop) lines.push(infoLine('用胎規定', monacoTyreRule(config)
-      ? '至少三套輪胎，乾地至少兩種配方' : '未用過半雨胎或全雨胎時，至少兩種乾地配方'));
+    if (config.rules.mandatoryPitStop) lines.push(infoLine('用胎規定', '未用過半雨胎或全雨胎時，至少兩種乾地配方'));
+    if (config.kind === 'race' && !config.raceFormat && Number.isFinite(setLapLimit(config.layoutId))) lines.push(infoLine('單套圈數', `每套胎最多 ${setLapLimit(config.layoutId)} 圈`));
     for (const p of config.players) {
       const slot = config.grid.findIndex((g) => g.driverId === p.driverId);
       const entry = config.grid[slot];
@@ -159,6 +173,7 @@ export class BriefingScreen extends Screen {
       lines.push(infoLine(`${who}車手`, driver ? `${driver.firstName} ${driver.lastName}・#${driver.number}` : p.driverId));
       if (config.kind === 'race' && slot >= 0) lines.push(infoLine(`${who}發車位置`, `P${slot + 1}`));
       if (entry) lines.push(infoLine(`${who}${sprintQualifyingTyre(this.request) ? '指定起步輪胎' : '起步輪胎'}`, COMPOUND_INFO[entry.startCompound].label));
+      if (config.kind === 'race' && slot >= 0) lines.push(infoLine(`${who}輪胎套數`, setsLabel(config, slot + 1)));
       lines.push(infoLine(`${who}駕駛輔助`, PRESET_LABEL[detectAssistPreset(p.assists)]));
     }
     if (config.kind === 'timeTrial') lines.push(infoLine('幽靈車', config.ghost ? `個人最佳 ${formatLapTime(config.ghost.lapTime)}` : '無'));

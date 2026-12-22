@@ -4,9 +4,10 @@
  */
 import type { BuiltTrack, CarEntry, TireCompound, WorldState } from '../core/types';
 import { clamp, lerp, smoothstep } from '../core/math';
-import { fitTyres, setCarHeld } from '../physics/index';
+import { setCarHeld } from '../physics/index';
 import { forwardDistance, indexAtS, poseAt, projectToTrack, wrapS } from '../track/track';
 import { chooseDryCompound, weatherCompound } from '../ai/index';
+import { changeSet } from './tyreSets';
 import { applyProjection } from './events';
 import { moveAlong, recordTyres } from './pitlane';
 
@@ -129,15 +130,13 @@ export function regroupOnGrid(world: WorldState, track: BuiltTrack): void {
     p.damage.rearWing = 0;
     p.damage.floor = 0;
     p.damage.suspension = 0;
-    fitTyres(p, restartCompound(world, track, car), true);
-    r.restartSets++;
+    changeSet(car, restartCompound(world, track, car), true);
     r.pitJobs = [];
-    r.setFirstLap = car.timing.lapsCompleted + 1;
     recordTyres(car);
     parkOnSlot(track, car);
     const t = car.timing;
     t.progress = t.lapsCompleted * L + (slot.s - L);
-    // a fresh set: its wear rate is measured from here (as after a pit stop)
+    // another set: its wear rate is measured from here (as after a pit stop)
     car.ai.stintWear = p.tire.wear;
     car.ai.stintStartProgress = t.progress;
     r.lastS = slot.s;

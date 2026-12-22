@@ -29,8 +29,10 @@ import type { CarRaceInternal } from './types';
 import { gearForSpeed } from './pitlane';
 import { PRE_LIGHTS } from './session';
 import { predictLapTime, qualiCalibration, qualifyingBenchmark } from './qualiSim';
+import { issueSets } from './tyreSets';
 import { createWeather } from './weather';
 import { createCarFlags, createControlState } from './control';
+import { DRS_WET_LIMIT } from './drs';
 import { gridSlot } from './gridPark';
 import { eliminationOf, newElimination, plannedLaps } from './elimination';
 import { BURN_FACTOR, enduranceOf, fuelFor, fuelTank, newEndurance, plannedLaps as enduranceLaps } from './endurance';
@@ -159,8 +161,7 @@ function newRaceInternal(
     pitSpeeding: false,
     usedCompounds: isDry(compound) ? [compound] : [],
     usedWetTyre: !isDry(compound),
-    restartSets: 0,
-    setFirstLap: 1,
+    sets: null,
     mandatoryPenaltyApplied: false,
     stuckTime: 0,
     stuckProgress: -1e9,
@@ -358,7 +359,12 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       race: newRaceInternal(s, pose, boxS, compound, zones, cpCount, Math.floor(progress / cpSpacing)),
       flags: createCarFlags(),
     });
-    if (race) cars[cars.length - 1].race.gridLat = lateral;
+    if (race) {
+      const car = cars[cars.length - 1];
+      car.race.gridLat = lateral;
+      issueSets(car, config, cars.length);
+      ai.stintWear = phys.tire.wear;
+    }
   }
 
   const session: SessionState = {
@@ -369,7 +375,7 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
     totalLaps,
     timeRemaining: kind === 'practice' || kind === 'qualifying' ? Math.max(1, config.timeLimit ?? 600) : null,
     leaderLap: 0,
-    drsEnabled: !race && weather.wetness <= 0.4,
+    drsEnabled: !race && weather.wetness <= DRS_WET_LIMIT,
     chequeredAt: null,
     finishOrder: [],
     fastestLap: null,

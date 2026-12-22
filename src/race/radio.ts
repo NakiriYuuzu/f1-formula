@@ -5,7 +5,6 @@
  */
 import type { CarEntry, WorldState } from '../core/types';
 import { formatLapTime } from '../core/math';
-import { monacoTyreRule, tyreSetsUsed } from '../data/filmSeason';
 import { emit, fin, isHuman } from './events';
 
 /** Minimum seconds between two routine messages to the same car. */
@@ -174,9 +173,7 @@ export function stepRadio(world: WorldState, dt: number, mandatoryOpen: (car: Ca
     }
     if (!r.radioMandatoryWarned && race && lapsLeft <= 3 && lapsLeft > 1 && mandatoryOpen(car)) {
       r.radioMandatoryWarned = true;
-      say(world, car, monacoTyreRule(world.config) && tyreSetsUsed(car) < 3
-        ? '提醒：摩納哥站至少要使用三套輪胎，記得安排進站。'
-        : '提醒：本場必須換上另一種乾地配方，否則會被取消資格，記得安排進站。');
+      say(world, car, '提醒：本場必須換上另一種乾地配方，否則會被取消資格，記得安排進站。');
       continue;
     }
     const wet = world.weather.wetness;

@@ -1,5 +1,4 @@
 /** The film's season: its nine rounds, and the 2023 world calendar they are taken from. */
-import type { CarEntry, WorldState } from '../core/types';
 
 export interface GrandPrix {
   id: string;
@@ -66,18 +65,3 @@ export const TITLE_OBJECTIVE: SeasonObjective = {
   met: '你是本季車手冠軍',
   failed: '本季沒有拿下車手冠軍',
 };
-
-export function tyreSetsUsed(car: CarEntry): number {
-  return 1 + car.pit.stops + car.race.restartSets;
-}
-
-/** Qatar Race Director’s Event Notes v3 §29. Laps behind SC and VSC also use the set. */
-export function qatarSetDue(world: WorldState, car: CarEntry): boolean {
-  const cfg = world.config;
-  return cfg.layoutId === 'lusail' && cfg.kind === 'race' && !cfg.raceFormat &&
-    car.timing.lap - car.race.setFirstLap + 1 >= 25 && car.timing.lap < world.session.totalLaps;
-}
-
-export function monacoTyreRule(config: { layoutId: string }) {
-  return config.layoutId === 'monaco';
-}

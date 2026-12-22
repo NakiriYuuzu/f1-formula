@@ -85,7 +85,11 @@ function frozenRace(layoutId: string, laps: number, grid: Entry[], o: { mandator
   const world = createWorld(config(layoutId, laps, grid, o), track);
   world.session.phase = 'running';
   world.session.startTime = 0;
-  for (const c of world.cars) c.status = 'running';
+  for (const c of world.cars) {
+    c.status = 'running';
+    // new sets of every compound: what a limited number does is tested in race.tyresets.test.ts
+    c.race.sets = null;
+  }
   return { world, track };
 }
 

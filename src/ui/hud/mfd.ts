@@ -7,10 +7,20 @@
 import type { BuiltTrack, CarEntry, ErsMode, TireCompound, WorldState } from '../../core/types';
 import { COMPOUND_INFO } from '../../core/defaults';
 import { clamp01 } from '../../core/math';
-import { PIT_LOSS_FALLBACK, autoFuel, fuelTank } from '../../race/index';
+import { PIT_LOSS_FALLBACK, autoFuel, fuelTank, pitLossFactor } from '../../race/index';
+import { freshestSet, setsLeft } from '../../race/tyreSets';
 import { FUEL_CHOICES, fillLabel, fuelChoiceLabel, fuelChoiceTarget, type FuelChoice } from './endurance';
 import { AttrSlot, ShowSlot, TextSlot, clickable, el } from './dom';
 import { ALL_COMPOUNDS, ERS_LABEL, ERS_MODES, cycle, fin } from './labels';
+
+/** Sets of the picked compound in the garage, e.g. 車庫軟胎：新 1 套、用過 2 套（磨耗 12%）. */
+export function garageText(car: CarEntry, compound: TireCompound): string {
+  const label = COMPOUND_INFO[compound].label;
+  const { fresh, used } = setsLeft(car, compound);
+  if (fresh + used === 0) return `車庫已無${label}，沿用現有的一套`;
+  const next = fresh === 0 ? `（下一套磨耗 ${Math.round((freshestSet(car, compound)?.wear ?? 0) * 100)}%）` : '';
+  return `車庫${label}：新 ${fresh} 套、用過 ${used} 套${next}`;
+}
 
 /** Sensible next compound: weather crossover first, otherwise a different dry compound. */
 function suggestCompound(car: CarEntry, world: WorldState): TireCompound {
@@ -49,6 +59,7 @@ export class MfdPanel {
   private readonly ersBtns: AttrSlot[] = [];
   private readonly ersNote: ShowSlot;
   private readonly tyreInfo: TextSlot;
+  private readonly garageInfo: TextSlot;
   private readonly lossInfo: TextSlot;
   private readonly fuelRow: ShowSlot;
   private readonly fuelLabel: TextSlot;
@@ -68,7 +79,7 @@ export class MfdPanel {
   constructor(
     parent: Element,
     private readonly actions: MfdActions,
-    pitLoss: number,
+    private readonly pitLoss: number,
     private readonly keys: 'all' | 'digit' | 'numpad' = 'all',
   ) {
     this.el = el('div', 'nvh-mfd nvh-panel', parent);
@@ -115,10 +126,10 @@ export class MfdPanel {
 
     const info = el('div', 'nvh-mfd-info', this.el);
     this.tyreInfo = new TextSlot(el('div', '', info));
+    this.garageInfo = new TextSlot(el('div', '', info));
     const loss = el('div', '', info);
     this.pitRows.push(new ShowSlot(loss));
     this.lossInfo = new TextSlot(loss);
-    this.lossInfo.set(`預估進站損失 ≈ ${fin(pitLoss, PIT_LOSS_FALLBACK).toFixed(1)} 秒`);
     const hint = el('div', 'nvh-mfd-hint', this.el, keys === 'numpad' ? '[數字鍵盤 1–4] ERS 模式　[5] 換胎配方　[6] Box / 取消　[手把 十字鍵 ←→] 換胎配方' : '[1–4] ERS 模式　[5] 換胎配方　[6] Box / 取消　[手把 十字鍵 ←→] 換胎配方');
     // the MFD's buttons are tappable: on touch the key row (and its margin) goes
     hint.dataset.showFor = 'keyboard gamepad';
@@ -198,6 +209,10 @@ export class MfdPanel {
     const cur = COMPOUND_INFO[tyre.compound]?.label ?? '';
     const wear = Math.round(clamp01(fin(tyre.wear)) * 100);
     this.tyreInfo.set(`目前輪胎：${cur} · ${Math.max(0, Math.round(fin(tyre.laps)))} 圈 · 磨耗 ${wear}%`);
+    this.garageInfo.set(car.race.sets ? garageText(car, compound) : '');
+    const control = world.session.control?.mode ?? 'green';
+    const loss = fin(this.pitLoss, PIT_LOSS_FALLBACK) * pitLossFactor(control);
+    this.lossInfo.set(`${control === 'green' ? '' : '現在'}預估進站損失 ≈ ${loss.toFixed(1)} 秒`);
   }
 
   /** Keyboard shortcuts while open. Returns true when the key was consumed. */

@@ -5,7 +5,6 @@
  */
 import type { CarEntry, WorldState } from '../core/types';
 import { setCarHeld } from '../physics/index';
-import { monacoTyreRule, tyreSetsUsed } from '../data/filmSeason';
 import { RULEBOOK } from '../data/rulebook';
 import { clockLeft, runClock } from './raceClock';
 import { finishPosition } from './classification';
@@ -198,8 +197,7 @@ function applyMandatoryStopRule(world: WorldState, car: CarEntry): void {
   const r = car.race;
   if (r.mandatoryPenaltyApplied || !mandatoryStopOpen(world, car)) return;
   r.mandatoryPenaltyApplied = true;
-  const sets = monacoTyreRule(world.config) && tyreSetsUsed(car) < 3;
-  disqualify(world, car, sets ? '摩納哥站未使用至少三套輪胎' : '未使用兩種乾地配方');
+  disqualify(world, car, '未使用兩種乾地配方');
 }
 
 /**
@@ -216,16 +214,11 @@ export function disqualify(world: WorldState, car: CarEntry, reason: string): vo
   if (isRacing(car)) retire(world, car, `取消資格：${reason}`);
 }
 
-/** 2025 Sporting Regulations 30.5(m): a wet tyre waives the dry compounds, not Monaco's three sets. */
-export function mandatoryStopsDue(world: WorldState, car: CarEntry): number {
-  const cfg = world.config;
-  if (cfg.kind !== 'race' || !cfg.rules.mandatoryPitStop || cfg.sprint) return 0;
-  const compounds = !car.race.usedWetTyre && car.race.usedCompounds.length < 2 ? 1 : 0;
-  return monacoTyreRule(cfg) ? Math.max(compounds, 3 - tyreSetsUsed(car)) : compounds;
-}
-
+/** The car still has to run another dry compound. A rain tyre waives it. */
 export function mandatoryStopOpen(world: WorldState, car: CarEntry): boolean {
-  return mandatoryStopsDue(world, car) > 0;
+  const cfg = world.config;
+  if (cfg.kind !== 'race' || !cfg.rules.mandatoryPitStop || cfg.sprint) return false;
+  return !car.race.usedWetTyre && car.race.usedCompounds.length < RULEBOOK.tyres.dryCompounds.value;
 }
 
 function finishSession(world: WorldState): void {

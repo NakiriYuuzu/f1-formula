@@ -23,7 +23,7 @@
 import type { BuiltTrack, CarEntry, CarSpec, DamageState, RaceControlMode, WorldState } from '../core/types';
 import { RULEBOOK } from '../data/rulebook';
 import { G, clamp, damp, forwardX, forwardZ, lerp, moveToward, randRange, smoothstep, wrapAngle } from '../core/math';
-import { fitTyres, isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
+import { isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
 import {
   forwardDistance,
   isInPitZone,
@@ -42,6 +42,7 @@ import type { CarRaceInternal } from './types';
 import { applyTimePenalty } from './legality';
 import { radioPitExit, radioPitSpeeding } from './radio';
 import { FULL_FILL, fuelTank, stopFill } from './endurance';
+import { changeSet } from './tyreSets';
 
 /** Kinematic decelerations / accelerations (m/s²). */
 const ENTRY_DECEL = 24;
@@ -635,7 +636,7 @@ function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void 
   const r = car.race;
   const pit = car.pit;
   const compound = pit.nextCompound;
-  fitTyres(p, compound, r.pitRepair);
+  changeSet(car, compound, r.pitRepair);
   let fuel = 0;
   if (r.pitFuel > 0) {
     const tank = fuelTank(car.spec, track);
@@ -652,14 +653,13 @@ function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void 
     r.reportedDamage[3] = Math.min(r.reportedDamage[3] ?? 0, p.damage.suspension);
   }
   recordTyres(car);
-  r.setFirstLap = Math.round(car.timing.progress / track.length) + 1;
   r.pitJobs = [];
   pit.stops += 1;
   pit.requested = false;
   pit.phase = 'lane';
   setCarHeld(p, false);
   if (p.gear < 1) p.gear = 1;
-  car.ai.stintWear = 0;
+  car.ai.stintWear = p.tire.wear;
   car.ai.stintStartProgress = car.timing.progress;
   r.radioWearWarned = false;
   r.radioDamageWarned = p.damage.frontWing > 0.3;

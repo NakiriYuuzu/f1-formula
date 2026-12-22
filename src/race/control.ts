@@ -22,7 +22,6 @@ import type {
 } from '../core/types';
 import { clamp, damp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
 import { isBroken, isCarHeld } from '../physics/index';
-import { qatarSetDue } from '../data/filmSeason';
 import { RULEBOOK } from '../data/rulebook';
 import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { drsDelay } from './drs';
@@ -33,6 +32,7 @@ import { SC_MAX_SPEED, SC_SPEED_FACTOR, pacedSpeedAhead, vscRefSpeed } from './n
 import { radioAll } from './radio';
 import { BROKEN_REASON, brokenSettled } from './damageRules';
 import { mandatoryStopOpen, retire } from './session';
+import { setLapsDue } from './tyreSets';
 import type { Incident, IncidentKind, IncidentResponse } from './types';
 
 /** Expected random incidents per race (any length) per setting; per-lap draw rate cap. */
@@ -982,7 +982,7 @@ function updateCarFlags(world: WorldState, track: BuiltTrack): void {
   for (const car of world.cars) {
     const f = car.flags;
     f.queuing = car.status !== 'retired' && (formation || c.mode === 'sc' || c.mode === 'scEnding');
-    f.mandatoryStop = (car.status === 'running' || car.status === 'pitting') && (mandatoryStopOpen(world, car) || qatarSetDue(world, car));
+    f.mandatoryStop = (car.status === 'running' || car.status === 'pitting') && (mandatoryStopOpen(world, car) || setLapsDue(world, car));
     if (c.mode !== 'vsc' && c.mode !== 'vscEnding') f.delta = null;
     let shown: CarFlag = 'none';
     if (car.status === 'retired' || car.status === 'finished' || formation) shown = 'none';
