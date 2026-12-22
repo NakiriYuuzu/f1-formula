@@ -1,9 +1,10 @@
 /**
  * Credits: project statement (fan-made work, not affiliated with any racing series or publisher), real circuit
- * data attributions and technology used.
+ * data and geographic data attributions, technology used.
  */
 import { GAME_TITLE, GAME_TITLE_ZH } from '../../../core/defaults';
 import { TRACK_DEFS } from '../../../data/tracks';
+import { GEO_CREDITS } from '../../../geo/credits';
 import { circuitCredits } from '../../../meta/circuits';
 import { h } from '../dom';
 import { Screen, type Host } from '../screen';
@@ -20,6 +21,17 @@ function trackDataNotes(): HTMLElement[] {
     notes.push(h('ul', { class: 'nvm-credits__list nvm-credits__list--sources' }, credits.map((c) => h('li', { text: `${c.name}（${c.location}）：${c.source}` }))));
   }
   return notes;
+}
+
+/** Terrain, buildings, water and the rest around the circuits. The notices are legal wording: shown as they are, untranslated. */
+function geoNotes(): HTMLElement[] {
+  return [
+    h('p', { class: 'nvm-credits__p', text: '賽道周圍的地形、地物與影像來自下列開放資料。授權聲明依原文列出。' }),
+    ...GEO_CREDITS.flatMap(({ title, notices }) => [
+      h('h4', { class: 'nvm-credits__sub', text: title }),
+      h('ul', { class: 'nvm-credits__list nvm-credits__list--sources', attrs: { lang: 'en' } }, notices.map((text) => h('li', { text }))),
+    ]),
+  ];
 }
 
 export class CreditsScreen extends Screen {
@@ -63,10 +75,11 @@ export class CreditsScreen extends Screen {
             panel('賽道資料', ...trackDataNotes()),
             panel(
               '未實作的功能',
-              p('線上多人、區域網路、跨平台連線、VR、雲端存檔與反作弊需要伺服器或專用硬體，本作不提供。所有進度皆保存在本機瀏覽器中。'),
+              p('跨平台連線、VR、雲端存檔與反作弊需要伺服器或專用硬體，本作不提供。所有進度皆保存在本機瀏覽器中。'),
             ),
           ),
         ),
+        panel('地理資料', ...geoNotes()),
         h('div', { class: 'nvm-actions nvm-actions--bar' }, button({ label: '返回', back: true, onClick: () => this.host.pop() })),
       ),
     );

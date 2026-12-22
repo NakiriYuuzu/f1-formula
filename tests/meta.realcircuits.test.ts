@@ -21,6 +21,9 @@ import {
   SEASON_ROUNDS,
 } from '../src/meta/season';
 import type { PlayerIdentity } from '../src/meta/roster';
+import { GEO_CREDITS } from '../src/geo/credits';
+import { CreditsScreen } from '../src/ui/menus/screens/credits';
+import type { Host } from '../src/ui/menus/screen';
 import { useFictionalRoster } from './rosterFixture';
 
 const REAL = { length: 5412, turns: 16, direction: 'clockwise', firstGrandPrix: 1950, source: 'Test source' } as const;
@@ -284,5 +287,24 @@ describe('track filter, facts and credits', () => {
       { name: '蒙札賽道', location: '蒙札', source: 'OSM 2' },
     ]);
     expect(circuitCredits([{ name: 'x', location: 'y' }])).toEqual([]);
+  });
+
+  test('the credits screen shows every notice of the geographic data word for word', () => {
+    const shown: { textContent: string }[] = [];
+    const createElement = () => {
+      const el = { className: '', textContent: '', append() {}, setAttribute() {}, addEventListener() {} };
+      shown.push(el);
+      return el;
+    };
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement } });
+    try {
+      new CreditsScreen({} as Host);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'document', saved);
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+    const texts = shown.map((el) => el.textContent);
+    for (const { title, notices } of GEO_CREDITS) for (const text of [title, ...notices]) expect(texts).toContain(text);
   });
 });

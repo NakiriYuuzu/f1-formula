@@ -2076,6 +2076,12 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   font-size: var(--nv-fs-small);
   line-height: 1.6;
   color: var(--nv-text-2);
+  overflow-wrap: anywhere;
+}
+
+.nvm-credits__sub {
+  margin: 1em 0 0.35em;
+  font-size: var(--nv-fs-body);
 }
 
 .nvm-wizard__body {
