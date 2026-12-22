@@ -19,8 +19,9 @@ struct Surface {
 fn visibility(p: vec3f, n: vec3f) -> f32 {
   let pos = f.lightClip * vec4f(p + n * .035, 1);
   let uv = pos.xy * vec2f(.5, -.5) + .5;
-  let fade = smoothstep(.82, .99, max(abs(pos.x), abs(pos.y)));
-  let d = pos.z - .00028;
+  // Beyond the map nothing is known to stand in the light.
+  let fade = max(smoothstep(.82, .99, max(abs(pos.x), abs(pos.y))), step(1, pos.z));
+  let d = pos.z - f.shadowBias;
   let r = .55 / vec2f(textureDimensions(shadowMap));
   let light = textureSampleCompareLevel(shadowMap, shadowSampler, uv + r, d)
     + textureSampleCompareLevel(shadowMap, shadowSampler, uv - r, d)

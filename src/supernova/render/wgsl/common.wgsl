@@ -22,8 +22,7 @@ fn covering(id: u32) -> vec4f { return vec4f(f32((id << 1u) & 2u) * 2 - 1, f32(i
 // Unit vector from the eye through a pixel of this view.
 fn viewRay(pixel: vec2f) -> vec3f {
   let ndc = pixel / f.size * vec2f(2, -2) + vec2f(-1, 1);
-  let w = f.unproject * vec4f(ndc, .998, 1);
-  return normalize(w.xyz / w.w - f.eye);
+  return normalize((f.unproject * vec4f(ndc, 1, 1)).xyz);
 }
 // How much of the view the air near the ground hides over a distance in metres, and what it shows instead: for things that
 // the atmosphere layer cannot see the distance of.

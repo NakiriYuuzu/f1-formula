@@ -16,13 +16,13 @@ import { createTimer } from './render/timer';
 const CUT_DISTANCE = 2, CUT_TURN = .6;
 
 export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, models: Models, tier: RenderTier, crew?: ReturnType<typeof crewInstances>) {
-  const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
+  const shadowSize = Math.max(1, tier.shadowSize);
+  const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET, shadowSize);
   const uniforms = device.createBuffer({ size: data.frame.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const poses = device.createBuffer({ size: data.poses.byteLength + (crew?.poses.byteLength ?? 0), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
-  const shadowSize = Math.max(1, tier.shadowSize);
   const shadowMap = target('shadow', shadowSize, shadowSize, SHADOW_DEPTH);
   const probe = target('probe', tier.probeSize, tier.probeSize, HDR), probeDepth = target('probe', tier.probeSize, tier.probeSize, DEPTH);
   const timer = createTimer(device);
