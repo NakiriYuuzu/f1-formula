@@ -42,6 +42,7 @@ import type { CarRaceInternal } from './types';
 import { applyTimePenalty } from './legality';
 import { radioPitExit, radioPitSpeeding } from './radio';
 import { FULL_FILL, fuelTank, stopFill } from './endurance';
+import { RACE_PACE } from './neutralPace';
 import { changeSet } from './tyreSets';
 
 /** Kinematic decelerations / accelerations (m/s²). */
@@ -102,11 +103,6 @@ export const PIT_SPEEDING_PENALTY = RULEBOOK.penalties.speeding.value;
 
 /** Mean stationary time (s) of a stop without repairs (startStop: 2.0–3.5 s). */
 const STOP_TIME = 2.75;
-/**
- * A racing car's lap against the reference speed profile (REFERENCE_CAR, soft tyres, light fuel): on race fuel and
- * medium tyres the AI (difficulty 90) laps 1.058–1.077 × referenceLapTime on 8 layouts.
- */
-const RACE_PACE = 1.065;
 /** Lateral rate (m/s) the AI moves across to line up for the entry (ai/traffic.ts: a plan with no car around). */
 const LINE_UP_RATE = 2.2;
 /** Distance (m) past the pit exit over which the car gets back up to racing speed (counted in the loss). */
@@ -114,20 +110,15 @@ const RECOVERY = 1000;
 /** Pit loss (s) assumed when the track has no usable pit lane data. */
 export const PIT_LOSS_FALLBACK = 22;
 /**
- * Pit loss under a neutralisation, as a share of the green-flag loss. The lane costs the same, but the field covers the
- * entry → exit stretch at the neutralised pace (VSC reference 0.6 / safety car 0.7 of the reference speed, capped at
- * 50 / 60 m/s) instead of racing speed: 7–9 s of racing become 10–16 s, which leaves 0.74–0.76 of the loss on every
- * layout (VSC: the delta keeps the gaps, so that is the loss). Behind the safety car the field is also queued nose to
- * tail and a car that rejoins behind its queue catches up again at 0.85 of the reference speed, so only the places to
- * the cars that drive by during the stop are lost — measured as 0–7 s of race time against 17–28 s under green (a stop
- * requested under the SC against the same race without it, 12 cars, 4 layouts × 3 cars: mean 0.19, median 0.13 of the
- * estimate, measured at the earlier 0.58 / 52 m/s safety-car pace; 0.3 keeps a margin for the places lost in the queue).
- * In the lap the safety car comes in ('scEnding') the
- * field is released at the line while the car is still in the lane: mean 0.70, median 0.77 of the estimate (same runs).
+ * Pit loss under a neutralisation, as a share of the green-flag loss: about half behind the safety car, as in the film.
+ * Measured as the race time a car has lost two laps after the green flag, a stop requested in the first lap of the
+ * neutralisation against the same race without it (4 layouts × 3 cars): 22.5 s under green, 10.5 s (0.47) under the safety
+ * car, 14.6 s (0.65) under the VSC. In the lap the safety car comes in ('scEnding') the field is released at the line
+ * while the car is still in the lane: mean 0.70, median 0.77 of the estimate.
  */
-export const SC_PIT_LOSS_FACTOR = 0.3;
+export const SC_PIT_LOSS_FACTOR = RULEBOOK.safetyCar.stopShare.value;
 export const SC_ENDING_PIT_LOSS_FACTOR = 0.75;
-export const VSC_PIT_LOSS_FACTOR = 0.75;
+export const VSC_PIT_LOSS_FACTOR = 0.65;
 
 const pitLossCache = new WeakMap<BuiltTrack, number>();
 

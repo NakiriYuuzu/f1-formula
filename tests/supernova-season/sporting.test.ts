@@ -127,6 +127,57 @@ test('55.17: crossing the finish before giving back an illegal place does not er
   expect(c.flags.giveBack).toBeNull();
 });
 
+test('blue flags: three marshal posts with the lapping car right behind cost five seconds, and letting it by clears the count', () => {
+  const w = race(), track = getLayout('monza');
+  const [lead, slow] = w.cars;
+  const drive = (from: number, to: number, gap: number): void => {
+    for (let s = from; s < to; s += 20) {
+      slow.phys.s = s;
+      lead.phys.s = s - gap;
+      lead.phys.speed = 60;
+      lead.timing.progress = 5 * track.length + s - gap;
+      slow.timing.progress = 4 * track.length + s;
+      stepRaceControl(w, track, .3);
+    }
+  };
+  drive(100, 1200, 40);
+  expect(slow.flags.shown).toBe('blue');
+  expect(slow.flags.bluePosts).toBe(2);
+  expect(slow.penalties.timeSec).toBe(0);
+  drive(1200, 1400, -40);
+  expect(slow.flags.bluePosts).toBe(0);
+  // too far behind to count: more than a second at 60 m/s
+  w.time += 60;
+  drive(1400, 3400, 75);
+  expect(slow.penalties.timeSec).toBe(0);
+  // no passing in a yellow sector, so no blue flag to obey there
+  expect(forceIncident(w, track, 'yellow')).toBe(true);
+  const start = track.sectorStarts[sectorOf(track, w.race.incidents[0].s)] + 50;
+  drive(start, start + 1700, 40);
+  expect(slow.penalties.timeSec).toBe(0);
+  w.race.incidents = [];
+  drive(100, 1700, 40);
+  expect(slow.penalties.timeSec).toBe(5);
+  expect(slow.penalties.log.at(-1)).toContain('藍旗');
+});
+
+test('VSC: the delta is judged where a marshal sector ends, for an AI car as well', () => {
+  const w = race(), track = getLayout('monza');
+  const car = w.cars.find(c => c.playerIndex === -1)!;
+  expect(forceIncident(w, track, 'vsc')).toBe(true);
+  const at = (s: number, delta: number): number => {
+    car.phys.s = s;
+    car.race.ctlS = s;
+    car.flags.delta = delta;
+    stepRaceControl(w, track, SIM_DT);
+    return car.penalties.timeSec;
+  };
+  at(600, 1);
+  expect(at(700, -.5)).toBe(0);
+  expect(at(1100, -.5)).toBe(5);
+  expect(at(1700, -.5)).toBe(5);
+});
+
 test('56.5: a negative delta at green is a violation even below the running grace threshold', () => {
   const w = race(), track = getLayout('monza');
   const c = w.cars.find(car => car.playerIndex === 0)!;

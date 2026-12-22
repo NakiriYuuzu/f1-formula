@@ -8,7 +8,7 @@
 import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, WorldState } from '../../core/types';
 import { AttrSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
 import { fin, formatSeconds } from './labels';
-import { setLapLimit } from '../../data/rulebook';
+import { RULEBOOK, setLapLimit } from '../../data/rulebook';
 import { setLapsDue } from '../../race/tyreSets';
 
 /** How long the green flag stays up after a neutralisation ends (s). */
@@ -278,7 +278,11 @@ export class FlagStack {
 
     const blue = active && flags.shown === 'blue';
     this.blue.show.set(blue);
-    if (blue) this.blue.text.set(BLUE_FLAG_TEXT);
+    if (blue) {
+      this.blue.text.set(BLUE_FLAG_TEXT);
+      const { posts, seconds } = RULEBOOK.flags.blue.value;
+      this.blue.extra.set(flags.bluePosts ? `已忽視 ${flags.bluePosts} / ${posts}，滿 ${posts} 次罰 ${seconds} 秒` : '');
+    }
 
     const d = active ? flags.delta : null;
     this.delta.show.set(d !== null);

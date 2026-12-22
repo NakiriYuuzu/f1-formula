@@ -5,12 +5,17 @@
  */
 import type { BuiltTrack } from '../core/types';
 import { clamp } from '../core/math';
+import { RULEBOOK } from '../data/rulebook';
 import { sampleAt } from '../track/track';
 
-/** VSC reference speed: fraction of the reference profile, clamped (m/s). */
-export const VSC_SPEED_FACTOR = 0.6;
-export const VSC_MIN_SPEED = 12;
-export const VSC_MAX_SPEED = 50;
+/**
+ * A racing car's lap time against the reference speed profile (REFERENCE_CAR, soft tyres, light fuel): on race fuel and
+ * medium tyres the AI (difficulty 90) laps 1.058–1.077 × referenceLapTime on 8 layouts.
+ */
+export const RACE_PACE = 1.065;
+/** VSC reference speed: the race pace, as much slower as the rulebook's minimum time asks. */
+export const VSC_SPEED_FACTOR = 1 / (RACE_PACE * RULEBOOK.vsc.minimumTime.value.slower);
+export const VSC_MAX_SPEED = Infinity;
 /** Safety-car pace: fraction of the reference profile and cap (m/s) — brisk enough through the corners not to bore (was 0.58 / 52). */
 export const SC_SPEED_FACTOR = 0.7;
 export const SC_MAX_SPEED = 60;

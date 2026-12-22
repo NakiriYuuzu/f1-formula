@@ -129,6 +129,9 @@ export interface CarRaceInternal {
   /** blue flag: id of the car lapping us (-1 none) and seconds since it was last close */
   blueFor: number;
   blueTimer: number;
+  /** marshal sector the car is in, and whether it entered it in this step */
+  post: number;
+  atPost: boolean;
   /** safety car: seconds the race leader has been ahead of it after it picked the leader up (0 = behind) */
   scAheadTime: number;
   /** aero wake the car ran in at its last physics step (HUD) */

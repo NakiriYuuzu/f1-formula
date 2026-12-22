@@ -158,7 +158,7 @@ describe('virtual safety car', () => {
       for (const e of world.events) {
         if (e.type === 'controlWarning' && e.carId === player.id) warnings++;
         // the speeding penalty (an illegal pass on the way may add its own)
-        if (e.type === 'penalty' && e.carId === player.id && e.reason === '虛擬安全車期間超速') penalties++;
+        if (e.type === 'penalty' && e.carId === player.id && e.reason === '低於虛擬安全車最短時間') penalties++;
       }
       world.events.length = 0;
       for (const c of world.cars) {
@@ -599,7 +599,7 @@ describe('human crashes', () => {
 
   test('light wall contact, or the safety car setting off: no incident', () => {
     const light = race({ laps: 8, safetyCar: 'standard', seed: 2 });
-    const touch = crash(light.world, light.track, { steer: -1, sec: 0.55, until: 60 });
+    const touch = crash(light.world, light.track, { steer: -0.5, sec: 0.3, until: 60, at: WALL_S });
     expect(touch.peak).toBeGreaterThan(0);
     expect(touch.peak).toBeLessThan(HEAVY_IMPACT);
     expect(touch.humanIncidents).toBe(0);

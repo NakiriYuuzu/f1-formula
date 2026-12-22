@@ -205,6 +205,8 @@ function newRaceInternal(
     warnCooldown: 0,
     blueFor: -1,
     blueTimer: 0,
+    post: -1,
+    atPost: false,
     scAheadTime: 0,
     wake: { drag: 1, frontDownforce: 1, rearDownforce: 1 },
   };

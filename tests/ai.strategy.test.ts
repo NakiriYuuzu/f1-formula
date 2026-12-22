@@ -457,8 +457,8 @@ describe('C3 safety car / VSC', () => {
       mate.pit.requested = mateBoxing;
       return decide(world, track, car);
     };
-    expect(run(0.35, false)).not.toBeNull();
-    expect(run(0.35, true)).toBeNull();
+    expect(run(0.45, false)).not.toBeNull();
+    expect(run(0.45, true)).toBeNull();
     expect(run(0.62, true)).not.toBeNull();
   });
 });

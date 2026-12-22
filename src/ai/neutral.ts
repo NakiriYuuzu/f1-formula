@@ -43,8 +43,8 @@ const RESTART_RUN = 600;
 /** Catch-up pace: fraction of the reference profile. */
 const CATCH_UP_FACTOR = 0.85;
 /** VSC: delta the AI aims for and the speed gain per second of delta. */
-const VSC_DELTA_TARGET = 0.4;
-const VSC_DELTA_GAIN = 0.3;
+const VSC_DELTA_TARGET = 0.8;
+const VSC_DELTA_GAIN = 0.35;
 /**
  * VSC: a car within this distance (m) ahead caps the delta catch-up (it closes to SC_QUEUE_GAP, no closer). Without it
  * a car that had lifted to give a place back sped up to 1.15 × the VSC pace to recover its delta and drove past the
@@ -52,7 +52,10 @@ const VSC_DELTA_GAIN = 0.3;
  */
 const VSC_FOLLOW_RANGE = 60;
 const YELLOW_SCALE = RULEBOOK.flags.yellow.value.slower;
+/** Blue flag: a lift; after a post passed with the lapping car still behind, slower than that car by this share a post. */
 const BLUE_SCALE = 0.95;
+const BLUE_LIFT = 0.07;
+const BLUE_MIN_SPEED = 15;
 const GIVE_BACK_SCALE = 0.85;
 
 /** A car in trouble (pulling over, spinning, stopped off the road) is passed, not queued behind. */
@@ -147,7 +150,7 @@ export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry)
     const ref = pacedSpeedAhead(track, car.phys.s, VSC_SPEED_FACTOR, VSC_MAX_SPEED);
     const delta = car.flags.delta;
     // no delta catch-up while giving a place back (it would undo the lift)
-    const f = delta === null || car.flags.giveBack ? 1 : clamp(1 + VSC_DELTA_GAIN * (delta - VSC_DELTA_TARGET), 0.8, 1.15);
+    const f = delta === null || car.flags.giveBack ? 1 : clamp(1 + VSC_DELTA_GAIN * (delta - VSC_DELTA_TARGET), 0.65, 1.15);
     const ahead = carAhead(world, track, car, VSC_FOLLOW_RANGE, false);
     const follow = ahead ? Math.max(0, ahead.speed + FOLLOW_GAIN * (ahead.gap - SC_QUEUE_GAP)) : Infinity;
     return giveBackPlan(car, { cap: Math.min(ref * f, follow), scale: 1, noOvertake: true, yieldSide: 0 });
@@ -158,6 +161,9 @@ export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry)
   }
   if (car.flags.shown === 'blue') {
     plan.scale = Math.min(plan.scale, BLUE_SCALE);
+    const posts = car.flags.bluePosts ?? 0;
+    const lapper = world.cars[car.race.blueFor];
+    if (posts > 0 && lapper) plan.cap = Math.max(BLUE_MIN_SPEED, lapper.phys.speed * (1 - BLUE_LIFT * posts));
     plan.noOvertake = true;
     plan.yieldSide = yieldSide(track, car);
   }

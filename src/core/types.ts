@@ -719,6 +719,8 @@ export interface CarFlagState {
   /** black-and-orange flag (dangerous damage, must pit for repairs): control-line crossings left before the black
    * flag; null = not shown. Optional: absent in older worlds = not shown */
   blackOrange?: { crossingsLeft: number } | null;
+  /** marshal posts passed under the blue flag with the lapping car right behind (RULEBOOK.flags.blue) */
+  bluePosts?: number;
   /** race with the mandatory-stop rule: this car has not used two dry compounds yet (HUD reminder) */
   mandatoryStop?: boolean;
 }

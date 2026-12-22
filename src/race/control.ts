@@ -27,7 +27,7 @@ import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS
 import { drsDelay } from './drs';
 import { emit, isHuman } from './events';
 import { parkOnSlot, regroupOnGrid, startParking, wantsToPark } from './gridPark';
-import { GIVE_BACK_SEC, ILLEGAL_PASS_PENALTY, applyTimePenalty, checkFormationOrder, sectorOf, stepGiveBack } from './legality';
+import { GIVE_BACK_SEC, ILLEGAL_PASS_PENALTY, applyTimePenalty, checkFormationOrder, overtakingBanned, sectorOf, stepGiveBack } from './legality';
 import { SC_MAX_SPEED, SC_SPEED_FACTOR, pacedSpeedAhead, vscRefSpeed } from './neutralPace';
 import { radioAll } from './radio';
 import { BROKEN_REASON, brokenSettled } from './damageRules';
@@ -63,10 +63,9 @@ const SURFACE_MARGIN = 0.5;
 const NEAR_MARGIN = 4;
 /** Reference speed (m/s) above which a section counts as fast. */
 const FAST_SECTION = 55;
-/** VSC delta: start value, cap (s) and penalty threshold (s). */
+/** VSC delta: start value and cap (s). */
 const VSC_START_DELTA = 1.2;
 const VSC_MAX_DELTA = 2.5;
-const VSC_PENALTY_DELTA = -1;
 const WARN_COOLDOWN = 3;
 /** Safety car: distance (m) driven down the pit lane before it rejoins at pit.exit, wait-for-field gap (m), accel / decel
  * (m/s²), wheel radius. */
@@ -115,7 +114,8 @@ const RED_REGROUP_SEC = 8;
 const RED_LIGHTS_DELAY = 4;
 /** Seconds the green flag stays shown after a neutralisation / sector clear. */
 const GREEN_SHOW_SEC = 3;
-/** Blue flag: lapping car within this distance (m) behind; cleared after BLUE_CLEAR_SEC without it. */
+/** Blue flag: lapping car within this distance (m) behind (or close enough for the posts to count); cleared after
+ * BLUE_CLEAR_SEC without it. */
 const BLUE_RANGE = 70;
 const BLUE_CLEAR_SEC = 2;
 /** Formation lap: an idle / dropped-back human is driven by the autopilot; safety timeout in reference laps. */
@@ -617,6 +617,10 @@ function updateSectorFlags(world: WorldState, track: BuiltTrack): void {
 
 // ───────────────────────────── neutralisations ─────────────────────────────
 
+/**
+ * The minimum time under the VSC: every car's delta (s) to the reference pace. It must not be negative where a marshal
+ * sector ends, nor when the green flag comes.
+ */
 function stepVscDeltas(world: WorldState, track: BuiltTrack, dt: number): void {
   const c = world.session.control;
   const atGreen = c.mode === 'vscEnding' && world.time - c.since >= world.race.vscEndingSeconds;
@@ -636,15 +640,14 @@ function stepVscDeltas(world: WorldState, track: BuiltTrack, dt: number): void {
       continue;
     }
     f.delta = clamp(f.delta + dt - ds / vscRefSpeed(track, p.s), -10, VSC_MAX_DELTA);
-    if (!isHuman(car) && !atGreen) continue;
     r.warnCooldown = Math.max(0, r.warnCooldown - dt);
-    if (f.delta < 0 && r.warnCooldown <= 0) {
+    if (f.delta < 0 && r.warnCooldown <= 0 && isHuman(car)) {
       r.warnCooldown = WARN_COOLDOWN;
       emit(world, { type: 'controlWarning', carId: car.id, reason: '超過虛擬安全車限速' });
     }
-    if (f.delta < (atGreen ? 0 : VSC_PENALTY_DELTA) && !r.vscPenalised) {
+    if (f.delta < 0 && (r.atPost || atGreen) && !r.vscPenalised) {
       r.vscPenalised = true;
-      applyTimePenalty(world, car, RULEBOOK.vsc.minimumTime.value.seconds, '虛擬安全車期間超速');
+      applyTimePenalty(world, car, RULEBOOK.vsc.minimumTime.value.seconds, '低於虛擬安全車最短時間');
     }
   }
 }
@@ -900,33 +903,51 @@ function regroupForRestart(world: WorldState, track: BuiltTrack): void {
   radioAll(world, '車隊已回到發車區，準備重新起跑。');
 }
 
+/**
+ * Blue flags for the lapped cars. Marshal posts passed with the lapping car right behind are ignored flags
+ * (RULEBOOK.flags.blue): a number of them costs a penalty. The count starts again when the car is by.
+ */
 function stepBlueFlags(world: WorldState, track: BuiltTrack, dt: number): void {
   const half = track.length * 0.5;
+  const { posts, seconds } = RULEBOOK.flags.blue.value;
+  const { gapSec } = RULEBOOK.flags.post.value;
   for (const x of world.cars) {
     const r = x.race;
     if (x.status !== 'running' || x.pit.phase !== 'none') {
       r.blueFor = -1;
+      x.flags.bluePosts = 0;
       continue;
     }
     let lapper: CarEntry | null = null;
+    let gap = 0;
     for (const y of world.cars) {
       if (y === x || y.status !== 'running' || y.pit.phase !== 'none') continue;
       if (y.timing.progress - x.timing.progress < half) continue;
       const d = forwardDistance(track, y.phys.s, x.phys.s);
-      if (d > 2 && d < BLUE_RANGE) {
+      if (d > 2 && (d < BLUE_RANGE || d < y.phys.speed * gapSec)) {
         lapper = y;
+        gap = d;
         break;
       }
     }
     if (lapper) {
+      r.blueTimer = 0;
       if (r.blueFor !== lapper.id) {
         r.blueFor = lapper.id;
+        x.flags.bluePosts = 0;
         emit(world, { type: 'blueFlag', carId: x.id, forCarId: lapper.id });
+      } else if (r.atPost && gap < lapper.phys.speed * gapSec && !overtakingBanned(world, track, x)) {
+        const ignored = (x.flags.bluePosts ?? 0) + 1;
+        x.flags.bluePosts = ignored % posts;
+        if (ignored >= posts) applyTimePenalty(world, x, seconds, '未理會藍旗');
+        else emit(world, { type: 'controlWarning', carId: x.id, reason: `藍旗 ${ignored} / ${posts}：請讓後方領先車通過` });
       }
-      r.blueTimer = 0;
     } else if (r.blueFor >= 0) {
       r.blueTimer += dt;
-      if (r.blueTimer > BLUE_CLEAR_SEC) r.blueFor = -1;
+      if (r.blueTimer > BLUE_CLEAR_SEC) {
+        r.blueFor = -1;
+        x.flags.bluePosts = 0;
+      }
     }
   }
 }
@@ -1001,6 +1022,16 @@ function updateCarFlags(world: WorldState, track: BuiltTrack): void {
   }
 }
 
+/** Marshal posts, evenly spaced from the line: does a car pass one in this step? */
+function stepPosts(world: WorldState, track: BuiltTrack): void {
+  const spacing = track.length / Math.max(1, Math.round(track.length / RULEBOOK.flags.post.value.spacing));
+  for (const car of world.cars) {
+    const post = Math.floor(car.phys.s / spacing);
+    car.race.atPost = post !== car.race.post;
+    car.race.post = post;
+  }
+}
+
 // ───────────────────────────── public ─────────────────────────────
 
 /** Advance race control by one step (after classification, before DRS). No-op outside races. */
@@ -1011,6 +1042,7 @@ export function stepRaceControl(world: WorldState, track: BuiltTrack, dt: number
     stepFormation(world, track, dt);
   } else if (s.phase === 'running' || s.phase === 'chequered') {
     const r = world.race;
+    stepPosts(world, track);
     updateStopTimes(world, dt);
     if (settingOf(world) !== 'off' && s.phase === 'running') {
       scheduleRandomIncident(world, track);
