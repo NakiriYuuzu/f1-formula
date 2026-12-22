@@ -5,6 +5,7 @@
  * offence adds a 5 s time penalty.
  */
 import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { isInPitZone, sampleAt } from '../track/track';
 import { emit } from './events';
 import { radioPenalty, radioTrackLimits } from './radio';
@@ -16,8 +17,7 @@ const CORNER_CURVATURE = 1 / 400;
 /** Time (s) beyond the limits before the offence counts. */
 const LIMIT_TIME = 0.25;
 /** Warnings before time penalties start (race). */
-export const FREE_WARNINGS = 3;
-export const TRACK_LIMIT_PENALTY = 5;
+export const { warnings: FREE_WARNINGS, seconds: TRACK_LIMIT_PENALTY } = RULEBOOK.penalties.trackLimits.value;
 
 export function updateTrackLimits(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number): void {
   const r = car.race;

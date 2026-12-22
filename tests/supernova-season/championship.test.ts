@@ -171,11 +171,14 @@ test('a race classifies the cars that took the flag, whatever distance a retired
   }
 });
 
-test('DRS starts on lap two, only below one second and after the following car completed a lap', () => {
+test('DRS starts after two laps, only below one second and after the following car completed a lap', () => {
   const w = race('monza'), track = getLayout('monza');
   while (w.session.phase !== 'running' && w.time < 20) stepWorld(w, track, [], SIM_DT);
   expect(w.session.drsEnabled).toBe(false);
   w.session.leaderLap = 2;
+  updateDrs(w, track, 0);
+  expect(w.session.drsEnabled).toBe(false);
+  w.session.leaderLap = 3;
   const [lead, car] = w.cars;
   car.phys.s = track.drsZones[0].activation + 1;
   lead.race.drsDetTimes[0] = 60;

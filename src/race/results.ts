@@ -6,6 +6,7 @@
  */
 import type { CarEntry, ResultRow, SessionResult, StandingRow, StoryObjective, WorldState } from '../core/types';
 import { FASTEST_LAP_POINT, POINTS_TABLE, SPRINT_POINTS } from '../core/defaults';
+import { RULEBOOK } from '../data/rulebook';
 import { formatGap, formatLapTime } from '../core/math';
 import { compareFinishers, raceTotal, stayedLonger, unservedPenalty } from './classification';
 import { fin } from './events';
@@ -103,18 +104,16 @@ export function evaluateObjective(objective: StoryObjective, rows: ResultRow[], 
   }
 }
 
-/** 2025 Articles 6.5 and 6.6. Short user-selected distances are scheduled races, not interruptions. */
+/** Points of a race that stopped short. Short user-selected distances are scheduled races, not interruptions. */
 function pointsTable(world: WorldState, completed: number): readonly number[] {
   const { sprint, laps } = world.config;
   const full = sprint ? SPRINT_POINTS : POINTS_TABLE;
   const limit = world.race.sporting;
   if (!limit || world.session.totalLaps >= laps || completed >= laps) return full;
-  if (limit.greenLaps < 2) return [];
+  const { minGreenLaps, tables } = RULEBOOK.points.shortened.value;
+  if (limit.greenLaps < minGreenLaps) return [];
   if (sprint) return completed * 2 < laps ? [] : full;
-  if (completed * 4 < laps) return [6, 4, 3, 2, 1];
-  if (completed * 2 < laps) return [13, 10, 8, 6, 5, 4, 3, 2, 1];
-  if (completed * 4 < laps * 3) return [19, 14, 12, 10, 8, 6, 4, 3, 2, 1];
-  return full;
+  return tables.find((t) => completed < laps * t.below)?.points ?? full;
 }
 
 /** Final classification (call when isSessionOver; also safe mid-session). */

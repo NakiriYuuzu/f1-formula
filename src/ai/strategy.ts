@@ -15,6 +15,7 @@
 import type { BuiltTrack, CarEntry, TireCompound, WeatherKind, WorldState } from '../core/types';
 import type { AIPaceMode, AIPitCall } from './types';
 import { DRY_COMPOUNDS } from '../core/defaults';
+import { RULEBOOK } from '../data/rulebook';
 import { clamp, clamp01 } from '../core/math';
 import { COMPOUND_PARAMS, fuelPerKm, wearGrip, wetGrip } from '../physics/index';
 import { predictWetness } from '../race/weather';
@@ -23,10 +24,12 @@ import { BURN_FACTOR, FILL_MARGIN, FILL_RESERVE_LAPS, fuelFor, fuelTank } from '
 import { forwardDistance } from '../track/track';
 import { estimatedPace } from './traffic';
 
-/** Wear level the strategy aims to pit before (just ahead of the grip cliff at 0.7). */
-export const PIT_WEAR = 0.72;
-/** A last stint may run to this wear (backstop: a car projected beyond it boxes once its next lap passes PIT_WEAR). */
-export const FINISH_WEAR = 0.82;
+/**
+ * PIT_WEAR: wear the strategy aims to pit before (just ahead of the grip cliff at 0.7). FINISH_WEAR: a last stint may run to
+ * this wear (backstop: a car projected beyond it boxes once its next lap passes PIT_WEAR). MAX_STOPS: the most stops the
+ * race-time model plans (planRace; under a safety car a stop now may be worth one more).
+ */
+export const { stopWear: PIT_WEAR, finishWear: FINISH_WEAR, max: MAX_STOPS } = RULEBOOK.plans.stops.value;
 /** No plan takes a set beyond this wear (grip cliff: −14.5 % grip at 0.85). */
 export const CLIFF_WEAR = 0.85;
 /**
@@ -51,8 +54,6 @@ const WEATHER_DEBOUNCE = 5;
 const DEFAULT_PIT_LOSS = 22;
 /** Suspension bend (0..1, 1 = broken) at which an AI car boxes to have it straightened. */
 const DAMAGE_STOP_SUSPENSION = 0.5;
-/** The race-time model plans up to four stops (planRace; under a safety car a stop now may be worth one more). */
-const MAX_STOPS = 4;
 
 /**
  * Undercut: the car ahead within UNDERCUT_GAP s — or nearer once it holds us up (within UNDERCUT_GAP[0] s of the same
@@ -138,11 +139,10 @@ const TEAM_PACE = 0.35;
 const TEAM_LAPS = 2;
 const TEAM_MIN_LAPS = 1;
 const TEAM_CHASE = 2;
-export const YIELD_TIME = 60;
+export const YIELD_TIME = RULEBOOK.orders.yieldSec.value;
 const YIELD_HOLD = 3;
-const HOLD_LAPS = 5;
-const HOLD_SHARE = 0.2;
-const POINTS_PLACES = 10;
+const { laps: HOLD_LAPS, share: HOLD_SHARE } = RULEBOOK.orders.hold.value;
+const POINTS_PLACES = RULEBOOK.points.race.value.length;
 const HOLD_GAP = 1.5;
 
 const fin = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);

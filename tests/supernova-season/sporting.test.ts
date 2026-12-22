@@ -86,7 +86,7 @@ test('55.17: last-lap safety car stays neutralised through the flag for the whol
   expect(w.events.filter(e => e.type === 'raceControl' && e.mode === 'green')).toHaveLength(0);
 });
 
-test('22.1: a driver must complete a lap after the SC and cannot open DRS under yellow', () => {
+test('22.1: a driver must complete two laps after the SC and cannot open DRS under yellow', () => {
   const w = race(), track = getLayout('monza');
   const [leader, follower] = w.cars;
   leader.timing.lapsCompleted = 4;
@@ -96,14 +96,14 @@ test('22.1: a driver must complete a lap after the SC and cannot open DRS under 
   w.race.scGoneLaps = 3;
   stepRaceControl(w, track, SIM_DT);
   expect(w.session.control.mode).toBe('green');
-  w.session.leaderLap++;
+  w.session.leaderLap += 2;
   follower.phys.s = track.drsZones[0].activation + 1;
   leader.race.drsDetTimes[0] = 105;
   follower.race.drsDetTimes[0] = 105.8;
-  follower.timing.lapsCompleted = 4;
+  follower.timing.lapsCompleted = 5;
   updateDrs(w, track, 105.799);
   expect(follower.phys.drs.available).toBe(false);
-  follower.timing.lapsCompleted = 5;
+  follower.timing.lapsCompleted = 6;
   updateDrs(w, track, 105.799);
   expect(follower.phys.drs.available).toBe(true);
   follower.phys.drs.open = true;

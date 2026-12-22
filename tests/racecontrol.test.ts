@@ -130,7 +130,7 @@ describe('safety car', () => {
     expect(world.session.control.mode).toBe('green');
     // the safety car is in the pit lane (or already gone) and leaves the scene shortly after
     expect(!world.session.control.safetyCar.onTrack || world.race.scPitDist >= 0).toBe(true);
-    expect(world.session.control.drsLockUntilLap).toBe(world.session.leaderLap + 1);
+    expect(world.session.control.drsLockUntilLap).toBe(world.session.leaderLap + 2);
     expect(world.session.drsEnabled).toBe(false);
     run(world, track, 20);
     expect(world.session.control.safetyCar.onTrack).toBe(false);

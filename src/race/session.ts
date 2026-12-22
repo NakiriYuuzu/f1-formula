@@ -6,8 +6,10 @@
 import type { CarEntry, WorldState } from '../core/types';
 import { setCarHeld } from '../physics/index';
 import { monacoTyreRule, tyreSetsUsed } from '../data/filmSeason';
+import { RULEBOOK } from '../data/rulebook';
 import { clockLeft, runClock } from './raceClock';
 import { finishPosition } from './classification';
+import { drsDelay } from './drs';
 import { applyTimePenalty, ILLEGAL_PASS_PENALTY } from './legality';
 import { emit, isRacing } from './events';
 import { radioAll, radioDisqualified, radioFinish } from './radio';
@@ -84,6 +86,7 @@ function startFormation(world: WorldState): void {
 function restartLightsOut(world: WorldState): void {
   const s = world.session;
   const c = s.control;
+  const delay = drsDelay(world.config);
   world.race.restart = false;
   s.lightsOn = 0;
   s.phase = 'running';
@@ -94,7 +97,7 @@ function restartLightsOut(world: WorldState): void {
     car.race.parked = false;
     const t = car.timing;
     t.lap = t.lapsCompleted + 1;
-    car.race.drsAfterLap = t.lap;
+    car.race.drsAfterLap = t.lapsCompleted + delay;
     t.lapStart = world.time;
     t.currentLapTime = 0;
     t.sector = 0;
@@ -110,7 +113,7 @@ function restartLightsOut(world: WorldState): void {
   c.mode = 'green';
   c.since = world.time;
   c.reason = '';
-  c.drsLockUntilLap = s.leaderLap + 1;
+  c.drsLockUntilLap = s.leaderLap + delay;
   world.race.greenAt = world.time;
   emit(world, { type: 'lightsOut' });
   emit(world, { type: 'raceControl', mode: 'green', previous, reason: '' });
@@ -128,10 +131,11 @@ function lightsOut(world: WorldState): void {
   s.startTime = world.time;
   s.leaderLap = 1;
   if (!world.config.raceFormat) {
-    const duration = world.config.sprint ? 3600 : 7200;
+    const { race, sprint, cap } = RULEBOOK.points.raceTime.value;
+    const duration = world.config.sprint ? sprint : race;
     world.race.sporting = {
       clock: { dueAt: world.time + duration, held: null },
-      deadline: world.time + 1.5 * duration,
+      deadline: world.time + cap * duration,
       neutralisedLap: 0, greenLaps: 0,
     };
   }

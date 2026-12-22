@@ -23,7 +23,9 @@ import type {
 import { clamp, damp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
 import { isBroken, isCarHeld } from '../physics/index';
 import { qatarSetDue } from '../data/filmSeason';
+import { RULEBOOK } from '../data/rulebook';
 import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
+import { drsDelay } from './drs';
 import { emit, isHuman } from './events';
 import { parkOnSlot, regroupOnGrid, startParking, wantsToPark } from './gridPark';
 import { GIVE_BACK_SEC, ILLEGAL_PASS_PENALTY, applyTimePenalty, checkFormationOrder, sectorOf, stepGiveBack } from './legality';
@@ -34,10 +36,10 @@ import { mandatoryStopOpen, retire } from './session';
 import type { Incident, IncidentKind, IncidentResponse } from './types';
 
 /** Expected random incidents per race (any length) per setting; per-lap draw rate cap. */
-const INCIDENT_BUDGET: Record<SafetyCarSetting, number> = { off: 0, reduced: 0.6, standard: 1.4, increased: 3 };
+const INCIDENT_BUDGET = RULEBOOK.safetyCar.budget.value;
 const MAX_LAP_RATE = 0.35;
 /** Chance that a safety-car-worthy crash is red-flagged instead (rules.redFlags). */
-const RED_CHANCE: Record<SafetyCarSetting, number> = { off: 0, reduced: 0, standard: 0.05, increased: 0.15 };
+const RED_CHANCE = RULEBOOK.redFlag.chance.value;
 /** Below this speed (m/s) a car counts as stopped; a stop longer than NATURAL_STOP_SEC is an incident. */
 const STOP_SPEED = 2;
 const NATURAL_STOP_SEC = 4;
@@ -61,13 +63,10 @@ const SURFACE_MARGIN = 0.5;
 const NEAR_MARGIN = 4;
 /** Reference speed (m/s) above which a section counts as fast. */
 const FAST_SECTION = 55;
-/** VSC delta: start value, cap (s), minimum duration and ending warning (s), penalty threshold (s) and size. */
+/** VSC delta: start value, cap (s) and penalty threshold (s). */
 const VSC_START_DELTA = 1.2;
 const VSC_MAX_DELTA = 2.5;
-const VSC_MIN_SEC = 20;
-const VSC_ENDING_SEC: readonly [number, number] = [10, 15];
 const VSC_PENALTY_DELTA = -1;
-const VSC_PENALTY = 5;
 const WARN_COOLDOWN = 3;
 /** Safety car: distance (m) driven down the pit lane before it rejoins at pit.exit, wait-for-field gap (m), accel / decel
  * (m/s²), wheel radius. */
@@ -80,9 +79,6 @@ const SC_HOLD_MAX_LAPS = 1.2;
 const SC_ACCEL = 7;
 const SC_DECEL = 10;
 const SC_WHEEL_RADIUS = 0.34;
-/** Races with at least this many laps keep the safety car out for two leader laps; shorter ones for a minimum time (s). */
-const SC_LONG_RACE_LAPS = 10;
-const SC_SHORT_RACE_MIN_SEC = 40;
 /** Short races recover incidents faster: recovery times scale with laps / this, clamped to [0.5, 1]. */
 const RECOVERY_FULL_LAPS = 15;
 /** Safety car pit-in: distance (m) driven down the pit lane before it leaves the scene, lateral blend length (m). */
@@ -648,7 +644,7 @@ function stepVscDeltas(world: WorldState, track: BuiltTrack, dt: number): void {
     }
     if (f.delta < (atGreen ? 0 : VSC_PENALTY_DELTA) && !r.vscPenalised) {
       r.vscPenalised = true;
-      applyTimePenalty(world, car, VSC_PENALTY, '虛擬安全車期間超速');
+      applyTimePenalty(world, car, RULEBOOK.vsc.minimumTime.value.seconds, '虛擬安全車期間超速');
     }
   }
 }
@@ -792,11 +788,12 @@ function stepSafetyCarPass(world: WorldState, track: BuiltTrack, dt: number): vo
 function goGreen(world: WorldState): void {
   const s = world.session;
   const leader = raceLeader(world);
-  s.control.drsLockUntilLap = s.leaderLap + 1;
+  const delay = drsDelay(world.config);
+  s.control.drsLockUntilLap = s.leaderLap + delay;
   for (const car of world.cars) {
     car.flags.delta = null;
     // The leader just crossed the restart line. Followers still have to reach it before their first green lap.
-    car.race.drsAfterLap = car.timing.lapsCompleted + (car === leader ? 1 : 2);
+    car.race.drsAfterLap = car.timing.lapsCompleted + delay + (car === leader ? 0 : 1);
   }
   setMode(world, 'green', '');
   radioAll(world, '綠旗、綠旗！');
@@ -813,8 +810,8 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
   switch (c.mode) {
     case 'vsc':
       stepVscDeltas(world, track, dt);
-      if (!blocking && now - c.since >= VSC_MIN_SEC) {
-        r.vscEndingSeconds = randRange(world.rng, VSC_ENDING_SEC[0], VSC_ENDING_SEC[1]);
+      if (!blocking && now - c.since >= RULEBOOK.vsc.duration.value.minSec) {
+        r.vscEndingSeconds = randRange(world.rng, ...RULEBOOK.vsc.duration.value.endingSec);
         setMode(world, 'vscEnding', c.reason);
         radioAll(world, '虛擬安全車即將結束，準備加速。');
       }
@@ -832,9 +829,10 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
       if (!leader) break;
       const sc = c.safetyCar;
       const formed = r.scPickedUp && sc.onTrack && forwardDistance(track, leader.phys.s, sc.s) < SC_QUEUE_FORMED;
-      // long races: the leader runs at least two laps behind the safety car; short races: a minimum time instead
+      // long races: the leader runs a number of laps behind the safety car; short races: a minimum time instead
+      const { leaderLaps, longRace, shortSec } = RULEBOOK.safetyCar.laps.value;
       const longEnough =
-        s.totalLaps >= SC_LONG_RACE_LAPS ? leader.timing.lapsCompleted >= r.scDeployLaps + 2 : now - c.since >= SC_SHORT_RACE_MIN_SEC;
+        s.totalLaps >= longRace ? leader.timing.lapsCompleted >= r.scDeployLaps + leaderLaps : now - c.since >= shortSec;
       // a leader that does not close up (or has passed the safety car) holds the restart up for a lap at most
       const due = !blocking && longEnough;
       if (!due || formed) r.scDueSince = null;

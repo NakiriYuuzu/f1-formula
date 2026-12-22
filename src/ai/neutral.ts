@@ -4,6 +4,7 @@
  * and the red flag, caution in yellow sectors, yielding to blue flags and easing off to give a place back.
  */
 import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { clamp } from '../core/math';
 import { forwardDistance, sampleAt } from '../track/track';
 import { sectorOf } from '../race/legality';
@@ -50,7 +51,7 @@ const VSC_DELTA_GAIN = 0.3;
  * car it had just let by (side by side on another line: no overtaking move to stop) — a second illegal pass.
  */
 const VSC_FOLLOW_RANGE = 60;
-const YELLOW_SCALE = 0.9;
+const YELLOW_SCALE = RULEBOOK.flags.yellow.value.slower;
 const BLUE_SCALE = 0.95;
 const GIVE_BACK_SCALE = 0.85;
 

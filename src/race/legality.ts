@@ -5,13 +5,12 @@
  * so is taking back a place from a car that still owes it.
  */
 import type { BuiltTrack, CarEntry, RaceControlMode, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { fin, emit } from './events';
 import { radioPenalty } from './radio';
 
-/** Seconds to give an illegally gained position back. */
-export const GIVE_BACK_SEC = 10;
-/** Time penalty (s) for not giving it back. */
-export const ILLEGAL_PASS_PENALTY = 5;
+/** Seconds to give an illegally gained position back, and the time penalty (s) for not doing it. */
+export const { giveBackSec: GIVE_BACK_SEC, seconds: ILLEGAL_PASS_PENALTY } = RULEBOOK.penalties.illegalPass.value;
 
 const NO_PASS_MODES: readonly RaceControlMode[] = ['formation', 'sc', 'scEnding', 'vsc', 'vscEnding', 'red'];
 

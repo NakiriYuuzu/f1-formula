@@ -21,6 +21,7 @@
  * Every step leaves a consistent CarPhysicsState (pose, velocity, gear, rpm, limiter).
  */
 import type { BuiltTrack, CarEntry, CarSpec, DamageState, RaceControlMode, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { G, clamp, damp, forwardX, forwardZ, lerp, moveToward, randRange, smoothstep, wrapAngle } from '../core/math';
 import { fitTyres, isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
 import {
@@ -96,7 +97,7 @@ const PATH_YAW_RATE = 2;
 /** Speed (m/s) above the pit limit that counts as speeding (0.05 km/h). */
 const PIT_SPEED_TOLERANCE = 0.05 / 3.6;
 /** Race time penalty (s) for speeding in the pit lane. */
-export const PIT_SPEEDING_PENALTY = 5;
+export const PIT_SPEEDING_PENALTY = RULEBOOK.penalties.speeding.value;
 
 /** Mean stationary time (s) of a stop without repairs (startStop: 2.0–3.5 s). */
 const STOP_TIME = 2.75;

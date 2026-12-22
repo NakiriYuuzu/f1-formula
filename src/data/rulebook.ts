@@ -1,0 +1,166 @@
+/**
+ * The rulebook: every sporting rule of the game with its value and where it comes from. The code reads the values here,
+ * and the rules page and docs/SPEC.md list the titles and texts (tests/rulebook.test.ts compares the two).
+ *
+ * Sources: 'film' = the film "F1" shows or states it, '2023' = the FIA Sporting Regulations of 2023, 'game' = neither: the
+ * game's own choice, a simplification or a decision of its owner. Tuning of the AI and of the picture is not a rule and
+ * stays with its code.
+ */
+import type { SafetyCarSetting, TireCompound } from '../core/types';
+
+export type RuleSource = 'film' | '2023' | 'game';
+
+export interface Rule<T> {
+  readonly value: T;
+  readonly source: RuleSource;
+  /** zh-TW, for the rules page */
+  readonly title: string;
+  readonly text: string;
+}
+
+const rule = <T>(source: RuleSource, title: string, value: T, text: (v: T) => string): Rule<T> => ({ value, source, title, text: text(value) });
+
+const percent = (x: number): string => `${Math.round(x * 100)}%`;
+
+/** What a hit does, by its impulse (N·s). Between two rows the shares go in a straight line. */
+export interface DebrisRow {
+  from: number;
+  /** chance that it leaves debris on the road, and of debris: what race control answers with (the rest: a yellow flag) */
+  debris: number;
+  vsc: number;
+  sc: number;
+}
+
+/** Points of a race that stopped short: below this share of the distance. */
+export interface ShortRace {
+  below: number;
+  points: readonly number[];
+}
+
+const PER_SETTING = <T>(off: T, reduced: T, standard: T, increased: T): Readonly<Record<SafetyCarSetting, T>> => ({ off, reduced, standard, increased });
+
+export const RULEBOOK = {
+  points: {
+    race: rule<readonly number[]>('2023', '正賽積分', [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], (v) => `前 ${v.length} 名得 ${v.join('-')} 分。電影裡第 10 名同樣得 1 分。`),
+    fastestLap: rule('2023', '最快圈', 1, (v) => `最快圈的車手以前 10 名完賽時加 ${v} 分；衝刺賽與未達一半距離的正賽不加。`),
+    sprint: rule<readonly number[]>('2023', '衝刺賽積分', [8, 7, 6, 5, 4, 3, 2, 1], (v) => `前 ${v.length} 名得 ${v.join('-')} 分。電影賽季沒有衝刺賽。`),
+    shortened: rule<{ minGreenLaps: number; tables: readonly ShortRace[] }>(
+      '2023',
+      '提前結束的正賽',
+      {
+        minGreenLaps: 2,
+        tables: [
+          { below: 0.25, points: [6, 4, 3, 2, 1] },
+          { below: 0.5, points: [13, 10, 8, 6, 5, 4, 3, 2, 1] },
+          { below: 0.75, points: [19, 14, 12, 10, 8, 6, 4, 3, 2, 1] },
+        ],
+      },
+      (v) => `綠旗下不到 ${v.minGreenLaps} 圈不給分；未達 25%、50%、75% 距離時，第 1 名分別得 ${v.tables.map((t) => t.points[0]).join('、')} 分，達 75% 給全部積分。`,
+    ),
+    raceTime: rule('2023', '時間上限', { race: 7200, sprint: 3600, cap: 1.5 }, (v) => `正賽最長 ${v.race / 3600} 小時、衝刺賽 ${v.sprint / 3600} 小時，連同中斷時間最長 ${v.cap} 倍；時間到後再跑一圈。`),
+  },
+  qualifying: {
+    segments: rule('2023', '三節排位', { q1: 18, q2: 15, q3: 12, sq1: 12, sq2: 10, sq3: 8 }, (v) => `22 > 16 > 10 台，各節 ${v.q1}、${v.q2}、${v.q3} 分鐘；衝刺排位 ${v.sq1}、${v.sq2}、${v.sq3} 分鐘。`),
+    topTen: rule('2023', '排位前 10 名', 10, (v) => `進入 Q3 的 ${v} 台車。沒有排位賽時以發車順序認定。`),
+  },
+  tyres: {
+    sets: rule<Readonly<Record<TireCompound, number>>>(
+      '2023',
+      '輪胎套數',
+      { hard: 2, medium: 2, soft: 2, inter: 4, wet: 3 },
+      (v) => `正賽每位車手有全新硬胎 ${v.hard} 套、全新中性胎 ${v.medium} 套、排位用過的軟胎 ${v.soft} 套、半雨胎 ${v.inter} 套、全雨胎 ${v.wet} 套。`,
+    ),
+    extraSoft: rule('film', '保留的新軟胎', 1, (v) => `排位沒進前 10 名的車手多留 ${v} 套全新軟胎。2023 年規則相同：這套是留給 Q3 的。`),
+    usedSoft: rule('game', '用過的軟胎', { wear: 0.12, laps: 3 }, (v) => `排位用過的軟胎已跑 ${v.laps} 圈、磨耗 ${percent(v.wear)}。以軟胎起步時裝用過的，新軟胎留在車庫。`),
+    refit: rule('2023', '重複使用', true, () => '換下來的胎留在車庫，磨耗照算。再裝同一套就是舊胎；換胎時裝該配方磨耗最少的一套。'),
+    endurance: rule('game', '耐力賽套數', 2, (v) => `耐力賽的輪胎套數是正賽的 ${v} 倍。`),
+    dryCompounds: rule('2023', '兩種乾地配方', 2, (v) => `開啟強制進站時，沒用過雨胎的車手至少要用 ${v} 種乾地配方，否則取消資格。衝刺賽不適用。`),
+    setLaps: rule<Readonly<Record<string, number>>>('2023', '單套圈數上限', { lusail: 18 }, (v) => `只有卡達站（盧賽爾）：每套胎最多跑 ${v.lusail} 圈，排位的圈數也算，超過取消資格。摩納哥沒有特別規定。`),
+  },
+  penalties: {
+    speeding: rule('2023', '維修道超速', 5, (v) => `限速線之間超速罰 ${v} 秒。`),
+    trackLimits: rule('2023', '賽道界線', { warnings: 3, seconds: 5 }, (v) => `四輪全部越過白線記 1 次並取消該圈成績；前 ${v.warnings} 次警告，之後每次罰 ${v.seconds} 秒。`),
+    illegalPass: rule('2023', '違規超車', { giveBackSec: 10, seconds: 5 }, (v) => `安全車、虛擬安全車、黃旗區段或暖胎圈超車，須在 ${v.giveBackSec} 秒內讓回，否則罰 ${v.seconds} 秒。`),
+    served: rule('2023', '罰秒執行', true, () => '下次進站時先原地停滿罰秒再作業；沒有進站就加到總時間。紅旗期間不能執行。'),
+    collision: rule('game', '造成碰撞', 0, () => '不罰秒。賽會只審查並公布結果。'),
+    distance: rule('game', '完成距離', 0, () => '沒有 90% 距離的門檻：看到方格旗的車都算完賽。'),
+  },
+  flags: {
+    yellow: rule('film', '黃旗', { slower: 0.9 }, () => '出事的計時段揮黃旗，該區段不得超車、不能用 DRS；車停在賽道上時為雙黃旗。'),
+    lastLap: rule('film', '最後一圈出事', 'yellow' as const, () => '領先車已在最後一圈時，只揮當地黃旗，不再出動安全車。'),
+    blue: rule('film', '藍旗', { posts: 3, seconds: 5 }, (v) => `被套圈的車必須讓路。領先車緊跟在後時連續經過 ${v.posts} 個旗站仍不讓，罰 ${v.seconds} 秒。`),
+    post: rule('game', '旗站', { spacing: 500, gapSec: 1.2 }, (v) => `旗站約每 ${v.spacing} 公尺一座。後方領先車在 ${v.gapSec} 秒內才計次。`),
+    blackOrange: rule('2023', '黑橘旗', { frontWing: 0.6, rearWing: 0.5, crossings: 2 }, (v) => `前翼損傷達 ${percent(v.frontWing)} 或尾翼達 ${percent(v.rearWing)} 必須進站；第 ${v.crossings} 次通過終點線前沒進站就取消資格。`),
+    drs: rule('2023', 'DRS', { gap: 1, laps: 2, sprintLaps: 1, wetness: 0.4 }, (v) => `起跑或重新起跑 ${v.laps} 圈後開放（衝刺賽 ${v.sprintLaps} 圈），偵測點落後前車不到 ${v.gap} 秒才能用；路面太濕時停用。`),
+  },
+  vsc: {
+    minimumTime: rule('2023', '虛擬安全車', { slower: 1.35, seconds: 5 }, (v) => `每個旗站區段有最短時間，圈速約慢 ${percent(v.slower - 1)}；區段結束時差值為負，罰 ${v.seconds} 秒。電影說的「比賽速度的四成」不是規則。`),
+    duration: rule('2023', '虛擬安全車結束', { minSec: 20, endingSec: [10, 15] as readonly [number, number] }, (v) => `最短 ${v.minSec} 秒；宣布結束後 ${v.endingSec[0]} 到 ${v.endingSec[1]} 秒轉綠旗。`),
+  },
+  safetyCar: {
+    stopShare: rule('film', '安全車期間進站', 0.5, (v) => `損失約為平時的 ${percent(v)}。維修道不關閉。`),
+    finish: rule('film', '在安全車後完賽', true, () => '比賽可以在安全車後結束：最後一圈安全車進維修道，順位維持到方格旗。'),
+    laps: rule('game', '安全車圈數', { leaderLaps: 2, longRace: 10, shortSec: 40 }, (v) => `領先車至少跟 ${v.leaderLaps} 圈；不到 ${v.longRace} 圈的比賽至少 ${v.shortSec} 秒。被套圈的車不解套。`),
+    budget: rule('game', '隨機事故', PER_SETTING(0, 0.6, 1.4, 3), (v) => `AI 撞車、故障與碎片每場平均 ${v.reduced}、${v.standard}、${v.increased} 次（少、標準、多）。關閉時沒有事故與安全車。`),
+  },
+  incidents: {
+    debris: rule<readonly DebrisRow[]>(
+      'film',
+      '碰撞與碎片',
+      [
+        { from: 5000, debris: 0.35, vsc: 0.15, sc: 0 },
+        { from: 8000, debris: 1, vsc: 0.3, sc: 0 },
+        { from: 30_000, debris: 1, vsc: 0.2, sc: 0.6 },
+      ],
+      (v) => `任何車（玩家或 AI）的碰撞都可能留下碎片。撞牆從 ${v[1]!.from.toLocaleString('en')} N·s、車與車從 ${v[0]!.from.toLocaleString('en')} N·s 起算；越重越可能出動安全車。`,
+    ),
+    cap: rule('game', '碰撞出動上限', PER_SETTING(0, 1, 3, 4), (v) => `碰撞與標誌引發的安全車與虛擬安全車，每場最多 ${v.reduced}、${v.standard}、${v.increased} 次（少、標準、多），之後只揮黃旗。電影的匈牙利站是 3 次。`),
+    markers: rule('film', '路邊標誌', { vsc: 0.35, sc: 0.35 }, (v) => `緩衝區的泡棉標誌一撞就碎。碎片 ${percent(v.sc)} 出動安全車、${percent(v.vsc)} 虛擬安全車，其餘黃旗。`),
+  },
+  redFlag: {
+    minLaps: rule('film', '紅旗與剩餘圈數', 3, (v) => `剩 ${v} 圈以上時中止後重新起跑，所以可能只剩 ${v} 圈決勝負；剩不到 ${v} 圈就在該處結束比賽。`),
+    return: rule('film', '回到維修道', { laps: 2.2 }, (v) => `只有靠自己的動力回到維修道的車能重新起跑，期限約 ${v.laps} 圈的時間。`),
+    clock: rule('film', '十分鐘', { seconds: 600, rate: 40 }, (v) => `全部到齊後計時 ${v.seconds / 60} 分鐘，只能在維修道內修車、換胎。遊戲以 ${v.rate} 倍速計時。`),
+    wrecks: rule('game', '撞毀的車', true, () => '懸吊斷裂等終結性損傷不修復，也不參加重新起跑。其他損傷全部修好。'),
+    restart: rule('film', '重新起跑', { wetness: 0.35 }, () => '安全車帶一圈暖胎圈，再回到發車格，熄燈靜止起跑。路面濕時（2023 年規則）改為滾動起跑，暖胎圈不計圈數。'),
+    laps: rule('2023', '保留圈數', true, () => '順位與落後圈數以中止時為準，領先圈的車都從同一圈重新起跑。'),
+    chance: rule('game', '紅旗機率', PER_SETTING(0, 0, 0.05, 0.15), (v) => `嚴重的 AI 撞車有 ${percent(v.standard)}（標準）或 ${percent(v.increased)}（多）改為紅旗。完整損傷時，玩家單獨撞毀車輛一定是紅旗。`),
+  },
+  stewards: {
+    look: rule('film', '賽會審查', { from: 2500, decideSec: 12, pairSec: 20 }, (v) => `車與車碰撞達 ${v.from.toLocaleString('en')} N·s 就公告審查，約 ${v.decideSec} 秒後公布結果。`),
+    tyreOnTrack: rule('film', '輪胎是否在賽道上', true, () => '看碰撞時雙方是否至少有一個輪胎留在賽道上：都有就是賽道事件；四輪都在外的車記錄在案。'),
+    outcome: rule('film', '審查結果', 'racingIncident' as const, () => '通常是賽道事件，不予處分。任何結果都不罰秒。'),
+  },
+  orders: {
+    human: rule('game', '車隊指令', false, () => '只對 AI 車手下令，不會要求玩家讓車。'),
+    hold: rule('game', '維持名次', { laps: 5, share: 0.2 }, (v) => `最後 ${v.laps} 圈（短程比賽為最後 ${percent(v.share)}），前 10 名內相鄰的兩位 AI 隊友不互相攻擊。`),
+    yieldSec: rule('game', '讓車期限', 60, (v) => `收到讓車指令的 AI 車手在 ${v} 秒內讓隊友通過。`),
+  },
+  plans: {
+    stops: rule('game', '進站策略', { max: 4, stopWear: 0.72, finishWear: 0.82 }, (v) => `AI 以自己剩下的胎計算不停到 ${v.max} 停的總時間，磨耗 ${percent(v.stopWear)} 前進站，最後一段可到 ${percent(v.finishWear)}。`),
+  },
+} as const;
+
+export type RuleGroup = keyof typeof RULEBOOK;
+
+export const RULE_GROUPS: readonly { id: RuleGroup; title: string }[] = [
+  { id: 'points', title: '積分與距離' },
+  { id: 'qualifying', title: '排位' },
+  { id: 'tyres', title: '輪胎' },
+  { id: 'penalties', title: '罰則' },
+  { id: 'flags', title: '旗號與 DRS' },
+  { id: 'vsc', title: '虛擬安全車' },
+  { id: 'safetyCar', title: '安全車' },
+  { id: 'incidents', title: '碰撞與碎片' },
+  { id: 'redFlag', title: '紅旗' },
+  { id: 'stewards', title: '賽會' },
+  { id: 'orders', title: '車隊指令' },
+  { id: 'plans', title: '策略' },
+];
+
+export const SOURCE_LABEL: Readonly<Record<RuleSource, string>> = { film: '電影', '2023': '2023 規則', game: '本作' };
+
+export const rulesOf = (group: RuleGroup): Rule<unknown>[] => Object.values(RULEBOOK[group]);
+
+/** Laps one set may run at a circuit (Infinity: no limit). */
+export const setLapLimit = (layoutId: string): number => RULEBOOK.tyres.setLaps.value[layoutId] ?? Infinity;
