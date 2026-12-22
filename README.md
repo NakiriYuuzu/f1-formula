@@ -1,12 +1,12 @@
 # FORMULA NOVA 25｜新星方程式 25
 
 在瀏覽器裡就能玩的開輪方程式賽車遊戲。玩法類型參考商業賽車遊戲常見的模式（單場大獎賽、計時賽、車手生涯、車隊經營、劇情、分割畫面）。
-預設名單採用 2026 年的 11 支車隊與車手；原創劇情「新星之路」保留虛構名單。原版賽道共 18 條（每條都可反向，共 36 種佈局）：
-**13 條依真實 F1 賽道佈局重現**（2025 賽曆的上海、鈴鹿、巴林、摩納哥、銀石、斯帕、蒙札、新加坡、奧斯汀、英特拉格斯、拉斯維加斯、亞斯濱海，以及昔日分站馬來西亞雪邦，以地名命名），
-加上 5 條原創虛構賽道。賽車外形依 FIA 2025／2026 技術規則重現通用的現代 F1 賽車。3D 模型、貼圖與音效全部由程式即時生成，執行期沒有任何外部資產。
+賽季取自電影《F1》：2023 年的 10 支真實車隊加上 APXGP，共 11 隊 22 車；原創劇情「新星之路」保留虛構名單。賽道共 45 條（每條都可反向，共 90 種佈局）：
+**40 條依真實賽道佈局重現**，以地名命名，2023 年賽曆的 22 站全部包含在內，加上 5 條原創虛構賽道。
+賽車外形重現通用的現代 F1 賽車，不仿製特定車款。車輛模型與音效由程式即時生成；WebGPU 繪圖另用隨遊戲提供的衛星底圖與材質，執行期不向外部下載資產。
 
 > **聲明**：本作是非商業的同人作品，與任何真實賽車系列、賽事主辦單位、賽道、車隊、車手、贊助商或遊戲發行商都沒有關聯，
-> 也沒有取得授權或背書。真實車隊與車手名稱用於辨識名單，模型不含官方標誌或贊助商圖樣。遊戲中的 DRS、ERS 等詞彙為一般賽車術語。
+> 也沒有取得授權或背書。真實車隊與車手名稱、電影《F1》的 APXGP 與其車手名稱用於辨識名單，模型不含官方標誌、贊助商圖樣或肖像。遊戲中的 DRS、ERS 等詞彙為一般賽車術語。
 > 原版 13 條真實賽道的中心線取自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)（ODbL），高程取自 EU-DEM、USGS NED 與 SRTM（經 OpenTopoData）。Supernova 另外使用 Tomislav Bacinger 的 [f1-circuits](https://github.com/bacinger/f1-circuits)（[MIT](public/supernova-circuits-LICENSE.txt)）及 NASA SRTM。
 
 完整內容清單（與 F1 25 的功能對照、場景、玩法、模型、建模方法、賽道與車隊資料、測試結果、已知限制）請見
@@ -18,13 +18,15 @@
 
 生涯、我的車隊、錦標賽、計時賽紀錄與幽靈車從頭開始，不讀取舊版存檔，也不刪除它們。設定、個人檔案、調校與成就會沿用。
 
-選擇「2025 錦標賽」可從墨爾本一路跑到亞斯濱海。賽季依 2025 年賽曆安排 24 站大獎賽，其中上海、邁阿密、斯帕、奧斯汀、英特拉格斯與盧賽爾另有衝刺賽。每站有 10 隊、20 個席位，車手名單依分站調整。比賽採預定圈數，成績由遊戲決定。展示間與頒獎台固定使用 WebGL。
+選擇「錦標賽」可跑完電影的九站：銀石、匈牙利、蒙札、贊德沃特、鈴鹿、墨西哥城、斯帕、拉斯維加斯、亞斯濱海。每站都是完整週末（三節練習、三階段排位、正賽），採 2023 年的預定圈數，沒有衝刺賽。預設駕駛 APXGP 的 Sonny Hayes，也可選其他 21 位車手，整季席位不變。駕駛 APXGP 時，兩輛 APXGP 要在九站中贏得至少一場正賽，否則車隊遭出售；駕駛其他車隊時，目標是車手冠軍。APXGP 是全場最慢的車。
+
+生涯與我的車隊預設使用 2023 年賽曆的 22 站，巴庫、斯皮爾堡、斯帕、盧賽爾、奧斯汀與英特拉格斯為衝刺賽週末。我的車隊是第 12 隊，場上 24 車。三階段排位的 22 車依序剩 16 車、10 車。正賽積分為 25-18-15-12-10-8-6-4-2-1，最快圈的車手若以前 10 名完賽再加 1 分。展示間與頒獎台固定使用 WebGL。
 
 ### 正賽進站和賽會指令
 
-[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/?quick=race&layout=monza&laps=3)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘 2025 分站為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
+[蒙札三圈正賽](https://github.yuuzu.net/f1-formula/?quick=race&layout=monza&laps=3)起跑後按 `M` 選配方，按 `B` 請求進站。開啟進站輔助時，車輛到入口會自動切入。關閉輔助時須自行駛入並控制速度。摩納哥維修道限速 60 km/h，其餘賽道為 80 km/h。獨立試車場 `?track=…` 沒有正賽指令或進站服務。
 
-每支車隊有 16 人維修組。追車視角在停穩時切到維修格，離開時恢復。車組等罰秒服完才開始作業。HUD 會顯示正在處理的部位和剩餘時間。支援前翼、尾翼、底板、指定輪位的懸吊及換胎。損壞過重而退賽的車不能靠進站復活。2025 正賽不加油。
+每支車隊有 16 人維修組。追車視角在停穩時切到維修格，離開時恢復。車組等罰秒服完才開始作業。HUD 會顯示正在處理的部位和剩餘時間。支援前翼、尾翼、底板、指定輪位的懸吊及換胎。損壞過重而退賽的車不能靠進站復活。除耐力賽外，正賽不加油。
 
 安全車或虛擬安全車出動時，依旗號保持順位。VSC 結束預告後仍須保持非負差值，等綠旗再加速。安全車帶到最後一圈時，保持順位通過終點。摩納哥要求至少三套胎，紅旗期間換新胎也算一套。卡達每套胎最多跑 25 圈，安全車和 VSC 圈也計入。目前不計入前一節使用同一套胎的圈數。
 
@@ -32,7 +34,7 @@
 
 Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖。畫面依賽道的東、南座標取樣，林帶由影像色彩估算。近處柏油使用實拍紋理，橡膠痕和濕地反光依賽車線分布。車漆反射結合天空全景和鏡頭所跟隨車輛周圍的建築、樹木與燈光。這是每個視角共享的近景取樣，不是每輛車的光線追蹤。影像隨遊戲提供，遊玩時不需要向地圖服務請求圖磚。
 
-場外道路、水岸與建築輪廓來自 [OpenFreeMap](https://openfreemap.org/) 提供的 [© OpenMapTiles](https://www.openmaptiles.org/) 圖磚，原始資料為 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。遊戲依圖資的渲染高度建立樓體，省略與道路、維修區或地標衝突的建築。窗戶、陽台和屋頂設備是依比例生成的外觀，不代表實際立面。圖資並非 2025 年賽事當天的紀錄。
+場外道路、水岸與建築輪廓來自 [OpenFreeMap](https://openfreemap.org/) 提供的 [© OpenMapTiles](https://www.openmaptiles.org/) 圖磚，原始資料為 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。遊戲依圖資的渲染高度建立樓體，省略與道路、維修區或地標衝突的建築。窗戶、陽台和屋頂設備是依比例生成的外觀，不代表實際立面。圖資並非賽事當天的紀錄。
 
 重建時先執行 `bun tools/supernova/import-satellite.ts` 產生地理座標，再執行 `uv run tools/supernova/import-city.py`。後者將處理過的建築外框和路網、水系遮罩寫入 `public/supernova/city/`，這份衍生資料庫以 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
 
@@ -46,8 +48,8 @@ Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖�
 
 | 場地 | `track` ID |
 | --- | --- |
-| [2025](https://www.formula1.com/en/racing/2025) 與 [2026](https://www.formula1.com/en/racing/2026) 賽曆涵蓋的場地 | `melbourne`、`shanghai`、`suzuka`、`bahrain`、`jeddah`、`miami`、`montreal`、`monaco`、`barcelona`、`spielberg`、`silverstone`、`spa`、`hungaroring`、`zandvoort`、`monza`、`madrid`、`baku`、`singapore`、`cota`、`mexico-city`、`interlagos`、`las-vegas`、`lusail`、`yas-marina`、`imola` |
-| 其他歷屆場地 | `sepang`、`paul-ricard`、`hockenheim`、`sochi`、`nurburgring`、`portimao`、`mugello`、`istanbul`、`magny-cours`、`estoril`、`jacarepagua`、`indianapolis`、`buenos-aires`、`kyalami`、`watkins-glen` |
+| 2023 年賽曆（電影的九站在前） | `silverstone`、`hungaroring`、`monza`、`zandvoort`、`suzuka`、`mexico-city`、`spa`、`las-vegas`、`yas-marina`、`bahrain`、`jeddah`、`melbourne`、`baku`、`miami`、`monaco`、`barcelona`、`montreal`、`spielberg`、`singapore`、`lusail`、`cota`、`interlagos` |
+| 其他場地 | `shanghai`、`imola`、`madrid`、`sepang`、`paul-ricard`、`hockenheim`、`sochi`、`nurburgring`、`portimao`、`mugello`、`istanbul`、`magny-cours`、`estoril`、`jacarepagua`、`indianapolis`、`buenos-aires`、`kyalami`、`watkins-glen` |
 
 每個場地提供一條正向練習路線，並非所有歷史場地和歷年改線。中心線平滑後的圈長可能與官方公布值不同。新增 27 條使用每圈 96 個高程樣本，路寬、緩衝區、維修區和地標為近似建模，沒有使用官方雷射掃描。遊玩時不會連線取得地圖。
 
@@ -55,7 +57,7 @@ Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖�
 - **C** 切換追焦、車載、後側、正面長焦、側面、空拍。可直接開啟[蒙札 Red Bull 正面特寫](https://github.yuuzu.net/f1-formula/?track=monza&team=red-bull&camera=front)。**G** 在單車、22 車、20 車間切換並重置。20 車是比較負載用的十隊場景，22 車才包含全部 11 隊。
 - **T** 切換乾濕，**N** 切換日夜，**H** 開關循跡與煞車輔助。輔助只調整輸入，所有車都跑同一套 120 Hz 四輪模擬。輪胎負載以 kN 顯示，水霧取決於各輪接地、車速和水深。
 
-試車場使用專案內建的 2026 年車隊與車號。車鼻、側箱、進氣口、翼片、輪圈和分區漆面依各隊設計建立，並非原廠 CAD 或授權塗裝，不含官方標誌、贊助商圖樣或車手肖像。試車場用於試駕和觀察模型，車群不處理車與車碰撞。若要參加賽事、進入生涯或連線，請回到[主選單](https://github.yuuzu.net/f1-formula/)。
+試車場使用內建名單的車隊與車號。車鼻、側箱、進氣口、翼片、輪圈和分區漆面依各隊設計建立，並非原廠 CAD 或授權塗裝，不含官方標誌、贊助商圖樣或車手肖像。試車場用於試駕和觀察模型，車群不處理車與車碰撞。若要參加賽事、進入生涯或連線，請回到[主選單](https://github.yuuzu.net/f1-formula/)。
 
 ```sh
 bun run tools/supernova/export.ts /tmp/supernova-models          # 11 個車隊 GLB + track.glb
@@ -68,8 +70,8 @@ bun run tools/supernova/export.ts /tmp/supernova-ferrari ferrari --track=monaco 
 
 ## 內容一覽
 
-- **9 個主選單項目**：大獎賽、計時賽（幽靈車 + 本機排行）、車手生涯（真實賽曆 12 站或原創賽道 10 站）、我的車隊（第 11 隊、研發與資金）、
-  新星之路（6 章劇情 + 6 個挑戰賽）、雙人分割畫面、設定、成就（12 項）、製作名單。
+- **主選單**：錦標賽（電影的九站）、快速比賽、大獎賽、計時賽（幽靈車 + 本機排行）、車手生涯（2023 年賽曆 22 站、隨機 12 站或原創賽道 10 站）、我的車隊（第 12 隊、研發與資金）、
+  新星之路（6 章劇情 + 6 個挑戰賽）、雙人分割畫面、線上多人、成就（12 項）、設定、製作名單。
 - **駕駛模擬**：動態自行車模型、5 種輪胎配方（磨耗、溫度、溼地）、ERS 4 種模式、DRS、動態天氣與積水、進站、賽道界線罰則、車損、回溯、賽後重播、6 種鏡頭。
 - **介面**：全部為繁體中文；滑鼠、鍵盤、Gamepad 與觸控皆可操作節次（手把可操作暫停選單）。手機（橫向）與平板可以用觸控玩，見下方「手機與平板」。
 - **背景音樂**：一首即時合成的原創曲；也可在「設定 → 音效」改用自己的本機音樂檔，或把自己的音樂檔放進 `public/music/`
@@ -160,7 +162,7 @@ http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&a
 | 參數 | 可用值 | 預設 |
 |---|---|---|
 | `quick` | `race`（正賽）、`quali`（排位，接著正賽）、`practice`（練習）、`tt`（計時賽）、`split`（雙人分割畫面正賽 + 8 台 AI） | 不帶此參數就是正常開機 |
-| `layout` | 真實賽道：`shanghai`、`suzuka`、`bahrain`、`monaco`、`silverstone`、`spa`、`monza`、`singapore`、`cota`、`interlagos`、`las-vegas`、`yas-marina`、`sepang`；原創賽道：`porto-lumen`、`mirage-sands`、`highland-ridge`、`koyo-hills`、`isola-verde`；加上 `-rev` 為反向 | 第一個佈局（`porto-lumen`） |
+| `layout` | 真實賽道：上方「獨立試車場」表中的任一 ID；原創賽道：`porto-lumen`、`mirage-sands`、`highland-ridge`、`koyo-hills`、`isola-verde`；加上 `-rev` 為反向 | `silverstone` |
 | `laps` | 1–200 | 3 |
 | `weather` | `clear`、`overcast`、`lightRain`、`heavyRain`、`dynamic` | `clear` |
 | `ai` | 0–110 | 85 |
@@ -173,7 +175,7 @@ http://127.0.0.1:5173/?quick=race&layout=koyo-hills-rev&laps=5&weather=dynamic&a
 | `autopilot` | `1`：玩家車由 AI 控制器駕駛（自動化測試／觀戰用；分割畫面兩位玩家的車都會自動駕駛） | 不帶此參數就由玩家操作 |
 | `renderer` | `webgl`：賽事不使用 WebGPU（不需搭配 `quick`） | 有 WebGPU 就用 WebGPU |
 
-無效的值會被忽略並使用預設值。快速開始時 P1 駕駛 Nordlys Racing 的 Hsu（分割畫面 P2 為同隊的 Dahl），輔助為「進階」預設。
+無效的值會被忽略並使用預設值。快速開始時 P1 駕駛 APXGP 的 Hayes（分割畫面 P2 為同隊的 Pearce），輔助為「進階」預設。
 
 瀏覽器主控台另有兩個測試掛鉤：`window.render_game_to_text()`（以 JSON 描述目前畫面與節次狀態）與 `window.advanceTime(ms)`（決定性推進模擬）。
 
@@ -184,7 +186,7 @@ index.html             單一 <canvas id="game"> + <div id="ui-root">
 src/
   main.ts              網頁入口：`?practice=1` 開試車場，其餘開遊戲（app/boot.ts：WebGL 2 檢查、選擇繪圖引擎、啟動 App）
   core/                共用型別、數學與座標慣例、預設值（設定、輔助、按鍵、賽車設定範圍）
-  data/                虛構車隊與車手（teams.ts）、5 條原創賽道控制點（tracks/）、13 條真實賽道（tracks/real/）
+  data/                電影賽季的名單與賽曆（filmGrid.ts、filmSeason.ts）、虛構車隊與車手（teams.ts）、5 條原創賽道控制點（tracks/）、13 條真實賽道（tracks/real/）
   track/               樣條取樣、行車線、參考速度、彎道、路緣石／緩衝區／護欄、維修道、投影查詢、立體交叉、真實賽道驗證（validate.ts）
   physics/             車輛規格、底盤力學、動力系統與 ERS、輪胎、碰撞與損傷
   race/                節次流程、起跑燈號、計時、名次、DRS、進站、罰則、天氣、無線電、成績
