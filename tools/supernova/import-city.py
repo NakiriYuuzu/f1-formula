@@ -21,7 +21,7 @@ out.mkdir(exist_ok=True)
 projections = json.loads(Path('tools/supernova/projections.json').read_text())
 maps = json.loads(Path('src/supernova/circuit/earth.json').read_text())
 client = requests.Session()
-client.headers.update({'User-Agent': 'FormulaSupernova/2025.1 (offline circuit scenery importer)'})
+client.headers.update({'User-Agent': 'circuit-scenery-import/1.0'})
 template = client.get('https://tiles.openfreemap.org/planet', timeout=20).json()['tiles'][0]
 world = math.pi * 6378137
 width = world * 2 / 2**14

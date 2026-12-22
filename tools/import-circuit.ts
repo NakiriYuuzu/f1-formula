@@ -67,13 +67,14 @@ interface CircuitConfig {
   elevSigma?: number;
 }
 
-type LL = { lat: number; lon: number };
+export type LL = { lat: number; lon: number };
 type V = { x: number; z: number };
 
 const CACHE = '/tmp/nova-real/cache';
-const UA = 'formula-nova-circuit-import/1.0 (hobby game; offline cached; contact via repo)';
+const UA = 'circuit-import/1.0';
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const R_EARTH = 6371008.8;
+/** Sphere of the local metres: every imported centre line is an equirectangular plan on this radius. */
+export const R_EARTH = 6371008.8;
 const DEG = Math.PI / 180;
 const TWO_PI = Math.PI * 2;
 
@@ -107,7 +108,7 @@ async function throttle(stamp: string, gapMs: number): Promise<void> {
   await utimes(path, now, now);
 }
 
-interface OsmElement {
+export interface OsmElement {
   type: string;
   id: number;
   nodes?: number[];
@@ -116,7 +117,8 @@ interface OsmElement {
   members?: { type: string; ref: number; role: string }[];
 }
 
-async function overpass(query: string): Promise<OsmElement[]> {
+export async function overpass(query: string): Promise<OsmElement[]> {
+  await mkdir(CACHE, { recursive: true });
   const key = `op-${hash(query)}`;
   const cached = await readCache(key);
   if (cached) return JSON.parse(cached).elements as OsmElement[];
@@ -384,10 +386,10 @@ function resampleClosed(poly: V[], n: number, s0: number): V[] {
   return out;
 }
 
-/** Arc position (m) of the closest point on the closed polyline to `p`. */
-function arcOfNearest(poly: V[], p: V): number {
+/** Closest point on the closed polyline to `p`, its distance and its arc position (m). */
+function nearestOn(poly: V[], p: V): V & { d: number; s: number } {
   let cum = 0;
-  let best = { d: Infinity, s: 0 };
+  let best = { d: Infinity, s: 0, x: 0, z: 0 };
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % poly.length];
@@ -395,12 +397,15 @@ function arcOfNearest(poly: V[], p: V): number {
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
     const t = len > 0 ? clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (len * len), 0, 1) : 0;
-    const d = Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z);
-    if (d < best.d) best = { d, s: cum + t * len };
+    const x = a.x + dx * t;
+    const z = a.z + dz * t;
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d < best.d) best = { d, s: cum + t * len, x, z };
     cum += len;
   }
-  return best.s;
+  return best;
 }
+const arcOfNearest = (poly: V[], p: V): number => nearestOn(poly, p).s;
 
 /** Circular gaussian blur of a scalar series (sigma in samples). */
 function gaussClosed(a: ArrayLike<number>, sigma: number): number[] {
@@ -695,6 +700,19 @@ async function fetchLoop(id: string, cfg: CircuitConfig, log: string[]): Promise
   return chain.pts;
 }
 
+/**
+ * The OSM loop and the configured start snapped to it, as importCircuit does. The raw point may lie on the pit
+ * lane, so it is not itself a place on the imported centre line.
+ */
+export async function snappedStart(id: string): Promise<{ start: LL; loop: LL[] }> {
+  const cfg = (await loadConfig())[id];
+  const [lat, lon] = cfg.start;
+  const east = DEG * R_EARTH * Math.cos(lat * DEG);
+  const loop = await fetchLoop(id, cfg, []);
+  const at = nearestOn(loop.map((p) => ({ x: (p.lon - lon) * east, z: (lat - p.lat) * DEG * R_EARTH })), { x: 0, z: 0 });
+  return { start: { lat: lat - at.z / (DEG * R_EARTH), lon: lon + at.x / east }, loop };
+}
+
 interface Result {
   id: string;
   lines: string[];
@@ -918,4 +936,4 @@ async function main(): Promise<void> {
   summaries.forEach((s) => console.log(s));
 }
 
-await main();
+if (import.meta.main) await main();

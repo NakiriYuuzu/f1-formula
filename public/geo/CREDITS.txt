@@ -1,0 +1,54 @@
+Terrain, land cover, buildings, water and roads around each circuit, written by tools/supernova/bake-geo.py from src/geo/credits.ts.
+
+Terrain (near.bin.gz, far.bin.gz)
+- Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+- The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+- National surveys and GLO-30 as tiles from Mapterhorn, https://mapterhorn.com/attribution. Resampled to 10 m and 80 m, water levelled, buildings and trees filtered out of GLO-30. src/geo/meta.json names the surveys behind each circuit.
+- Geoscience Australia, Digital Elevation Model of Australia derived from LiDAR 5 Metre Grid. © Commonwealth of Australia (Geoscience Australia). CC BY 4.0. https://pid.geoscience.gov.au/dataset/ga/89644
+- BEV - Bundesamt für Eich- und Vermessungswesen, Digitales Geländehöhenmodell (ALS-DGM). CC BY 4.0. https://www.bev.gv.at/
+- geoland.at and Land Kärnten, Digitales Geländemodell Österreich. CC BY 4.0. https://www.data.gv.at/datasets/b5de6975-417b-4320-afdb-eb2a9e2a1dbf
+- Service public de Wallonie, Relief de la Wallonie - Modèle Numérique de Terrain (MNT) 2021-2022. CC BY 4.0. https://geoportail.wallonie.be/catalogue/a004e570-99d6-4fe5-b83d-49b774409278.html
+- Agentschap Digitaal Vlaanderen, Digitaal Hoogtemodel Vlaanderen II. Modellicentie Gratis Hergebruik. https://www.vlaanderen.be/datavindplaats/catalogus/digitaal-hoogtemodel-vlaanderen-ii-dtm-raster-1-m
+- Natural Resources Canada, High Resolution Digital Elevation Model. Contains information licensed under the Open Government Licence - Canada. OGL - Canada. https://open.canada.ca/data/en/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b
+- Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0. Digitales Geländemodell Baden-Württemberg, bearbeitet. dl-de/by-2-0. https://www.lgl-bw.de/Produkte/Open-Data/
+- © GeoBasis-DE / LVermGeoRP 2025, dl-de/by-2-0, www.lvermgeo.rlp.de. Digitales Geländemodell 1 m, bearbeitet. dl-de/by-2-0. https://lvermgeo.rlp.de/geodaten-geoshop/open-data
+- Hessische Verwaltung für Bodenmanagement und Geoinformation, ATKIS-DGM 1. dl-de/zero-2-0. https://www.metaver.de/trefferanzeige?docuuid=dbf48a95-b44d-48b3-a5b4-981e4c1bd8e6
+- Geobasis NRW, Digitales Geländemodell 1 m. dl-de/zero-2-0. https://www.opengeodata.nrw.de/produkte/geobasis/hm/dgm1_tiff/
+- MDT05 CC-BY 4.0 scne.es 2025 (CNIG, Spain). CC BY 4.0. https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt05-primera-cobertura
+- MDT02-cob2 2015-2021 CC-BY 4.0 scne.es (CNIG, Spain). CC BY 4.0. https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura
+- MDT50 CC-BY 4.0 scne.es 2022-2025 (CNIG, Spain). CC BY 4.0. https://centrodedescargas.cnig.es/CentroDescargas/lidar-tercera-cobertura
+- Institut national de l'information géographique et forestière (IGN), MNT LiDAR HD. Licence Ouverte / Open Licence 2.0. https://www.data.gouv.fr/datasets/mnt-lidar-hd
+- Institut national de l'information géographique et forestière (IGN), RGE ALTI. Licence Ouverte / Open Licence 2.0. https://geoservices.ign.fr/rgealti
+- Regione Lombardia, DTM 5X5 - Modello digitale del terreno (ed. 2015). CC BY 4.0. https://geodati.gov.it/geoportale/eng/metadata-search-results?keyword=dfc98d60-5f02-4a2b-8113-5ad24cc53a9c
+- Istituto Nazionale di Geofisica e Vulcanologia (INGV), TINITALY, a digital elevation model of Italy with a 10 meters cell size (Version 1.1). CC BY 4.0. https://doi.org/10.13127/tinitaly/1.1
+- Administration du cadastre et de la topographie Luxembourg, LiDAR 2019 - MNT. CC0. https://data.public.lu/fr/datasets/lidar-2019-modele-numerique-de-terrain-mnt/
+- Actueel Hoogtebestand Nederland, AHN5. CC BY 4.0. https://www.ahn.nl/
+- Direção-Geral do Território, Digital Elevation Models of mainland Portugal. CC BY 4.0. https://cdd.dgterritorio.gov.pt/
+- ÚGKK SR, DMR 5.0. CC BY 4.0. https://geoportal.gov.sk/gallery/datasets/detail/c310bf1e-68a0-43b9-9955-c7dad13a93aa
+- © swisstopo, swissALTI3D. Open Government Data. https://www.swisstopo.admin.ch/en/height-model-swissalti3d
+- © Environment Agency copyright and/or database right. All rights reserved. LIDAR Composite DTM - 1 m. Contains public sector information licensed under the Open Government Licence v3.0. OGL v3.0. https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+- U.S. Geological Survey, 3D Elevation Program, 1 meter Digital Elevation Models. Public domain. https://www.usgs.gov/3d-elevation-program
+- U.S. Geological Survey, 3D Elevation Program, 1/3 arc-second Digital Elevation Models. Public domain. https://www.usgs.gov/3d-elevation-program
+
+Land cover (cover.bin.gz)
+- © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0. https://esa-worldcover.org/
+- Classes merged; water redrawn from the map data.
+
+Canopy height (canopy.bin.gz)
+- High Resolution Canopy Height Maps v2, Meta and World Resources Institute (WRI). CC BY 4.0. https://registry.opendata.aws/dataforgood-fb-forests/
+- Resampled; buildings and water removed.
+
+Buildings, water and roads (buildings.bin.gz, water.json, roads.json)
+- © OpenStreetMap contributors, https://www.openstreetmap.org/copyright, and Overture Maps Foundation, https://overturemaps.org/
+- Overture also holds Microsoft Global ML Building Footprints (ODbL), Google Open Buildings (CC BY 4.0), roads from TomTom (ODbL), buildings from Esri Community Maps contributors (CC BY 4.0) and from BTN 2024 ign.es (CC BY 4.0), East Asian buildings by Qian Shi et al. (CC BY 4.0, https://doi.org/10.5281/zenodo.8174931), and heights from USGS lidar (public domain). https://docs.overturemaps.org/attribution/
+- These three files are derived databases available under the Open Database License 1.0 (ODbL), https://opendatacommons.org/licenses/odbl/1-0/, and are distributed in full in this directory.
+
+Building heights where the map has none (buildings.bin.gz)
+- Institut national de l'information géographique et forestière (IGN), LiDAR HD. Licence Ouverte / Open Licence 2.0. https://geoservices.ign.fr/lidarhd
+- Google Research, Open Buildings 2.5D Temporal Dataset, 2023. CC BY 4.0 or ODbL 1.0. https://sites.research.google/gr/open-buildings/temporal/
+- Che, Y. et al. (2024), 3D-GloBFP: the first global three-dimensional building footprint dataset, Earth System Science Data 16, 5357-5374. CC BY 4.0. https://doi.org/10.5281/zenodo.15487037
+- Single landmarks from Wikidata (CC0) and the pages named in tools/supernova/landmarks.json.
+- The models are scaled to the mapped heights around them. All other heights are estimates, marked as such in the file.
+
+Ground colour (ground.webp)
+- Contains modified Copernicus Sentinel data 2025. Sentinel-2 cloudless mosaic of July to September 2025 from the Copernicus Data Space Ecosystem, as tiles from Mapterhorn.
