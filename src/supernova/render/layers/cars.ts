@@ -6,6 +6,8 @@ import type { FrameView, Sees } from '../layer';
 
 /** Radius of a sphere around a car, wings and all. */
 export const CAR_RADIUS = 3.2;
+/** Cars farther from the followed one than this do not show in its paint (m). */
+const MIRRORED = 26;
 const isGhost = (car: DrawCar) => 'ghost' in car && car.ghost;
 const isHidden = (car: DrawCar) => 'visible' in car && !car.visible;
 
@@ -48,6 +50,13 @@ export function createCars(device: GPUDevice, models: Models) {
         const lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z), fov);
         entry[lod](pass, 1, i);
         if (decals && lod !== 'far') entry.decals?.(pass, 1, i);
+      });
+    },
+    /** The other cars around the followed one, in simple shapes. */
+    drawNear(pass: GPURenderPassEncoder, { cars, focus }: FrameView) {
+      cars.forEach((car, i) => {
+        if (!('carId' in car) || car === focus || isHidden(car) || isGhost(car) || 'carId' in focus && car.carId === focus.carId) return;
+        if (Math.hypot(car.x - focus.x, car.z - focus.z) < MIRRORED) entries.get(car.carId)?.far(pass, 1, i);
       });
     },
     /** `prepare` runs once, when there is a ghost to draw. */

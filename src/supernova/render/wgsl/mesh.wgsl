@@ -17,6 +17,8 @@ struct Fragment {
   @location(5) @interpolate(flat) kind: u32,
   @location(6) local: vec3f,
   @location(7) @interpolate(flat) vehicle: u32,
+  // Of a car: height of the road below it, disc temperature at this wheel (1000 degrees C), kind of tread (0 slick, 1 inter, 2 wet), speed.
+  @location(8) @interpolate(flat) car: vec4f,
 }
 fn poseIndex(v: Vertex) -> u32 {
   if (u32(v.material.z) == CREW) { return v.instance; }
@@ -46,18 +48,19 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let bend = select(.46, .23, kind == FRONT_WING) * damage;
   return vec3f(p.x, yz.x - bend * (p.x + .36 * point), yz.y);
 }
-// mirror: 1 as it stands, -1 reflected in the road plane.
-fn transform(v: Vertex, mirror: f32) -> Fragment {
+fn transform(v: Vertex) -> Fragment {
   let model = poses[poseIndex(v)].model;
   let p = model * vec4f(articulated(v, v.p, 1), 1);
-  let projected = p.xyz - f.roadPlane.xyz * ((1 - mirror) * dot(f.roadPlane, p));
   var signals = vec4f(0);
+  var car = vec4f(0);
   var color = v.color;
   let crew = u32(v.material.z) == CREW;
   if (crew) {
     color *= mix(vec3f(1), poses[v.instance].data.rgb, v.material.w);
   } else if (v.material.w > 0) {
-    signals = poses[6u + v.instance * 9u].data;
+    let first = v.instance * 9u;
+    signals = poses[6u + first].data;
+    car = vec4f(poses[8u + first].data.z, poses[9u + first].data[(u32(v.material.w) + 2u) & 3u], poses[7u + first].data.w, poses[1u + first].data.w);
     if (u32(v.material.z) == COMPOUND) { color = poses[7u + v.instance * 9u].data.xyz; }
   }
   var normal = articulated(v, v.normal, 0);
@@ -65,16 +68,20 @@ fn transform(v: Vertex, mirror: f32) -> Fragment {
     normal.x /= dot(model[0].xyz, model[0].xyz);
     normal.z /= dot(model[2].xyz, model[2].xyz);
   }
-  return Fragment(projectWorld(projected), p.xyz,
-    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, v.waterMM), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew));
+  return Fragment(projectWorld(p.xyz), p.xyz,
+    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, v.waterMM), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew), car);
 }
-@vertex fn scene(v: Vertex) -> Fragment { return transform(v, 1); }
-@vertex fn mirrorScene(v: Vertex) -> Fragment { return transform(v, -1); }
+@vertex fn scene(v: Vertex) -> Fragment { return transform(v); }
 
+// Light of hot carbon: a dull red from about 500 degrees C, orange near 1000.
+fn glowing(heat: f32) -> vec3f {
+  let x = saturate((heat - .46) / .62);
+  return vec3f(5, 1.55 * x, .22 * x * x) * x * x;
+}
 fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {
     case LAMP: { return vec3f(1, .88, .66) * (.15 + f.night * 6); }
-    case BRAKE: { return vec3f(1, .09, .002) * pow(in.signals.w, 3); }
+    case BRAKE: { return glowing(in.car.y); }
     case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * step(.38, fract(f.time * 3.2)); }
     case LINE: { return in.color * 1.5; }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }

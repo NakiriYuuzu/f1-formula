@@ -64,7 +64,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const frame = shared.bind({
     f: { buffer: uniforms }, skylight: { buffer: skylight }, poses: { buffer: poses },
-    linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
+    linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }),
     tileSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear',
       magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: tier.anisotropy }),
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
@@ -73,7 +73,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const gpu: SceneGpu = {
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, dome, terrainShade: unshaded.createView(),
     module: (label, ...sources) => device.createShaderModule({ label,
-      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};`, shared.wgsl, COMMON, ...sources].join('\n') }),
+      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
       const { inputs, targets, multisample, depthStencil } = stages[stage];
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),

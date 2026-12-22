@@ -1,4 +1,4 @@
-// The solid finishes of mesh.ts: tarmac, land, buildings, cars. Nothing here may discard.
+// The solid finishes of mesh.ts that no other file has: land, buildings, barriers. Nothing here may discard.
 
 // Screen-space slopes of the coordinates the textures use. Taken before any branch, where derivatives are defined.
 struct Slopes { dx: vec2f, dz: vec2f, du: vec2f, dv: vec2f, wall: vec2f, wallDx: vec2f, wallDy: vec2f }
@@ -21,8 +21,7 @@ fn surfaceOf(in: Fragment) -> Surface {
   s.base = in.color;
   s.rough = clamp(in.material.x, .09, .97);
   s.metal = in.material.y;
-  s.dielectric = select(.04, .078, in.kind == PAINT);
-  s.pixel = in.clip.xy;
+  s.dielectric = .04;
   return s;
 }
 
@@ -43,21 +42,16 @@ fn land(s: ptr<function, Surface>) {
   (*s).base = base;
   (*s).water = water;
 }
-fn concrete(s: ptr<function, Surface>, k: Slopes) {
+fn concrete(s: ptr<function, Surface>, k: Slopes, contrast: f32) {
   let grain = textureSampleGrad(surfaceDetail, tileSampler, k.wall / 4.5, k.wallDx / 4.5, k.wallDy / 4.5).b;
-  (*s).base *= clamp(1 + (grain - .51) * 5, .43, 1.43);
-}
-fn barrier(s: ptr<function, Surface>, k: Slopes) {
-  concrete(s, k);
-  let joint = abs(fract(k.wall.x / 3.2) - .5);
-  (*s).base *= mix(.39, 1., smoothstep(.002, .009, joint));
+  (*s).base *= clamp(1 + (grain - .51) * contrast, .43, 1.43);
 }
 fn facade(s: ptr<function, Surface>, k: Slopes, tile: vec2f) {
   // One seed per pane: taken before the concrete varies the colour from pixel to pixel.
   let wall = (*s).base;
   let variation = hash(floor(tile) + floor(wall.rb * 15));
   let office = step(wall.r, wall.b);
-  concrete(s, k);
+  concrete(s, k, 5);
   let base = (*s).base;
   let edge = abs(fract(tile) - .5);
   let span = mix(vec2f(.315, .325), vec2f(.47, .405), office);
@@ -75,14 +69,11 @@ fn facade(s: ptr<function, Surface>, k: Slopes, tile: vec2f) {
   (*s).glow = vec3f(1.0, .72, .39) * f.night * glass * step(.76, variation) * .82 * (1 - frame);
 }
 
-// What tarmac, kerbs, grass and open land have in common: patches and grain.
-struct Ground { coarse: f32, micro: f32, footprint: f32 }
-fn ground(s: ptr<function, Surface>, k: Slopes) -> Ground {
+// What grass and open land have in common: patches and grain.
+fn ground(s: ptr<function, Surface>, k: Slopes) {
   let uv = (*s).p.xz;
-  let g = Ground(noise(uv * .81), noise(uv * 76.0), max(length(k.dx), length(k.dz)));
-  let grain = (g.micro - .5) * (1 - smoothstep(.003, .013, g.footprint));
-  (*s).base *= .89 + .22 * g.coarse + .6 * grain;
-  return g;
+  let grain = (noise(uv * 76.0) - .5) * (1 - smoothstep(.003, .013, max(length(k.dx), length(k.dz))));
+  (*s).base *= .89 + .22 * noise(uv * .81) + .6 * grain;
 }
 fn grass(s: ptr<function, Surface>, k: Slopes) {
   let uv = (*s).p.xz;
@@ -92,69 +83,18 @@ fn grass(s: ptr<function, Surface>, k: Slopes) {
   let base = mix((*s).base * vec3f(1.09, .81, .94), vec3f(.21, .147, .059), .27 * dryness);
   (*s).base = base * (stripe * (.84 + .26 * dryness) * clamp(.96 + (turf - .51) * 6., .41, 1.57));
 }
-// Returns how much rubber the racing line has laid down.
-fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, road: vec2f) -> f32 {
-  let uv = (*s).p.xz;
-  let aggregate = textureSampleGrad(tarmac, tileSampler, uv / 18, k.dx / 18, k.dz / 18).rgb;
-  let wear = textureSampleGrad(tarmac, tileSampler, uv.yx / 53, k.dx.yx / 53, k.dz.yx / 53).g;
-  (*s).base *= clamp(aggregate.g * 4.6 + wear * 2.4, .28, 1.62);
-  let bumps = textureSampleGrad(surfaceDetail, tileSampler, uv / 18, k.dx / 18, k.dz / 18).rg - vec2f(.534);
-  (*s).n = normalize((*s).n + vec3f(bumps.x, 0, -bumps.y) * (1.7 - f.wet));
-  (*s).rough = clamp(.58 + aggregate.g, .56, .93);
-  (*s).metal = 0;
-  if (road.y < 1) { return 0.; }
-  // Offsets follow the local racing line through each bend, not a world-axis stripe.
-  let lateral = road.x;
-  let along = road.y;
-  let lane = abs(lateral + (noise(vec2f(along * .035, 2.)) - .5) * .47);
-  let rub = 1 - smoothstep(.03, .66, abs(lane - .78));
-  let streaks = noise(vec2f(lateral * 13., along * .11));
-  let resolve = 1 - smoothstep(.024, .15, max(abs(k.du.x), abs(k.dv.x)));
-  let racing = (1 - smoothstep(.72, 2.52, lane)) * (.29 + .16 * g.coarse) + rub * (.24 + .3 * (streaks - .5) * resolve);
-  // Loose stones off the line. They fade before they are as small as a pixel, or they join into dashes.
-  let specks = smoothstep(.5, .95, g.micro) * smoothstep(1.65, 3.6, lane) * (1 - smoothstep(.003, .011, g.footprint));
-  (*s).base *= 1 - racing * .46 - specks * .3;
-  (*s).rough -= racing * .19;
-  return racing;
-}
-fn soak(s: ptr<function, Surface>, g: Ground, waterMM: f32, racing: f32) {
-  let uv = (*s).p.xz;
-  let pool = smoothstep(.31, .72, noise(uv * .32) * .74 + .26 * g.coarse);
-  let wet = f.wet * saturate(waterMM * .62 + .12) * (.67 + .33 * pool) * (1 - .34 * racing);
-  let streak = noise(uv * vec2f(18, 3));
-  let ripple = vec2f(streak - .5, noise(uv * 11.0) - .5) * (1 - smoothstep(.018, .08, g.footprint));
-  (*s).n = normalize((*s).n + vec3f(ripple.x, 0, ripple.y) * .04);
-  (*s).base *= 1 - wet * .51;
-  (*s).rough = mix((*s).rough, .145 + .10 * g.coarse, wet);
-  (*s).wet = wet;
-  (*s).ripple = ripple;
-}
-fn tyre(s: ptr<function, Surface>, local: vec3f) {
-  let shoulder = smoothstep(.308, .355, length(local.yz));
-  let wear = noise(vec2f(local.x * 185., 0.)) - .5;
-  let band = smoothstep(.32, .341, length(local.yz));
-  (*s).base *= .78 + shoulder * (.43 + wear * .54) + .16 * band;
-  (*s).rough = mix(.69, .63 + .15 * wear - .29 * f.wet, shoulder);
-}
 fn solid(in: Fragment) -> vec4f {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
-  let kind = in.kind;
-  switch (kind) {
-    case ASPHALT: {
-      let g = ground(&s, k);
-      soak(&s, g, in.material.w, asphalt(&s, k, g, in.material.xy));
-    }
-    case KERB: { let g = ground(&s, k); soak(&s, g, in.material.w, 0); }
-    case GRASS: { _ = ground(&s, k); grass(&s, k); }
-    case TERRAIN: { land(&s); _ = ground(&s, k); }
-    case BARRIER: { barrier(&s, k); }
+  switch (in.kind) {
+    case GRASS: { ground(&s, k); grass(&s, k); }
+    case TERRAIN: { land(&s); ground(&s, k); }
+    case BARRIER: { barrier(&s, k, placeOn(in, k)); }
+    case GUARD_RAIL: { guardRail(&s, placeOn(in, k)); }
+    case TYRE_WALL: { tyreWall(&s, placeOn(in, k), in.color); }
     case FACADE: { facade(&s, k, in.material.xy); }
-    case RUBBER: { tyre(&s, in.local); }
     default: {}
   }
-  s.coat = kind == PAINT || kind == GLASS || (kind >= FLAP && kind <= REAR_WING);
-  s.probed = in.vehicle > 0u && (s.coat || s.metal > .2 || kind == RUBBER);
   // Added last: a branch right before the lighting makes the compiled shader much slower (scene pass 4.1 against 2.5 ms).
   let light = lit(s);
   let glow = emission(in);

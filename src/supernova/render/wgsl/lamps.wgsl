@@ -4,6 +4,8 @@
 const LAMP_LIGHT = 2.6;
 // The lens is this long along the road and this wide across it (m).
 const LENS = vec2f(4.16, 1.65);
+// Half the edge of a square lens as large, halved again: a mirror turns light by twice its own turn.
+const LENS_SIZE = .65;
 
 // The heads are made to light the road evenly from mast to mast. The beam ends in soft edges, along the road, behind the mast
 // and on the far verge. `slopes`: metres along and across the road for each metre below the lens.
@@ -57,8 +59,24 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   }
   return light / 8;
 }
+// The highlight of a lens on a clear layer, for light of strength 1: a rough mirror (Beckmann) made rougher by the size of the
+// lens. Seen from low above a road it is narrow and long, and so is this.
+fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, far: f32, rough: f32) -> f32 {
+  let h = normalize(v + l);
+  let nv = max(dot(n, v), .03);
+  let nl = dot(n, l);
+  let up = max(dot(n, h), .05);
+  // The slope that would mirror the lens straight into the eye, towards the eye and across.
+  let level = normalize(v - n * nv + vec3f(1e-4, 0, 1e-4));
+  let off = vec2f(dot(h, level), dot(h, cross(n, level))) / up;
+  let size = LENS_SIZE / far;
+  let wide = pow(rough, 4) + size * size * vec2f(1, 1 / (nv * nv));
+  return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
+}
 // All of them on one surface. `face`: its normal without bumps.
-fn floodlight(p: vec3f, n: vec3f, v: vec3f, face: vec3f, diffuse: vec3f, f0: vec3f, rough: f32) -> vec3f {
+fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
+  let p = s.p;
+  let seen = film.share * schlick(film.f0, dot(film.n, s.v));
   var sum = vec3f(0);
   // The light of the two lamps that have a shadow map.
   var first = vec3f(0);
@@ -73,7 +91,9 @@ fn floodlight(p: vec3f, n: vec3f, v: vec3f, face: vec3f, diffuse: vec3f, f0: vec
     let power = lampBeam(slopes);
     if (power <= 0 || off.y < .8) { continue; }
     // The same light on every metre of level road: a head shines the brighter to a side, the farther it has to reach.
-    let light = direct(n, v, normalize(off), diffuse, f0, rough) * power * sqrt(1 + dot(slopes, slopes));
+    let far = length(off);
+    let dir = off / far;
+    let light = (direct(s.n, s.v, dir, diffuse, f0, s.rough) * (1 - seen) + seen * lensInFilm(film.n, s.v, dir, far, film.rough)) * power * sqrt(1 + dot(slopes, slopes));
     sum += light;
     first += light * f32(f.lampShadows.x == f32(index));
     second += light * f32(f.lampShadows.z == f32(index));

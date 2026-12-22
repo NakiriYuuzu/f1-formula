@@ -1,4 +1,4 @@
-import { Color, Float32BufferAttribute, Mesh, type Group } from 'three';
+import { Color, Mesh, type Group } from 'three';
 import type { BuiltTrack } from '../../core/types';
 import { Rng } from '../../render/core/canvas';
 import { Disposer } from '../../render/core/disposer';
@@ -13,10 +13,11 @@ import { inRangeS, signedDeltaS } from '../../track/loop';
 import { PIT_BOX_ROW_HALF } from '../../track/pit';
 import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
-import { Batch, frame, type Point } from './geometry';
+import { Batch, frame, type Laid, type Point } from './geometry';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
 import { sites } from './sites';
+import { APRON, tyreWalls, tyreWork } from './trackside';
 import { buildCity, type City } from './city';
 import earth from './earth.json';
 import woodland from './woodland.json';
@@ -43,24 +44,28 @@ function scenery(group: Group, ground: number): Part[] {
 function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean): Part[] {
   const road = new Batch('Asphalt', 0x50545a, .86, 'asphalt');
   const pit = new Batch('Asphalt', 0x65686b, .82, 'asphalt');
-  const roadUV: number[] = [];
-  const edge = new Batch('Edge paint', 0xf2f1e6, .65);
+  const edge = new Batch('Edge paint', 0xf2f1e6, .65, 'roadPaint');
+  const apron = new Batch('Painted runoff', APRON[t.def.biome], .7, 'roadPaint');
   const stripes = [new Batch('Red kerbs', 0xdd2436, .65, 'kerb'), new Batch('White kerbs', 0xf7f5ed, .65, 'kerb')];
   const verge = new Batch('Verges', ground, .97, 'grass');
   const gravel = new Batch('Gravel traps', 0xb9a280, .96);
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
   const wall = new Batch('Concrete barriers', 0xa7aeb4, .82, 'barrier');
   const wire = new Batch('Wire mesh', 0x505760, .51, 'meshFence', .55);
-  const rail = new Batch('Guard rails', 0xb1bcc0, .34, undefined, .6);
+  const rail = new Batch('Guard rails', 0xb1bcc0, .34, 'guardRail', .6);
   const accent = new Batch('Barrier panels', t.def.biome === 'desert' ? 0xa63440 : 0x0a5360, .51);
   const steel = new Batch('Fencing and bridge', 0x414c56, .43, undefined, .5);
   const at = (i: number, l: number, h = 0): Point => [t.px[i] + l * t.rx[i], t.py[i] + h, t.pz[i] + l * t.rz[i]];
+  const work = tyreWork(t);
+  const tyres = tyreWalls(t, f, (i, side) => !(side === f.pitSign && f.inPit[i]));
   for (let i = 0; i < t.count; i++) {
     const j = (i + 1) % t.count;
     const a = t.halfWidth[i], b = t.halfWidth[j];
-    road.quad(at(i, -a), at(i, a), at(j, b), at(j, -b));
     const s = t.s[i], end = j === 0 ? t.length : t.s[j];
-    roadUV.push(-a - t.racingLine[i], s, a - t.racingLine[i], s, b - t.racingLine[j], end, -b - t.racingLine[j], end);
+    // On the road: metres from the racing line, along the lap, from the middle. The two ends of a stretch are samples i and j.
+    const lane = (k: number, l: number, h = 0): Laid => ({ p: at(k, l, h), u: l - t.racingLine[k], v: k === i ? s : end });
+    const tar = (k: number, l: number): Laid => ({ ...lane(k, l), state: [l, t.halfWidth[k], work[k]] });
+    road.lay(tar(i, -a), tar(i, a), tar(j, b), tar(j, -b));
     if (t.deck[i]) steel.quad(at(i, -a, -.55), at(j, -b, -.55), at(j, b, -.55), at(i, a, -.55));
     for (const side of [-1, 1]) {
       const kerb = side > 0 ? t.kerbRight : t.kerbLeft;
@@ -70,48 +75,63 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
       const strip = (m: Batch, p: Point, q: Point, r: Point, s: Point) => {
         if (side === 1) m.quad(p, q, r, s); else m.quad(q, p, s, r);
       };
+      const lay = (m: Batch, p: Laid, q: Laid, r: Laid, s: Laid) => {
+        if (side === 1) m.lay(p, q, r, s); else m.lay(q, p, s, r);
+      };
       const pitSide = racing && side === f.pitSign && (f.inPit[i] || f.inPit[j]);
       if (!pitSide || f.pitStraight[i] || i % 3 === 0) {
-        strip(edge, at(i, side * (a - .32), .009), at(i, side * (a - .14), .009),
-          at(j, side * (b - .14), .009), at(j, side * (b - .32), .009));
+        lay(edge, lane(i, side * (a - .32), .009), lane(i, side * (a - .14), .009),
+          lane(j, side * (b - .14), .009), lane(j, side * (b - .32), .009));
       }
       if (w || v) {
         const paint = stripes[(i >> 1) % 2];
-        const mid = at(i, side * (a + w * .35), kerbRise(w * .35, w));
-        const next = at(j, side * (b + v * .35), kerbRise(v * .35, v));
-        const taper = (p: Point, q: Point, r: Point, s: Point) => {
-          if (!w) side > 0 ? paint.tri(p, r, s) : paint.tri(p, s, r);
-          else if (!v) side > 0 ? paint.tri(p, q, r) : paint.tri(q, p, r);
-          else strip(paint, p, q, r, s);
+        // Metres from the tarmac and the width of the kerb.
+        const beside = (k: number, u: number): Laid => {
+          const wide = k === i ? w : v;
+          return { p: at(k, side * (t.halfWidth[k] + wide * u), kerbRise(wide * u, wide)), u: wide * u, v: k === i ? s : end, state: [wide, 0, 0] };
         };
-        taper(at(i, side * a), mid, next, at(j, side * b));
-        taper(mid, at(i, side * (a + w)), at(j, side * (b + v)), next);
+        const mid = beside(i, .35), next = beside(j, .35);
+        const taper = (p: Laid, q: Laid, r: Laid, s: Laid) => {
+          if (!w) side > 0 ? paint.lay(p, r, s) : paint.lay(p, s, r);
+          else if (!v) side > 0 ? paint.lay(p, q, r) : paint.lay(q, p, r);
+          else lay(paint, p, q, r, s);
+        };
+        taper(beside(i, 0), mid, next, beside(j, 0));
+        taper(mid, beside(i, 1), beside(j, 1), next);
       }
-      const left = side * barrier[i], right = side * barrier[j];
+      const set = side > 0 ? tyres.set.right : tyres.set.left;
+      const left = side * (barrier[i] + set[i]), right = side * (barrier[j] + set[j]);
       const surface = surf[i] === 1 ? gravel : surf[i] === 2 || t.def.street || t.deck[i] ? runoff : verge;
-      strip(pitSide ? pit : surface, at(i, side * (a + w)), at(i, left), at(j, right), at(j, side * (b + v)));
+      // Behind a kerb on paved ground lies a painted band.
+      const band = surface === runoff && !pitSide && w && v && Math.min(barrier[i] - a - w, barrier[j] - b - v) > 4 ? 1.6 : 0;
+      if (band) lay(apron, lane(i, side * (a + w)), lane(i, side * (a + w + band)), lane(j, side * (b + v + band)), lane(j, side * (b + v)));
+      strip(pitSide ? pit : surface, at(i, side * (a + w + band)), at(i, left), at(j, right), at(j, side * (b + v + band)));
       if (pitSide && Math.abs(signedDeltaS(t, t.pit.box, t.s[i] + t.spacing / 2)) < PIT_BOX_ROW_HALF) continue;
       const fence = (m: Batch, lo: number, hi: number) =>
         strip(m, at(i, left, lo), at(i, left, hi), at(j, right, hi), at(j, right, lo));
-      fence(t.def.street ? wall : rail, t.deck[i] ? -.68 : -1.8, .78);
-      fence(i % 48 < 36 ? accent : wall, .78, 1.13);
+      // The same, and it knows its place: along the lap and above the road.
+      const post = (k: number, h: number): Laid => ({ p: at(k, k === i ? left : right, h), u: k === i ? s : end, v: h });
+      const upright = (m: Batch, lo: number, hi: number) => lay(m, post(i, lo), post(i, hi), post(j, hi), post(j, lo));
+      upright(wall, t.deck[i] ? -.68 : -1.8, 0);
+      const panel = i % 96 < 36;
+      upright(t.def.street ? wall : rail, 0, panel ? .78 : 1.13);
+      if (panel) fence(accent, .78, 1.13);
       fence(steel, 1.13, 1.19);
       if (t.def.street || f.inPit[i] || t.deck[i] || f.pitStraight[i]) {
-        fence(wire, 1.19, 3.23);
+        upright(wire, 1.19, 3.23);
         for (let k = 1; k <= 3; k++) fence(steel, 1.19 + k * .68, 1.19 + k * .68 + .024);
         if (i % 3 === 0) {
-          const post = at(i, left, 3.25);
-          steel.beam(at(i, left, 1.1), post, .08);
-          steel.beam(post, at(i, left - side * .46, 3.67), .07);
+          const top = at(i, left, 3.25);
+          steel.beam(at(i, left, 1.1), top, .08);
+          steel.beam(top, at(i, left - side * .46, 3.67), .07);
         }
       }
     }
   }
-  return [road, edge, ...stripes, verge, gravel, runoff, wall, rail, accent, steel, wire, pit].flatMap(m => {
+  return [...tyres.parts, ...[road, edge, apron, ...stripes, verge, gravel, runoff, wall, rail, accent, steel, wire, pit].flatMap(m => {
     m.flush(m === pit ? 'Pit-lane' : undefined);
-    if (m === road) m.parts[0].geometry.setAttribute('roadUV', new Float32BufferAttribute(roadUV, 2));
     return m.parts;
-  });
+  })];
 }
 
 function surroundings(ctx: SceneryContext, height: (x: number, z: number) => number, lamps: number[], racing: boolean, city?: City): Part[] {

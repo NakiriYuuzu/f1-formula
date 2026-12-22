@@ -9,6 +9,7 @@ export const finishes = {
   paint: 1, asphalt: 2, grass: 3, kerb: 4, lamp: 5, rubber: 6, brake: 7, rainLight: 8, glass: 9,
   line: 10, start: 11, podLeft: 12, podRight: 13, centre: 14, headlight: 15, compound: 16,
   flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, facade: 22, barrier: 23, meshFence: 24, crew: 25, spectator: 26, steering: 27,
+  carbon: 30, visor: 31, roadPaint: 32, tyreWall: 33, guardRail: 34, // 28 and 29 belong to the land
 };
 export interface Mesh {
   vertices: Float32Array<ArrayBuffer>;
@@ -51,6 +52,7 @@ export function pack(parts: Part[], road = false): Mesh {
     const color = geometry.getAttribute('color');
     const mask = geometry.getAttribute('tintMask');
     const roadUV = geometry.getAttribute('roadUV');
+    const roadState = geometry.getAttribute('roadState');
     const tint = new Color(part.color);
     const finish = part.finish ? finishes[part.finish] : 0;
     const water = part.finish === 'asphalt' || part.finish === 'kerb' ? WATER[part.finish] : 0;
@@ -63,9 +65,10 @@ export function pack(parts: Part[], road = false): Mesh {
       vertices[offset++] = normal.getX(i);
       vertices[offset++] = normal.getY(i);
       vertices[offset++] = normal.getZ(i);
-      vertices[offset++] = tint.r * (color?.getX(i) ?? 1);
-      vertices[offset++] = tint.g * (color?.getY(i) ?? 1);
-      vertices[offset++] = tint.b * (color?.getZ(i) ?? 1);
+      // wgsl/road.wgsl knows the colour of the road and wants to know its shape instead.
+      vertices[offset++] = roadState?.getX(i) ?? tint.r * (color?.getX(i) ?? 1);
+      vertices[offset++] = roadState?.getY(i) ?? tint.g * (color?.getY(i) ?? 1);
+      vertices[offset++] = roadState?.getZ(i) ?? tint.b * (color?.getZ(i) ?? 1);
       // Billboard and wall quads use the two constant material channels for local UVs.
       if (roadUV) {
         vertices[offset++] = roadUV.getX(i);

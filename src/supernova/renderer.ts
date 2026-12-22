@@ -7,9 +7,11 @@ import { FRAME, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
+import { createMirror } from './render/mirror';
 import { createOcclusion } from './render/occlusion';
 import { perSize } from './render/perSize';
 import { createPost } from './render/post';
+import { createProbe } from './render/probe';
 import type { RenderTier } from './render/quality';
 import { createShadows } from './render/shadows';
 import { createTimer } from './render/timer';
@@ -24,27 +26,24 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
-  const probe = target('probe', tier.probeSize, tier.probeSize, HDR), probeDepth = target('probe', tier.probeSize, tier.probeSize, DEPTH);
   const timer = createTimer(device);
-  const [post, shadows, occlusion, layers] = await Promise.all([
-    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
+  const [post, shadows, occlusion, probe, mirror, layers] = await Promise.all([
+    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
   ]);
 
   const sized = perSize((width, height) => {
-    const { samples, mirrorScale } = tier;
-    const w = Math.max(1, Math.ceil(width * mirrorScale)), h = Math.max(1, Math.ceil(height * mirrorScale));
+    const { samples } = tier;
     // The samples of the main pass are resolved inside it and never leave the tile memory of a mobile or Apple GPU.
     const color = samples > 1 ? target('scene samples', width, height, HDR, samples, GPUTextureUsage.TRANSIENT_ATTACHMENT ?? 0) : undefined;
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
-    const mirror = target('mirror', w, h, HDR), mirrorDepth = target('mirror', w, h, DEPTH);
-    const views = { depth: depth.createView(), scene: scene.createView(), reflection: mirror.createView(), mirrorDepth: mirrorDepth.createView() };
-    const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: views.reflection, surroundings: probe.createView(), dome: gpu.dome.createView() };
+    const views = { depth: depth.createView(), scene: scene.createView() }, wet = mirror.targets(width, height);
+    const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: wet.view, surroundings: probe.view, dome: gpu.dome.createView() };
     const open = occlusion.targets(views.depth, width, height);
     const glow = post.targets({ scene: views.scene, sceneDepth: views.depth, halfDepth: open.halfDepth, openness: open.openness }, width, height);
     return {
-      ...views, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
+      ...views, wet, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
       color: (color ? { view: color.createView(), resolveTarget: views.scene, storeOp: 'discard' } : { view: views.scene, storeOp: 'store' }) as Pick<GPURenderPassColorAttachment, 'view' | 'resolveTarget' | 'storeOp'>,
-      dispose() { open.dispose(); glow.dispose(); for (const texture of [color, depth, scene, mirror, mirrorDepth]) texture?.destroy(); },
+      dispose() { wet.dispose(); open.dispose(); glow.dispose(); for (const texture of [color, depth, scene]) texture?.destroy(); },
     };
   });
   let previousTime = -1;
@@ -86,10 +85,11 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();
-    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor) {
+    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor, more?: (pass: GPURenderPassEncoder) => void) {
       const pass = gpu.screenPass(encoder, descriptor);
       pass.setBindGroup(1, inputs);
       for (const stage of stages) for (const layer of layers) layer.draw[stage]?.(pass, current, sees);
+      more?.(pass);
       pass.end();
     }
     const cleared = (view: GPUTextureView, stored: GPUStoreOp = 'discard', far = 0): GPURenderPassDepthStencilAttachment =>
@@ -99,7 +99,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     for (const layer of layers) layer.before?.(encoder, current);
     // One sky-facing hemisphere per view. Only nearby scenery contributes to the car's clear coat.
     pass(none, () => true, ['probe'], { label: 'probe', timestampWrites: current.first ? timer?.start : undefined,
-      colorAttachments: [{ view: probe.createView(), ...black }], depthStencilAttachment: cleared(probeDepth.createView()) });
+      colorAttachments: [{ view: probe.target, ...black }], depthStencilAttachment: cleared(probe.depth) });
+    probe.finish(encoder);
     for (const { map, sees, target, inputs } of casting) {
       const pass = gpu.screenPass(encoder, { label: `shadow ${map.light} ${map.index}`, colorAttachments: [], depthStencilAttachment: cleared(target, 'store', 1) });
       pass.setBindGroup(1, inputs);
@@ -109,11 +110,9 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     shadows.finish(encoder, casting);
     const sees = culler();
     if (view.wet && tier.mirrorScale) {
-      const { ground } = data, image = new Vector3();
-      pass(none, (center, radius) => {
-        image.set(center.x, center.y, center.z);
-        return sees(image.addScaledVector(ground.normal, -2 * ground.distanceToPoint(image)), radius);
-      }, ['mirror'], { label: 'mirror', colorAttachments: [{ view: targets.reflection, ...black }], depthStencilAttachment: cleared(targets.mirrorDepth) });
+      pass(none, ({ x, y, z }, radius) => sees({ x, y: 2 * data.road.mirrorHeight(x, z, focus) - y, z }, radius), ['mirror'],
+        { label: 'mirror', colorAttachments: [{ view: targets.wet.target, ...black }], depthStencilAttachment: cleared(targets.wet.depth) }, mirror.drawSky);
+      mirror.finish(encoder, targets.wet);
     }
     pass(targets.lighting, sees, ['opaque', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }], depthStencilAttachment: cleared(targets.depth, 'store') });
@@ -136,7 +135,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     for (const layer of layers) layer.dispose();
     disposeShared();
     shadows.dispose();
-    for (const resource of [probe, probeDepth, uniforms, poses]) resource.destroy();
+    probe.dispose();
+    for (const resource of [uniforms, poses]) resource.destroy();
   };
   return draw;
 }

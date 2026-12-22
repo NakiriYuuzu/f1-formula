@@ -19,7 +19,9 @@ export function raceDetails(ctx: SceneryContext): Part[] {
   const steel = new Batch('Steel', 0x303a42, .44, undefined, .52);
   const glass = new Batch('Glazing', 0x284f65, .24, 'glass', .35);
   const light = new Batch('Work lights', 0xfff4de, .2, 'lamp');
-  const all = [white, black, yellow, blue, concrete, steel, glass, light];
+  // The same colours on tarmac, where they wear.
+  const worn = new Map([white, black, yellow, blue].map(m => [m, new Batch(`${m.name} on tarmac`, m.color, m.roughness, 'roadPaint')]));
+  const all = [white, black, yellow, blue, ...worn.values(), concrete, steel, glass, light];
   const teamPanels: Part[] = [];
   function finish(name: string) { for (const material of all) material.flush(name); }
   function point(s: number, lat: number, h: number): Point {
@@ -29,7 +31,7 @@ export function raceDetails(ctx: SceneryContext): Part[] {
   // Paint follows the grade at both ends, including strips that straddle the lap seam.
   function paint(m: Batch, s0: number, s1: number, lat: number, width: number, endLat = lat, h = .015) {
     const w = width / 2;
-    m.quad(point(s0, lat - w, h), point(s0, lat + w, h), point(s1, endLat + w, h), point(s1, endLat - w, h));
+    worn.get(m)!.quad(point(s0, lat - w, h), point(s0, lat + w, h), point(s1, endLat + w, h), point(s1, endLat - w, h));
   }
   function chequer(lat: number, width: number) {
     const count = 2 * Math.round(width / .7), cell = width / count;

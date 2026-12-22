@@ -3,13 +3,17 @@ import type { Part } from '../contract';
 
 export type Point = [x: number, y: number, z: number];
 export type Finish = Pick<Part, 'color' | 'roughness' | 'metalness' | 'finish'>;
-export const carbon: Finish = { color: 0x16171a, roughness: 0.52, metalness: 0.12 };
+/** Bare weave under a thin lacquer. The wings have a finish of their own to move by, so there wgsl/car.wgsl knows it by its metalness. */
+export const carbon: Finish = { color: 0x16171a, roughness: 0.52, metalness: 0.12, finish: 'carbon' };
 export const matte: Finish = { color: 0x111215, roughness: 0.74 };
 export const dark: Finish = { color: 0x060709, roughness: 0.86 };
 export const gunmetal: Finish = { color: 0x4a4f57, roughness: 0.34, metalness: 0.78 };
 export const alloy: Finish = { color: 0xb4bac1, roughness: 0.25, metalness: 0.9 };
 export const gold: Finish = { color: 0xd9a441, roughness: 0.3, metalness: 0.75 };
 export const glass: Finish = { color: 0x1c2630, roughness: 0.08, metalness: 0.72, finish: 'glass' };
+/** Metal evaporated on glass: rear-view mirrors, and the tinted visor of a helmet. */
+export const mirrorGlass: Finish = { color: 0xe2e6e8, roughness: 0.04, metalness: 1 };
+export const visor: Finish = { color: 0xc9b9a2, roughness: 0.07, metalness: 1, finish: 'visor' };
 export const lamp: Finish = { color: 0xb01208, roughness: 0.22, finish: 'rainLight' };
 
 /** Level of detail: every builder asks this for its sampling and leaves out what cannot be seen. */

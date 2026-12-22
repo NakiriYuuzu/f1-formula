@@ -24,6 +24,8 @@ export interface RenderTier {
   mirrorScale: number;
   /** edge of the map of the surroundings that car paint reflects */
   probeSize: number;
+  /** what only shows up close: flakes in the paint, the weave of carbon, stones and ripples of the road, streaks in its mirror */
+  fineSurfaces: boolean;
   /** columns of the cloud panorama, and edge of the sky that surfaces reflect */
   cloudWidth: number;
   domeSize: number;
@@ -35,10 +37,10 @@ export interface RenderTier {
 }
 
 const TIERS: Record<QualityLevel, RenderTier> = {
-  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, shadowReach: [22, 110], softShadows: false, lampShadows: 0, occlusionSlices: 0, mirrorScale: .25, probeSize: 128, cloudWidth: 2048, domeSize: 128, anisotropy: 2, bloomLevels: 4, sharpen: 0 },
-  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1536, shadowReach: [15, 60, 240], softShadows: false, lampShadows: 1, occlusionSlices: 1, mirrorScale: .5, probeSize: 256, cloudWidth: 3072, domeSize: 256, anisotropy: 4, bloomLevels: 5, sharpen: .4 },
-  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 2, mirrorScale: .5, probeSize: 256, cloudWidth: 4096, domeSize: 256, anisotropy: 8, bloomLevels: 6, sharpen: .5 },
-  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 3072, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 3, mirrorScale: .75, probeSize: 512, cloudWidth: 6144, domeSize: 512, anisotropy: 16, bloomLevels: 6, sharpen: .5 },
+  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, shadowReach: [22, 110], softShadows: false, lampShadows: 0, occlusionSlices: 0, mirrorScale: .25, probeSize: 128, fineSurfaces: false, cloudWidth: 2048, domeSize: 128, anisotropy: 2, bloomLevels: 4, sharpen: 0 },
+  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1536, shadowReach: [15, 60, 240], softShadows: false, lampShadows: 1, occlusionSlices: 1, mirrorScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 3072, domeSize: 256, anisotropy: 4, bloomLevels: 5, sharpen: .4 },
+  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 2, mirrorScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 4096, domeSize: 256, anisotropy: 8, bloomLevels: 6, sharpen: .5 },
+  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 3072, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 3, mirrorScale: .75, probeSize: 512, fineSurfaces: true, cloudWidth: 6144, domeSize: 512, anisotropy: 16, bloomLevels: 6, sharpen: .5 },
 };
 
 export interface GraphicsSettings { quality: QualityLevel; shadows: boolean; antialias: boolean }

@@ -2,7 +2,7 @@ import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import type { Livery } from '../../core/types';
 import { STEERING, type Part } from '../contract';
 import {
-  arm, box, carbon, foil, glass, grid, loft, matte, oval, paint, pair, part, rod, tube, track,
+  arm, box, carbon, foil, glass, grid, loft, matte, mirrorGlass, oval, paint, pair, part, rod, tube, track, visor,
   type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { enamel, type Paints } from './livery';
@@ -61,7 +61,7 @@ function driver(p: Paints, q: Detail): Part[] {
       onHelmet((j / around - 0.5) * 2 * 1.36, -0.042 + 0.092 * i / rows, lift))), { facing: ([x, , z]) => [x, 0, z - HEAD[2]] });
   };
   const parts = [
-    part('visor', visorShell(0.0035), glass),
+    part('visor', visorShell(0.0035), visor),
     part('driver-suit', loft([
       { z: -0.1, poly: [[0, 0.6], [0.12, 0.59], [0.185, 0.5], [0.16, 0.42], [0, 0.42]] },
       { z: 0.08, poly: [[0, 0.585], [0.13, 0.575], [0.2, 0.5], [0.17, 0.4], [0, 0.4]] },
@@ -121,7 +121,7 @@ export function cockpit(p: Paints, q: Detail): Part[] {
   ];
   if (q.far) return parts;
   parts.push(
-    ...pair('mirror-glass', box([0.548, 0.7375, 0.499], [0.148, 0.043, 0.003]), glass),
+    ...pair('mirror-glass', box([0.548, 0.7375, 0.499], [0.148, 0.043, 0.003]), mirrorGlass),
     ...pair('mirror-stalk', arm([0.3, 0.616, 0.52], [0.476, 0.73, 0.55], 0.05, 0.008, q.n(4, 2, 2), 0.04), carbon),
     ...pair('mirror-brace', arm([0.575, 0.63, 0.5], [0.585, 0.715, 0.545], 0.045, 0.007, q.n(4, 2, 2), 0.036), carbon),
   );
