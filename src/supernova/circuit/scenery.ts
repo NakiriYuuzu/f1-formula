@@ -7,7 +7,7 @@ function materials() {
   return {
     asphalt: new Batch('Circuit asphalt', 0x4d535a, 0.85, 'asphalt'),
     line: new Batch('Edge lines and grid paint', 0xf4f3e9),
-    rubber: new Batch('Grid rubber', 0x373d42, 0.93, 'rubber'),
+    rubber: new Batch('Grid rubber', 0x1b1c1e, 0.93, 'roadPaint'),
     red: new Batch('Red kerb blocks', 0xd62e35, 0.7, 'kerb'),
     white: new Batch('White kerb blocks', 0xf6f4ef, 0.7, 'kerb'),
     grass: new Batch('Clipped verges', 0x79934c, 0.95, 'grass'),
