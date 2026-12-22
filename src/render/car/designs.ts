@@ -1,28 +1,28 @@
 /**
- * Body concepts of the 2026 cars: every car follows the same rules (dims.ts), but teams differ in where the nose meets
- * the front wing and how wide / high it is, the sidepod concept (inlet shape, how the top falls away, undercut), the
- * engine cover (saddle cooler, serrated spine into the fin), cooling louvres, the airbox intake and the wing endplate
- * details — the spread seen across the real 2026 grid. Looked up by team id (TeamDef.id: the fictional teams of
- * data/teams.ts, the real 2026 teams of data/realGrid.ts); team codes are not unique across rosters. Unknown ids
- * (My Team, roster packs) get BASE_DESIGN. Geometry is cached per design id (carGeometry.acquireCarGeometry).
+ * Body concepts of the ground-effect cars with DRS (2022-2025 rules): every car follows the same dimensions (dims.ts), but
+ * teams differ in where the nose meets the front wing and how wide / high it is, the sidepod concept (mouth shape, how the
+ * top falls away, the gully cut into it, the undercut), the engine cover (cooler hips, gills, fin), louvres, the airbox
+ * intake, the wing endplates and whether the suspension is worked by push or pull rods. Looked up by team id (TeamDef.id);
+ * team codes are not unique across rosters. Unknown ids (My Team, roster packs) get BASE_DESIGN. Both renderers build from
+ * these numbers. Geometry is cached per design id (carGeometry.acquireCarGeometry).
  */
-import { isSupernova2025 } from '../../data/championship2025';
 import { carDims, type CarDims } from './dims';
 
 export type NoseTip = 'main' | 'middle';
 export type PodInlet = 'oval' | 'letterbox' | 'overbite' | 'tall';
 export type FrontEndplate = 'diveplane' | 'winglet' | 'squared' | 'plain';
 export type RearEndplate = 'round' | 'swage';
+export type SpringRod = 'push' | 'pull';
 
 export interface CarDesign {
   /** geometry cache key */
   id: string;
   nose: {
-    /** element the nose tip meets: the mainplane (long nose) or the middle element (short nose) */
+    /** element the nose tip meets: the mainplane (long nose) or the second element (short nose) */
     tip: NoseTip;
     /** width multiplier of the front of the nose (wide ≈ 1.3, slender ≈ 0.85) */
     width: number;
-    /** raise (m) of the nose front (high noses come with a cockpit further forward) */
+    /** raise (m) of the nose front */
     lift: number;
   };
   pod: {
@@ -31,159 +31,79 @@ export interface CarDesign {
     inletTop: number;
     /** fore-aft shift (m, + forward) of the inlet */
     inletShift: number;
-    /** how fast the top falls behind the inlet: 0 = level shoulder, 1 = steep downwash ramp */
+    /** how fast the top falls behind the inlet: 0 = level shoulder (in-wash), 1 = steep downwash ramp to the floor */
     downwash: number;
+    /** depth (m) of the channel along the top (0 = none, 0.06 = a deep water slide) */
+    gully: number;
     /** undercut multiplier (0.6 = shallow, 1.3 = full-length deep undercut) */
     undercut: number;
-    /** width multiplier (thin tube pods ≈ 0.82, wide tops ≈ 1.08) */
+    /** width multiplier (slim pods ≈ 0.85, wide tops ≈ 1.05) */
     width: number;
   };
   cover: {
-    /** saddle cooler bulge (m) on the engine cover above the power unit */
+    /** cooler bulge (m) on the hips of the engine cover */
     saddle: number;
-    /** serrated spine running into the shark fin */
+    /** row of cooling gills either side of the spine */
     serrated: boolean;
+    /** height of the shark fin above the spine: 1 = level with the airbox, 0 = none */
+    fin: number;
   };
   /** rows of cooling louvres on each sidepod top (0 = none) */
   louvres: number;
-  /** airbox intake size multiplier (large inlet with small pods, small with generous radiator inlets) */
+  /** airbox intake size multiplier */
   airbox: number;
   frontEndplate: FrontEndplate;
   rearEndplate: RearEndplate;
-  /** spokes of the team's open 18" rim (no wheel covers since 2026) */
-  rimSpokes: number;
+  suspension: { front: SpringRod; rear: SpringRod };
 }
 
-/** The plain 2026 car (also every team without its own concept). */
+/** The plain car (also every team without its own concept). */
 export const BASE_DESIGN: CarDesign = {
   id: 'base',
   nose: { tip: 'main', width: 1, lift: 0 },
-  pod: { inlet: 'oval', inletTop: 0.66, inletShift: 0, downwash: 0.35, undercut: 1, width: 1 },
-  cover: { saddle: 0, serrated: false },
+  pod: { inlet: 'oval', inletTop: 0.63, inletShift: 0, downwash: 0.6, gully: 0, undercut: 1, width: 1 },
+  cover: { saddle: 0, serrated: false, fin: 0.8 },
   louvres: 0,
   airbox: 1,
   frontEndplate: 'diveplane',
   rearEndplate: 'round',
-  rimSpokes: 10,
+  suspension: { front: 'push', rear: 'pull' },
 };
 
-const design = (id: string, d: Omit<CarDesign, 'id'>): CarDesign => ({ id, ...d });
+type Concept = { [K in keyof Omit<CarDesign, 'id'>]?: CarDesign[K] extends object ? Partial<CarDesign[K]> : CarDesign[K] };
+/** A concept given by what sets it apart from the base car. */
+const design = (id: string, d: Concept): CarDesign => ({
+  ...BASE_DESIGN, ...d, id,
+  nose: { ...BASE_DESIGN.nose, ...d.nose }, pod: { ...BASE_DESIGN.pod, ...d.pod }, cover: { ...BASE_DESIGN.cover, ...d.cover },
+  suspension: { ...BASE_DESIGN.suspension, ...d.suspension },
+});
+const PULL_PUSH = { front: 'pull', rear: 'push' } as const;
 
 /** Team id → body concept: fictional teams (data/teams.ts). */
 export const TEAM_DESIGNS: Readonly<Record<string, CarDesign>> = {
-  // low nose on the mainplane, generous inlets, full-length undercut with a strong downwash, serrated spine
-  vanta: design('vanta', {
-    nose: { tip: 'main', width: 0.88, lift: -0.02 },
-    pod: { inlet: 'oval', inletTop: 0.66, inletShift: 0.04, downwash: 0.75, undercut: 1.25, width: 1 },
-    cover: { saddle: 0, serrated: true },
-    louvres: 0,
-    airbox: 0.85,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'round',
-    rimSpokes: 10,
-  }),
-  // high nose (cockpit forward), overbite inlet, gentle downwash
-  aurora: design('aurora', {
-    nose: { tip: 'main', width: 1, lift: 0.06 },
-    pod: { inlet: 'overbite', inletTop: 0.64, inletShift: 0, downwash: 0.25, undercut: 1, width: 0.94 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 2,
-    airbox: 1,
-    frontEndplate: 'winglet',
-    rearEndplate: 'round',
-    rimSpokes: 12,
-  }),
-  // wide nose, thin tube pods with a fuller undercut
-  kestrel: design('kestrel', {
-    nose: { tip: 'main', width: 1.3, lift: 0 },
-    pod: { inlet: 'tall', inletTop: 0.62, inletShift: -0.04, downwash: 0.45, undercut: 1.2, width: 0.82 },
-    cover: { saddle: 0.03, serrated: false },
-    louvres: 0,
-    airbox: 1.1,
-    frontEndplate: 'squared',
-    rearEndplate: 'swage',
-    rimSpokes: 14,
-  }),
-  // short nose on the middle element, wide top rising towards the rear behind a narrow inlet, louvre panel
-  nordlys: design('nordlys', {
-    nose: { tip: 'middle', width: 1, lift: 0.02 },
-    pod: { inlet: 'tall', inletTop: 0.6, inletShift: 0, downwash: 0, undercut: 1.3, width: 1.08 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 3,
-    airbox: 1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'round',
-    rimSpokes: 9,
-  }),
-  // wide nose, tiny heavily downwashing pods around small letterbox inlets, big airbox, saddle cooler
-  helix: design('helix', {
-    nose: { tip: 'main', width: 1.25, lift: 0 },
-    pod: { inlet: 'letterbox', inletTop: 0.58, inletShift: 0.06, downwash: 1, undercut: 0.7, width: 0.86 },
-    cover: { saddle: 0.05, serrated: false },
-    louvres: 0,
-    airbox: 1.3,
-    frontEndplate: 'winglet',
-    rearEndplate: 'round',
-    rimSpokes: 12,
-  }),
-  // slender elongated nose, wide shallow pods angled steeply down, steep endplate swage
-  meridian: design('meridian', {
-    nose: { tip: 'main', width: 0.82, lift: 0.01 },
-    pod: { inlet: 'letterbox', inletTop: 0.6, inletShift: 0, downwash: 0.85, undercut: 0.75, width: 1.06 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 1,
-    airbox: 1,
-    frontEndplate: 'winglet',
-    rearEndplate: 'swage',
-    rimSpokes: 10,
-  }),
-  // short nose, overbite inlet, serrated spine
-  tempest: design('tempest', {
-    nose: { tip: 'middle', width: 0.95, lift: 0.04 },
-    pod: { inlet: 'overbite', inletTop: 0.65, inletShift: 0.02, downwash: 0.55, undercut: 1.1, width: 0.95 },
-    cover: { saddle: 0, serrated: true },
-    louvres: 0,
-    airbox: 0.95,
-    frontEndplate: 'squared',
-    rearEndplate: 'round',
-    rimSpokes: 14,
-  }),
-  // plain conservative car: level shoulder, oval inlet, louvres
-  solace: design('solace', {
-    nose: { tip: 'main', width: 1.05, lift: 0 },
-    pod: { inlet: 'oval', inletTop: 0.66, inletShift: 0, downwash: 0.15, undercut: 0.9, width: 1 },
-    cover: { saddle: 0.02, serrated: false },
-    louvres: 2,
-    airbox: 1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'round',
-    rimSpokes: 12,
-  }),
-  // high nose, tall inlets, strong downwash
-  ironbark: design('ironbark', {
-    nose: { tip: 'main', width: 0.92, lift: 0.07 },
-    pod: { inlet: 'tall', inletTop: 0.66, inletShift: 0.03, downwash: 0.7, undercut: 1.15, width: 0.92 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 1,
-    airbox: 1.15,
-    frontEndplate: 'squared',
-    rearEndplate: 'swage',
-    rimSpokes: 9,
-  }),
-  // short wide nose, letterbox inlets, saddle cooler, serrated spine
-  corvid: design('corvid', {
-    nose: { tip: 'middle', width: 1.2, lift: 0 },
-    pod: { inlet: 'letterbox', inletTop: 0.62, inletShift: -0.02, downwash: 0.5, undercut: 1, width: 0.9 },
-    cover: { saddle: 0.04, serrated: true },
-    louvres: 2,
-    airbox: 1.05,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'swage',
-    rimSpokes: 7,
-  }),
+  // low nose, generous mouths, full-length undercut with a strong downwash, gilled spine
+  vanta: design('vanta', { nose: { width: 0.88, lift: -0.01 }, pod: { inletShift: 0.04, downwash: 0.85, undercut: 1.25 }, cover: { serrated: true }, airbox: 0.88, suspension: PULL_PUSH }),
+  // high nose, overbite mouth, level shoulder with a shallow gully
+  aurora: design('aurora', { nose: { lift: 0.03 }, pod: { inlet: 'overbite', inletTop: 0.64, downwash: 0.25, gully: 0.025, width: 0.97 }, louvres: 2, frontEndplate: 'winglet' }),
+  // wide nose, slim pods with a full undercut
+  kestrel: design('kestrel', { nose: { width: 1.25 }, pod: { inlet: 'tall', inletTop: 0.61, inletShift: -0.04, downwash: 0.5, undercut: 1.2, width: 0.88 }, cover: { saddle: 0.025, fin: 1 }, airbox: 1.08, frontEndplate: 'squared', rearEndplate: 'swage' }),
+  // short nose, wide level pods with a bathtub top and a louvre panel
+  nordlys: design('nordlys', { nose: { tip: 'middle', lift: 0.01 }, pod: { inlet: 'tall', inletTop: 0.61, downwash: 0, gully: 0.05, undercut: 0.9, width: 1.04 }, cover: { fin: 0.6 }, louvres: 3 }),
+  // wide nose, letterbox mouths over a water slide, big airbox, cooler hips
+  helix: design('helix', { nose: { width: 1.2 }, pod: { inlet: 'letterbox', inletTop: 0.6, inletShift: 0.06, downwash: 1, gully: 0.055, undercut: 1.1, width: 0.96 }, cover: { saddle: 0.04, fin: 0.5 }, airbox: 1.18, frontEndplate: 'winglet', suspension: PULL_PUSH }),
+  // slender nose, wide shallow pods angled steeply down
+  meridian: design('meridian', { nose: { width: 0.84 }, pod: { inlet: 'letterbox', inletTop: 0.61, downwash: 0.85, undercut: 0.75, width: 1.04 }, louvres: 1, frontEndplate: 'winglet', rearEndplate: 'swage' }),
+  // short nose, overbite mouth, gilled spine
+  tempest: design('tempest', { nose: { tip: 'middle', width: 0.95, lift: 0.02 }, pod: { inlet: 'overbite', inletTop: 0.65, inletShift: 0.02, downwash: 0.55, undercut: 1.1, width: 0.96 }, cover: { serrated: true, fin: 0.95 }, airbox: 0.95, frontEndplate: 'squared' }),
+  // plain conservative car: level shoulder, oval mouth, louvres
+  solace: design('solace', { nose: { width: 1.05 }, pod: { inletTop: 0.65, downwash: 0.15, undercut: 0.9 }, cover: { saddle: 0.02 }, louvres: 2 }),
+  // high nose, tall mouths, strong downwash
+  ironbark: design('ironbark', { nose: { width: 0.92, lift: 0.035 }, pod: { inlet: 'tall', inletTop: 0.65, inletShift: 0.03, downwash: 0.75, gully: 0.02, undercut: 1.15, width: 0.94 }, louvres: 1, airbox: 1.1, frontEndplate: 'squared', rearEndplate: 'swage' }),
+  // short wide nose, letterbox mouths, cooler hips, gilled spine
+  corvid: design('corvid', { nose: { tip: 'middle', width: 1.18 }, pod: { inlet: 'letterbox', inletTop: 0.62, inletShift: -0.02, downwash: 0.5, width: 0.93 }, cover: { saddle: 0.035, serrated: true, fin: 0.7 }, louvres: 2, airbox: 1.05, rearEndplate: 'swage', suspension: PULL_PUSH }),
 };
 
-/** Nose tip z of a short nose resting on the middle front-wing element (the long nose ends over the mainplane). */
+/** Nose tip z of a short nose resting on the second front-wing element (the long nose ends over the mainplane). */
 const SHORT_NOSE_TIP_Z = 2.4;
 
 /** Car dimensions with the design's nose length. */
@@ -193,151 +113,42 @@ export function designDims(design: CarDesign): CarDims {
 }
 
 /**
- * Team id → body concept: the real 2026 teams (data/realGrid.ts), from launch-to-mid-season technical coverage (The Race
- * / Mark Hughes and Gary Anderson, Autosport, PlanetF1, RacingNews365, motorsport.tech); where the sources were silent
- * or disagreed, a plausible value. Approximations of the visible concept, not measurements.
+ * Team id → body concept: the ten teams of the 2023 season and APXGP, after what their cars showed of the visible concept
+ * (approximations, not measurements), then the teams of later rosters.
  */
 export const REAL_TEAM_DESIGNS: Readonly<Record<string, CarDesign>> = {
-  // short nose on the middle element, held high; high inlets over a wide top and full-length undercut, coke louvres;
-  // large footplate with a small fin
-  mercedes: design('mercedes', {
-    nose: { tip: 'middle', width: 1, lift: 0.06 },
-    pod: { inlet: 'letterbox', inletTop: 0.67, inletShift: 0.02, downwash: 0.4, undercut: 1.3, width: 1.04 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 2,
-    airbox: 0.9,
-    frontEndplate: 'squared',
-    rearEndplate: 'round',
-    rimSpokes: 10,
-  }),
-  // low narrow nose; P-shaped high inlets, high-waisted undercut, bulky pods; compact airbox, saw-tooth spine into the
-  // fin; plain twisted endplates (no dive plane)
-  ferrari: design('ferrari', {
-    nose: { tip: 'main', width: 0.85, lift: -0.02 },
-    pod: { inlet: 'tall', inletTop: 0.66, inletShift: 0, downwash: 0.3, undercut: 1.2, width: 1.06 },
-    cover: { saddle: 0, serrated: true },
-    louvres: 0,
-    airbox: 0.85,
-    frontEndplate: 'plain',
-    rearEndplate: 'round',
-    rimSpokes: 12,
-  }),
-  // high narrow nose; wide top with a steeper downslope, undercut stopping short of the coke; winglet-topped endplates
-  mclaren: design('mclaren', {
-    nose: { tip: 'main', width: 0.85, lift: 0.04 },
-    pod: { inlet: 'oval', inletTop: 0.65, inletShift: 0.02, downwash: 0.75, undercut: 0.9, width: 1.05 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 0,
-    airbox: 1,
-    frontEndplate: 'winglet',
-    rearEndplate: 'round',
-    rimSpokes: 10,
-  }),
-  // much wider nose; tiny radiator inlets, a full downwash ramp, big airbox; curved endplate into a narrow footplate
-  'red-bull': design('red-bull', {
-    nose: { tip: 'main', width: 1.3, lift: 0 },
-    pod: { inlet: 'letterbox', inletTop: 0.6, inletShift: 0.04, downwash: 0.9, undercut: 1.1, width: 0.9 },
-    cover: { saddle: 0.02, serrated: false },
-    louvres: 0,
-    airbox: 1.3,
-    frontEndplate: 'plain',
-    rearEndplate: 'round',
-    rimSpokes: 10,
-  }),
-  // drooped teardrop inlet forming the shoulder, half ramp then an abrupt drop; endplate moved inboard over a big tray
-  'racing-bulls': design('racing-bulls', {
-    nose: { tip: 'main', width: 1, lift: 0.02 },
-    pod: { inlet: 'oval', inletTop: 0.64, inletShift: 0, downwash: 0.6, undercut: 1, width: 0.95 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 0,
-    airbox: 1.1,
-    frontEndplate: 'squared',
-    rearEndplate: 'round',
-    rimSpokes: 12,
-  }),
-  // a conservative pod concept with a level shoulder; large endplate strake
-  alpine: design('alpine', {
-    nose: { tip: 'main', width: 1, lift: 0 },
-    pod: { inlet: 'oval', inletTop: 0.66, inletShift: 0, downwash: 0.3, undercut: 0.9, width: 1.04 },
-    cover: { saddle: 0.02, serrated: false },
-    louvres: 1,
-    airbox: 1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'round',
-    rimSpokes: 9,
-  }),
-  // long nose past the wing's leading edge; large high inlets, gills on the pod top, very deep undercut; big dive plane
-  haas: design('haas', {
-    nose: { tip: 'main', width: 1, lift: 0 },
-    pod: { inlet: 'oval', inletTop: 0.68, inletShift: 0.04, downwash: 0.6, undercut: 1.3, width: 1 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 3,
-    airbox: 1.1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'round',
-    rimSpokes: 10,
-  }),
-  // deep-chinned nose; inverted inlet reaching forward and up the side, top gully ramping into the floor; big dive plane
-  audi: design('audi', {
-    nose: { tip: 'main', width: 1.05, lift: -0.02 },
-    pod: { inlet: 'tall', inletTop: 0.64, inletShift: 0.06, downwash: 0.8, undercut: 1.1, width: 0.95 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 0,
-    airbox: 1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'swage',
-    rimSpokes: 12,
-  }),
-  // pods tapering down to the rear over a small undercut, a smaller inlet
-  williams: design('williams', {
-    nose: { tip: 'main', width: 0.95, lift: 0 },
-    pod: { inlet: 'letterbox', inletTop: 0.63, inletShift: 0, downwash: 0.6, undercut: 0.8, width: 1 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 0,
-    airbox: 1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'swage',
-    rimSpokes: 10,
-  }),
-  // wide nose on the second element; slim tube pods with a sharp downslope and a cavernous undercut, top louvres
-  'aston-martin': design('aston-martin', {
-    nose: { tip: 'middle', width: 1.25, lift: 0.02 },
-    pod: { inlet: 'tall', inletTop: 0.62, inletShift: 0, downwash: 1, undercut: 1.3, width: 0.82 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 3,
-    airbox: 1.1,
-    frontEndplate: 'winglet',
-    rearEndplate: 'swage',
-    rimSpokes: 14,
-  }),
-  // benign pods: a shallow, wide rounded inlet into the shoulder, a gentle ramp to the floor; large dive plane
-  cadillac: design('cadillac', {
-    nose: { tip: 'main', width: 1, lift: 0.01 },
-    pod: { inlet: 'letterbox', inletTop: 0.65, inletShift: 0, downwash: 0.5, undercut: 0.9, width: 1.05 },
-    cover: { saddle: 0, serrated: false },
-    louvres: 0,
-    airbox: 1,
-    frontEndplate: 'diveplane',
-    rearEndplate: 'round',
-    rimSpokes: 10,
-  }),
-};
+  // short nose, a full ramp behind low letterbox mouths over the deepest undercut, cooler hips
+  'red-bull': design('red-bull', { nose: { tip: 'middle' }, pod: { inlet: 'letterbox', inletTop: 0.62, inletShift: 0.05, downwash: 1, gully: 0.015, undercut: 1.3 }, cover: { saddle: 0.03, fin: 0.85 }, frontEndplate: 'plain', suspension: PULL_PUSH }),
+  // slim pods behind tall narrow mouths, big fin
+  mercedes: design('mercedes', { nose: { tip: 'middle', width: 1.04, lift: 0.01 }, pod: { inlet: 'tall', inletTop: 0.62, inletShift: -0.02, downwash: 0.6, undercut: 1.15, width: 0.88 }, cover: { saddle: 0.04, fin: 1 }, louvres: 1, airbox: 1.06, frontEndplate: 'squared' }),
+  // level in-wash pods with a scooped top, letterbox mouths set high, gilled spine
+  ferrari: design('ferrari', { nose: { width: 0.92 }, pod: { inlet: 'letterbox', inletTop: 0.655, downwash: 0.12, gully: 0.045, undercut: 0.85, width: 1.04 }, cover: { serrated: true, fin: 0.75 }, louvres: 2, airbox: 0.9, frontEndplate: 'winglet' }),
+  // narrow nose; a ramp with a gully over a deep undercut
+  mclaren: design('mclaren', { nose: { width: 0.88 }, pod: { inlet: 'oval', inletTop: 0.635, inletShift: 0.02, downwash: 0.88, gully: 0.03, undercut: 1.25, width: 1.01 }, cover: { fin: 0.7 }, frontEndplate: 'winglet', suspension: PULL_PUSH }),
+  // wide mouths into a deep water slide, slatted top
+  'aston-martin': design('aston-martin', { nose: { width: 1.1 }, pod: { inlet: 'letterbox', inletTop: 0.645, inletShift: 0.03, downwash: 0.9, gully: 0.06, undercut: 1.25, width: 1.02 }, cover: { saddle: 0.02, fin: 0.6 }, louvres: 2, airbox: 1.08, rearEndplate: 'swage' }),
+  // ramp with a gully, tall fin
+  alpine: design('alpine', { nose: { width: 0.97, lift: 0.01 }, pod: { inlet: 'overbite', inletTop: 0.64, downwash: 0.8, gully: 0.035, undercut: 1.15 }, cover: { fin: 0.95 }, louvres: 1, suspension: { front: 'push', rear: 'push' } }),
+  // short, narrow pods with a plain ramp and a small undercut
+  williams: design('williams', { nose: { width: 0.95 }, pod: { inlet: 'oval', inletTop: 0.625, inletShift: -0.03, downwash: 0.7, undercut: 0.95, width: 0.93 }, cover: { saddle: 0.015, fin: 0.65 }, rearEndplate: 'swage' }),
+  // letterbox mouths under a rounded shoulder, half ramp
+  alphatauri: design('alphatauri', { nose: { tip: 'middle', width: 0.94 }, pod: { inlet: 'letterbox', inletTop: 0.63, inletShift: 0.02, downwash: 0.72, gully: 0.012, undercut: 1.1, width: 0.97 }, cover: { fin: 0.9 }, frontEndplate: 'squared', suspension: { front: 'push', rear: 'push' } }),
+  // forward upper lip, strong ramp, cooler hips with gills
+  'alfa-romeo': design('alfa-romeo', { nose: { width: 0.86, lift: 0.015 }, pod: { inlet: 'overbite', inletTop: 0.635, inletShift: 0.03, downwash: 0.84, undercut: 1.22, width: 0.98 }, cover: { saddle: 0.03, serrated: true, fin: 0.55 }, airbox: 1.08, frontEndplate: 'plain', suspension: { front: 'push', rear: 'push' } }),
+  // in-wash pods with a slatted, lightly scooped top
+  haas: design('haas', { nose: { width: 1.02 }, pod: { inlet: 'oval', inletTop: 0.65, downwash: 0.35, gully: 0.03, undercut: 0.9 }, cover: { fin: 0.7 }, louvres: 3, airbox: 1.04 }),
+  // the film's car: long slim nose, plain downwash pods with louvres on top, wide open tunnels, tall fin
+  apxgp: design('apxgp', { nose: { width: 0.94, lift: 0.005 }, pod: { inlet: 'oval', inletTop: 0.64, inletShift: 0.01, downwash: 0.78, undercut: 1.18, width: 0.99 }, cover: { saddle: 0.018, fin: 1 }, louvres: 2, frontEndplate: 'winglet' }),
 
-const SAUBER_C45 = design('sauber', {
-  nose: { tip: 'main', width: 0.92, lift: 0.01 },
-  pod: { inlet: 'letterbox', inletTop: 0.66, inletShift: 0.03, downwash: 0.8, undercut: 1.2, width: 1 },
-  cover: { saddle: 0.02, serrated: false },
-  louvres: 2,
-  airbox: 1.1,
-  frontEndplate: 'plain',
-  rearEndplate: 'round',
-  rimSpokes: 10,
-});
+  'racing-bulls': design('racing-bulls', { pod: { inletTop: 0.635, downwash: 0.8, gully: 0.02, undercut: 1.1, width: 0.98 }, cover: { fin: 0.88 }, airbox: 1.05, frontEndplate: 'squared', suspension: PULL_PUSH }),
+  audi: design('audi', { nose: { width: 1.05, lift: -0.01 }, pod: { inlet: 'tall', inletTop: 0.64, inletShift: 0.05, downwash: 0.8, undercut: 1.1, width: 0.95 }, rearEndplate: 'swage' }),
+  cadillac: design('cadillac', { nose: { lift: 0.01 }, pod: { inlet: 'letterbox', inletTop: 0.65, downwash: 0.5, undercut: 0.9, width: 1.03 }, cover: { fin: 0.6 } }),
+  sauber: design('sauber', { nose: { width: 0.92, lift: 0.01 }, pod: { inlet: 'letterbox', inletTop: 0.645, inletShift: 0.03, downwash: 0.85, gully: 0.02, undercut: 1.2 }, cover: { saddle: 0.02, fin: 0.9 }, louvres: 2, airbox: 1.08, frontEndplate: 'plain' }),
+};
 
 /** Body concept of a team (by TeamDef.id; BASE_DESIGN for My Team and unknown teams). */
 export function designForTeam(teamId: string | undefined): CarDesign {
   if (!teamId) return BASE_DESIGN;
-  if (teamId === 'sauber' && isSupernova2025()) return SAUBER_C45;
   if (Object.hasOwn(TEAM_DESIGNS, teamId)) return TEAM_DESIGNS[teamId];
   if (Object.hasOwn(REAL_TEAM_DESIGNS, teamId)) return REAL_TEAM_DESIGNS[teamId];
   return BASE_DESIGN;

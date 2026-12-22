@@ -17,7 +17,7 @@ const { quickRacePlan } = await import('../../src/meta/quickRace');
 const { buildSessionConfig, validateSessionConfig } = await import('../../src/meta/sessionBuilder');
 const { loadCareer, saveCareer } = await import('../../src/meta/save');
 const { getStore, MemoryStore, setStore } = await import('../../src/meta/storage');
-const { designForTeam, BASE_DESIGN } = await import('../../src/render/car/designs');
+const { designForTeam } = await import('../../src/render/car/designs');
 const { HostLobby } = await import('../../src/net/lobby');
 const { defaultLobbySettings, setLobbyLayout } = await import('../../src/ui/menus/screens/online');
 const { showroomCarFor } = await import('../../src/ui/menus/showroom');
@@ -159,7 +159,6 @@ test('story, personal default, import, fictional selection, 2026 mode and its sa
   useDefaultRosterPack();
   setSupernova2025(false);
   expect(activeRosterPack('imola')).toBe(REAL_GRID);
-  expect(designForTeam('sauber')).toBe(BASE_DESIGN);
   expect(standardRoster().drivers.find((d) => d.id === 'norris')?.number).toBe(1);
   expect(loadCareer()).toBeNull();
   saveCareer(createCareer(identity, 'audi', DEFAULT_SEASON_SETTINGS, 2, []));

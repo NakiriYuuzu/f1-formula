@@ -241,8 +241,8 @@ export function buildCarGeometry(design: CarDesign = BASE_DESIGN): CarGeometrySe
   const steeringWheel = sw.build();
 
   // ── wheels & glow rings ──
-  const wheelFront = buildWheel(d, d.frontTyreWidth, d.frontWheelRadius, design.rimSpokes);
-  const wheelRear = buildWheel(d, d.rearTyreWidth, d.rearWheelRadius, design.rimSpokes);
+  const wheelFront = buildWheel(d, d.frontTyreWidth, d.frontWheelRadius, 10);
+  const wheelRear = buildWheel(d, d.rearTyreWidth, d.rearWheelRadius, 10);
   const glowFront = buildGlow(d.frontTyreWidth);
   const glowRear = buildGlow(d.rearTyreWidth);
 

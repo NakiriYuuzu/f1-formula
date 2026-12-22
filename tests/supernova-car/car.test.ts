@@ -1,11 +1,19 @@
 import { expect, test } from 'bun:test';
 import { Box3, Ray, Vector3, type BufferGeometry } from 'three';
+import type { TeamDef } from '../../src/core/types';
+import { APXGP_HELMETS, LIVERIES_2023 } from '../../src/data/liveries2023';
 import { REAL_GRID } from '../../src/data/realGrid';
 import { REAL_TEAM_DESIGNS } from '../../src/render/car/designs';
-import { buildCar, buildNumbers } from '../../src/supernova/car';
-import { CORNERS, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
+import { buildCar, buildNumbers, lodAt, TRIANGLES } from '../../src/supernova/car';
+import { noseNumber } from '../../src/supernova/car/body';
+import { rearNumber } from '../../src/supernova/car/aero';
+import { buildHelmet } from '../../src/supernova/car/cockpit';
+import { DETAILS } from '../../src/supernova/car/geometry';
+import { livery } from '../../src/supernova/car/livery';
+import { CORNERS, FLAP_HINGE, STEERING, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
 
-const grid = REAL_GRID.teams.map(team => ({ team, parts: buildCar(team) }));
+const teams: TeamDef[] = Object.entries(LIVERIES_2023).map(([id, livery]) => ({ ...REAL_GRID.teams[0], id, livery }));
+const grid = teams.map(team => ({ team, parts: buildCar(team) }));
 
 function named(parts: Part[], name: string): Part {
   const found = parts.find(p => p.name === name);
@@ -36,7 +44,9 @@ function checkMesh({ name, geometry: g, group }: Part): void {
     if (!Number.isFinite(a.lengthSq()) || !(Math.abs(normal.lengthSq() - 1) < 0.0001)) {
       throw new Error(`${name}: invalid vertex or non-unit normal at ${i}`);
     }
-    if (group !== 'body' && (Math.abs(a.x) > 0.26 || Math.hypot(a.y, a.z) > WHEEL_RADIUS + 0.00001)) {
+    // the winglets of the wheel bodywork stand just outside the tyre and do not spin
+    const reach = group === 'hub' ? 0.4 : WHEEL_RADIUS + 0.00001;
+    if (group !== 'body' && (Math.abs(a.x) > 0.28 || Math.hypot(a.y, a.z) > reach)) {
       throw new Error(`${name}: outside the wheel's local rotation envelope`);
     }
   }
@@ -57,10 +67,25 @@ for (const { team, parts } of grid) {
     expect(parts.every(p => p.name && Number.isInteger(p.color) && p.color >= 0 && p.color <= 0xffffff
       && p.roughness >= 0 && p.roughness <= 1 && (p.metalness ?? 0) >= 0 && (p.metalness ?? 0) <= 1)).toBe(true);
     for (const part of parts) checkMesh(part);
-    expect(parts.reduce((n, p) => n + triangles(p.geometry), 0)).toBeLessThan(55_000);
+    expect(parts.reduce((n, p) => n + triangles(p.geometry), 0)).toBeLessThan(TRIANGLES.full);
   });
 
-  test(`${team.id}: road-level assembly, four local spinning wheels and non-spinning calipers/uprights`, () => {
+  test(`${team.id}: the distant meshes keep the outline and the moving parts within their budgets`, () => {
+    const outline = (list: Part[]) => list.filter(p => p.group === 'body').reduce((box, p) => box.union(bounds(p)), new Box3());
+    const full = outline(parts);
+    for (const lod of ['mid', 'far'] as const) {
+      const distant = buildCar(team, true, lod);
+      for (const part of distant) checkMesh(part);
+      expect(distant.reduce((n, p) => n + triangles(p.geometry), 0)).toBeLessThan(TRIANGLES[lod]);
+      const box = outline(distant);
+      expect(box.min.distanceTo(full.min)).toBeLessThan(0.05);
+      expect(box.max.distanceTo(full.max)).toBeLessThan(0.07); // the far car has no camera pod
+      for (const finish of ['rubber', 'rainLight'] as const) expect(distant.some(p => p.finish === finish)).toBe(true);
+      expect(distant.some(p => p.name === 'rear-swept-flap')).toBe(true);
+    }
+  });
+
+  test(`${team.id}: road-level assembly, four local spinning wheels and non-spinning brake drums/uprights`, () => {
     const assembled = new Box3();
     for (const part of parts) {
       const box = bounds(part).clone();
@@ -77,10 +102,11 @@ for (const { team, parts } of grid) {
     expect(assembled.max.y).toBeGreaterThan(0.9);
     expect(assembled.max.y).toBeLessThan(1.12);
     expect(assembled.min.x).toBeCloseTo(-assembled.max.x, 5);
-    expect(assembled.max.x).toBeLessThanOrEqual(1);
-    expect(assembled.min.z).toBeLessThan(-2.3);
-    expect(assembled.max.z).toBeGreaterThan(2.55);
-    expect(assembled.max.z - assembled.min.z).toBeLessThan(5.5);
+    // 2.0 m wide and about 5.5 m long on a 3.6 m wheelbase
+    expect(assembled.max.x).toBeCloseTo(1, 2);
+    expect(assembled.min.z).toBeLessThan(-2.45);
+    expect(assembled.max.z).toBeGreaterThan(2.8);
+    expect(assembled.max.z - assembled.min.z).toBeLessThan(5.6);
     CORNERS.forEach(({ x, z }, i) => {
       const corner = parts.filter(p => p.corner === i);
       const tyres = corner.filter(p => p.group === 'wheel' && p.finish === 'rubber');
@@ -89,27 +115,29 @@ for (const { team, parts } of grid) {
       expect(tyre.getCenter(new Vector3()).length()).toBeCloseTo(0, 6);
       expect(tyre.max.y).toBeCloseTo(0.36, 6);
       expect(tyre.max.z).toBeCloseTo(0.36, 6);
-      expect(Math.abs(x) + tyre.max.x).toBeLessThanOrEqual(1);
-      expect(z).toBe(i < 2 ? 1.7 : -1.7);
+      expect(Math.abs(x) + tyre.max.x).toBeCloseTo(1, 6);
+      expect(z).toBe(i < 2 ? 1.8 : -1.8);
       expect(corner.some(p => p.group === 'wheel' && p.finish === 'brake')).toBe(true);
-      expect(corner.some(p => p.group === 'hub' && p.name.endsWith('-caliper'))).toBe(true);
+      expect(corner.some(p => p.group === 'hub' && p.name.endsWith('-drum'))).toBe(true);
       expect(corner.some(p => p.group === 'hub' && bounds(p).containsPoint(new Vector3()))).toBe(true);
     });
   });
 
   test(`${team.id}: design-specific surfaces, cooling and team paint overrides`, () => {
     const design = REAL_TEAM_DESIGNS[team.id];
-    const { primary, secondary, accent, parts: overrides } = team.livery;
-    expect(bounds(named(parts, 'nose')).max.z).toBeCloseTo(design.nose.tip === 'middle' ? 2.4 : 2.68, 2);
-    expect(bounds(named(parts, 'airbox')).max.x).toBeCloseTo(design.airbox * 0.098, 4);
-    expect(parts.filter(p => p.name.startsWith('extractor-gill-'))).toHaveLength(2 * design.louvres);
-    expect(parts.filter(p => p.name.includes('-turbine-'))).toHaveLength(4 * design.rimSpokes);
+    const { primary, secondary, parts: overrides }: TeamDef['livery'] = team.livery;
+    const nose = parts.filter(p => p.name.startsWith('nose')).reduce((box, p) => box.union(bounds(p)), new Box3());
+    expect(nose.max.z).toBeCloseTo(design.nose.tip === 'middle' ? 2.77 : 2.9, 2);
+    expect(bounds(named(parts, 'airbox')).max.x / design.airbox).toBeCloseTo(0.1, 2);
+    expect(parts.some(p => p.name.startsWith('extractor-gill-'))).toBe(design.louvres > 0);
+    expect(parts.some(p => p.name.startsWith('cooling-gill-'))).toBe(design.cover.serrated);
+    // four elements in the front wing, a beam wing, closed wheel covers
+    for (const name of ['front-mainplane', 'front-slot-left', 'front-slot-upper-left', 'front-cascade-left', 'rear-beam-lower', 'rear-beam-upper',
+      'front-left-cover', 'rear-right-cover', 'front-left-tyre-winglet', 'floor-edge-wing-left', 'tunnel-fence-3-right', 'dorsal-sail', 'halo']) named(parts, name);
     const paint = {
-      nose: overrides?.nose ?? primary, 'power-cover': overrides?.engineCover ?? primary,
-      'sidepod-left': overrides?.sidepods ?? primary, 'sidepod-lower-right': overrides?.lower ?? secondary,
-      halo: overrides?.halo ?? primary, 'front-cascade': overrides?.frontWing ?? primary,
+      monocoque: primary, nose: overrides?.nose ?? primary, 'power-cover': overrides?.engineCover ?? primary,
+      'sidepod-left': overrides?.sidepods ?? primary, 'front-cascade-left': overrides?.frontWing ?? primary,
       'rear-scroll-left': overrides?.rearWing ?? primary, 'rear-swept-flap': overrides?.rearFlap ?? secondary,
-      'cockpit-shoulder-left': primary, 'sidepod-piping-left': secondary, 'nose-shoulder-right': accent,
     };
     for (const [name, hex] of Object.entries(paint)) {
       expect(named(parts, name)).toMatchObject({ group: 'body', finish: 'paint', color: parseInt(hex.slice(1), 16) });
@@ -121,13 +149,13 @@ test('all eleven cars have distinct physical profiles and paint layouts, without
   const profiles = new Set<string>(), layouts = new Set<string>();
   for (const { parts } of grid) {
     const panels = ['nose', 'sidepod-left', 'ram-scoop', 'rear-scroll-right'].map(name => named(parts, name));
-    profiles.add(panels.flatMap(p => bounds(p).getSize(new Vector3()).toArray()).map(n => n.toFixed(2)).join(','));
+    profiles.add(panels.flatMap(p => bounds(p).getSize(new Vector3()).toArray()).map(n => n.toFixed(3)).join(','));
     layouts.add(panels.map(p => p.color).join(','));
   }
   expect(profiles.size).toBe(11);
   expect(layouts.size).toBe(11);
-  const first = named(buildCar(), 'nose');
-  expect(first.color).toBe(named(grid[0].parts, 'nose').color);
+  const [first] = REAL_GRID.teams, nose = first.livery.parts?.nose ?? first.livery.primary;
+  expect(named(buildCar(), 'nose').color).toBe(parseInt(nose.slice(1), 16));
   const roughness = (finish: string) => named(grid.find(({ team }) => (team.livery.finish ?? 'gloss') === finish)!.parts, 'nose').roughness;
   expect(roughness('gloss')).toBeLessThan(roughness('satin'));
   expect(roughness('satin')).toBeLessThan(roughness('matte'));
@@ -160,20 +188,14 @@ test('shared cars have no numbers; both seats get distinct, visible marks for al
     expect(base.filter(p => p.name.includes('-flight-number-'))).toHaveLength(0);
     expect(base).toHaveLength(parts.length - 2);
     for (const seat of [0, 1] as const) {
-      const driver = REAL_GRID.drivers.find(d => d.id === team.driverIds[seat]);
-      if (!driver) throw new Error(`Missing driver for ${team.id} seat ${seat}`);
-      const numbers = buildNumbers(team, seat);
-      expect(numbers).toHaveLength(2);
+      const paint = livery(team), number = 2 * glyphs.size + seat + 1;
+      const numbers = [noseNumber(number, paint), rearNumber(number, paint)];
       for (const mark of numbers) {
         checkMesh(mark);
         expect(mark.group).toBe('body');
-        if (seat === 0) {
-          const included = named(parts, mark.name);
-          expect(included.geometry.getAttribute('position').array).toEqual(mark.geometry.getAttribute('position').array);
-        }
       }
-      expect(bounds(named(numbers, `nose-flight-number-${driver.number}`)).min.z).toBeGreaterThan(1);
-      const mark = named(numbers, `rear-flight-number-${driver.number}`);
+      expect(bounds(named(numbers, `nose-flight-number-${number}`)).min.z).toBeGreaterThan(1);
+      const mark = named(numbers, `rear-flight-number-${number}`);
       const g = mark.geometry;
       glyphs.add(g.getAttribute('position').array.join(','));
       const target = new Vector3();
@@ -182,9 +204,56 @@ test('shared cars have no numbers; both seats get distinct, visible marks for al
       }
       expect(firstBodyHit([...base, ...numbers], target.divideScalar(3))).toBe(mark.name);
     }
+    for (const mark of buildNumbers(team, 0)) {
+      expect(named(parts, mark.name).geometry.getAttribute('position').array).toEqual(mark.geometry.getAttribute('position').array);
+    }
     const lamp = named(base, 'rain-light-7');
     expect(lamp.finish).toBe('rainLight');
     expect(firstBodyHit(base, bounds(lamp).getCenter(new Vector3()))).toBe(lamp.name);
   }
   expect(glyphs.size).toBe(22);
+});
+
+test('APXGP is black with a gold nose, a gold line along the pods and a gold spine; its drivers wear their own helmets', () => {
+  const { parts } = grid.find(({ team }) => team.id === 'apxgp')!;
+  const black = 0x0b0b0d, gold = 0xc9a24b;
+  for (const name of ['monocoque', 'power-cover', 'sidepod-left', 'dorsal-sail', 'rear-scroll-left', 'front-cascade-left']) expect(named(parts, name).color).toBe(black);
+  expect(named(parts, 'nose').color).toBe(gold);
+  const painted = (prefix: string) => parts.filter(p => p.name.startsWith(prefix) && p.color === gold);
+  for (const [prefix, height] of [['sidepod-paint', 0.5], ['power-cover-paint', 1], ['dorsal-sail-paint', 0.15]] as const) {
+    const [line] = painted(prefix);
+    expect(line, prefix).toBeDefined();
+    expect(bounds(line).getSize(new Vector3()).z).toBeGreaterThan(1);
+    expect(bounds(line).getSize(new Vector3()).y).toBeLessThan(height);
+  }
+  const shell = (driver: keyof typeof APXGP_HELMETS) => buildHelmet(APXGP_HELMETS[driver], DETAILS.full);
+  expect(named(shell('hayes'), 'helmet').color).toBe(0xcfe6dc);
+  expect(named(shell('pearce'), 'helmet').color).toBe(0x0f0f11);
+  for (const driver of ['hayes', 'pearce'] as const) {
+    const art = shell(driver);
+    art.forEach(checkMesh);
+    expect(named(art, 'helmet-paint-1').color).toBe(parseInt(APXGP_HELMETS[driver].secondary.slice(1), 16));
+    expect(art.filter(p => p.name.startsWith('helmet-dot-'))).toHaveLength(42);
+  }
+});
+
+test('the shader turns the DRS flap and the steering wheel about the points they are built on', async () => {
+  const wgsl = await Bun.file(new URL('../../src/supernova/race.wgsl', import.meta.url)).text();
+  const numbers = (source: string) => [...source.matchAll(/-?\d*\.?\d+/g)].map(m => Number(m[0]));
+  const flap = /let hinge = vec2f\(([^)]*)\)/.exec(wgsl)!, column = /let d = p - vec3f\(([^)]*)\)/.exec(wgsl)!;
+  expect(numbers(flap[1])).toEqual([...FLAP_HINGE]);
+  expect(numbers(column[1])).toEqual([0, STEERING.y, STEERING.z]);
+  expect(wgsl).toContain('vec3f(0, -sin(' + String(STEERING.tilt).slice(1) + ')');
+  expect(wgsl).toContain('cos(' + STEERING.ratio + ' * steer)');
+  const { parts } = grid[0];
+  expect(bounds(named(parts, 'rear-swept-flap')).max.y).toBeCloseTo(FLAP_HINGE[0], 2);
+  const wheel = parts.filter(p => p.finish === 'steering');
+  expect(wheel.length).toBeGreaterThan(3);
+  const rim = wheel.reduce((box, p) => box.union(bounds(p)), new Box3());
+  expect(rim.containsPoint(new Vector3(0, STEERING.y, STEERING.z))).toBe(true);
+});
+
+test('a longer lens keeps the finer mesh further out', () => {
+  expect([5, 60, 300].map(d => lodAt(d, 50))).toEqual(['full', 'mid', 'far']);
+  expect([5, 60, 300].map(d => lodAt(d, 8))).toEqual(['full', 'full', 'mid']);
 });

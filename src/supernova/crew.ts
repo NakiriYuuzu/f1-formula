@@ -8,7 +8,7 @@ import { POSE_FLOATS } from './pose';
 export function crewInstances(crew: PitCrew) {
   const batches = crew.group.children.filter((m): m is InstancedMesh => m instanceof InstancedMesh).map(source => {
     if (source.name === 'crewTyres') {
-      const parts = corners(10);
+      const parts = corners();
       const wheel = parts.filter(p => p.corner === 0 && p.group === 'wheel');
       for (const part of wheel) {
         part.geometry.rotateY(-Math.PI / 2);
