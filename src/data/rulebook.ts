@@ -95,7 +95,7 @@ export const RULEBOOK = {
     drs: rule('2023', 'DRS', { gap: 1, laps: 2, sprintLaps: 1, wetness: 0.4 }, (v) => `起跑或重新起跑 ${v.laps} 圈後開放（衝刺賽 ${v.sprintLaps} 圈），偵測點落後前車不到 ${v.gap} 秒才能用；路面太濕時停用。`),
   },
   vsc: {
-    minimumTime: rule('2023', '虛擬安全車', { slower: 1.4, seconds: 5 }, (v) => `每個旗站區段有最短時間，圈速比正賽慢 30% 到 40%；區段結束時差值為負，罰 ${v.seconds} 秒。電影說的「比賽速度的四成」不是規則。`),
+    minimumTime: rule('2023', '虛擬安全車', { slower: 1.4, seconds: 5 }, (v) => `每個旗站區段有最短時間，圈速比正賽慢 30% 到 40%；區段結束時差值為負，罰 ${v.seconds} 秒。`),
     duration: rule('2023', '虛擬安全車結束', { minSec: 20, endingSec: [10, 15] as readonly [number, number] }, (v) => `最短 ${v.minSec} 秒；宣布結束後 ${v.endingSec[0]} 到 ${v.endingSec[1]} 秒轉綠旗。`),
   },
   safetyCar: {

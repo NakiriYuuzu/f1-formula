@@ -23,7 +23,7 @@ import type {
 import { COMPOUND_INFO } from '../../core/defaults';
 import { formatLapTime } from '../../core/math';
 import { AttrSlot, ShowSlot, TextSlot, el, type ModeText } from './dom';
-import { claimHintSession, controlsHelpPages, hintItems, HUD_HINT_SECONDS, spectateHintItems } from './controls';
+import { claimHintSession, controlsHelpPages, hintItems, HUD_HINT_SECONDS, rulesPage, spectateHintItems } from './controls';
 import { ControlsHelp } from './controlsHelp';
 import { buildGhostTrace } from './delta';
 import type { LapTrace } from './delta';
@@ -474,7 +474,7 @@ export class HudLayer {
 
   // ───────────── internals ─────────────
 
-  private openHelp(): void {
+  private openHelp(rules = false): void {
     this.pause.suspend(true);
     const pages = controlsHelpPages(this.settings, this.split);
     // a touch player opens on the 觸控 page; keyboard and pad players keep today's pages
@@ -487,7 +487,8 @@ export class HudLayer {
         note: '轉向方式（拖曳／體感／按鈕）可在「設定」切換。ERS 模式與進站選項在 MFD 中點選。',
       });
     }
-    this.help.open(pages);
+    pages.push(rulesPage());
+    this.help.open(pages, rules ? pages.length - 1 : 0);
     // the full list is on screen now: the first-sessions strip has done its job
     for (const v of this.views) v.hints.dismiss();
   }
@@ -905,6 +906,7 @@ export class HudLayer {
       },
     });
     items.push({ kind: 'action', id: 'controls', label: '操作說明', run: () => this.openHelp() });
+    items.push({ kind: 'action', id: 'rules', label: '比賽規則', run: () => this.openHelp(true) });
     const cameraOptions = CAMERA_ORDER.map((m) => ({ value: m, label: CAMERA_LABEL[m] }));
     for (const v of this.views) {
       const pi = v.view.playerIndex;

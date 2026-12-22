@@ -2096,6 +2096,18 @@
   padding: 0.3em 0;
   border-top: 1px solid var(--nv-line);
 }
+.nvh-help-row[data-text] {
+  display: block;
+}
+.nvh-help-row[data-text] .nvh-help-label {
+  font-weight: 700;
+  color: var(--nv-text);
+}
+.nvh-help-text {
+  display: block;
+  line-height: 1.6;
+  color: var(--nv-text-2);
+}
 .nvh-help-label {
   color: var(--nv-text-2);
 }

@@ -5,6 +5,7 @@
  */
 import type { KeyAction, Settings } from '../../core/types';
 import { STORAGE_PREFIX } from '../../core/defaults';
+import { RULE_GROUPS, SOURCE_LABEL, rulesOf } from '../../data/rulebook';
 import { PAD_BUTTON_ACTIONS, PAD_BUTTON_BRAKE, PAD_BUTTON_THROTTLE } from '../../input/gamepad';
 import { KEY_ACTION_LABEL, keyLabel } from '../menus/labels';
 
@@ -21,6 +22,8 @@ export interface HelpRow {
   label: string;
   /** readable key / button labels; empty = not bound */
   keys: string[];
+  /** a rule: its text instead of keys */
+  text?: string;
 }
 
 export interface HelpSection {
@@ -29,7 +32,7 @@ export interface HelpSection {
 }
 
 export interface HelpPage {
-  id: 'kb0' | 'kb1' | 'pad' | 'touch';
+  id: 'kb0' | 'kb1' | 'pad' | 'touch' | 'rules';
   title: string;
   sections: HelpSection[];
   note: string;
@@ -150,6 +153,19 @@ function padSections(): HelpSection[] {
     ],
   });
   return sections;
+}
+
+/** The rulebook as a page of the 操作說明 panel (the menus have a screen of it). */
+export function rulesPage(): HelpPage {
+  return {
+    id: 'rules',
+    title: '比賽規則',
+    sections: RULE_GROUPS.map((group) => ({
+      title: group.title,
+      rows: rulesOf(group.id).map((rule) => ({ label: `${rule.title}（${SOURCE_LABEL[rule.source]}）`, keys: [], text: rule.text })),
+    })),
+    note: '出處：電影《F1》、2023 年的運動規則，或本作自己的決定。',
+  };
 }
 
 /** Pages of the 操作說明 panel: keyboard (P1, + P2 in split-screen) and gamepad. */
