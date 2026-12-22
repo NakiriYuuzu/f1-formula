@@ -32,7 +32,7 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
 
-The picture is the 60th frame, so `--runs` and `--frames` do not change it. The same sources give the same bytes: the harness compares every later run with the first. It exits 1 on a validation error, a picture that differs between runs, or GPU memory still held after `dispose()`.
+The picture is the 60th frame, so `--runs` and `--frames` do not change it. The same sources give the same bytes: the harness compares every later run with the first. It exits 1 on a validation error, a picture that differs between runs (the other one is saved as `<job>.run2.png`), or GPU memory still held after `dispose()`.
 
 `result.json`, per job:
 

@@ -1,6 +1,7 @@
 /** The real race view (createRaceScene) on a headless race: PNG, GPU time per pass, draws, triangles, memory. See README.md. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
@@ -69,7 +70,7 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
 mkdirSync(dir, { recursive: true });
 
-// Two cameras the game does not have, for looking at the surroundings. The view still follows the car: only the lens moves.
+// Two cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
 const update = CameraRig.prototype.update;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
   const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside';
@@ -200,7 +201,7 @@ async function measure(job: typeof jobs[number]) {
   const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
     sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
   return {
-    image, memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
+    image: PNG.sync.write(image), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
     gpuMs: new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
       ...labels.map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]),
     passes: Object.fromEntries(labels.map(label => {
@@ -216,17 +217,17 @@ const report = {
   gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, views, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
-const results = jobs.map(() => [] as Awaited<ReturnType<typeof measure>>[]);
+const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);
 let failed = false;
 // Every run repeats the whole list, so that a busy minute on the machine is spread over the jobs and shows as spread.
 for (let run = 0; run < runs; run++) {
   for (const [i, job] of jobs.entries()) {
-    const result = await measure(job);
-    const [first] = results[i];
-    const changed = first ? result.image.data.reduce((n, v, k) => n + Number(v !== first.image.data[k]), 0) : 0;
+    const { image, ...result } = await measure(job);
+    const name = job.name.replaceAll(':', '-');
     results[i].push(result);
-    if (!first) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.png`), PNG.sync.write(result.image));
-    const notes = [changed && `picture differs from run 1 in ${changed} bytes`, result.leakedMB && `${result.leakedMB} MB not freed`,
+    const changed = result.digest !== results[i][0].digest;
+    if (run === 0 || changed) writeFileSync(join(dir, `${name}${changed ? `.run${run + 1}` : ''}.png`), image);
+    const notes = [changed && `picture differs from run 1, see ${name}.run${run + 1}.png`, result.leakedMB && `${result.leakedMB} MB not freed`,
       ...new Set(errors.splice(0))].filter(Boolean);
     if (notes.length) failed = true;
     console.log(`${run + 1}/${runs} ${job.name}`, ...Array.from(result.gpuMs, ([label, ms]) => `${label} ${Math.min(...ms).toFixed(2)}`), ...notes);
@@ -236,7 +237,7 @@ report.machineLoad.push(loadavg()[0]);
 report.jobs = jobs.map(({ name }, i) => {
   const list = results[i], [first] = list;
   return {
-    job: name, image: `${name.replaceAll(':', '-')}.png`, pixels: `${first.image.width}x${first.image.height}`,
+    job: name, image: `${name.replaceAll(':', '-')}.png`, pixels: first.pixels,
     gpuMs: Object.fromEntries(Array.from(first.gpuMs.keys(), label => {
       const perRun = list.map(r => r.gpuMs.get(label)!);
       return [label, { fastest: perRun.map(ms => round(Math.min(...ms))), median: perRun.map(ms => round(median(ms))) }];

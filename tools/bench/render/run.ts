@@ -28,7 +28,7 @@ function installDawn() {
   const staging = mkdtempSync(join(tmpdir(), 'f1-dawn-install-'));
   writeFileSync(join(staging, 'package.json'), JSON.stringify({ dependencies: PACKAGES }));
   const { exitCode } = Bun.spawnSync(['bun', 'install'], { cwd: staging, stdout: 'inherit', stderr: 'inherit' });
-  if (exitCode) throw Error('Could not install Dawn');
+  if (exitCode !== 0) throw Error('Could not install Dawn');
   if (!ready()) {
     rmSync(home, { recursive: true, force: true });
     try { renameSync(staging, home); } catch (error) { if (!ready()) throw error; }
@@ -57,4 +57,4 @@ const { exitCode } = Bun.spawnSync(['node', bundle, ...args.map((arg, i) => i < 
   cwd: ROOT, env: { ...process.env, DAWN_HOME: home }, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
 });
 rmSync(bundle);
-process.exit(exitCode);
+process.exit(exitCode ?? 1); // null: killed by a signal
