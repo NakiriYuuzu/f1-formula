@@ -13,7 +13,7 @@
  *   draw.shadow           depth from the sun, into the map visibility() reads. Not with shadows switched off
  *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
- *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds
+ *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
  *   draw.transparent      main pass, blended over, depth tested but not written
  *   after(encoder, depth) own passes that need the depth of the main pass: occlusion, froxels, reflections

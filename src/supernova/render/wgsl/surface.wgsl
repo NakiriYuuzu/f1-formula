@@ -157,4 +157,3 @@ fn solid(in: Fragment) -> vec3f {
   return shade(s) + emission(in);
 }
 @fragment fn opaque(in: Fragment) -> @location(0) vec4f { return vec4f(solid(in), 1); }
-@fragment fn ghost(in: Fragment) -> @location(0) vec4f { return vec4f(mix(solid(in), vec3f(.13, .62, 1.1), .6), .45); }

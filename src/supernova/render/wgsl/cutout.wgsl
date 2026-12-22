@@ -45,3 +45,9 @@ fn leaves(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
   if (coverage < select(.5, .1, SAMPLES > 1)) { discard; }
   return vec4f(shade(s), coverage);
 }
+@fragment fn ghost(in: Fragment) -> @location(0) vec4f {
+  let color = mix(solid(in), vec3f(.13, .62, 1.1), .6);
+  // Without MSAA alpha does nothing: leave every other pixel to what is behind.
+  if (SAMPLES == 1 && ((u32(in.clip.x) + u32(in.clip.y)) & 1) == 1) { discard; }
+  return vec4f(color, .45);
+}
