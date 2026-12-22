@@ -5,7 +5,7 @@ import { WATER, type Part } from './contract';
 // Interleaved GPU layout, shared by the circuit and all car instances.
 export const VERTEX_FLOATS = 14;
 export const JOINTS = 9; // chassis, 4 rotating wheels, 4 non-rotating uprights
-const finishes = {
+export const finishes = {
   paint: 1, asphalt: 2, grass: 3, kerb: 4, lamp: 5, rubber: 6, brake: 7, rainLight: 8, glass: 9,
   line: 10, start: 11, podLeft: 12, podRight: 13, centre: 14, headlight: 15, compound: 16,
   flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, facade: 22, barrier: 23, meshFence: 24, crew: 25, spectator: 26,

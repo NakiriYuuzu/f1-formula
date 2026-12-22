@@ -8,8 +8,6 @@ import { loadCity } from './circuit/city';
 import { Simulation } from './simulation';
 import { mapFor } from './minimap';
 import { LENGTH, project } from './circuit';
-import race from './race.wgsl?raw';
-import spray from './spray.wgsl?raw';
 
 const canvas = document.querySelector('canvas')!;
 const hud = document.querySelector('main')!;
@@ -122,7 +120,7 @@ async function start() {
   sim = new Simulation(models.layout);
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
-  const draw = await createRenderer(device, format, models, race + '\n' + spray);
+  let draw = await createRenderer(device, format, models);
   device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或返回原版遊戲。')));
   device.addEventListener('uncapturederror', event => fail(Error(event.error.message)));
   const calendar = circuit.querySelector('#calendar')!, classic = circuit.querySelector('#classic')!;
@@ -158,7 +156,9 @@ async function start() {
     document.querySelector('#message')!.textContent = `正在建立${circuit.selectedOptions[0].text}…`;
     try {
       const next = await prepareModels(circuit.value, false);
-      await draw.changeTrack(next);
+      const replacement = await createRenderer(device, format, { ...next, teams: models.teams });
+      draw.dispose();
+      draw = replacement;
       const previous = sim;
       sim = new Simulation(next.layout);
       sim.wet = previous.wet;

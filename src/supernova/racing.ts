@@ -29,8 +29,6 @@ import type { Part } from './contract';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
 import { createRenderer } from './renderer';
-import race from './race.wgsl?raw';
-import spray from './spray.wgsl?raw';
 
 function safetyCar(): Mesh {
   const g = buildSafetyCarGeometry();
@@ -162,7 +160,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
   const { models, rig, axles, crew, disposer } = prepare(track, opts, await loadCity(track.def.id));
-  const draw = await createRenderer(device, format, models, race + '\n' + spray, crewInstances(crew))
+  const draw = await createRenderer(device, format, models, crewInstances(crew))
     .catch(error => { disposer.dispose(); throw error; });
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
   catch (error) { draw.dispose(); disposer.dispose(); throw error; }

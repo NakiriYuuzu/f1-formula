@@ -10,6 +10,7 @@ import { REAL_GRID } from '../data/realGrid';
 import type { axleGeometry } from '../physics/spec';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { JOINTS } from './mesh';
+import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
 import earth from './circuit/earth.json';
 
 export const FLEET = REAL_GRID.teams.length * 2;
@@ -35,7 +36,6 @@ export interface RaceView {
   dt: number;
 }
 export const POSE_FLOATS = 20;
-export const LIGHTS = 8;
 export type Camera = 'chase' | 'onboard' | 'quarter' | 'front' | 'side' | 'aerial';
 export interface View {
   camera: Camera;
@@ -59,7 +59,8 @@ const hiddenWheel = new Vector3(0, 0, 0);
 
 export class SceneData {
   readonly satelliteId?: string;
-  readonly frame = new Float32Array(80 + LIGHTS * 4);
+  /** The Frame uniform, laid out by render/frame.ts. */
+  readonly frame = new Float32Array(FRAME_FLOATS);
   readonly ground = new Plane(new Vector3(0, 1, 0), 0);
   readonly poses: Float32Array<ArrayBuffer>;
   private readonly compound = new Color();
@@ -67,14 +68,14 @@ export class SceneData {
   private readonly rotation = new Matrix4();
   private readonly nearest = new Float32Array(LIGHTS);
 
-  constructor(private readonly lamps: Float32Array, private readonly layout?: BuiltTrack, capacity = FLEET) {
+  constructor(private readonly lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET) {
     this.poses = new Float32Array((1 + capacity * JOINTS) * POSE_FLOATS);
     this.transform.toArray(this.poses, 0);
     if (layout && Object.hasOwn(earth, layout.def.id)) {
       this.satelliteId = layout.def.id;
       const map = earth[layout.def.id as keyof typeof earth];
       // Season layouts scale the surveyed coordinates to the scheduled lap length.
-      this.frame.set([map.x, map.z, 1 / map.span, map.length / layout.length], this.frame.length - 4);
+      setFrame(this.frame, { earth: [map.x, map.z, 1 / map.span, map.length / layout.length] });
     }
   }
 
@@ -143,7 +144,6 @@ export class SceneData {
       }
     }
     const car = 'target' in view ? view.target : cars[0];
-    frame.set([car.x, car.y + .84, car.z, 0], frame.length - 8);
     const forward = new Vector3(Math.sin(car.yaw), 0, Math.cos(car.yaw));
     const aim = new Vector3(car.x, car.y, car.z);
     const clip = new Matrix4();
@@ -177,8 +177,8 @@ export class SceneData {
     // Keep the normal projection for CPU culling and unprojection. Reverse depth only for rasterisation.
     const depthOffset = -clip.elements[14], depthScale = 1 + clip.elements[10];
     clip.multiply('target' in view ? view.camera.matrixWorldInverse : transform.lookAt(eye, aim, up).setPosition(eye).invert());
-    clip.toArray(frame, 0);
-    clip.invert().toArray(frame, 32);
+    clip.toArray(frame, FRAME.clip);
+    clip.invert().toArray(frame, FRAME.unproject);
     const sun = view.night ? new Vector3(-0.45, 0.8, 0.21) : new Vector3(-0.7, 0.48, 0.58);
     sun.normalize();
     const center = aim.clone().addScaledVector(forward, 28);
@@ -189,13 +189,16 @@ export class SceneData {
     shadow.multiply(transform.lookAt(source, center, up).setPosition(source).invert());
     // Lock world-space shadows to whole texels as the 2048px light map follows the car.
     for (const i of [12, 13]) shadow.elements[i] = Math.round(shadow.elements[i] * 1024) / 1024;
-    shadow.toArray(frame, 16);
-    frame.set([eye.x, eye.y, eye.z, view.time, sun.x, sun.y, sun.z, +view.night,
-      width, height, +view.wet, view.dt, cars.length, depthOffset, depthScale, car.speed], 48);
-    frame.fill(0, 64, 72 + LIGHTS * 4);
-    this.ground.normal.toArray(frame, 64 + LIGHTS * 4);
-    frame[67 + LIGHTS * 4] = this.ground.constant;
-    if ('target' in view) frame.set([view.rect.x, view.rect.y, view.lit, view.rain], 68 + LIGHTS * 4);
+    shadow.toArray(frame, FRAME.lightClip);
+    const race = 'target' in view ? view : undefined;
+    setFrame(frame, {
+      eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: +view.night,
+      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, depthOffset, depthScale, speed: car.speed,
+      roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
+      origin: race ? [race.rect.x, race.rect.y] : [0, 0], startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
+      probe: [car.x, car.y + .84, car.z],
+    });
+    frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);
     if (!view.night) return;
     this.nearest.fill(Infinity);
     let cutoff = 125 ** 2;
@@ -208,11 +211,11 @@ export class SceneData {
       cutoff = Math.min(cutoff, Math.max(d, this.nearest[index]));
       if (d >= this.nearest[index]) continue;
       this.nearest[index] = d;
-      frame.set(this.lamps.subarray(j, j + 3), 64 + index * 4);
+      frame.set(this.lamps.subarray(j, j + 3), FRAME.lamps + index * 4);
     }
     const reach = Math.sqrt(cutoff);
     for (let i = 0; i < LIGHTS; i++) {
-      frame[67 + i * 4] = 1 - smoothstep(reach * .78, reach, Math.sqrt(this.nearest[i]));
+      frame[FRAME.lamps + 3 + i * 4] = 1 - smoothstep(reach * .78, reach, Math.sqrt(this.nearest[i]));
     }
   }
 }

@@ -1,28 +1,35 @@
 import { Box3, Sphere, Vector3 } from 'three';
-import { VERTEX_FLOATS, type Mesh } from './mesh';
+import { VERTEX_FLOATS, finishes, type Mesh } from './mesh';
 
-// Bin whole triangles once. Bounds include all three corners, even for long bridges across cells.
+/** Finishes with holes go through their own pipelines. Everything else is solid. */
+const groups = { solid: -1, leaves: finishes.leaves, fence: finishes.meshFence, crowd: finishes.spectator };
+export type BatchGroup = keyof typeof groups;
+const names = Object.keys(groups) as BatchGroup[];
+
+// Bin whole triangles once, by group and then by 160 m cell. Bounds include all three corners, even for long bridges across cells.
 export function batchTrack({ vertices, indices }: Mesh) {
-  const cells = new Map<number, { box: Box3; elements: number[] }>();
+  const bins = new Map<number, { group: BatchGroup; box: Box3; elements: number[] }>();
   const point = new Vector3();
   for (let i = 0; i < indices.length; i += 3) {
     const v = indices[i] * VERTEX_FLOATS;
-    const key = Math.floor(vertices[v] / 160) * 65536 + Math.floor(vertices[v + 2] / 160);
-    let cell = cells.get(key);
-    if (!cell) {
-      cell = { box: new Box3(), elements: [] };
-      cells.set(key, cell);
+    const group = names.find(name => groups[name] === vertices[v + 11]) ?? 'solid';
+    const cell = Math.floor(vertices[v] / 160) * 65536 + Math.floor(vertices[v + 2] / 160);
+    const key = cell * names.length + names.indexOf(group);
+    let bin = bins.get(key);
+    if (!bin) {
+      bin = { group, box: new Box3(), elements: [] };
+      bins.set(key, bin);
     }
     for (let j = i; j < i + 3; j++) {
-      cell.elements.push(indices[j]);
-      cell.box.expandByPoint(point.fromArray(vertices, indices[j] * VERTEX_FLOATS));
+      bin.elements.push(indices[j]);
+      bin.box.expandByPoint(point.fromArray(vertices, indices[j] * VERTEX_FLOATS));
     }
   }
   const ordered = new Uint32Array(indices.length);
   let start = 0;
-  const batches = Array.from(cells.values(), ({ box, elements }) => {
+  const batches = Array.from(bins.values(), ({ group, box, elements }) => {
     ordered.set(elements, start);
-    const batch = { start, count: elements.length, sphere: box.getBoundingSphere(new Sphere()) };
+    const batch = { group, start, count: elements.length, sphere: box.getBoundingSphere(new Sphere()) };
     start += elements.length;
     return batch;
   });

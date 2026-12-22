@@ -1,6 +1,6 @@
 /** Native Dawn render check. Run outside the app dependency tree, see README.md. */
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { REAL_GRID } from '../../../src/data/realGrid';
@@ -15,7 +15,14 @@ const dir = process.argv[2];
 if (!dir) throw Error('Pass an output directory');
 mkdirSync(dir, { recursive: true });
 const { adapter, device, errors } = await openDevice();
-const code = ['race', 'spray'].map(name => readFileSync(`src/supernova/${name}.wgsl`, 'utf8')).join('\n');
+// Every shader the renderer compiles passes through here, so that the negative controls can break one.
+const compile = device.createShaderModule.bind(device);
+const sources: string[] = [];
+let sabotage = (code: string) => code;
+device.createShaderModule = descriptor => {
+  sources.push(descriptor.code);
+  return compile({ ...descriptor, code: sabotage(descriptor.code) });
+};
 const width = 1280, height = 720, bytesPerRow = width * 4;
 const format = 'rgba8unorm';
 const models = buildModels();
@@ -54,9 +61,6 @@ async function capture(name?: string) {
 
 try {
   device.pushErrorScope('validation');
-  device.createShaderModule({ code: code + '\nfn deliberate_error() -> f32 { return vec3f(0); }' });
-  assert.match((await device.popErrorScope())?.message ?? '', /return type/);
-  device.pushErrorScope('validation');
   // Reuse one number and material across the grid: only geometry can distinguish these renders.
   const grey = models.teams.map(({ car }) => {
     const vertices = car.vertices.slice();
@@ -66,7 +70,7 @@ try {
     }
     return { car: { ...car, vertices }, numbers: models.teams[0].numbers };
   });
-  const shape = await createRenderer(device, format, { ...models, teams: grey }, code);
+  const shape = await createRenderer(device, format, { ...models, teams: grey });
   const clay: Buffer[] = [];
   let least = width * height;
   for (const team of grey.keys()) {
@@ -77,7 +81,12 @@ try {
   }
   assert(least > 100, 'Duplicate bodywork after removing all livery and number differences');
   console.log('Minimum changed pixels among unpainted pairs:', least);
-  const draw = await createRenderer(device, format, models, code);
+  const draw = await createRenderer(device, format, models);
+  for (const code of new Set(sources)) {
+    device.pushErrorScope('validation');
+    compile({ code: code + '\nfn deliberate_error() -> f32 { return vec3f(0); }' });
+    assert.match((await device.popErrorScope())?.message ?? '', /return type/);
+  }
   const render = (team: number, camera: Camera, night = false, dt = 0) => draw(target, simulation.cars,
     { team, camera, wet: simulation.wet, night, dt, time: simulation.ticks / 120 });
   const shots: Buffer[] = [];
@@ -108,9 +117,11 @@ try {
     const wet = await capture(`wet-${count}`);
     assert(difference(field, wet) > width * height * .1, 'Wet pass missing');
     if (count === 22) {
-      const control = code.replace('image.a * wet', 'image.a * wet * 0.0');
-      assert.notEqual(control, code);
-      const noMirror = await createRenderer(device, format, models, control);
+      let changes = 0;
+      sabotage = code => code.replace('image.a * s.wet', () => { changes++; return 'image.a * s.wet * 0.0'; });
+      const noMirror = await createRenderer(device, format, models);
+      assert(changes, 'The reflection term was not found');
+      sabotage = code => code;
       noMirror(target, simulation.cars, { team: 1, camera: 'chase', night: false, wet: true, dt: 0, time: 0 });
       const changed = difference(wet, await capture());
       console.log('Pixels changed by reflections alone:', changed);
