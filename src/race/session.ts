@@ -69,6 +69,7 @@ function startFormation(world: WorldState): void {
     if (car.status === 'retired') continue;
     setCarHeld(car.phys, false);
     car.race.formationDist = 0;
+    car.race.placeLost = false;
     car.race.ctlS = car.phys.s;
     car.race.parked = false;
     car.race.parking = false;
@@ -81,12 +82,12 @@ function startFormation(world: WorldState): void {
   radioAll(world, '暖胎圈開始，保持隊形，不得超車。');
 }
 
-/** Red-flag restart: lap counters are kept, every car starts a fresh current lap at lights out. */
-function restartLightsOut(world: WorldState): void {
+/** Red-flag restart, at lights out or at the line: lap counters are kept, every car starts a fresh current lap. */
+export function restartRace(world: WorldState): void {
   const s = world.session;
   const c = s.control;
   const delay = drsDelay(world.config);
-  world.race.restart = false;
+  c.red = null;
   s.lightsOn = 0;
   s.phase = 'running';
   for (const car of world.cars) {
@@ -120,8 +121,8 @@ function restartLightsOut(world: WorldState): void {
 }
 
 function lightsOut(world: WorldState): void {
-  if (world.race.restart) {
-    restartLightsOut(world);
+  if (world.session.control.red) {
+    restartRace(world);
     return;
   }
   const s = world.session;
@@ -197,7 +198,10 @@ function applyMandatoryStopRule(world: WorldState, car: CarEntry): void {
   const r = car.race;
   if (r.mandatoryPenaltyApplied || !mandatoryStopOpen(world, car)) return;
   r.mandatoryPenaltyApplied = true;
-  disqualify(world, car, '未使用兩種乾地配方');
+  const { short } = RULEBOOK.tyres;
+  // the race ended under a red flag: there was no chance left to change
+  if (world.session.control.mode === 'red') applyTimePenalty(world, car, short.value, '紅旗結束前未使用兩種乾地配方');
+  else disqualify(world, car, '未使用兩種乾地配方');
 }
 
 /**

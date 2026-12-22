@@ -78,7 +78,6 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   r.prevZ = p.z;
   r.prevYaw = p.yaw;
   if (r.collisionCooldown > 0) r.collisionCooldown = Math.max(0, r.collisionCooldown - dt);
-  if (world.race.sporting && world.session.control.mode === 'red' && car.pit.phase !== 'none') return;
   if (car.status === 'retired' || inGarage(world, car)) {
     if (!isCarHeld(p)) setCarHeld(p, true);
     return;
@@ -200,6 +199,7 @@ function resetCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
 function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number): void {
   const r = car.race;
   const ph = world.session.phase;
+  const red = world.session.control.mode === 'red';
   const watch =
     !isHuman(car) &&
     !car.ai.failing &&
@@ -207,10 +207,12 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
     (car.status === 'running' || car.status === 'finished') &&
     car.pit.phase === 'none' &&
     (ph === 'running' || ph === 'chequered' || ph === 'finished') &&
+    // red flag: back to the pit lane without help, so only a car held up on the road is freed
+    (!red || Math.abs(car.phys.lateral) < sampleAt(track, track.halfWidth, car.phys.s)) &&
     !isCarHeld(car.phys);
   const progress = car.timing.progress;
-  // finished cars no longer accumulate progress: judge them by speed
-  const moving = car.status === 'finished' ? car.phys.speed > STUCK_SPEED : progress > r.stuckProgress + STUCK_PROGRESS;
+  // finished cars, and any under a red flag, no longer accumulate progress: judge them by speed
+  const moving = car.status === 'finished' || red ? car.phys.speed > STUCK_SPEED : progress > r.stuckProgress + STUCK_PROGRESS;
   r.slowTime = watch && car.phys.speed < 1 ? r.slowTime + dt : 0;
   if (!watch || moving) {
     r.stuckTime = 0;
@@ -252,7 +254,7 @@ export function queuePit(world: WorldState, car: CarEntry, compound: TireCompoun
  * (cheaper under a safety car / VSC), and the team-order radio when an order is given.
  */
 function runStrategies(world: WorldState, track: BuiltTrack, dt: number): void {
-  if (world.session.phase !== 'running') return;
+  if (world.session.phase !== 'running' || world.session.control.mode === 'red') return;
   const pitLoss = estimatePitLoss(track);
   const lossFactor = pitLossFactor(world.session.control.mode);
   const mandatoryFor = (o: CarEntry): boolean => mandatoryStopOpen(world, o);

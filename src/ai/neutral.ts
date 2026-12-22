@@ -103,7 +103,7 @@ function queuePlan(world: WorldState, track: BuiltTrack, car: CarEntry, formatio
   // on the road the safety car heads the queue once it has the race leader; until then only the leader follows it and the
   // cars before it are waved past
   const scLeads = world.race.scExitDist < 0 && (world.race.scPickedUp || isRaceLeader(world, car));
-  if (!formation && sc.onTrack && !scInPits && scLeads) {
+  if ((!formation || (c.red && sc.lightsOn)) && sc.onTrack && !scInPits && scLeads) {
     const scGap = forwardDistance(track, s, sc.s);
     if (scGap < QUEUE_RANGE && (!target || scGap < target.gap)) target = { gap: scGap, speed: sc.speed };
   }
@@ -112,7 +112,8 @@ function queuePlan(world: WorldState, track: BuiltTrack, car: CarEntry, formatio
     const desired = target.speed + FOLLOW_GAIN * (target.gap - gapWanted);
     const ceiling = target.gap > CATCH_UP_GAP ? catchUp : Math.max(pace * 1.3, target.speed + 8);
     cap = clamp(desired, 0, ceiling);
-  } else if (formation) cap = pace;
+    // (a rolling restart: the leader gets its run at the line, as after a safety car)
+  } else if (formation) cap = c.red?.rolling && (!sc.onTrack || scInPits) && forwardDistance(track, s, 0) < RESTART_RUN ? Infinity : pace;
   else if ((sc.onTrack && !scInPits) || world.race.scHeld) cap = catchUp;
   else cap = forwardDistance(track, s, 0) < RESTART_RUN ? Infinity : pace;
   return giveBackPlan(car, { cap, scale: 1, noOvertake: true, yieldSide: 0 });
@@ -130,8 +131,9 @@ function giveBackPlan(car: CarEntry, plan: NeutralPlan): NeutralPlan {
 /** Safety-car limiter assist for a human car: the queue speed cap while the safety car is out, else Infinity. */
 export function safetyCarCap(world: WorldState, track: BuiltTrack, car: CarEntry): number {
   const mode = world.session.control.mode;
-  if (world.config.kind !== 'race' || world.session.phase === 'formation' || (mode !== 'sc' && mode !== 'scEnding')) return Infinity;
-  return queuePlan(world, track, car, false).cap;
+  if (world.config.kind !== 'race') return Infinity;
+  if (world.session.phase === 'formation') return world.session.control.red ? queuePlan(world, track, car, true).cap : Infinity;
+  return mode === 'sc' || mode === 'scEnding' ? queuePlan(world, track, car, false).cap : Infinity;
 }
 
 /** Side away from the racing line (the lapping car takes the line). */

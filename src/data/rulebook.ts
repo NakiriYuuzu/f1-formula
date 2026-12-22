@@ -75,6 +75,7 @@ export const RULEBOOK = {
     refit: rule('2023', '重複使用', true, () => '換下來的胎留在車庫，磨耗照算。再裝同一套就是舊胎；換胎時裝該配方磨耗最少的一套。'),
     endurance: rule('game', '耐力賽套數', 2, (v) => `耐力賽的輪胎套數是正賽的 ${v} 倍。`),
     dryCompounds: rule('2023', '兩種乾地配方', 2, (v) => `開啟強制進站時，沒用過雨胎的車手至少要用 ${v} 種乾地配方，否則取消資格。衝刺賽不適用。`),
+    short: rule('2023', '紅旗結束時的配方規則', 30, (v) => `比賽在紅旗下結束、來不及用到第二種乾地配方的車手加 ${v} 秒，不取消資格。`),
     setLaps: rule<Readonly<Record<string, number>>>('2023', '單套圈數上限', { lusail: 18 }, (v) => `只有卡達站（盧賽爾）：每套胎最多跑 ${v.lusail} 圈，排位的圈數也算，超過取消資格。摩納哥沒有特別規定。`),
   },
   penalties: {
@@ -114,12 +115,12 @@ export const RULEBOOK = {
       ],
       (v) => `任何車（玩家或 AI）的碰撞都可能留下碎片。撞牆從 ${v[1]!.from.toLocaleString('en')} N·s、車與車從 ${v[0]!.from.toLocaleString('en')} N·s 起算；越重越可能出動安全車。`,
     ),
-    cap: rule('game', '碰撞出動上限', PER_SETTING(0, 1, 3, 4), (v) => `碰撞與標誌引發的安全車與虛擬安全車，每場最多 ${v.reduced}、${v.standard}、${v.increased} 次（少、標準、多），之後只揮黃旗。電影的匈牙利站是 3 次。`),
+    cap: rule('game', '碰撞出動上限', PER_SETTING(0, 1, 3, 4), (v) => `碎片引發的安全車與虛擬安全車，每場最多 ${v.reduced}、${v.standard}、${v.increased} 次（少、標準、多），之後只揮黃旗。賽車停在危險位置時不受此限。電影的匈牙利站是 3 次。`),
     markers: rule('film', '路邊標誌', { vsc: 0.35, sc: 0.35 }, (v) => `緩衝區的泡棉標誌一撞就碎。碎片 ${percent(v.sc)} 出動安全車、${percent(v.vsc)} 虛擬安全車，其餘黃旗。`),
   },
   redFlag: {
     minLaps: rule('film', '紅旗與剩餘圈數', 3, (v) => `剩 ${v} 圈以上時中止後重新起跑，所以可能只剩 ${v} 圈決勝負；剩不到 ${v} 圈就在該處結束比賽。`),
-    return: rule('film', '回到維修道', { laps: 2.2 }, (v) => `只有靠自己的動力回到維修道的車能重新起跑，期限約 ${v.laps} 圈的時間。`),
+    return: rule('film', '回到維修道', { laps: 2.2, waitSec: 15 }, (v) => `減速開回維修道，只有靠自己的動力回來的車能重新起跑，期限約 ${v.laps} 圈的時間。玩家的車都停好 ${v.waitSec} 秒後，還在路上的 AI 車視為已到。`),
     clock: rule('film', '十分鐘', { seconds: 600, rate: 40 }, (v) => `全部到齊後計時 ${v.seconds / 60} 分鐘，只能在維修道內修車、換胎。遊戲以 ${v.rate} 倍速計時。`),
     wrecks: rule('game', '撞毀的車', true, () => '懸吊斷裂等終結性損傷不修復，也不參加重新起跑。其他損傷全部修好。'),
     restart: rule('film', '重新起跑', { wetness: 0.35 }, () => '安全車帶一圈暖胎圈，再回到發車格，熄燈靜止起跑。路面濕時（2023 年規則）改為滾動起跑，暖胎圈不計圈數。'),

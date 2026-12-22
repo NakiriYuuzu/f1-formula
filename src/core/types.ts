@@ -897,10 +897,24 @@ export interface RaceControlState {
   /** neutralisations so far this session */
   counts: { sc: number; vsc: number; red: number };
   safetyCar: SafetyCarState;
+  /** the race is stopped, from the red flag to the restart (null / undefined = it is not) */
+  red?: RedFlagState | null;
   /** contacts the stewards look at (src/race/stewards.ts) */
   stewards?: StewardCase[];
   /** foam markers that cars have run through (indices of src/race/markers.ts) */
   brokenMarkers?: number[];
+}
+
+/**
+ * Red flag: 'return' the cars drive back to the pit lane, 'work' ten minutes on the clock there, 'lap' behind the safety
+ * car to the restart, 'over' too few laps are left and the race ends here.
+ */
+export interface RedFlagState {
+  stage: 'return' | 'work' | 'lap' | 'over';
+  /** world time the stage ends at the latest */
+  until: number;
+  /** wet: the race goes on at the line, without the grid */
+  rolling: boolean;
 }
 
 /** A contact between two cars. The outcome follows from `off`: nobody → a racing incident, else those cars are noted. */

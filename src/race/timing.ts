@@ -198,7 +198,7 @@ export function updateCarTiming(world: WorldState, track: BuiltTrack, car: CarEn
   r.lastS = Number.isFinite(p.s) ? p.s : prevS;
   if (car.status === 'retired' || car.status === 'finished' || s.phase === 'finished') return;
   if (s.kind === 'race' && (s.phase === 'pre' || s.phase === 'formation' || s.phase === 'lights')) return;
-  if (world.race.sporting && s.control.mode === 'red') return;
+  if (s.kind === 'race' && s.control.mode === 'red') return;
 
   const prev = t.progress;
   const next = prev + ds;

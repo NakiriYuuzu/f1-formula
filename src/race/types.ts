@@ -107,6 +107,10 @@ export interface CarRaceInternal {
   parkStartD: number;
   parkStartLat: number;
   formationAuto: boolean;
+  /** formation lap: passed while in trouble, it no longer has a place to be given back */
+  placeLost: boolean;
+  /** red flag: in the queue at the pit exit, until it is back on the circuit behind the safety car */
+  laneQueue: boolean;
   formationIdle: number;
   /** seconds below walking pace while racing (natural incident detection) */
   stopTime: number;
@@ -207,8 +211,6 @@ export interface WorldRaceInternal {
   // ── race control ──
   /** formation lap already driven (or not required) */
   formationDone: boolean;
-  /** the next lights-out is a red-flag restart (lap counters are kept) */
-  restart: boolean;
   incidents: Incident[];
   incidentSeq: number;
   /** neutralisations debris has caused (RULEBOOK.incidents.cap) */
@@ -229,8 +231,8 @@ export interface WorldRaceInternal {
   scPickedUp: boolean;
   /** world time the safety car was due in but the leader had not closed up (null = n/a) */
   scDueSince: number | null;
-  /** red flag: world time the field is regrouped on the grid (null = n/a) */
-  redRegroupAt: number | null;
+  /** red flag: world time the last player's car came to rest in the pit lane (null = one is still out) */
+  redPlayersIn: number | null;
   /** world time a neutralisation ended / each sector flag cleared (green flag display) */
   greenAt: number;
   sectorClearedAt: number[];

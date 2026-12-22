@@ -5,7 +5,7 @@
  * reads world.session.control / car.flags defensively:
  * a world without them (old tests, fake worlds) behaves like 'green' with no flags.
  */
-import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, WorldState } from '../../core/types';
+import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, RedFlagState, WorldState } from '../../core/types';
 import { AttrSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
 import { fin, formatSeconds } from './labels';
 import { RULEBOOK, setLapLimit } from '../../data/rulebook';
@@ -74,9 +74,13 @@ export const penaltyPillText = (sec: number): string => `待執行罰時 ${sec} 
 export const PENALTY_PILL_EXTRA = '下次進站時執行，不進站則加到總時間';
 export const MANDATORY_STOP_TEXT = '強制進站：尚未使用第二種乾地配方';
 
-/** Strip content for a mode; null = no strip (green). `reason` is control.reason (zh-TW, '' = none). */
-export function stripSpec(mode: RaceControlMode, reason: string): StripSpec | null {
+/**
+ * Strip content for a mode; null = no strip (green). `reason` is control.reason (zh-TW, '' = none), `red` the stage of
+ * a stopped race and `time` the world time its clock is read at.
+ */
+export function stripSpec(mode: RaceControlMode, reason: string, red: RedFlagState | null = null, time = 0): StripSpec | null {
   const sub = typeof reason === 'string' ? reason : '';
+  const left = red ? Math.max(0, red.until - time) : 0;
   switch (mode) {
     case 'sc':
       return { tone: 'yellow', title: '安全車', sub };
@@ -87,12 +91,22 @@ export function stripSpec(mode: RaceControlMode, reason: string): StripSpec | nu
     case 'vscEnding':
       return { tone: 'yellow', title: '虛擬安全車即將結束', sub };
     case 'red':
+      if (red?.stage === 'over') return { tone: 'red', title: '紅旗 — 比賽結束', sub: '剩餘圈數不足，以目前順位結束' };
+      if (red?.stage === 'work') return { tone: 'red', title: `紅旗 — 重新起跑倒數 ${clockText(left * RULEBOOK.redFlag.clock.value.rate)}`, sub: '維修道內修車、換胎：請選好輪胎' };
+      if (red) return { tone: 'red', title: '紅旗 — 比賽中止', sub: `減速開回維修道，不得超車　期限 ${clockText(left)}` };
       return { tone: 'red', title: '紅旗 — 比賽中止', sub };
     case 'formation':
+      if (red) return { tone: 'formation', title: '重新起跑前的暖胎圈', sub };
       return { tone: 'formation', title: '暖胎圈', sub: '保持隊形，接近發車格時自動停車' };
     default:
       return null;
   }
+}
+
+/** m:ss, rounded up. */
+function clockText(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds - 1e-6));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 export const GREEN_FLAG_SPEC: StripSpec = { tone: 'green', title: '綠旗', sub: '' };
@@ -202,7 +216,7 @@ export class RaceControlStrip {
       this.greenLeft = mode === 'green' && isNeutralMode(this.prev) ? GREEN_FLAG_SECONDS : 0;
     }
     this.prev = mode;
-    let spec = stripSpec(mode, control?.reason ?? '');
+    let spec = stripSpec(mode, control?.reason ?? '', control?.red ?? null, world.time);
     if (!spec && this.greenLeft > 0) {
       this.greenLeft -= Math.max(0, fin(dt));
       if (this.greenLeft > 0) spec = GREEN_FLAG_SPEC;

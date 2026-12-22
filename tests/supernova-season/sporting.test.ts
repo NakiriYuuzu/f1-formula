@@ -3,7 +3,7 @@ import { SIM_DT } from '../../src/core/defaults';
 import type { WorldState } from '../../src/core/types';
 import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../../src/data/tracks';
 import { buildQuickStart } from '../../src/meta/sessionBuilder';
-import { buildRenderFrame, buildSessionResult, createWorld, forceIncident, snapshotWorld, stepWorld } from '../../src/race';
+import { buildRenderFrame, buildSessionResult, createWorld, forceIncident, requestPit, snapshotWorld, stepWorld } from '../../src/race';
 import { ReplayRecorder, sampleClip } from '../../src/app/replay';
 import { stepRaceControl } from '../../src/race/control';
 import { overtakingBanned, sectorOf } from '../../src/race/legality';
@@ -191,7 +191,7 @@ test('56.5: a negative delta at green is a violation even below the running grac
   expect(c.flags.delta).toBeNull();
 });
 
-test('an interrupted 5 second hold does not claim credit or renew the pit-service animation after the red flag', () => {
+test('a stop under way when the red flag comes out is finished: its 5 seconds count once, and nothing of it is left at the restart', () => {
   const w = race(), track = getLayout('monza');
   const c = w.cars.find(car => car.playerIndex === 0)!;
   c.penalties.timeSec = 5;
@@ -199,11 +199,13 @@ test('an interrupted 5 second hold does not claim credit or renew the pit-servic
   c.phys.speed = 0;
   engagePit(w, track, c);
   c.pit.phase = 'lane';
+  c.race.pitAuto = true;
   stepPitLane(w, track, c, SIM_DT);
   expect(forceIncident(w, track, 'red')).toBe(true);
-  for (let n = 0; n < 2400 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
-  expect(c.pit.stops).toBe(0);
-  expect(c.penalties.servedSec ?? 0).toBe(0);
+  for (let n = 0; n < 48_000 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
+  expect(w.session.phase).toBe('formation');
+  expect(c.pit.stops).toBe(1);
+  expect(c.penalties.servedSec).toBe(5);
   expect(buildRenderFrame(w, track).cars[c.id].pitWork).toBeUndefined();
 });
 
@@ -238,10 +240,12 @@ test('a rain tyre fitted at a red flag waives the two dry compounds and does not
   const w = race('monaco'), track = getLayout('monaco');
   const c = w.cars.find(car => car.playerIndex === 0)!;
   w.config.rules.mandatoryPitStop = true;
-  c.pit.nextCompound = 'inter';
   expect(mandatoryStopOpen(w, c)).toBe(true);
   expect(forceIncident(w, track, 'red')).toBe(true);
-  for (let n = 0; n < 2400 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
+  for (let n = 0; n < 48_000 && w.session.control.mode === 'red'; n++) {
+    stepWorld(w, track, [], SIM_DT);
+    if (w.session.control.red?.stage === 'work' && c.pit.nextCompound !== 'inter') requestPit(w, c.id, 'inter');
+  }
   expect(c.phys.tire.compound).toBe('inter');
   expect(c.pit.stops).toBe(0);
   expect(mandatoryStopOpen(w, c)).toBe(false);

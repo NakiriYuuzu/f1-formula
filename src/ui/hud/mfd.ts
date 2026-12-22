@@ -41,6 +41,8 @@ export interface MfdActions {
 interface MfdState {
   requested: boolean;
   boxAllowed: boolean;
+  /** red flag: in the pit lane, the choice of tyres for the restart is open */
+  refit: boolean;
   pitAllowed: boolean;
   nextCompound: TireCompound;
   /** an endurance race's tank (kg; 0 in any other race) */
@@ -169,10 +171,12 @@ export class MfdPanel {
     const pit = car.pit;
     const active = car.status !== 'finished' && car.status !== 'retired';
     const pitAllowed = world.session.kind !== 'timeTrial';
+    const red = world.session.control?.red?.stage;
     this.suggestion = suggestCompound(car, world);
     this.state = {
       requested: pit.requested,
       boxAllowed: pitAllowed && active && pit.phase === 'none',
+      refit: active && pit.phase === 'lane' && (red === 'return' || red === 'work'),
       pitAllowed,
       nextCompound: pit.nextCompound,
       tank: world.session.endurance ? fuelTank(car.spec, track) : 0,
@@ -194,7 +198,7 @@ export class MfdPanel {
     this.cmpBadgeKind.set(compound);
     this.cmpLabel.set(info.label);
     if (!this.state.boxAllowed) {
-      this.boxBtn.set(pit.phase !== 'none' ? '維修道中' : '無法進站');
+      this.boxBtn.set(this.state.refit ? '重新起跑時換上' : pit.phase !== 'none' ? '維修道中' : '無法進站');
       this.boxState.set('disabled');
     } else if (pit.requested) {
       this.boxBtn.set('取消進站');
@@ -242,7 +246,7 @@ export class MfdPanel {
     if (!st?.pitAllowed) return;
     const next = cycle(ALL_COMPOUNDS, this.selectedCompound(), step);
     this.picked = next;
-    if (st.requested && st.boxAllowed) {
+    if ((st.requested && st.boxAllowed) || st.refit) {
       this.actions.requestPit(next, this.selectedFuel());
       st.nextCompound = next;
     }
