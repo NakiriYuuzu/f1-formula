@@ -67,7 +67,7 @@ fn carbonFibre(o: ptr<function, Finish>, in: Fragment, slant: Slant, footprint: 
   let n = (*o).s.n;
   (*o).s.base = vec3f(.017, .0175, .019);
   (*o).s.metal = 0;
-  (*o).s.dielectric = .026;
+  (*o).s.dielectric = .013;
   (*o).s.rough = .5;
   var coat = n;
   if (FINE && seen > 0) {
@@ -85,7 +85,7 @@ fn carbonFibre(o: ptr<function, Finish>, in: Fragment, slant: Slant, footprint: 
     coat = normalize(n + (side * weave.x * .02 + fibre * weave.y * .03) * seen);
   }
   // What the paint shop left bare is rubbed down, not polished.
-  (*o).film = varnish(.7, clamp(in.material.x - .24, .2, .5), coat);
+  (*o).film = varnish(.75, clamp(in.material.x - .35, .16, .5), coat);
 }
 fn paint(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   let flakes = in.material.y;
@@ -157,7 +157,8 @@ fn soil(o: ptr<function, Finish>, in: Fragment) {
     settled = low * (.25 + .75 * streaks) + behind * (.2 * streaks + specks * .5) + specks * .16;
   } else {
     // Wheels: dark dust around the slots of the cover.
-    settled = .35 + .5 * noise(vec2f(length(l.yz) * 60, atan2(l.y, l.z) * 3));
+    let still = 1 - smoothstep(3, 12, abs(in.car.w));
+    settled = .35 + .5 * mix(.5 * noise(vec2f(length(l.yz) * 60, 7.)) + .25, noise(vec2f(length(l.yz) * 60, atan2(l.y, l.z) * 3)), still);
   }
   let share = saturate(settled * laps * (1 - .7 * f.wet)) * .85;
   let dust = select(vec3f(.024, .022, .021), vec3f(.07, .06, .048), in.vehicle == 1);
@@ -171,14 +172,27 @@ fn soil(o: ptr<function, Finish>, in: Fragment) {
 fn beads(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   let seen = saturate(f.wet * 1.5) * (1 - smoothstep(.0009, .0026, footprint));
   if (seen <= 0) { return; }
-  let q = vec2f(in.local.x + in.local.y * .73, in.local.z + in.local.y * .41) / vec2f(.011, .014);
+  let q = vec2f(in.local.x + in.local.y * .73, in.local.z + in.local.y * .41) / vec2f(.0085, .011);
   let cell = floor(q);
   let at = fract(q) - vec2f(.3 + .4 * hash(cell), .3 + .4 * hash(cell + 17.3));
-  let size = .12 + .2 * hash(cell + 41.7);
+  let size = .08 + .22 * pow(hash(cell + 41.7), 2);
   let inside = 1 - smoothstep(size * .75, size, length(at));
-  let lean = at / size * inside * seen * .55;
+  let lean = at / size * inside * seen * .42;
   (*o).film.n = normalize((*o).film.n + vec3f(lean.x, 0, lean.y));
   (*o).film.rough = mix((*o).film.rough, .05, inside * seen);
+}
+
+// Light of the disc through the nine slots of the wheel cover, which run together into a ring once the wheel turns fast.
+fn throughSlots(in: Fragment) -> vec3f {
+  if (in.vehicle < 2 || in.vehicle > 5 || in.kind == RUBBER || in.kind == COMPOUND) { return vec3f(0); }
+  let still = 1 - smoothstep(3, 12, abs(in.car.w));
+  let radius = length(in.local.yz);
+  let ring = smoothstep(.139, .158, radius) * smoothstep(.198, .176, radius);
+  return glowing(in.car.y) * select(ring * .29 * (1 - still), mix(.29, 1, still), in.kind == BRAKE);
+}
+// The floor and the parts by the axles lie between wheels, pods and wings. Those are what they mirror, not the sky or a lamp.
+fn nestled(l: vec3f) -> f32 {
+  return smoothstep(.5, .16, l.y) * smoothstep(1.05, .5, l.z) * smoothstep(1.05, .7, abs(l.x));
 }
 
 fn carLight(in: Fragment) -> vec4f {
@@ -194,6 +208,7 @@ fn carLight(in: Fragment) -> vec4f {
       if (abs(in.material.y - .12) < .005) { carbonFibre(&o, in, slant, footprint); } else { paint(&o, in, footprint); }
     }
     case RUBBER: { rubber(&o, in, footprint); }
+    case BRAKE: { if (abs(in.car.w) > 8) { carbonFibre(&o, in, slant, footprint); } }
     case GLASS: {
       o.s.metal = 0;
       o.s.base *= .3;
@@ -211,6 +226,13 @@ fn carLight(in: Fragment) -> vec4f {
   }
   if (kind != RUBBER && kind != GLASS && kind != VISOR && kind != BRAKE) { soil(&o, in); }
   if (FINE) { beads(&o, in, footprint); }
+  if (in.vehicle == 1) {
+    // So does the lower plane of the rear wing under its flap.
+    let hidden = max(nestled(in.local), .8 * f32(kind == REAR_WING && in.local.y < .86));
+    o.film.share *= 1 - .7 * hidden;
+    o.film.rough = mix(o.film.rough, .6, hidden);
+    o.s.rough = mix(o.s.rough, .85, hidden);
+  }
   let s = o.s;
   let film = o.film;
   let road = in.car.x;
@@ -226,7 +248,7 @@ fn carLight(in: Fragment) -> vec4f {
   let clear = film.share * schlick(film.f0, saturate(dot(film.n, s.v))) * (1 - .4 * film.rough);
   var over = vec3f(0);
   if (clear > .004) { over = about(s.p, reflect(-s.v, film.n), film.rough, road) * clear; }
-  let glow = emission(in);
+  let glow = select(emission(in), vec3f(0), kind == BRAKE) + throughSlots(in);
   let all = (fall.around + under) * (1 - clear) + fall.light + over + glow;
   return leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
 }

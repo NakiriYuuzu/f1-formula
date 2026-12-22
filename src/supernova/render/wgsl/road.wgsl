@@ -47,7 +47,7 @@ fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: ve
   let row = (road.x + wander * .3) / max(road.y, 1) * 1.5 + 1.5;
   tone *= .93 + .14 * hash(vec2f(nights, 3.)) + (hash(vec2f(floor(row), nights)) - .5) * .07;
   let joint = (row - clamp(round(row), 1, 2)) * road.y / 1.5;
-  var dark = seam(joint, .02, fp) * .5 + seam((stretch - round(stretch)) * 87, .03, fp) * .55;
+  var dark = (seam(joint, .02, fp) * .5 + seam((stretch - round(stretch)) * 87, .03, fp) * .55) * smoothstep(.15, .7, noise(vec2f(along * .37, road.x * .5)));
   // Mended places: cut out square, newer and darker, with a sealed edge.
   let cell = floor(along / 31);
   let chance = hash(vec2f(cell, 11.));
@@ -84,7 +84,7 @@ fn coated(s: ptr<function, Surface>, k: Slopes, g: Ground, worn: f32) {
   let color = (*s).base;
   (*s).base = vec3f(.085);
   let height = stones(s, k, .55);
-  let bare = smoothstep(.62, .3, height + (1.05 - worn * 1.2) * .5 - (g.coarse - .5) * .5 - (noise(uv * 5.3) - .5) * .35);
+  let bare = smoothstep(.62, .3, height * .8 + .08 + (1.05 - worn * 1.2) * .5 - (g.coarse - .5) * .5 - (noise(uv * 5.3) - .5) * .35) * .8;
   let grey = .66 + .16 * noise(uv * 1.7);
   (*s).base = mix(color * grey, (*s).base, bare);
   (*s).rough = mix(.5, .85, bare);
@@ -107,16 +107,18 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
     // Ribs across the kerb, 25 mm high on the outer half: a slow rise and a steep fall each 0.3 m.
     let rib = fract(along / .3);
     let shape = smoothstep(.16, .4, at.x / max(wide, .2)) * (1 - smoothstep(.02, .11, fp));
-    (*s).n = normalize((*s).n + way * (select(-.14, 1.1, rib > .88) * shape));
-    (*s).base *= 1 - .45 * shape * smoothstep(.7, 1, rib) - .55 * seam(edge, .01, fp);
+    (*s).n = normalize((*s).n + way * (mix(-.12, .6, smoothstep(.8, .9, rib)) * shape));
+    (*s).base *= 1 - .3 * shape * smoothstep(.72, 1, rib) - .5 * seam(edge, .01, fp);
   }
   let paint = (*s).base;
   let grain = grit(uv, k, .83);
   let concrete = vec3f(.3, .29, .27) * (.6 + .8 * grain.z);
   // Cars ride the inner half: the paint goes first there, and rubber comes instead.
   let ridden = 1 - smoothstep(.1, .75, at.x / max(wide, .2));
-  let wear = smoothstep(.56, .8, noise(uv * 2.3) * .5 + noise(uv * 9.1) * .3 + grain.w * .35 + ridden * .1);
-  (*s).base = mix(paint * (.86 + .14 * g.coarse), concrete, wear * .6);
+  // It chips at the edges of the blocks and wears thin in between.
+  let chips = noise(uv * 3.1) * .34 + noise(uv * 13.) * .3 + noise(uv * 47.) * .16 * (1 - smoothstep(.006, .02, fp)) + grain.w * .2 + ridden * .1;
+  let wear = smoothstep(.6, .67 + fp * 3, chips);
+  (*s).base = mix(paint * (.74 + .16 * g.coarse + .2 * grain.z), concrete, wear * .8);
   let scuffs = noise(vec2f(at.x * 24, along * .33));
   let black = select(0., saturate((.25 + .75 * ridden) * smoothstep(.44, .85, scuffs) * (.35 + g.coarse)), at.y >= 1);
   (*s).base = mix((*s).base, vec3f(.03), black * .8);
@@ -164,7 +166,9 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
   let slope = (wind * .034 * pool + rings(uv, g.footprint) * (.05 + .13 * pool)) * (1 - smoothstep(.02, .1, g.footprint));
   // Between the stones the water follows them. A pool is level.
   let n = normalize(mix(level, (*s).n, .3 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
-  return Film(film * mix(.62, 1, pool), .02, mix(mix(.42, .27, film), .07, pool), n);
+  // Rings too small to see still roughen the picture.
+  let rough = mix(mix(.42, .29, film), .07, pool) + .13 * f.rain * smoothstep(.003, .012, g.footprint);
+  return Film(film * mix(.62, 1, pool), .02, rough, n);
 }
 
 @fragment fn tarred(in: Fragment) -> @location(0) vec4f {
@@ -190,7 +194,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
     default: {
       // Lines go where the racing line crosses them: there cars slide over them and leave rubber.
       let crossed = select(.35, 1 - smoothstep(1.2, 3.4, abs(at.x)), at.y >= 1);
-      coated(&s, k, g, .35 + .4 * crossed);
+      coated(&s, k, g, .2 + .42 * crossed);
       s.base = mix(s.base, vec3f(.03), crossed * .35 * noise(vec2f(at.y * .21, at.x * 9)));
       hollow = -.06;
     }

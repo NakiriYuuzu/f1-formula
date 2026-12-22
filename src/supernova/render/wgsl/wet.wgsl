@@ -16,7 +16,11 @@ fn wetMirror(p: vec3f, v: vec3f, pixel: vec2f, n: vec3f, level: vec3f, rough: f3
   let wide = max(lobe * max(v.y, .06), lobe * select(.8, .3, FINE)) * f32(textureDimensions(reflection).y);
   let blur = log2(max(1, wide));
   let to = uv + moved;
-  if (!FINE) { return textureSampleLevel(reflection, linearSampler, to, blur).rgb; }
+  if (!FINE) {
+    // Two looks from a finer level hide its squares.
+    let step = vec2f(exp2(blur) / f32(textureDimensions(reflection).x) * .5, lobe * .6);
+    return (textureSampleLevel(reflection, linearSampler, to + step, blur - .6).rgb + textureSampleLevel(reflection, linearSampler, to - step, blur - .6).rgb) * .5;
+  }
   return textureSampleLevel(reflection, linearSampler, to, blur).rgb * .3
     + textureSampleLevel(reflection, linearSampler, to + long * .5, blur).rgb * .22 + textureSampleLevel(reflection, linearSampler, to - long * .5, blur).rgb * .22
     + textureSampleLevel(reflection, linearSampler, to + long, blur).rgb * .13 + textureSampleLevel(reflection, linearSampler, to - long, blur).rgb * .13;

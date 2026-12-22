@@ -22,6 +22,7 @@ fn barrier(s: ptr<function, Surface>, k: Slopes, place: Place) {
   (*s).base *= 1 - .65 * (1 - smoothstep(.006, .012 + blur, joint)) * min(1, .02 / max(blur, .001));
   scuffed(s, place.at);
   (*s).rough = .88;
+  (*s).metal = 0;
 }
 // Three beams of steel sheet above each other, each with two ribs, on posts every 2 m.
 fn guardRail(s: ptr<function, Surface>, place: Place) {

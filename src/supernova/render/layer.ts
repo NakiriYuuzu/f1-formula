@@ -9,13 +9,15 @@
  * One view is encoded like this. A layer implements the hooks it needs:
  *
  *   before(encoder)       compute work and buffer copies: simulation, culling, look-up tables
- *   draw.probe            map of the sky-facing surroundings, for the car paint
+ *   draw.probe            map of what stands and drives around the followed car, for car paint. probe.ts blurs it into levels
  *   draw.shadow           depth into one shadow map of the sun or of a floodlight, several times a view. See Shadows below
- *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only
+ *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only. Turn things over with mirrorHeight()
+ *                         (roadMap.wgsl), which follows the hills, and put 1 / distance into alpha: mirror.ts then adds the sky
+ *                         and blurred levels, and wet.wgsl takes the more blur the farther a thing is from the road
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
- *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds. With tier.samples 1 alpha does nothing: discard
+ *   draw.cutout           main pass, alpha to coverage: leaves, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
- *   draw.transparent      main pass, blended over, depth tested but not written
+ *   draw.transparent      main pass, blended over, depth tested but not written: wire mesh, spray
  *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
  *   after(encoder, depth) own passes that need the depth of the main pass: froxels, reflections
  *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, soft particles,
@@ -36,6 +38,11 @@
  * (shaders.ts), fill a Surface, return lit(s), and build the pipeline with gpu.litPipelines(). Position vertices with projectWorld(), which keeps
  * millimetres apart kilometres from the origin and reverses depth (near 1, far 0). In the air stage, gpu.air.wgsl and AIR
  * give distanceAt().
+ *
+ * What the meshes are made of is in wgsl/: surface.wgsl for the land and the buildings, barriers.wgsl for what lines the lap,
+ * road.wgsl for the lap and car.wgsl for the cars. The last two have pipelines of their own, because they carry a clear layer
+ * (varnish, water) with its own reflection: a Film over the Surface, see light.wgsl. Meshes of the lap tell their shader where
+ * they lie, by the attributes roadUV and roadState (mesh.ts).
  *
  * Shadows. draw.shadow() is called once for each map that must be drawn: two or three boxes around the view for the sun or the
  * moon, and at night one map for each of the strongest floodlights near the car. `sees` culls against the map in hand, whose

@@ -49,7 +49,7 @@ export function corners(design: CarDesign = BASE_DESIGN, p?: Paints, q: Detail =
       };
       for (let i = 0; i < 2; i++) moving('wheel', `compound-${i}`, band(0.284, 0.309, i * Math.PI + 0.35, 1.5), gold);
       moving('wheel', 'compound-ring', band(0.2535, 0.257, 0, 2 * Math.PI), gold);
-      if (q.full) moving('wheel', 'rim-lip', face([[h - 0.0145, 0.221], [h - 0.0105, 0.2255], [h - 0.011, 0.2325]]), gunmetal);
+      if (q.full) moving('wheel', 'rim-lip', face([[h - 0.0125, 0.221], [h - 0.0095, 0.2255], [h - 0.011, 0.2325]]), gunmetal);
       moving('wheel', 'lock-nut', face([[h - 0.03, 0.001], [h - 0.03, 0.017], [h - 0.006, 0.019], [h - 0.006, 0.036], [h - 0.012, 0.041], [h - 0.034, 0.046]], q.n(20, 10, 6)),
         front ? { ...gold, color: 0xc33b2e } : { ...gold, color: 0x2d63c0 });
       const slots = q.n(9, 5, 0);

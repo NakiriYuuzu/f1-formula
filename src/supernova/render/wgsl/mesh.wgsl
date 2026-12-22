@@ -76,7 +76,7 @@ fn transform(v: Vertex) -> Fragment {
 // Light of hot carbon: a dull red from about 500 degrees C, orange near 1000.
 fn glowing(heat: f32) -> vec3f {
   let x = saturate((heat - .46) / .62);
-  return vec3f(5, 1.55 * x, .22 * x * x) * x * x;
+  return vec3f(24, 1.6 + 9 * x, 1.3 * x * x) * x * x;
 }
 fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {

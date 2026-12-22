@@ -59,10 +59,11 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   }
   return light / 8;
 }
-// The highlight of a lens on a clear layer, for light of strength 1: a rough mirror (Beckmann) made rougher by the size of the
+// The highlight of a lens on a clear layer, for light of strength 1 and a layer of this reflectance: a rough mirror (Beckmann) made rougher by the size of the
 // lens. Seen from low above a road it is narrow and long, and so is this.
-fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, far: f32, rough: f32) -> f32 {
+fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, far: f32, rough: f32, f0: f32) -> f32 {
   let h = normalize(v + l);
+  let mirrors = schlick(f0, dot(h, v));
   let nv = max(dot(n, v), .03);
   let nl = dot(n, l);
   let up = max(dot(n, h), .05);
@@ -71,7 +72,7 @@ fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, far: f32, rough: f32) -> f32 {
   let off = vec2f(dot(h, level), dot(h, cross(n, level))) / up;
   let size = LENS_SIZE / far;
   let wide = pow(rough, 4) + size * size * vec2f(1, 1 / (nv * nv));
-  return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
+  return select(0., mirrors * nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
 }
 // All of them on one surface. `face`: its normal without bumps.
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
@@ -93,7 +94,7 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     // The same light on every metre of level road: a head shines the brighter to a side, the farther it has to reach.
     let far = length(off);
     let dir = off / far;
-    let light = (direct(s.n, s.v, dir, diffuse, f0, s.rough) * (1 - seen) + seen * lensInFilm(film.n, s.v, dir, far, film.rough)) * power * sqrt(1 + dot(slopes, slopes));
+    let light = (direct(s.n, s.v, dir, diffuse, f0, s.rough) * (1 - seen) + film.share * lensInFilm(film.n, s.v, dir, far, film.rough, film.f0)) * power * sqrt(1 + dot(slopes, slopes));
     sum += light;
     first += light * f32(f.lampShadows.x == f32(index));
     second += light * f32(f.lampShadows.z == f32(index));

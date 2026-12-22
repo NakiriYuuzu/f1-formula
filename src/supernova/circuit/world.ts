@@ -50,10 +50,10 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
   const verge = new Batch('Verges', ground, .97, 'grass');
   const gravel = new Batch('Gravel traps', 0xb9a280, .96);
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
-  const wall = new Batch('Concrete barriers', 0xa7aeb4, .82, 'barrier');
+  const wall = new Batch('Concrete barriers', 0xaeada8, .82, 'barrier');
   const wire = new Batch('Wire mesh', 0x505760, .51, 'meshFence', .55);
   const rail = new Batch('Guard rails', 0xb1bcc0, .34, 'guardRail', .6);
-  const accent = new Batch('Barrier panels', t.def.biome === 'desert' ? 0xa63440 : 0x0a5360, .51);
+  const accent = new Batch('Barrier panels', t.def.biome === 'desert' ? 0xa63440 : 0x0a5360, .51, 'barrier');
   const steel = new Batch('Fencing and bridge', 0x414c56, .43, undefined, .5);
   const at = (i: number, l: number, h = 0): Point => [t.px[i] + l * t.rx[i], t.py[i] + h, t.pz[i] + l * t.rz[i]];
   const work = tyreWork(t);
@@ -115,7 +115,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
       upright(wall, t.deck[i] ? -.68 : -1.8, 0);
       const panel = i % 96 < 36;
       upright(t.def.street ? wall : rail, 0, panel ? .78 : 1.13);
-      if (panel) fence(accent, .78, 1.13);
+      if (panel) upright(accent, .78, 1.13);
       fence(steel, 1.13, 1.19);
       if (t.def.street || f.inPit[i] || t.deck[i] || f.pitStraight[i]) {
         upright(wire, 1.19, 3.23);
