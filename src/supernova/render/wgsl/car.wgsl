@@ -284,8 +284,9 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   let radius = length(l.yz);
   // From the middle of the tread, which stands inboard of the hub: TYRES in contract.ts. The wheels on the left have even numbers.
   let left = (in.vehicle & 1) == 0;
-  let across = l.x + select(-1., 1., left) * select(.025, .0275, in.vehicle < 4);
-  let half = select(.2025, .1525, in.vehicle < 4);
+  let front = in.vehicle < 4;
+  let across = l.x + select(-1., 1., left) * select(.025, .0275, front);
+  let half = select(.2025, .1525, front);
   let speed = abs(in.car.w);
   // What turns with the wheel blurs into rings.
   let turns = speed * SHUTTER_OPEN / 2.262;
@@ -296,30 +297,54 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   // Laps on this set, how worn it is, and what it picked up: tyreState() in pose.ts.
   let laps = floor(in.car.y / 256) / 8;
   let worn = floor(in.car.y) % 256 / 255;
-  let fresh = 1 - smoothstep(0, .25, laps);
+  let fresh = (1 - smoothstep(0, .25, laps)) * (1 - smoothstep(0, .01, worn));
   let kind = in.car.z;
-  // The side: black, with two fine rings from the mould and the coloured band.
+  // The side: black, with rings from the mould, and between the two arcs of the coloured band the size of the tyre in the same colour.
   var base = vec3f(.0095, .0097, .0102);
-  var rough = .8;
+  var rough = .58;
   var dent = 0.;
   if (FINE && tread < 1 && footprint < .004) {
-    dent = (stroke(radius - .2525, .002, footprint) - stroke(radius - .3375, .002, footprint)) * .4;
-    // A pale label by the rim, all the writing there is.
-    let tag = saturate((.012 - abs(radius - .272)) / footprint + .5) * saturate((.0062 - abs(around - .3)) * 1.7 / footprint + .5);
-    base = mix(base, vec3f(.16), tag * near);
+    dent = (stroke(radius - .2705, .002, footprint) - stroke(radius - .2755, .002, footprint) + stroke(radius - .331, .0024, footprint) - stroke(radius - .3375, .0024, footprint)) * .4;
+    // A pale label by the rim, a strip of black and white bars.
+    let tag = saturate((.0085 - abs(radius - .2825)) / footprint + .5) * saturate((.0075 - abs(around - .02)) * 1.8 / footprint + .5);
+    let bars = mix(.55, step(.45, hash(vec2f(floor(around * 1500), 3))), 1 - smoothstep(.0004, .0012, footprint));
+    base = mix(base, vec3f(.3 * bars + .01), tag * near);
   }
   let outside = l.x * select(-1., 1., left) > 0;
-  if (outside) {
-    let band = saturate((.0115 - abs(radius - .3015)) / footprint + .5) * smeared(around + .056, 2, .2276, turns + footprint / 1.9);
-    base = mix(base, in.signals.rgb * .85, band);
-    rough = mix(rough, .6, band);
+  if (outside && tread < 1) {
+    var band = saturate((.0115 - abs(radius - .3015)) / footprint + .5) * smeared(around + .056, 2, .2276, turns + footprint / 1.9);
+    if (FINE && footprint < .008) {
+      let along = (fract((around - .0578) * 2) - .5) * .5;
+      let ink = .31 * f32(abs(radius - .3015) < .0135) * smeared(around - .2398, 2, .136, turns + footprint / 1.9);
+      let place = vec2f(along * 1.894 * select(-1., 1., left), radius - .3015) / .0042;
+      let sharp = still * f32(abs(along) < .072 && abs(radius - .3015) < .018);
+      var letter = 0.;
+      if (sharp > 0) {
+        var size = REAR_SIZE;
+        if (front) { size = FRONT_SIZE; }
+        letter = saturate((.68 - written(size, place)) * .0042 / footprint + .5);
+      }
+      band += mix(ink, letter, still);
+    }
+    base = mix(base, in.signals.rgb * .85, saturate(band));
+    rough = mix(rough, .6, saturate(band));
   }
   // The tread: new it has the sheen of the mould, after the first corners it is ground matt and grey.
   var ground = mix(vec3f(.0295, .03, .031), vec3f(.017, .0172, .018), fresh);
   var matt = mix(.92, .5, fresh);
+  let used = tread * (1 - fresh);
   let edge = smoothstep(half * .72, half, abs(across));
+  // Dust lies thickest on the shoulders, which do not touch the road on a straight.
+  var dusty = 0.;
   if (tread > 0) {
     ground *= 1 + .12 * edge * worn;
+    if (FINE && used > 0) {
+      // Every stone it ran over left a mark along the way it rolls. They run together into rings, and those one sees at any speed.
+      let broad = noise(vec2f(across * 41, 3.7)) - .5;
+      let fine = (noise(vec2f(across * 260, 9.1)) - .5) * (1 - smoothstep(.0015, .005, footprint));
+      dusty = used * saturate(.1 + .5 * edge + .55 * broad + .35 * fine);
+      ground *= 1 + used * (.5 * broad + .45 * fine);
+    }
     if (FINE && near > 0) {
       ground *= 1 + .1 * sin(across * 1900) * sin(across * 773) * (1 - smoothstep(.0008, .002, footprint));
       // Flecks drawn out along the way it runs, holes that show the wear, ridges of torn rubber on a tired tyre.
@@ -331,6 +356,26 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
       ground *= 1 + near * ((.55 * grain + .5 * coarse) * (1 - fresh) - .8 * saturate((.0025 - length(hole)) / footprint + .5) * f32(kind < .5) - .3 * torn);
       (*o).relief += round * torn * grain * 3 * near;
     }
+    let slow = still * used * (1 - smoothstep(.002, .006, footprint));
+    if (FINE && slow > 0) {
+      // Crumbs of rubber that it picked up off the line, most of them on the shoulders: blacker than the tread and shiny, half a
+      // centimetre and more. Grit sticks between them.
+      let road = vec2f(across, around * 2.262);
+      let q = road / vec2f(.0165, .0174);
+      let cell = floor(q);
+      let own = vec3f(hash(cell), hash(cell + 17.3), hash(cell + 41.7));
+      let at = (fract(q) - .35 - .3 * own.xy) * vec2f(.0165, .0174);
+      let size = (.0014 + .0052 * own.z * own.z * own.z) * (.75 + .6 * noise(road * 420));
+      let far = length(at * vec2f(1, .7)) / size;
+      let crumb = saturate((1 - far) * size / footprint + .5) * f32(fract(own.x * 37 + own.y * 11) < .22 + .5 * edge) * slow;
+      ground *= 1 - .4 * crumb;
+      matt -= .3 * crumb;
+      (*o).relief += (vec3f(-at.x, 0, 0) - vec3f(0, l.z, -l.y) / radius * at.y) / size * min(1, far * far) * 1.3 * crumb;
+      let grit = hash(floor(road / .0058) + 5.1);
+      let speck = saturate((.0006 + .0011 * fract(grit * 91) - length((fract(road / .0058) - .5) * .0058)) / footprint + .5) * f32(grit < .035);
+      ground = mix(ground, vec3f(.3, .29, .27), speck * slow);
+    }
+    ground = mix(ground, vec3f(.062, .058, .052), .55 * dusty);
     if (kind > .5) {
       // A groove shows by its shadow, not by its colour.
       var shadow = select(.05, .1, kind > 1.5);
@@ -347,9 +392,11 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   (*o).s.base = mix(base, ground, tread);
   (*o).s.rough = mix(rough, matt, tread);
   // The pits of a ground tread swallow half of what it would mirror.
-  (*o).s.dielectric = mix(.045, .02, tread * (1 - fresh));
-  // Water on it: a film that the road wipes off again and again.
-  (*o).film = Film(.8 * smoothstep(.1, .6, f.wet), .02, mix(.2, .34, tread), (*o).s.face);
+  (*o).s.dielectric = mix(.045, .02, used);
+  // Water on it: a film that the road wipes off again and again. A dry tread has the sheen of worn rubber: nothing from above, the sky at
+  // a grazing angle.
+  let water = .8 * smoothstep(.1, .6, f.wet);
+  (*o).film = Film(max(water, .75 * used * (1 - dusty)), .02, mix(mix(.52, .2, water), .34, tread * water), (*o).s.face);
 }
 // The face of a wheel. Its cover is one closed disc, satin black: no weave shows on it at any distance that matters.
 fn wheelFace(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
@@ -398,11 +445,16 @@ fn soil(o: ptr<function, Finish>, in: Fragment, stint: f32) {
     if (FINE && low + behind + plates > 0) { streaks = noise(vec2f(l.z * 1.7 + l.x * 2, l.y * 38 + l.x * 23)); }
     settled = low * (.25 + .75 * streaks) + behind * .4 * streaks + plates * (.3 + .5 * streaks) + .06;
   } else {
-    // Wheels: dark dust in every corner.
-    settled = .6;
+    // Wheels: dust of the brakes in every corner, thrown outwards in streaks. They have been on the car before, and nobody polishes them.
+    let radius = length(l.yz);
+    let turns = abs(in.car.w) * SHUTTER_OPEN / 2.262;
+    var streaks = .5;
+    if (FINE && turns < .05) { streaks = mix(noise(vec2f(atan2(l.y, l.z) * 23, radius * 14)), .5, smoothstep(.01, .05, turns)); }
+    settled = .3 + 1.1 * smoothstep(.17, .199, radius) * smoothstep(.236, .215, radius) + .7 * smoothstep(.125, .095, radius) + .8 * (streaks - .3) * smoothstep(.08, .16, radius);
   }
-  let share = saturate(settled * stint * (1 - .7 * f.wet)) * .85;
-  let dust = select(vec3f(.024, .022, .021), vec3f(.105, .09, .072), in.vehicle == 1);
+  let age = select(max(stint, .55), stint, in.vehicle == 1);
+  let share = saturate(settled * age * (1 - .7 * f.wet)) * .85;
+  let dust = select(vec3f(.03, .027, .0245), vec3f(.105, .09, .072), in.vehicle == 1);
   (*o).s.base = mix((*o).s.base, dust, share);
   (*o).s.metal *= 1 - share;
   (*o).s.dielectric *= 1 - share;

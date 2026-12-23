@@ -136,6 +136,8 @@ export class SceneData {
   private readonly compound = new Color();
   /** How far the DRS flap of each car is open, 0..1. */
   private readonly flaps = new Map<number, number>();
+  /** The tyres of each car as last seen. */
+  private readonly sets = new Map<number, Parameters<typeof tyreState>[0]>();
   private heights?: RoadMap;
   private readonly crossing: ReturnType<typeof crossing>;
   private readonly transform = new Matrix4();
@@ -175,6 +177,12 @@ export class SceneData {
     poses.set([strength, tyres, 1, 0], at + 16);
   }
 
+  /** The frames count the laps of a set from the start line, so there the tyres of the grid would be new again. */
+  private aged({ carId, tyre = USED }: CarRenderState) {
+    const last = this.sets.get(carId), now = last && tyre.wear >= last.wear && tyre.laps < last.laps && tyre.laps > last.laps - 1 ? { ...tyre, laps: last.laps } : tyre;
+    this.sets.set(carId, now);
+    return now;
+  }
   /** The colour of the tyres, and their grooves with their state. */
   private wear(compound: CarRenderState['compound'], used: Parameters<typeof tyreState>[0], at: number) {
     this.compound.set(COMPOUND_INFO[compound].color).toArray(this.poses, at);
@@ -259,7 +267,7 @@ export class SceneData {
       // For the display on the steering wheel: gear, and the engine's speed in thousands of turns a minute.
       poses[start + 7 * POSE_FLOATS + 19] = state?.gear ?? 0;
       poses[start + 8 * POSE_FLOATS + 18] = (state?.rpm ?? 0) / 1000;
-      if (state) this.wear(state.compound, state.tyre ?? USED, lights + POSE_FLOATS);
+      if (state) this.wear(state.compound, this.aged(state), lights + POSE_FLOATS);
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), grade = state?.groundPitch ?? car.pitch;
       const places = CORNERS.map((corner, w) => safety ? { x: w % 2 ? -SC_WHEEL_X : SC_WHEEL_X, z: w < 2 ? SC_AXLE_Z : -SC_AXLE_Z }
         : { x: corner.x * (axles ? axles.width / 2 : 1), z: axles ? (w < 2 ? axles.cgToFront : -axles.cgToRear) : corner.z });

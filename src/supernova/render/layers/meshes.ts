@@ -4,6 +4,7 @@ import { bindings } from '../bindings';
 import { imageTexture, uploadImage } from '../images';
 import type { FrameView, LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
 import { CASTING, FINISHES, GROUND_TILES, LIGHTING } from '../shaders';
+import { phrase, SIGNS_WGSL, signTexture } from '../signs';
 import barriers from '../wgsl/barriers.wgsl?raw';
 import car from '../wgsl/car.wgsl?raw';
 import contact from '../wgsl/contact.wgsl?raw';
@@ -24,17 +25,20 @@ import { createCircuit } from './circuit';
 /** Scenery farther than this from the followed car is not in its reflections (m). */
 const PROBE_REACH = 100;
 
+/** What is written on a car, for car.wgsl. The size of its tyres, front and rear: width and height in millimetres, inches of the rim. */
+const PHRASES = Object.entries({ FRONT_SIZE: '305/720-18', REAR_SIZE: '405/720-18' }).map(([name, text]) => `const ${name} = ${phrase(text)};`).join('\n');
+
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
-  const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
+  const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), signs = signTexture(device);
   const materials = bindings(device, 2, 'materials', {
-    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
+    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', signs: 'texture_2d<f32>',
   });
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
   const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING, GROUND_TILES,
-    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, ripples, road, wet, car, cutout, contact);
+    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, ripples, road, wet, SIGNS_WGSL, PHRASES, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
   const litPipelines = (stage: Stage, fragment: string, water = false) =>
@@ -55,7 +59,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
+  const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView(), signs: signs.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);
@@ -138,6 +142,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     },
     dispose() {
       surfaceDetail.destroy();
+      signs.destroy();
       circuit.dispose();
       cars.dispose();
       for (const { draw } of crewParts) draw.destroy();
