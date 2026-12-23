@@ -1,14 +1,14 @@
 /**
  * What a car can do: the steady-state cornering and braking limits of the four wheels, solved with the loads and the
- * tyre law the simulation steps with (supernova/dynamics/race, tyreForce.ts). Everything that plans a speed reads them
+ * tyre law the simulation steps with (body.ts, carcass.ts). Everything that plans a speed reads them
  * through one Capability: the AI, the braking assist, the simulated qualifying and the reference laps of the tracks.
  */
 import type { CarSpec } from '../core/types';
 import { AIR_DENSITY, G } from '../core/math';
 import { attitudeShare, settledDownforce } from './aero';
 import { DRY, contactShare, filmLift, type Film } from './film';
-import { FRONT_ROLL_SHARE, NOMINAL_FUEL_KG, STEER_LOCK_FLOOR, STEER_SPEED_REF, downforceAt, lockStiffness } from './spec';
-import { LONG_GRIP, loadGrip, slipForUse } from './tyreForce';
+import { FRONT_ROLL_SHARE, NOMINAL_FUEL_KG, downforceAt, lockStiffness } from './spec';
+import { LONG_GRIP, loadGrip, slipForUse } from './carcass';
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 const massOf = (spec: CarSpec, fuelKg: number): number => spec.mass + Math.max(0, finiteOr(fuelKg, NOMINAL_FUEL_KG));
@@ -28,6 +28,12 @@ function axleGrip(load: number, transfer: number, lift: number): number {
  * (1 = fresh softs, dry, in their window); `film` = the water under the tyres, whose aquaplaning comes on top of it.
  */
 export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fuelKg = NOMINAL_FUEL_KG, film: Film = DRY): number {
+  const { front, rear } = axleLimits(spec, speed, gripScale, fuelKg, film);
+  return Math.min(front, rear);
+}
+
+/** The cornering (m/s²) each axle alone could hold there: front < rear is a car that pushes wide at its limit. */
+export function axleLimits(spec: CarSpec, speed: number, gripScale = 1, fuelKg = NOMINAL_FUEL_KG, film: Film = DRY): { front: number; rear: number } {
   const m = massOf(spec, fuelKg);
   const { wheelbase: L, cgToFront: a, cgToRear: b } = spec;
   const v2 = finiteOr(speed, 0) ** 2;
@@ -36,6 +42,7 @@ export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fue
   const resist = 0.5 * AIR_DENSITY * spec.dragArea * v2 + spec.rollingResistance * (m * G + df.front + df.rear);
   const lift = filmLift(film, speed);
   let lat = mu * G;
+  const out = { front: lat, rear: lat };
   for (let i = 0; i < 6; i++) {
     const slide = v2 > 0 ? Math.min(0, (b * lat) / v2 - REAR_LIMIT_SLIP) : 0;
     const front = (m * G * b) / L + df.front * attitudeShare('front', slide, 0);
@@ -49,11 +56,13 @@ export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fue
     const used = Math.min(0.9, drive / Math.max(1, mu * LONG_GRIP * grip));
     const gap = (lat / Math.max(1, speed)) * spec.trackWidth;
     const lock = lockStiffness(spec, gap, drive) * gap * spec.trackWidth;
-    const aFront = (fyF * Math.cos(steer) * L - lock) / (m * b);
-    const aRear = (mu * spec.rearGrip * grip * Math.sqrt(1 - used * used) * L + lock) / (m * a);
-    lat += 0.7 * (Math.min(aFront, aRear) - lat);
+    // (the outside wheels, pressed harder, roll harder: that holds the car back from turning, too)
+    const held = lock + spec.rollingResistance * m * lat * spec.cgHeight;
+    out.front = (fyF * Math.cos(steer) * L - held) / (m * b);
+    out.rear = (mu * spec.rearGrip * grip * Math.sqrt(1 - used * used) * L + held) / (m * a);
+    lat += 0.7 * (Math.min(out.front, out.rear) - lat);
   }
-  return Number.isFinite(lat) ? Math.max(0, lat) : 0;
+  return { front: Math.max(0, finiteOr(out.front, 0)), rear: Math.max(0, finiteOr(out.rear, 0)) };
 }
 
 /** Slip angle (rad) of the rear tyres when the car corners at its limit: it slides by this, less the turn-in of the path itself. */
@@ -117,8 +126,6 @@ export interface Capability {
   drvC: number;
   /** trail braking 0..1: how far braking under lateral load follows the true friction circle (brakingDecel) */
   trail: number;
-  /** steering lock at rest (rad) and wheelbase (m): what a hairpin asks of the car (lockSpeed) */
-  maxSteer: number;
   wheelbase: number;
 }
 
@@ -156,21 +163,23 @@ export function carLimits(spec: CarSpec, gripScale: number, fuelKg: number, latF
     brkMax: (brakeFactor * spec.maxBrakeForce * bite) / m,
     drag: (0.5 * AIR_DENSITY * spec.dragArea) / m,
     trail: 0,
-    maxSteer: spec.maxSteer,
     wheelbase: spec.wheelbase,
   };
 }
 
+// A road that bends upwards by `bend` (1/m, BuiltTrack.bend; negative over a crest) presses the car down with bend·v² beside its
+// weight: as downforce does, so the grip of its weight counts so much more or less per v².
+
 /** Lateral limit (m/s²) at a speed. */
-export function lateralLimit(cap: Capability, v: number): number {
+export function lateralLimit(cap: Capability, v: number, bend = 0): number {
   const v2 = v * v;
-  return cap.latA + (cap.latB - cap.latC * v2) * v2;
+  return Math.max(1, cap.latA + (cap.latB + (cap.latA * bend) / G - cap.latC * v2) * v2);
 }
 
 /** Straight-line braking limit (m/s², drag included) at a speed. */
-export function brakingLimit(cap: Capability, v: number): number {
+export function brakingLimit(cap: Capability, v: number, bend = 0): number {
   const v2 = v * v;
-  return Math.min(cap.brkMax, cap.brkA + (cap.brkB - cap.brkC * v2) * v2) + cap.drag * v2;
+  return Math.min(cap.brkMax, Math.max(1, cap.brkA + (cap.brkB + (cap.brkA * bend) / G - cap.brkC * v2) * v2)) + cap.drag * v2;
 }
 
 /** Share of the rear tyres' cornering grip in use when the front ones are at their limit. */
@@ -182,36 +191,21 @@ const LIMIT_SLIP = 0.09;
  * Acceleration (m/s²) out of a sample of curvature κ at full throttle, `power` = wheel power per kg of car: the engine
  * or what the rear tyres have left beside the corner, less the drag of the air and of the steered front wheels.
  */
-export function drivingAccel(cap: Capability, power: number, v: number, curvature: number): number {
+export function drivingAccel(cap: Capability, power: number, v: number, curvature: number, bend = 0): number {
   const v2 = v * v;
   const k = Math.abs(curvature);
-  const use = Math.min(1, (v2 * k) / lateralLimit(cap, v));
-  const grip = (cap.drvA + (cap.drvB - cap.drvC * v2) * v2) * Math.sqrt(1 - REAR_USE * REAR_USE * use * use);
+  const use = Math.min(1, (v2 * k) / lateralLimit(cap, v, bend));
+  const grip = Math.max(1, cap.drvA + (cap.drvB + (cap.drvA * bend) / G - cap.drvC * v2) * v2) * Math.sqrt(1 - REAR_USE * REAR_USE * use * use);
   return Math.min(power / Math.max(v, 1), grip) - cap.drag * v2 - 0.45 * v2 * k * (cap.wheelbase * k + LIMIT_SLIP * use) - 0.11;
 }
 
 /** Speed cap (m/s) used for straights: above any physical top speed. */
 export const SPEED_CAP = 100;
-/** Line radius (m) below which the steering lock can be what limits the corner speed (Monaco's hairpin). */
-const LOCK_RADIUS = 20;
-/** Wheel angle (rad) the front tyres need beyond the path's own near the limit: their slip less the rear's. */
-const LOCK_UNDERSTEER = 0.04;
-/** Slowest speed (m/s) taken to gain lock: below it hardly any is left to gain, and the car uses the road's width. */
-const LOCK_FLOOR = 11;
-
-/** Highest speed (m/s) at which the speed-scaled steering lock (spec.ts steerSpeedScale) still turns curvature |κ|. */
-function lockSpeed(cap: Capability, k: number): number {
-  const need = (Math.atan(cap.wheelbase * k) + LOCK_UNDERSTEER) / cap.maxSteer - STEER_LOCK_FLOOR;
-  const spare = (1 - STEER_LOCK_FLOOR) / Math.max(1e-3, need) - 1;
-  return spare > 0 ? Math.max(LOCK_FLOOR, STEER_SPEED_REF * Math.sqrt(spare)) : LOCK_FLOOR;
-}
-
 /** Steady-state corner speed (m/s) for curvature κ under a capability. */
-export function cornerSpeed(cap: Capability, curvature: number): number {
+export function cornerSpeed(cap: Capability, curvature: number, bend = 0): number {
   const k = Math.abs(curvature);
-  const free = k - cap.latB;
-  const v = Math.min(SPEED_CAP, Math.sqrt((2 * cap.latA) / Math.max(1e-9, free + Math.sqrt(free * free + 4 * cap.latA * cap.latC))));
-  return k * LOCK_RADIUS > 1 ? Math.min(v, lockSpeed(cap, k)) : v;
+  const free = k - cap.latB - (cap.latA * bend) / G;
+  return Math.min(SPEED_CAP, Math.sqrt((2 * cap.latA) / Math.max(1e-9, free + Math.sqrt(free * free + 4 * cap.latA * cap.latC))));
 }
 
 /** Share of the rear tyres' traction it takes to hold speed `v` against the drag. */
@@ -243,12 +237,12 @@ export function understeer(spec: CarSpec, fuelKg: number, speed: number, use: nu
  * r = lateral use, the share of braking kept is 1 − r² (conservative: trail-braking at the lateral limit unloads the
  * rear) blended toward the true circle √(1 − r²) by `cap.trail`; at least 0.1.
  */
-export function brakingDecel(cap: Capability, v: number, curvature: number): number {
-  const latMax = lateralLimit(cap, v);
+export function brakingDecel(cap: Capability, v: number, curvature: number, bend = 0): number {
+  const latMax = lateralLimit(cap, v, bend);
   const r = latMax > 0 ? (v * v * Math.abs(curvature)) / latMax : 1;
   const q = r >= 1 ? 0 : 1 - r * r;
   const f = cap.trail > 0 ? q + cap.trail * (Math.sqrt(q) - q) : q;
-  return brakingLimit(cap, v) * Math.max(0.1, f);
+  return brakingLimit(cap, v, bend) * Math.max(0.1, f);
 }
 
 /** Hard cap (m/s) returned by maxCornerSpeed for straights / aero-limited curvature. */

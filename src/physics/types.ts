@@ -9,7 +9,12 @@ import type { Wreck } from './wreck';
 export interface WheelRoad {
   grade: number;
   crossGrade: number;
+  /** `height` (m) over the plane of the road under the car */
   patches: Four<{ surface: SurfaceKind; height: number; water: number }>;
+  /** how fast the road under the front and the rear axle bends the car's way up (m/s²; negative over a crest); absent: level */
+  bend?: readonly [number, number];
+  /** height (m) of the road over that plane under the front and the rear skids of the plank; absent: 0 */
+  skids?: readonly [number, number];
 }
 
 export interface Suspension {
@@ -18,6 +23,8 @@ export interface Suspension {
   pitchRate: number;
   rollRate: number;
   wheels: Four<Wheel>;
+  /** force (N) of the road on the plank's front and rear skids, over the last step; absent: none */
+  skid?: [number, number];
 }
 
 /** Static per-car parameters, produced by createCarSpec(). */
@@ -61,7 +68,7 @@ export interface CarSpec {
   cgHeight: number;
   /** yaw moment of inertia (kg·m²) at mass + 50 kg fuel */
   yawInertia: number;
-  /** dry peak friction coefficient of a tyre at LOAD_REF (tyreForce.ts), fresh soft at optimal temperature (team chassis rating applied) */
+  /** dry peak friction coefficient of a tyre at LOAD_REF (carcass.ts), fresh soft at optimal temperature (team chassis rating applied) */
   baseMu: number;
   /** cornering grip of the wider rear tyres over the front ones */
   rearGrip: number;
@@ -118,7 +125,7 @@ export interface PhysicsInternal {
   wreck: Wreck | null;
   /** runtime hold (grid before lights out / pit stop): car is pinned in place, engine may rev */
   held: boolean;
-  /** remaining gear-change time (s); drive torque is cut while > 0 */
+  /** remaining gear-change time (s); drive torque dips while > 0 */
   shiftTimer: number;
   /** auto gearbox: minimum time (s) before the next automatic shift */
   shiftCooldown: number;
@@ -128,7 +135,7 @@ export interface PhysicsInternal {
   revDriven: boolean;
   /** reverse: throttle released at standstill after reversing — next throttle press selects 1st */
   revArmed: boolean;
-  /** filtered body accelerations (m/s²) used for load transfer and g readouts */
+  /** filtered body accelerations (m/s²) for the g readouts: they move nothing */
   accelLong: number;
   accelLat: number;
   /** 0..1 smoothed rear wheel-spin intensity */

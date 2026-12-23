@@ -5,8 +5,11 @@
 import type { BuiltTrack, CarEntry, CarPhysicsState, CarRenderState, GhostData, RenderFrame, SafetyCarRenderState, WorldState } from '../core/types';
 import { matrixOf, attitudeOf, turned } from '../core/attitude';
 import { TAU, angleDiff, clamp01, wrapAngle } from '../core/math';
+import { axleGeometry } from '../physics/spec';
+import { lieOf, roadUnder } from '../track/road';
 import { sampleAt } from '../track/track';
-import { wheelSlides } from '../supernova/dynamics/race';
+import { wheelSlides } from '../physics/body';
+import { cornerHeight } from '../physics/suspension';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
@@ -15,7 +18,7 @@ import { pitWork } from './pitWork';
 /** Half the distance (m) over which the road grade under a car is measured (≈ half its wheelbase). */
 const GRADE_HALF_SPAN = 1.8;
 
-/** Road grade under a car as a nose-up pitch angle (rad), so both axles sit on sloped road. */
+/** Grade of the lap at `s` as a nose-up pitch angle (rad). */
 function gradePitch(track: BuiltTrack, s: number): number {
   if (!Number.isFinite(s)) return 0;
   const rise = sampleAt(track, track.py, s + GRADE_HALF_SPAN) - sampleAt(track, track.py, s - GRADE_HALF_SPAN);
@@ -41,26 +44,35 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   const p = car.phys;
   const w = world.weather;
   const wet = car.phys.tire.compound === 'inter' || car.phys.tire.compound === 'wet';
-  const grade = gradePitch(track, p.s);
   // (online host: a held / extra step of a remote player's car drawn spread out)
   const d = car.race.netDraw;
+  const x = fin(p.x + (d ? d.x : 0)), z = fin(p.z + (d ? d.z : 0));
   const { suspension, wreck } = p.internal;
+  const under = roadUnder(track, car.spec, x, z, fin(p.yaw), p.trackIndex, p.y - (wreck?.lift ?? 0)), ground = lieOf(under);
+  // (without load a wheel hangs at the end of its travel, over the road)
+  const gap = (i: number): number => {
+    const w = suspension!.wheels[i];
+    return w.load > 0 ? 0 : Math.max(0, w.compression + cornerHeight(p, suspension!, car.spec, i) - w.height);
+  };
   const slides = suspension && (wreck ? suspension.wheels.map((wheel) => (wheel.load > 0 && p.speed > 3 ? 2 : 0)) : wheelSlides(p, car.spec, suspension));
   return {
     carId: car.id,
-    x: fin(p.x + (d ? d.x : 0)),
+    x,
     y: fin(p.y + (d ? d.y : 0)),
-    z: fin(p.z + (d ? d.z : 0)),
+    z,
     yaw: fin(p.yaw),
-    pitch: fin(p.pitch) + grade,
-    groundPitch: grade,
-    roll: fin(p.roll),
-    ...(wreck ? wreckPose(track, p, wreck.lift, grade) : {}),
+    pitch: fin(p.pitch) + ground.pitch,
+    groundPitch: ground.pitch,
+    roll: fin(p.roll) + ground.roll,
+    groundRoll: ground.roll,
+    ...(wreck ? wreckPose(track, p, wreck.lift, gradePitch(track, p.s)) : {}),
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
     wheelSpin: fin(p.wheelSpin) % TAU,
-    ...(suspension && slides ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
-      ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression) })) } : {}),
+    ...(suspension && slides ? { heave: suspension.heave + (wreck ? 0 : under.middle - p.y), wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
+      ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression), gap: gap(i) })) } : {}),
+    ...(suspension?.skid && !wreck && suspension.skid[0] + suspension.skid[1] > 0 ? { skid: suspension.skid } : {}),
+    ...(wreck?.rubs.length ? { rubs: wreck.rubs } : {}),
     tread: [...p.tire.tread],
     discs: [...p.discs],
     throttle: fin(p.throttle),
@@ -92,7 +104,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
 }
 
 /** Ghost car at `lapTime` seconds into its lap; null when no sample data. */
-function ghostState(ghost: GhostData, lapTime: number, visible: boolean): CarRenderState | null {
+function ghostState(track: BuiltTrack, ghost: GhostData, lapTime: number, visible: boolean): CarRenderState | null {
   const n = Math.floor(ghost.samples.length / 4);
   const dt = ghost.dt > 0 ? ghost.dt : GHOST_DT;
   if (n < 1) return null;
@@ -106,14 +118,16 @@ function ghostState(ghost: GhostData, lapTime: number, visible: boolean): CarRen
   const z = fin(s[i * 4 + 2] + (s[j * 4 + 2] - s[i * 4 + 2]) * f);
   const yaw = wrapAngle(fin(s[i * 4 + 3]) + angleDiff(fin(s[i * 4 + 3]), fin(s[j * 4 + 3])) * f);
   const speed = j > i ? Math.hypot(s[j * 4] - s[i * 4], s[j * 4 + 2] - s[i * 4 + 2]) / dt : 0;
+  const ground = lieOf(roadUnder(track, axleGeometry(), x, z, yaw, undefined, y));
   return {
     carId: -1,
     x,
     y,
     z,
     yaw,
-    pitch: 0,
-    roll: 0,
+    ...ground,
+    groundPitch: ground.pitch,
+    groundRoll: ground.roll,
     speed: fin(speed),
     steerAngle: 0,
     wheelSpin: 0,
@@ -161,7 +175,7 @@ export function renderFrame(world: WorldState, track: BuiltTrack): RenderFrame {
     const lap = player ? player.timing.lap : 0;
     const lapTime = player ? player.timing.currentLapTime : 0;
     const visible = !!player && lap >= 1 && lapTime <= fin(ghost.lapTime, 0) + 1 && player.status !== 'retired';
-    const g = ghostState(ghost, visible ? lapTime : 0, visible);
+    const g = ghostState(track, ghost, visible ? lapTime : 0, visible);
     if (g) cars.push(g);
   }
   const s = world.session;

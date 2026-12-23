@@ -71,7 +71,6 @@ export const SETUP_RANGES: SetupRange[] = [
 
 export const ASSIST_PRESETS: Record<'beginner' | 'intermediate' | 'expert', Assists> = {
   beginner: {
-    steering: true,
     braking: 'high',
     abs: true,
     traction: 'full',
@@ -83,7 +82,6 @@ export const ASSIST_PRESETS: Record<'beginner' | 'intermediate' | 'expert', Assi
     pitAssist: true,
   },
   intermediate: {
-    steering: false,
     braking: 'off',
     abs: true,
     traction: 'medium',
@@ -95,7 +93,6 @@ export const ASSIST_PRESETS: Record<'beginner' | 'intermediate' | 'expert', Assi
     pitAssist: false,
   },
   expert: {
-    steering: false,
     braking: 'off',
     abs: false,
     traction: 'off',
@@ -112,7 +109,6 @@ export const DEFAULT_ASSISTS: Assists = { ...ASSIST_PRESETS.intermediate };
 
 /** Assists applied to AI-driven cars (the AI controller outputs raw inputs; these keep it stable). */
 export const AI_ASSISTS: Assists = {
-  steering: false,
   braking: 'off',
   abs: true,
   traction: 'medium',

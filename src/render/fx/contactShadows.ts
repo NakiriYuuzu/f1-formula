@@ -158,9 +158,9 @@ export function groundPitchOf(c: CarRenderState): number {
   return Number.isFinite(p) ? p : 0;
 }
 
-/** Footprint placement: on the ground plane under the car, yawed and tilted with the road grade (YXZ like the car). */
-function place(m: THREE.Matrix4, x: number, y: number, z: number, yaw: number, pitch: number): void {
-  _e.set(-pitch, Number.isFinite(yaw) ? yaw : 0, 0, 'YXZ');
+/** Footprint placement: on the ground plane under the car, yawed and tilted with the road (YXZ like the car). */
+function place(m: THREE.Matrix4, x: number, y: number, z: number, yaw: number, pitch: number, roll = 0): void {
+  _e.set(-pitch, Number.isFinite(yaw) ? yaw : 0, Number.isFinite(roll) ? roll : 0, 'YXZ');
   m.makeRotationFromEuler(_e);
   m.setPosition(x, (Number.isFinite(y) ? y : 0) + CONTACT_LIFT, z);
 }
@@ -196,7 +196,7 @@ export class ContactShadows {
     for (const c of cars) {
       if (n >= max) break;
       if (!c.visible || c.ghost || !Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
-      if (c.lift === undefined) place(_m, c.x, c.y, c.z, c.yaw, groundPitchOf(c));
+      if (c.lift === undefined) place(_m, c.x, c.y, c.z, c.yaw, groundPitchOf(c), c.groundRoll);
       else placeWreck(_m, c, c.lift);
       this.cars.setMatrixAt(n++, _m);
     }

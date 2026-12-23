@@ -7,8 +7,8 @@ import { ASSIST_PRESETS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/cor
 import type { Assists, ControlInput, PhysicsEnv } from '../src/core/types';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
-import { stepDigitalSteer, steerRampRate } from '../src/input/smoothing';
-import { createCarPhysics, createCarSpec, stepCarPhysics, steerInputForAngle, warmTyres } from '../src/physics/index';
+import { stepKeySteer } from '../src/input/smoothing';
+import { createCarPhysics, createCarSpec, stepCarPhysics, turnLimit, warmTyres } from '../src/physics/index';
 import { createWorld, stepWorld } from '../src/race/index';
 import { poseAt, sampleAt } from '../src/track/track';
 import { levelRoad } from './wheelRoadFixture';
@@ -46,7 +46,7 @@ function maxBodySlip(kmh: number, throttle: number, brake: number, steer: number
   let s = 0;
   let worst = 0;
   for (let i = 0; i < 120 * 2.5; i++) {
-    s = stepDigitalSteer(s, steer, SIM_DT);
+    s = stepKeySteer(s, steer, SIM_DT);
     stepCarPhysics(car, spec, input(throttle, brake, s), env, SIM_DT);
     worst = Math.max(worst, Math.abs(Math.atan2(car.vLat, Math.max(0.1, Math.abs(car.vLong)))));
   }
@@ -63,8 +63,6 @@ function hardestSwing(kmh: number): number {
     rubber: 0.3,
     trackTemp: 30,
     assists: ASSIST_PRESETS.intermediate,
-    slideHelp: true,
-    hands: true,
     assistTargetSpeed: null,
     wearMultiplier: 0,
     fuelMultiplier: 1,
@@ -76,12 +74,36 @@ function hardestSwing(kmh: number): number {
   let s = 0;
   let worst = 0;
   for (let i = 0; i < 120 * 5; i++) {
-    s = stepDigitalSteer(s, Math.floor(i / 60) % 2 ? 1 : -1, SIM_DT, 1, steerRampRate(car.speed));
+    s = stepKeySteer(s, Math.floor(i / 60) % 2 ? 1 : -1, SIM_DT);
     const before = car.yawRate;
     stepCarPhysics(car, spec, input(Math.min(1, Math.max(0, (held - car.speed) * 0.6 + 0.35)), 0, s), env, SIM_DT);
     worst = Math.max(worst, Math.abs(car.yawRate - before) / SIM_DT);
   }
   return worst;
+}
+
+/** Full key at `kmh` for 1.2 s, then let go: seconds until the car runs straight, how far it swings back (rad/s), and the front tyres' most slip over their peak. */
+function letGo(kmh: number, flat: boolean, assists: Assists): { straight: number; back: number; front: number } {
+  const spec = createCarSpec(team, DEFAULT_SETUP);
+  const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'medium', 20, spec);
+  warmTyres(car.tire, 92);
+  const env: PhysicsEnv = {
+    wheelRoad: levelRoad(), rubber: 0.3, trackTemp: 30, assists, assistTargetSpeed: null, wearMultiplier: 0, fuelMultiplier: 1, damageMultiplier: 0.5, performanceScale: 1,
+  };
+  for (let i = 0; i < 120 * 40 && car.speed * 3.6 < kmh; i++) stepCarPhysics(car, spec, input(1, 0, 0), env, SIM_DT);
+  const held = car.speed;
+  let s = 0, straight = 0, back = 0, front = 0;
+  for (let i = 0; i < 120 * 3.2; i++) {
+    const t = i * SIM_DT - 1.2;
+    s = stepKeySteer(s, t < 0 ? 1 : 0, SIM_DT);
+    stepCarPhysics(car, spec, input(flat ? 1 : Math.min(1, Math.max(0, (held - car.speed) * 0.6 + 0.35)), 0, s), env, SIM_DT);
+    if (t < 0) front = Math.max(front, Math.abs(car.slipAngleFront) / spec.peakSlipAngle);
+    else {
+      if (Math.abs(car.yawRate) > 0.04) straight = t;
+      back = Math.max(back, car.yawRate);
+    }
+  }
+  return { straight, back, front };
 }
 
 const SPIN = 0.5; // ≈ 29° body slip
@@ -90,6 +112,21 @@ const SPEEDS = [80, 130, 180, 230, 280];
 describe('keyboard handling stays catchable', () => {
   test('from left to right on the keys the nose swings over without a jolt', () => {
     for (const kmh of [150, 220, 290]) expect(hardestSwing(kmh)).toBeLessThan(8);
+  });
+
+  test('after full lock a key let go straightens the car at once: it does not run on, and it does not swing back', () => {
+    for (const preset of ['beginner', 'intermediate'] as const) {
+      for (const kmh of [80, 120, 160, 220, 290]) {
+        for (const flat of [false, true]) {
+          const r = letGo(kmh, flat, ASSIST_PRESETS[preset]);
+          const what = `${preset} ${kmh} km/h${flat ? ' flat out' : ''}`;
+          // measured 0.13-0.25 s and up to 0.10 rad/s; the steering before this one took 0.33-1.5 s
+          expect(r.straight, what).toBeLessThan(0.35);
+          expect(r.back, what).toBeLessThan(0.15);
+          expect(r.front, what).toBeLessThan(1.15);
+        }
+      }
+    }
   });
 
   for (const preset of ['beginner', 'intermediate'] as const) {
@@ -135,14 +172,16 @@ function noviceLaps(layoutId: string, device: 'pad' | 'keys', margin: number) {
     const s = (p.s + 8 + 0.42 * p.speed) % track.length;
     const edge = sampleAt(track, track.halfWidth, s) - margin;
     const aim = poseAt(track, s, Math.max(-edge, Math.min(edge, sampleAt(track, track.racingLine, s))));
-    const ahead = (aim.x - p.x) * Math.sin(p.yaw) + (aim.z - p.z) * Math.cos(p.yaw);
-    const right = (aim.z - p.z) * Math.sin(p.yaw) - (aim.x - p.x) * Math.cos(p.yaw);
+    // (seen along the way the car goes, not along its nose)
+    const way = p.yaw - Math.atan2(p.vLat, Math.max(1, p.vLong));
+    const ahead = (aim.x - p.x) * Math.sin(way) + (aim.z - p.z) * Math.cos(way);
+    const right = (aim.z - p.z) * Math.sin(way) - (aim.x - p.x) * Math.cos(way);
     const arc = (2 * right) / (ahead * ahead + right * right);
-    const wanted = Math.max(-1, Math.min(1, steerInputForAngle(car.spec, p.speed, arc * car.spec.wheelbase, true) + arc * p.speed + p.yawRate));
+    const wanted = Math.max(-1, Math.min(1, (arc * p.speed) / turnLimit(car.spec, p.speed, 1, p.fuelKg) + arc * p.speed + p.yawRate));
     if (device === 'pad') steer += Math.max(-6 * SIM_DT, Math.min(6 * SIM_DT, wanted - steer));
     else {
       if (i % 6 === 0) key = steer * wanted < 0 || Math.abs(wanted) > Math.abs(steer) + 0.08 ? Math.sign(wanted) : 0;
-      steer = stepDigitalSteer(steer, key, SIM_DT, 1, steerRampRate(p.speed));
+      steer = stepKeySteer(steer, key, SIM_DT);
     }
     stepWorld(world, track, [input(1, 0, steer), null, null, null], SIM_DT);
     for (const e of world.events) {

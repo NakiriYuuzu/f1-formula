@@ -31,7 +31,9 @@ import type {
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
 import { TAU, wrapAngle } from '../core/math';
 import { newWreck } from '../physics/wreck';
+import { axleGeometry } from '../physics/spec';
 import type { Wheel } from '../supernova/contract';
+import { cornerHeight, GRAIN } from '../physics/suspension';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
 export const PROTOCOL_VERSION = 15;
@@ -468,11 +470,13 @@ const OWN_FLAG_WRECK = 4;
 /**
  * The suspension (physics/types Suspension), small enough for the upload to a full 22-car grid's guest to stay under
  * 50 KB/s. What the next step starts from goes as float32: the body, and each wheel's omega, height and spin (as its
- * difference from the car's wheelSpin: both grow all race long). What every step works out anew, and only the picture
- * shows, goes in WHEEL_STEPS.
+ * difference from the car's wheelSpin: both grow all race long). Its load and its speed up and down the simulation keeps
+ * in whole steps (GRAIN), so they lose nothing on the way. What every step works out anew, and only the picture shows, goes
+ * in WHEEL_STEPS. A wheel in the air (load 0) sends its travel in place of its slip; the travel of one on the road
+ * follows from how the body stands.
  */
 const BODY_FIELDS = ['heave', 'heaveRate', 'pitchRate', 'rollRate'] as const;
-const WHEEL_STEPS = { compression: 1e-4, slip: 1e-3, load: 1, water: 1e-5, spray: 1 / 255 };
+const WHEEL_STEPS = { ...GRAIN, slip: 1e-3, water: 1e-5, spray: 1 / 255 };
 const WHEEL_BYTES = 3 * 4 + 2 + 2 + 2 + 1 + 1;
 const SUSPENSION_BYTES = BODY_FIELDS.length * 4 + 4 * WHEEL_BYTES;
 
@@ -480,21 +484,24 @@ function putWheel(v: DataView, o: number, w: Wheel, turned: number): void {
   v.setFloat32(o, w.omega);
   v.setFloat32(o + 4, w.height);
   v.setFloat32(o + 8, w.spin - turned);
-  v.setInt16(o + 12, clampInt(w.compression / WHEEL_STEPS.compression, -0x7fff, 0x7fff));
-  v.setInt16(o + 14, clampInt(w.slip / WHEEL_STEPS.slip, -0x7fff, 0x7fff));
+  v.setInt16(o + 12, clampInt((w.rate ?? 0) / WHEEL_STEPS.rate, -0x7fff, 0x7fff));
+  v.setInt16(o + 14, clampInt(w.load > 0 ? w.slip / WHEEL_STEPS.slip : w.compression / WHEEL_STEPS.compression, -0x7fff, 0x7fff));
   v.setUint16(o + 16, clampInt(w.load / WHEEL_STEPS.load, 0, 0xffff));
   v.setUint8(o + 18, clampInt(w.water / WHEEL_STEPS.water, 0, 0xff));
   v.setUint8(o + 19, clampInt(w.spray / WHEEL_STEPS.spray, 0, 0xff));
 }
 
-function getWheel(v: DataView, o: number, turned: number): Wheel {
+/** `corner`: how far (m) the body has risen at this wheel. */
+function getWheel(v: DataView, o: number, turned: number, corner: number): Wheel {
+  const height = v.getFloat32(o + 4), load = v.getUint16(o + 16) * WHEEL_STEPS.load, shared = v.getInt16(o + 14);
   return {
     omega: v.getFloat32(o),
-    height: v.getFloat32(o + 4),
+    height,
     spin: v.getFloat32(o + 8) + turned,
-    compression: v.getInt16(o + 12) * WHEEL_STEPS.compression,
-    slip: v.getInt16(o + 14) * WHEEL_STEPS.slip,
-    load: v.getUint16(o + 16) * WHEEL_STEPS.load,
+    rate: v.getInt16(o + 12) * WHEEL_STEPS.rate,
+    compression: load > 0 ? height - corner : shared * WHEEL_STEPS.compression,
+    slip: load > 0 ? shared * WHEEL_STEPS.slip : 0,
+    load,
     water: v.getUint8(o + 18) * WHEEL_STEPS.water,
     spray: v.getUint8(o + 19) * WHEEL_STEPS.spray,
   };
@@ -504,6 +511,7 @@ function ownLeaves(phys: CarPhysicsState) {
   const leaves = stateLeaves(phys as unknown as Record<string, unknown>);
   if (phys.internal?.suspension) {
     leaves.delete('internal.suspension.wheels');
+    leaves.delete('internal.suspension.skid'); // (worked out anew every step)
     for (const name of BODY_FIELDS) leaves.delete(`internal.suspension.${name}`);
   }
   for (const path of leaves.keys()) if (path.startsWith('internal.wreck')) leaves.delete(path);
@@ -679,7 +687,8 @@ export function decodeOwnState(data: unknown): OwnState | null {
     for (const name of BODY_FIELDS) { suspension[name] = v.getFloat32(o); o += 4; }
     const wheels: Wheel[] = [];
     const turned = isNum(phys.wheelSpin) ? phys.wheelSpin : 0;
-    for (let i = 0; i < 4; i++) { wheels.push(getWheel(v, o, turned)); o += WHEEL_BYTES; }
+    const body = { pitch: isNum(phys.pitch) ? phys.pitch : 0, roll: isNum(phys.roll) ? phys.roll : 0 }, at = { heave: suspension.heave as number };
+    for (let i = 0; i < 4; i++) { wheels.push(getWheel(v, o, turned, cornerHeight(body, at, axleGeometry(), i))); o += WHEEL_BYTES; }
     setPath(phys, 'internal.suspension', { ...suspension, wheels });
   }
   setPath(phys, 'internal.wreck', flags & OWN_FLAG_WRECK ? newWreck('barrier') : null);

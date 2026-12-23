@@ -160,7 +160,6 @@ export const ASSIST_PRESET_IDS: readonly AssistPreset[] = ['beginner', 'intermed
 
 export function assistsEqual(a: Assists, b: Assists): boolean {
   return (
-    a.steering === b.steering &&
     a.braking === b.braking &&
     a.abs === b.abs &&
     a.traction === b.traction &&

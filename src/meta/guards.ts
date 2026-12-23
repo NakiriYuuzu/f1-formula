@@ -83,7 +83,6 @@ export function sanitizeLivery(v: unknown, fallback: Livery): Livery {
 export function sanitizeAssists(v: unknown, fallback: Assists = DEFAULT_ASSISTS): Assists {
   const r = asRecord(v);
   const out: Assists = {
-    steering: bool(r.steering, fallback.steering),
     braking: oneOf(r.braking, ['off', 'low', 'high'] as const, fallback.braking),
     abs: bool(r.abs, fallback.abs),
     traction: oneOf(r.traction, ['off', 'medium', 'full'] as const, fallback.traction),

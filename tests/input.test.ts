@@ -8,7 +8,7 @@ import type { Settings } from '../src/core/types';
 import { buildBindingTable, resolveKey } from '../src/input/bindings';
 import { InputCore, MAX_QUEUED_ACTIONS } from '../src/input/core';
 import { padsForPlayer, readPad, stickToSteer, triggerToPedal, type GamepadLike } from '../src/input/gamepad';
-import { STEER_RAMP_RATE, digitalSteerTarget, stepDigitalSteer, stepPedal } from '../src/input/smoothing';
+import { KEY_STEER_RATE, digitalSteerTarget, stepKeySteer, stepPedal } from '../src/input/smoothing';
 
 const settings = (patch: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...patch });
 
@@ -187,34 +187,35 @@ describe('smoothing', () => {
     expect(digitalSteerTarget(true, true)).toBe(0);
   });
 
-  test('ramps toward lock at ~4/s and clamps at 1', () => {
+  test('a held key grows the demand from its first step, faster the longer it is held, and stops at 1', () => {
+    const first = stepKeySteer(0, 1, 0.01);
+    expect(first).toBeCloseTo(KEY_STEER_RATE * 0.01, 9);
+    expect(stepKeySteer(0.8, 1, 0.01) - 0.8).toBeGreaterThan(first);
+    expect(stepKeySteer(0, -1, 0.01)).toBe(-first);
     let v = 0;
-    v = stepDigitalSteer(v, 1, 0.1);
-    expect(v).toBeCloseTo(STEER_RAMP_RATE * 0.1, 6);
-    for (let i = 0; i < 50; i++) v = stepDigitalSteer(v, 1, 0.1);
+    for (let i = 0; i < 24; i++) v = stepKeySteer(v, 1, 1 / 120);
     expect(v).toBe(1);
   });
 
-  test('returns to centre faster than it ramps out', () => {
-    const out = stepDigitalSteer(0, 1, 0.1);
-    const back = 1 - stepDigitalSteer(1, 0, 0.1);
-    expect(back).toBeGreaterThan(out);
-    let v = 1;
-    for (let i = 0; i < 20; i++) v = stepDigitalSteer(v, 0, 0.05);
-    expect(v).toBe(0);
+  test('let go, or the other key: back through every value to the centre, at the pace it grew from there', () => {
+    for (const target of [0, -1]) {
+      let v = 0.9;
+      let steps = 0;
+      for (; v > 0; steps++) {
+        const next = stepKeySteer(v, target, 1 / 120);
+        expect(v - next).toBeLessThan(0.1);
+        v = next;
+      }
+      expect(v).toBe(0);
+      expect(steps / 120).toBeLessThan(0.2);
+    }
+    // (a key tapped evenly then asks for the half it is down)
+    expect(1 - stepKeySteer(1, 0, 0.05)).toBeCloseTo(stepKeySteer(0, 1, 0.05), 9);
   });
 
-  test('reversal turns the wheel back through every angle, faster than letting go', () => {
-    let v = 0.9;
-    let steps = 0;
-    for (; v > 0; steps++) {
-      const next = stepDigitalSteer(v, -1, 1 / 120);
-      expect(v - next).toBeLessThan(0.1);
-      expect(next).toBeLessThan(stepDigitalSteer(v, 0, 1 / 120) + 1e-9);
-      v = next;
-    }
-    expect(steps / 120).toBeLessThan(0.15);
-    expect(stepDigitalSteer(0, -1, 0.05)).toBeCloseTo(-STEER_RAMP_RATE * 0.05, 6);
+  test('the sensitivity setting scales the rates', () => {
+    expect(stepKeySteer(0, 1, 0.01, 2)).toBeCloseTo(2 * stepKeySteer(0, 1, 0.01), 9);
+    expect(1 - stepKeySteer(1, 0, 0.01, 0.5)).toBeCloseTo((1 - stepKeySteer(1, 0, 0.01)) / 2, 9);
   });
 
   test('pedal ramps at ~8/s and stays in 0..1; bad numbers are safe', () => {
@@ -222,7 +223,7 @@ describe('smoothing', () => {
     expect(stepPedal(0.95, true, 0.1)).toBe(1);
     expect(stepPedal(0.05, false, 0.1)).toBe(0);
     expect(stepPedal(Number.NaN, true, 0.05)).toBeCloseTo(0.4, 6);
-    expect(stepDigitalSteer(Number.NaN, 1, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(stepKeySteer(Number.NaN, 1, Number.POSITIVE_INFINITY)).toBe(0);
     expect(stepPedal(0, true, -1)).toBe(0);
   });
 
@@ -235,7 +236,7 @@ describe('smoothing', () => {
     core.keyDown('KeyA');
     core.update(1 / 60);
     expect(core.getControl(0).steer).toBeGreaterThan(0.8);
-    run(core, 9, 1 / 60);
+    run(core, 15, 1 / 60);
     expect(core.getControl(0).steer).toBeLessThan(0);
     core.keyUp('KeyA');
     run(core, 60, 1 / 60);

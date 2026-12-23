@@ -80,14 +80,14 @@ export function linePath(
 
 /**
  * Speed profile (m/s) for the closed path described by per-sample curvature and segment lengths; `dragCut` (1/m) =
- * drag per v² saved at a sample (DRS open).
+ * drag per v² saved at a sample (DRS open), `bend` (1/m) = how the road bends upwards there (BuiltTrack.bend).
  */
-export function computeSpeedProfile(car: LapCar, curvature: Float64Array, ds: Float64Array, dragCut?: ArrayLike<number>): Float64Array {
+export function computeSpeedProfile(car: LapCar, curvature: Float64Array, ds: Float64Array, bend: ArrayLike<number>, dragCut?: ArrayLike<number>): Float64Array {
   const n = curvature.length;
   const limit = new Float64Array(n);
   let start = 0;
   for (let i = 0; i < n; i++) {
-    limit[i] = Math.max(MIN_SPEED, cornerSpeed(car.cap, curvature[i]));
+    limit[i] = Math.max(MIN_SPEED, cornerSpeed(car.cap, curvature[i], bend[i]));
     if (limit[i] < limit[start]) start = i;
   }
   const v = Float64Array.from(limit);
@@ -97,7 +97,7 @@ export function computeSpeedProfile(car: LapCar, curvature: Float64Array, ds: Fl
     for (let k = 0; k < n; k++) {
       const i = (start + k) % n;
       const j = (i + 1) % n;
-      const accel = drivingAccel(car.cap, car.power, v[i], curvature[i]) + (dragCut ? dragCut[i] * v[i] * v[i] : 0);
+      const accel = drivingAccel(car.cap, car.power, v[i], curvature[i], bend[i]) + (dragCut ? dragCut[i] * v[i] * v[i] : 0);
       const reach = Math.sqrt(Math.max(MIN_SPEED * MIN_SPEED, v[i] * v[i] + 2 * accel * ds[i]));
       if (reach < v[j]) {
         change = Math.max(change, v[j] - reach);
@@ -108,7 +108,7 @@ export function computeSpeedProfile(car: LapCar, curvature: Float64Array, ds: Fl
     for (let k = 0; k < n; k++) {
       const j = (start - k + n) % n;
       const i = (j - 1 + n) % n;
-      const reach = Math.sqrt(v[j] * v[j] + 2 * brakingDecel(car.cap, v[j], curvature[j]) * ds[i]);
+      const reach = Math.sqrt(v[j] * v[j] + 2 * brakingDecel(car.cap, v[j], curvature[j], bend[j]) * ds[i]);
       if (reach < v[i]) {
         change = Math.max(change, v[i] - reach);
         v[i] = reach;

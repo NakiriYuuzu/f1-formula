@@ -1,14 +1,11 @@
 import type { BuiltTrack } from '../../core/types';
 import { sampleAt } from '../../track/loop';
 import { poseAt, projectToTrack } from '../../track/project';
+import { kerbRise } from '../../track/road';
 import { CORNERS, WATER, type Surface, type Vehicle } from '../contract';
 import { createVehicle } from '../dynamics';
 
-export function kerbRise(distance: number, width: number) {
-  if (width <= 0 || distance <= 0 || distance >= width) return 0;
-  const u = distance / width;
-  return Math.min(1, width) * .05 * Math.min(u / .35, (1 - u) / .65);
-}
+export { kerbRise };
 
 export function contact(track: BuiltTrack, x: number, z: number, wet: boolean, hint: number): Surface {
   const { s, lateral, halfWidth, height } = projectToTrack(track, x, z, hint);

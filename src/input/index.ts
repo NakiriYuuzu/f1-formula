@@ -40,18 +40,7 @@ export {
   type PadMenuInput,
   type PadReading,
 } from './gamepad';
-export {
-  STEER_RAMP_RATE,
-  STEER_RAMP_RATE_HIGH,
-  STEER_RAMP_RATE_LOW,
-  STEER_RAMP_SPEED_HIGH,
-  STEER_RAMP_SPEED_LOW,
-  STEER_RETURN_RATE,
-  digitalSteerTarget,
-  stepDigitalSteer,
-  stepPedal,
-  steerRampRate,
-} from './smoothing';
+export { digitalSteerTarget, stepKeySteer, stepPedal } from './smoothing';
 
 /** What the HUD needs to know about input, per frame (HudFrameInfo.input). */
 export interface HudInput {
@@ -276,14 +265,6 @@ export class InputManager {
   update(dt: number): void {
     this.core.update(dt, this.readGamepads(), this.driver.read(dt));
     this.syncModeAttr();
-  }
-
-  /**
-   * Speed (m/s) of a player's car, e.g. once per frame: keyboard steering ramps out at ~6/s at low speed down to
-   * ~2.5/s near 300 km/h. Never called / null = fixed ramp (unchanged behaviour).
-   */
-  setVehicleSpeed(playerIndex: 0 | 1, speedMs: number | null): void {
-    this.core.setVehicleSpeed(playerIndex, speedMs);
   }
 
   /**

@@ -1,18 +1,14 @@
 /**
- * Floor (skid-block) spark rules, pure (no three.js): where the track has bumps (a fixed hashed world grid, so
- * every car sparks at the same spots), when a car bottoms out (very high speed over a kerb or a bump), how strong
- * the effect is per time of day (off in daylight), and a global burst budget (token bucket) that rate-limits
- * the whole field.
+ * Floor (skid-block) spark rules, pure (no three.js): how strong a burst is by the work that the physics finds between the plank's
+ * skids and the road, how much of it shows per time of day (off in daylight), and a global burst budget (token bucket) that
+ * rate-limits the whole field.
  */
-import type { SurfaceKind, TimeOfDay } from '../../core/types';
+import type { CarRenderState, TimeOfDay } from '../../core/types';
+import { PLANK_FRICTION } from '../../physics/suspension';
 
 export const FLOOR_SPARK = {
-  /** speed (m/s) where floor sparks start (≈ 209 km/h) / reach full intensity (≈ 302 km/h) */
-  minSpeed: 58,
-  fullSpeed: 84,
-  /** bump grid cell edge (m) and the fraction of cells that hold a bump */
-  bumpCell: 7,
-  bumpDensity: 0.06,
+  /** friction power (W) of a burst at full intensity: some 2 kN on the skids at 330 km/h */
+  fullPower: 55_000,
   /** minimum time between two bursts of one car (s) */
   carCooldown: 0.12,
   /** global budget: bursts refilled per second, and the largest bank of stored bursts */
@@ -34,41 +30,10 @@ export const FLOOR_SPARK_LIGHT: Record<TimeOfDay, number> = { day: 0, dusk: 0.75
 export const FLOOR_SPARK_HOT: readonly [number, number, number] = [3.2, 2.3, 1.2];
 export const FLOOR_SPARK_WARM: readonly [number, number, number] = [2.4, 0.95, 0.28];
 
-/** Deterministic hash of an integer grid cell to [0, 1). */
-export function bumpCellHash(cx: number, cz: number): number {
-  let h = Math.imul(cx | 0, 0x27d4eb2d) ^ Math.imul(cz | 0, 0x165667b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-/** Grid cell index of a world coordinate. */
-export function bumpCellOf(v: number): number {
-  return Number.isFinite(v) ? Math.floor(v / FLOOR_SPARK.bumpCell) : 0;
-}
-
-export function isBumpCell(cx: number, cz: number): boolean {
-  return bumpCellHash(cx, cz) < FLOOR_SPARK.bumpDensity;
-}
-
-/** 0..1 bottoming intensity from speed (smoothstep between minSpeed and fullSpeed). */
-export function floorSparkIntensity(speed: number): number {
-  if (!Number.isFinite(speed) || speed <= FLOOR_SPARK.minSpeed) return 0;
-  const t = Math.min(1, (speed - FLOOR_SPARK.minSpeed) / (FLOOR_SPARK.fullSpeed - FLOOR_SPARK.minSpeed));
-  return t * t * (3 - 2 * t);
-}
-
-/**
- * Does the floor strike the ground this frame? Kerbs always do at speed; on sealed surfaces only when the car
- * has just entered a bump cell. Grass / gravel (soft) and the speed-limited pit lane never do.
- */
-export function floorStrikes(surface: SurfaceKind, speed: number, enteredCell: boolean, cx: number, cz: number): boolean {
-  if (floorSparkIntensity(speed) <= 0) return false;
-  if (surface === 'kerb') return true;
-  if (surface !== 'asphalt' && surface !== 'runoff') return false;
-  return enteredCell && isBumpCell(cx, cz);
+/** 0..1 of a full burst, from the force on the plank's skids and the speed over the road. 0: nothing touches. */
+export function floorSparkIntensity({ skid, speed }: Pick<CarRenderState, 'skid' | 'speed'>): number {
+  const power = skid ? PLANK_FRICTION * (skid[0] + skid[1]) * speed : 0;
+  return Number.isFinite(power) ? Math.min(1, Math.max(0, power / FLOOR_SPARK.fullPower)) : 0;
 }
 
 export interface BurstBudget {
