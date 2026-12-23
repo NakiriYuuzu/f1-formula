@@ -201,7 +201,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { grassBlades: 0 }, high: { grassBlades: 700 }, ultra: { grassBlades: 1100 }, extreme: { grassBlades: 1600 } },
   },
   people: {
-    group: 'scene', label: '人物', note: '技師、旗手與看台觀眾的細緻度，以及看台上多少人是立體的', cost: 'light',
+    group: 'scene', label: '人物', note: '技師、旗手與看台觀眾的細緻度，以及看台上多少人是立體的', cost: 'medium',
     presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
     levels: { low: { people: .4 }, medium: { people: .7 }, high: { people: 1 }, ultra: { people: 1.5 }, extreme: { people: 2 } },
   },
