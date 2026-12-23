@@ -2,7 +2,8 @@
  * Race-runtime-owned internal types (owner: race/AI agent). Plain data only (lives inside WorldState).
  * Other modules must treat these as opaque.
  */
-import type { AeroWake, PitFault, PitWork, RaceClock, TireCompound } from '../core/types';
+import type { AeroWake, PitFault, PitWork, PlanId, RaceClock, TireCompound } from '../core/types';
+import type { StopPlan } from '../ai/plans';
 import type { TyreSet } from './tyreSets';
 
 export interface CarRaceInternal {
@@ -64,6 +65,9 @@ export interface CarRaceInternal {
   usedWetTyre: boolean;
   /** tyre sets in the garage (tyreSets.ts); null: not counted, outside races */
   sets: TyreSet[] | null;
+  /** race: the pit plans A, B and C as they stand (ai/plans.ts; empty: none, the weather decides) and the one it runs */
+  plans: StopPlan[];
+  plan: PlanId;
   mandatoryPenaltyApplied: boolean;
   /** AI stuck watchdog: seconds without progress and the progress at the start of that window */
   stuckTime: number;

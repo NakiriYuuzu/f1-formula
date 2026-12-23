@@ -127,6 +127,9 @@ function setup(world: WorldState, track: BuiltTrack, car: CarEntry, o: CarSetup)
   car.ai.stintStartProgress = t.progress - laps * track.length;
   car.ai.stintWear = o.wear - o.rate * laps;
   car.ai.strategyLap = -1;
+  // the plans made on the grid do not know this state: reviewed from scratch at the next call
+  car.race.plans = [];
+  car.race.plan = 'A';
   world.race.order = [...world.cars].sort((a, b) => a.timing.position - b.timing.position).map((c) => c.id);
 }
 

@@ -154,6 +154,8 @@ export const RULEBOOK = {
     crew: rule('game', '維修組實力', { best: 0.4, worst: 1.6 }, (v) => `失誤機率依車隊實力是平均的 ${v.best} 到 ${v.worst} 倍，強隊較少。車一停下就決定，與名次無關。`),
   },
   plans: {
+    abc: rule('film', 'A、B、C 計畫', { slack: 2, reach: 0.05, gamble: 4 }, () => '每台車賽前都有三套計畫：A 最快；B 停站次數或用胎不同；C 等安全車，等不到就拉長第一段，最後以較新較軟的胎進攻。每圈依實際磨耗更新。'),
+    ai: rule('game', 'AI 的計畫', { share: { b: 0.25, c: 0.2 }, cost: 6 }, (v) => `AI 用同樣的三套計畫。多數跑 A，起跑位置越後面越可能賭 C；比最快的計畫慢 ${v.cost} 秒以上就不選。`),
     stops: rule('game', '進站策略', { max: 4, stopWear: 0.72, finishWear: 0.82 }, (v) => `AI 以自己剩下的胎計算不停到 ${v.max} 停的總時間，磨耗 ${percent(v.stopWear)} 前進站，最後一段可到 ${percent(v.finishWear)}。`),
   },
 } as const;

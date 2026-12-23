@@ -19,15 +19,15 @@ import type {
   PlayerIndex,
 } from '../core/types';
 import { AI_ASSISTS, COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_SETUP } from '../core/defaults';
-import { clamp, forwardX, forwardZ, randRange } from '../core/math';
+import { clamp, forwardX, forwardZ, nextRandom, randRange } from '../core/math';
 import { DRIVERS, TEAMS } from '../data/teams';
 import { COMPOUND_PARAMS, createCarPhysics, createCarSpec, fuelPerKm } from '../physics/index';
 import { poseAt, sampleAt, wrapS } from '../track/track';
-import { aiCarTeam, applyQualifyingForm, applyRaceForm, createAIState, isDry } from '../ai/index';
+import { aiCarTeam, aiPlan, applyQualifyingForm, applyRaceForm, createAIState, isDry, updatePlans } from '../ai/index';
 import { emit, mod } from './events';
 import type { CarRaceInternal } from './types';
-import { gearForSpeed } from './pitlane';
-import { PRE_LIGHTS } from './session';
+import { estimatePitLoss, gearForSpeed } from './pitlane';
+import { PRE_LIGHTS, mandatoryStopOpen } from './session';
 import { predictLapTime, qualiCalibration, qualifyingBenchmark } from './qualiSim';
 import { issueSets } from './tyreSets';
 import { createWeather } from './weather';
@@ -162,6 +162,8 @@ function newRaceInternal(
     usedCompounds: isDry(compound) ? [compound] : [],
     usedWetTyre: !isDry(compound),
     sets: null,
+    plans: [],
+    plan: 'A',
     mandatoryPenaltyApplied: false,
     stuckTime: 0,
     stuckProgress: -1e9,
@@ -432,6 +434,15 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       sectorClearedAt: [-1e9, -1e9, -1e9],
     },
   };
-  if (!race) emit(world, { type: 'sessionStart' });
+  if (race) {
+    const pitLoss = estimatePitLoss(track);
+    for (const car of cars) {
+      const r = car.race;
+      updatePlans(world, car, track, { usedCompounds: r.usedCompounds, mandatoryOpen: mandatoryStopOpen(world, car), pitLoss });
+      if (car.playerIndex !== -1) r.plan = config.players.find((p) => p.playerIndex === car.playerIndex)?.plan ?? 'A';
+      // (a draw of its own: the seeded streams of the race stay as they were)
+      else r.plan = aiPlan(r.plans, nextRandom({ s: (seed * 131 + car.id * 7919) >>> 0 }), car.ai.aggression, car.id / Math.max(1, cars.length - 1));
+    }
+  } else emit(world, { type: 'sessionStart' });
   return world;
 }

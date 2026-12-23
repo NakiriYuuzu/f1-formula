@@ -734,12 +734,17 @@ export interface CarFlagState {
 /** Human player index: 0 / 1 on one computer (split-screen), up to 3 in an online session. */
 export type PlayerIndex = 0 | 1 | 2 | 3;
 
+/** Pit plans of a car (ai/plans.ts). */
+export type PlanId = 'A' | 'B' | 'C';
+
 export interface PlayerSlot {
   playerIndex: PlayerIndex;
   driverId: string;
   teamId: string;
   setup: CarSetup;
   assists: Assists;
+  /** race: the pit plan picked before the start (absent = A) */
+  plan?: PlanId;
 }
 
 export interface GridEntry {

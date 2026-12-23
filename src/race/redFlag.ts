@@ -3,7 +3,7 @@
  * the pit exit in running order, the work done on the cars there, the restart and a race that ends under the flag.
  */
 import type { BuiltTrack, CarEntry, TireCompound, WorldState } from '../core/types';
-import { chooseDryCompound, isDry, weatherCompound } from '../ai/index';
+import { chooseDryCompound, isDry, planStopMade, weatherCompound } from '../ai/index';
 import { RULEBOOK } from '../data/rulebook';
 import { isBroken } from '../physics/index';
 import { isHuman, isRacing } from './events';
@@ -103,6 +103,7 @@ export function refit(world: WorldState, track: BuiltTrack): void {
     r.reportedDamage.fill(0);
     changeSet(car, isHuman(car) ? car.pit.nextCompound : restartCompound(world, track, car), true);
     recordTyres(car);
+    r.plans = planStopMade(r.plans);
     car.ai.stintWear = p.tire.wear;
     delete car.pit.fuelTarget;
     rebase(world, track, car, slot.s);

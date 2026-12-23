@@ -9,7 +9,7 @@
 import type { BuiltTrack, CarEntry, ControlInput, TireCompound, WorldState } from '../core/types';
 import { COMPOUNDS } from '../core/defaults';
 import { clamp, forwardX, forwardZ } from '../core/math';
-import { computeAIInput, decidePitStop, safetyCarCap } from '../ai/index';
+import { computeAIInput, decidePitStop, reviewPlayer, safetyCarCap } from '../ai/index';
 import { isCarHeld, setCarHeld, stepCarPhysics } from '../physics/index';
 import { indexAtS, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { updateClassification } from './classification';
@@ -259,7 +259,10 @@ function runStrategies(world: WorldState, track: BuiltTrack, dt: number): void {
   const lossFactor = pitLossFactor(world.session.control.mode);
   const mandatoryFor = (o: CarEntry): boolean => mandatoryStopOpen(world, o);
   for (const car of world.cars) {
-    if (car.playerIndex !== -1) continue;
+    if (car.playerIndex !== -1) {
+      reviewPlayer(world, car, track, { usedCompounds: car.race.usedCompounds, mandatoryOpen: mandatoryStopOpen(world, car), pitLoss, mandatoryFor });
+      continue;
+    }
     const ai = car.ai;
     const yieldBefore = ai.yieldFor;
     const holdBefore = ai.holdFor;

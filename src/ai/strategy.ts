@@ -7,6 +7,8 @@
  * - Race-time model (dry): remaining race time of no stop / one stop / two stops over the dry compounds (mandatory
  *   different-compound stop; no stint past the wear limits) from the measured wear rate and wearGrip → when to stop and
  *   on what. The wear and mandatory backstops of the earlier fixed rules stay.
+ * - The plan the car runs (plans.ts: A, B or C, the objects the pit wall shows): the model's answer for its number of stops,
+ *   or for plan C a wait for the safety car and a late stop.
  * - Undercut / overcut / cover against the cars around it; the cheaper stop under a (virtual) safety car (not stacked
  *   behind a team-mate in the box unless the tyres are gone).
  * - Pace mode (push / standard / conserve) and team orders (let a quicker team-mate by; hold position late on).
@@ -20,6 +22,7 @@ import { clamp, clamp01 } from '../core/math';
 import { COMPOUND_PARAMS, fuelPerKm, wearGrip, wetGrip } from '../physics/index';
 import { predictWetness } from '../race/weather';
 import { freshestSet, setLapsDue, setLapsLeft } from '../race/tyreSets';
+import { reviewPlans } from './plans';
 import { BURN_FACTOR, FILL_MARGIN, FILL_RESERVE_LAPS, fuelFor, fuelTank } from '../race/endurance';
 import { forwardDistance } from '../track/track';
 import { estimatedPace } from './traffic';
@@ -93,6 +96,8 @@ const COVER_SLACK = 3;
 const NEUTRAL_MIN_LAPS = 3;
 const NEUTRAL_MIN_WEAR = 0.3;
 const NEUTRAL_SOON = 2;
+/** Plan C takes the cheap stop from this wear on. */
+const GAMBLE_MIN_WEAR = 0.15;
 /** Waiting behind the team-mate in the shared box (s): its service plus the gap. Taken anyway past BAD_WEAR. */
 const QUEUE_LOSS = 4;
 const BAD_WEAR = 0.6;
@@ -265,7 +270,12 @@ export interface RacePlan {
   stintLaps: number[];
 }
 
-export interface PlanResult {
+export interface PlanResult extends StintPlans {
+  /** the same for exactly n stops (index n; none where no such plan exists) */
+  byStops: (StintPlans | undefined)[];
+}
+
+export interface StintPlans {
   best: RacePlan | null;
   /** best plan stopping at the end of the current lap / best plan stopping later or not at all */
   now: RacePlan | null;
@@ -312,7 +322,8 @@ interface Stint {
  */
 export function planRace(input: PlanInput): PlanResult {
   const n = Math.max(0, Math.floor(fin(input.laps, 0)));
-  const res: PlanResult = { best: null, now: null, later: null, byStay: new Array<number>(n + 1).fill(Infinity) };
+  const none = (): StintPlans => ({ best: null, now: null, later: null, byStay: new Array<number>(n + 1).fill(Infinity) });
+  const res: PlanResult = { ...none(), byStops: [] };
   const base = fin(input.base, 0);
   if (!(base > 0) || !isDry(input.compound)) return res;
   const unit = Math.max(0, fin(input.rate, 0));
@@ -326,17 +337,22 @@ export function planRace(input: PlanInput): PlanResult {
   const tankLaps = input.tankLaps ?? Infinity;
 
   const offer = (cost: number, stay: number, picks: () => Stint[], stops: number): void => {
-    if (cost < res.byStay[stay]) res.byStay[stay] = cost;
+    let made: RacePlan | null = null;
     const now = stay === 0 && stops > 0;
-    const winBest = beats(cost, stay, stops, res.best);
-    const winSlot = beats(cost, stay, stops, now ? res.now : res.later);
-    if (!winBest && !winSlot) return;
-    const order = picks();
-    const plan: RacePlan = { cost, stay, stints: order.map((x) => sets[x.set].compound), stintLaps: order.map((x) => x.laps) };
-    if (winBest) res.best = plan;
-    if (winSlot) {
-      if (now) res.now = plan;
-      else res.later = plan;
+    for (const r of [res, (res.byStops[stops] ??= none())]) {
+      if (cost < r.byStay[stay]) r.byStay[stay] = cost;
+      const winBest = beats(cost, stay, stops, r.best);
+      const winSlot = beats(cost, stay, stops, now ? r.now : r.later);
+      if (!winBest && !winSlot) continue;
+      if (!made) {
+        const order = picks();
+        made = { cost, stay, stints: order.map((x) => sets[x.set].compound), stintLaps: order.map((x) => x.laps) };
+      }
+      if (winBest) r.best = made;
+      if (winSlot) {
+        if (now) r.now = made;
+        else r.later = made;
+      }
     }
   };
 
@@ -420,7 +436,7 @@ export function planRace(input: PlanInput): PlanResult {
 }
 
 /** The model wants the stop at the end of this lap. */
-const stopsNow = (r: PlanResult): boolean => r.now !== null && (r.later === null || r.now.cost < r.later.cost);
+const stopsNow = (r: StintPlans): boolean => r.now !== null && (r.later === null || r.now.cost < r.later.cost);
 
 // ───────────────────────────── decision ─────────────────────────────
 
@@ -445,7 +461,7 @@ interface Call {
 interface Evaluation {
   call: Call | null;
   /** race-time model (dry races; null when not run) */
-  plan: PlanResult | null;
+  plan: StintPlans | null;
   /** current set: wear a lap and wear at the end of this lap */
   rate: number;
   wearEnd: number;
@@ -609,7 +625,7 @@ function weatherCall(
  * Overcut (C2): the car ahead has just pitted (or is boxing this lap) — laps (0–OVERCUT_MAX) to stay out while clean
  * air and our old set are worth it.
  */
-function overcutLaps(world: WorldState, car: CarEntry, track: BuiltTrack, plan: PlanResult, ev: Evaluation, base: number): number {
+function overcutLaps(world: WorldState, car: CarEntry, track: BuiltTrack, plan: StintPlans, ev: Evaluation, base: number): number {
   const ai = car.ai;
   const rival = ai.aheadId >= 0 ? world.cars[ai.aheadId] : undefined;
   if (!rival || !plan.now || ai.aheadGap > OVERCUT_GAP || stopsOf(rival) <= ai.aheadStops) return 0;
@@ -635,6 +651,54 @@ function cleanAir(world: WorldState, car: CarEntry): boolean {
     o = neighbour(world, o, -1);
   }
   return o === null || !(gap > 0) || gap > CLEAN_AIR;
+}
+
+/** What the race-time model needs to know about a car on slicks, from the end of this lap on. */
+function planInput(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext, after: number, toEntry: number): PlanInput {
+  const { tire } = car.phys;
+  const rate = wearPerLap(car, track);
+  return {
+    laps: after,
+    base: basePace(car, track),
+    compound: tire.compound,
+    wear: tire.wear + rate * clamp01(toEntry / Math.max(1, track.length)),
+    rate: rate / COMPOUND_PARAMS[tire.compound].wearRate,
+    pitLoss: Math.max(0, fin(ctx.pitLoss ?? DEFAULT_PIT_LOSS, DEFAULT_PIT_LOSS)),
+    mandatory: ctx.mandatoryOpen,
+    used: ctx.usedCompounds,
+    ...stintLimits(world, car, track, toEntry),
+  };
+}
+
+/** Bring a car's plans A, B and C up to date (plans.ts); returns the model's result behind the one it runs. */
+function review(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext, input: PlanInput, all: PlanResult): StintPlans {
+  const r = car.race;
+  const { plans, behind } = reviewPlans(r.plans, all, {
+    lap: Math.max(1, car.timing.lap),
+    after: input.laps,
+    total: world.session.totalLaps,
+    without: (c) => {
+      const sets = input.sets ?? DRY_COMPOUNDS.flatMap((compound) => new Array<PlanSet>(MAX_STOPS).fill({ compound, wear: 0 }));
+      return planRace({ ...input, sets: sets.filter((set) => set.compound !== c) });
+    },
+    lasting: (laps) => chooseDryCompound(car, track, laps, ctx.mandatoryOpen ? ctx.usedCompounds : []),
+  });
+  r.plans = plans;
+  return behind[r.plan] ?? behind.A ?? all;
+}
+
+/**
+ * The plans of a car that is not deciding a stop of its own: on the grid (every car), and a player's once a lap. On rain
+ * tyres there are none: the weather decides.
+ */
+export function updatePlans(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext): void {
+  const after = lapsAfter(world, car);
+  if (!isDry(car.phys.tire.compound) || after < 1) {
+    car.race.plans = [];
+    return;
+  }
+  const input = planInput(world, car, track, ctx, after, forwardDistance(track, car.phys.s, track.pit.entry));
+  review(world, car, track, ctx, input, planRace(input));
 }
 
 /** C1–C3 in a dry race (and damage in any session): the call, with the model kept for the pace mode. */
@@ -665,7 +729,10 @@ function evaluate(
     ev.call = weather;
     return ev;
   }
-  if (!isDry(cur)) return ev;
+  if (!isDry(cur)) {
+    car.race.plans = [];
+    return ev;
+  }
   const exclude = ctx.mandatoryOpen ? ctx.usedCompounds : [];
   // the repair stop also serves the mandatory stop (a compound not used yet); a badly bent suspension is straightened
   // at the stop too (partly: race/pitlane.ts)
@@ -674,25 +741,18 @@ function evaluate(
   if (world.config.kind !== 'race') return ev;
 
   const busy = teammateBusy(world, car);
-  const base = basePace(car, track);
-  const input: PlanInput = {
-    laps: after,
-    base,
-    compound: cur,
-    wear: ev.wearEnd,
-    rate: rate / COMPOUND_PARAMS[cur].wearRate,
-    pitLoss: loss,
-    // queueing behind the team-mate in the shared box
-    nowLoss: loss + (busy ? QUEUE_LOSS : 0),
-    mandatory: ctx.mandatoryOpen,
-    used: ctx.usedCompounds,
-    ...stintLimits(world, car, track, toEntry),
-  };
-  const plan = planRace(input);
+  // queueing behind the team-mate in the shared box
+  const input: PlanInput = { ...planInput(world, car, track, ctx, after, toEntry), nowLoss: loss + (busy ? QUEUE_LOSS : 0) };
+  const { base } = input;
+  const all = planRace(input);
+  // the plan the car runs (A, B or C): the planned stop is the model's answer for its number of stops
+  const plan = all.best ? review(world, car, track, ctx, input, all) : all;
+  const gamble = all.best && car.race.plan === 'C' ? car.race.plans.find((x) => x.id === 'C') : undefined;
+  if (!all.best) car.race.plans = [];
   ev.plan = plan;
   ai.planStops = plan.best ? plan.best.stints.length : -1;
   ai.planStay = plan.best && plan.best.stints.length > 0 ? plan.best.stay : -1;
-  const pick = (r: PlanResult): TireCompound => r.now?.stints[0] ?? chooseDryCompound(car, track, after, exclude);
+  const pick = (r: StintPlans): TireCompound => r.now?.stints[0] ?? chooseDryCompound(car, track, after, exclude);
 
   // backstops of the fixed rules: never into the cliff (the wear at the flag counted from the end of this lap, as
   // planRace counts it); the mandatory stop with two laps to go at the latest
@@ -722,7 +782,8 @@ function evaluate(
     // the lower bound: a stop the race needs anyway on a worn set or within NEUTRAL_SOON laps; an extra one on a worn
     // set with NEUTRAL_MIN_LAPS laps left — a fresh set is not thrown away on a wear rate that is still settling
     const needed = plan.best.stints.length > 0;
-    const soon = needed && plan.best.stay <= NEUTRAL_SOON;
+    // (plan C has waited for just this)
+    const soon = needed && (plan.best.stay <= NEUTRAL_SOON || (gamble !== undefined && wear > GAMBLE_MIN_WEAR));
     if (!(worn && (needed || after >= NEUTRAL_MIN_LAPS)) && !soon) return ev;
     const cheap = planRace({ ...input, nowLoss: loss * factor + (busy ? QUEUE_LOSS : 0) });
     if (stopsNow(cheap)) return stop(pick(cheap), 'neutral');
@@ -732,6 +793,12 @@ function evaluate(
       if (stopsNow(alone)) return stop(pick(alone), 'neutral');
     }
     return ev;
+  }
+
+  // plan C stays out for a safety car, whoever stops around it, until its late stop is due
+  if (gamble) {
+    const due = gamble.stops[0];
+    return due && car.timing.lap >= due.to ? stop(due.compound, 'plan') : ev;
   }
 
   // C2 overcut: staying out after the car ahead pitted
@@ -753,9 +820,10 @@ function evaluate(
     }
     return stop(pick(plan), 'plan');
   }
-  if (!plan.now || !plan.best || plan.best.stints.length === 0) return ev;
-  const extra = plan.now.cost - plan.best.cost;
-  const next = plan.now.stints[0];
+  // a stop off the plan may change how many follow it: the best of them all counts
+  if (!all.now || !plan.best || plan.best.stints.length === 0) return ev;
+  const extra = all.now.cost - plan.best.cost;
+  const next = all.now.stints[0];
   const nextRate = input.rate * COMPOUND_PARAMS[next].wearRate;
   const nextWear = newWear(car, next);
 
@@ -965,6 +1033,20 @@ function rememberRivals(world: WorldState, car: CarEntry): void {
   ai.behindGap = b ? fin(b.timing.interval, Infinity) : Infinity;
 }
 
+/** The moment of the lap the strategy looks at a car: once, 120–700 m before the pit entry. */
+function onTheWay(car: CarEntry, track: BuiltTrack): boolean {
+  const toEntry = forwardDistance(track, car.phys.s, track.pit.entry);
+  if (toEntry > 700 || toEntry < 120 || car.ai.strategyLap === car.timing.lap) return false;
+  car.ai.strategyLap = car.timing.lap;
+  return true;
+}
+
+/** A player's car, once a lap where an AI car decides its stop: the pit wall reviews its plans. */
+export function reviewPlayer(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext): void {
+  if (world.config.kind !== 'race' || world.session.phase !== 'running' || car.status !== 'running' || car.pit.phase !== 'none') return;
+  if (onTheWay(car, track)) updatePlans(world, car, track, ctx);
+}
+
 /**
  * Decide whether an AI car boxes at the coming pit entry. Returns the compound to fit, or null.
  * Updates the weather debounce every call; the decision (with the pace mode and team orders) happens once per lap,
@@ -984,9 +1066,8 @@ export function decidePitStop(
   const want = weatherCompound(p.tire.compound, world.weather.wetness);
   ai.weatherTimer = want ? ai.weatherTimer + (Number.isFinite(dt) ? dt : 0) : 0;
 
+  if (!onTheWay(car, track)) return null;
   const toEntry = forwardDistance(track, p.s, track.pit.entry);
-  if (toEntry > 700 || toEntry < 120 || ai.strategyLap === car.timing.lap) return null;
-  ai.strategyLap = car.timing.lap;
 
   const race = world.config.kind === 'race';
   // laps still to drive after this stop (the current lap ends in the pit lane), by the car's own count

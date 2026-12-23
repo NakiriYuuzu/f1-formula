@@ -36,7 +36,7 @@ import {
   sampleAt,
   wrapS,
 } from '../track/track';
-import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance } from '../ai/index';
+import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance, planStopMade } from '../ai/index';
 import { linePath, pathSpeeds, pathTime } from '../track/speedProfile';
 import { applyProjection, emit, fin, inGarage, isHuman, isRacing } from './events';
 import type { CarRaceInternal } from './types';
@@ -765,6 +765,7 @@ function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void 
     r.reportedDamage[3] = Math.min(r.reportedDamage[3] ?? 0, p.damage.suspension);
   }
   recordTyres(car);
+  r.plans = isDry(compound) ? planStopMade(r.plans) : [];
   r.pitJobs = [];
   pit.stops += 1;
   pit.requested = false;
