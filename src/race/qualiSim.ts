@@ -93,7 +93,7 @@ export function pointMassLap(track: BuiltTrack, spec: CarSpec, cap: Capability, 
   for (const z of track.drsZones) {
     for (let i = 0; i < n; i++) if (inRangeS(track, i * track.spacing, z.activation, z.end)) drs[i] = cap.drag * (1 - spec.drsDragScale);
   }
-  const t = lapTime(computeSpeedProfile({ cap, power: power / mass }, curv, ds, drs), ds);
+  const t = lapTime(computeSpeedProfile({ cap, power: power / mass }, curv, ds, track.bend, drs), ds);
   return Number.isFinite(t) && t > 0 ? t : track.referenceLapTime;
 }
 

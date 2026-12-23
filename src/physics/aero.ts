@@ -8,6 +8,13 @@
 import type { CarSpec } from '../core/types';
 import { AIR_DENSITY } from '../core/math';
 
+/**
+ * How far (m) the skids of the plank stand under the height this file counts a floor's from. The rules hang them 10 mm under the
+ * reference plane (3.5.9); 7 mm leaves a car set too low room to stall and bounce, and lets one at the standard height scrape at top
+ * speed with a full tank (teams choose a ride height at which it "lightly scrapes" there): some 10 % of the time over 320 km/h at Spa.
+ */
+export const PLANK_DEPTH = 0.007;
+
 /** Gain between a floor far off the road and one at its best height, and the height (m) over which most of it goes. */
 const GROUND_GAIN = 0.35;
 const GROUND_SCALE = 0.05;
@@ -60,7 +67,7 @@ function settled(spec: CarSpec, push: number, extra: number): number {
     const h = spec.rideHeight - (load + extra) / stiff;
     load -= (load - push * floorGain(h)) / (1 + (push * floorSlope(h)) / stiff);
   }
-  return Math.min(load, Math.max(0, stiff * spec.rideHeight - extra));
+  return Math.min(load, Math.max(0, stiff * (spec.rideHeight - PLANK_DEPTH) - extra));
 }
 
 /** Downforce (N) on the front and rear tyres at a steady speed, straight on, with `transfer` (N) moved to the front axle. */

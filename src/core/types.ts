@@ -288,6 +288,8 @@ export interface BuiltTrack {
   s: Float64Array;
   /** signed curvature 1/m (+ = turns right) */
   curvature: Float64Array;
+  /** how sharply the road bends upwards (1/m), negative over a crest */
+  bend: Float64Array;
   /** half road width (m) */
   halfWidth: Float64Array;
   /** kerb width beyond the road edge (m), 0 = no kerb */

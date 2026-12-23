@@ -9,7 +9,8 @@ import { G, clamp, forwardX, forwardZ, rightX, rightZ } from '../core/math';
 import { applyImpactDamage, isBroken } from '../physics/index';
 import { REST, endWreck, heft, kick, standing, startWreck, stepWreck, takeBlow, type Place, type Wall, type WreckCause } from '../physics/wreck';
 import { tyreHalf, wheelX, wheelZ } from '../physics/hull';
-import { bendAt, kerbUnder, roadUnder } from '../track/road';
+import { kerbUnder, roadUnder } from '../track/road';
+import { bumpAt } from '../track/roughness';
 import { barrierLimits, projectToTrack, sampleAt } from '../track/track';
 import { damageMultiplier, reportContact } from './contact';
 import { applyProjection } from './events';
@@ -104,7 +105,7 @@ function surroundings(world: WorldState, track: BuiltTrack, car: CarEntry, proj:
   const { hits } = roadUnder(track, car.spec, p.x, p.z, p.yaw, proj.index, proj.height);
   return {
     tyre: tyre * wet, hull, ax: -G * slope * forwardX(proj.heading), az: -G * slope * forwardZ(proj.heading), walls,
-    bend: bendAt(track, proj.s) * along * along, kerbs: hits.map((hit, i) => kerbUnder(track, hit, p.yaw, tyreHalf(i)).rise),
+    bend: sampleAt(track, track.bend, proj.s) * along * along, under: hits.map((hit, i) => kerbUnder(track, hit, p.yaw, tyreHalf(i)).rise + bumpAt(track, hit.s, hit.lateral)),
   };
 }
 

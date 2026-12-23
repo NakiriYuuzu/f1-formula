@@ -59,8 +59,8 @@ export interface Place {
   ax: number;
   az: number;
   bend?: number;
-  /** height (m) of the kerb under each wheel; absent: none */
-  kerbs?: readonly number[];
+  /** height (m) of the kerb and the bumps under each wheel; absent: 0 */
+  under?: readonly number[];
   walls: readonly Wall[];
 }
 
@@ -366,7 +366,7 @@ function contacts(body: Body, place: Place, h: number): Contact[] {
       ];
     };
     const [r, t, flat] = reach(0, -1, 0);
-    const under = place.kerbs?.[i] ?? 0, deep = under - (cy + r[1]);
+    const under = place.under?.[i] ?? 0, deep = under - (cy + r[1]);
     if (wheel) wheel.height = under;
     if (deep > -DROOP) {
       const vy = body.velocity(r[0], r[1], r[2])[1];

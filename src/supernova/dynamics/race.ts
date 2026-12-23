@@ -1,6 +1,7 @@
 import { clamp, clamp01, G, moveToward } from '../../core/math';
 import type { CarPhysicsState, CarSpec } from '../../core/types';
 import type { BodyState, ChassisParams } from '../../physics/chassis';
+import { PLANK_DEPTH } from '../../physics/aero';
 import { PITCH_INERTIA, ROLL_INERTIA } from '../../physics/collision';
 import { ANTI_ROLL, SKIDS, downforceAt, lockStiffness, speedForRpm } from '../../physics/spec';
 import { contactShare, filmLift, filmUnder } from '../../physics/film';
@@ -58,8 +59,8 @@ export function raceContacts(car: CarPhysicsState, spec: CarSpec, road: WheelRoa
 
 export type RaceContacts = ReturnType<typeof raceContacts>;
 
-/** The plank under the floor where a skid meets the road (N/m, N·s/m). */
-const PLANK = { stiffness: 3e6, damping: 2e4 } as const;
+/** The plank under the floor where a skid meets the road (N/m, N·s/m): the rules let it give 2 mm under the car's weight (3.15.8). */
+const PLANK = { stiffness: 1.2e6, damping: 8e3 } as const;
 /**
  * A wheel with its tyre, hub and brake (kg): the wheels of 2022 made a set 11 kg heavier, "roughly a 10% increase in the unsprung
  * mass" (G. Anderson, The Race), so four of them come to some 110 to 120.
@@ -97,6 +98,8 @@ export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams
   /** weight of an axle's wheels: no spring carries it */
   const hung = 2 * UNSPRUNG * G;
   let plank = 0;
+  // (the ride height is that of the empty car: fuel presses it down)
+  const clear = spec.rideHeight - PLANK_DEPTH - (car.fuelKg * G) / (4 * springRate);
   for (let n = 0; n < SWINGS; n++) {
     // the springs push the body up and the wheels down
     let push = 0, pitch = 0, roll = 0;
@@ -143,7 +146,7 @@ export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams
     }
     // a floor pressed down to the road slides on its skids, which take that load off the tyres
     for (let i = 0; i < 2; i++) {
-      const z = SKIDS[i], deep = (road.skids?.[i] ?? 0) - (spec.rideHeight + state.heave + z * car.pitch);
+      const z = SKIDS[i], deep = (road.skids?.[i] ?? 0) - (clear + state.heave + z * car.pitch);
       if (deep <= 0) continue;
       const force = Math.max(0, PLANK.stiffness * deep - PLANK.damping * (state.heaveRate + z * state.pitchRate));
       push += force;

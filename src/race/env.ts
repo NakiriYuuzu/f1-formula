@@ -10,8 +10,10 @@ import { tyreHalf } from '../physics/hull';
 import { SKIDS } from '../physics/spec';
 import type { WheelRoad } from '../physics/types';
 import { SIM_DT } from '../core/defaults';
-import { TAU, clamp01, forwardX, forwardZ } from '../core/math';
-import { bendAt, kerbUnder, roadUnder } from '../track/road';
+import { TAU, clamp01, forwardX, forwardZ, rightX, rightZ } from '../core/math';
+import { sampleAt } from '../track/loop';
+import { kerbUnder, roadUnder } from '../track/road';
+import { bumpAt } from '../track/roughness';
 import { WATER } from '../supernova/contract';
 import { damageMultiplier } from './contact';
 import { fin, isHuman } from './events';
@@ -60,18 +62,22 @@ function wheelRoad(track: BuiltTrack, car: CarEntry, weather: WeatherState): Whe
   const { hits, grade, crossGrade } = roadUnder(track, car.spec, p.x, p.z, p.yaw, p.trackIndex, p.y);
   // (the plane runs through the axles: over a crest the road stands above it between them, in a dip below)
   const { cgToFront: a, cgToRear: b } = car.spec;
-  const bends = [bendAt(track, hits[0].s), bendAt(track, hits[2].s)] as const, turned = (bends[0] + bends[1]) / 4;
+  const bends = [sampleAt(track, track.bend, hits[0].s), sampleAt(track, track.bend, hits[2].s)] as const, turned = (bends[0] + bends[1]) / 4;
   const along = p.vx * forwardX(hits[0].heading) + p.vz * forwardZ(hits[0].heading);
   const patch = (i: number) => {
     const { surface, s, lateral } = hits[i];
     const { rise } = kerbUnder(track, hits[i], p.yaw, tyreHalf(i));
     const depth = surface === 'kerb' ? WATER.kerb : surface === 'grass' || surface === 'gravel' ? WATER.grass : WATER.asphalt;
-    return { surface, height: rise && rise * (1 + kerbTeeth(s, step)), water: wetnessAt(track, weather, s, lateral) * depth };
+    return { surface, height: (rise && rise * (1 + kerbTeeth(s, step))) + bumpAt(track, s, lateral), water: wetnessAt(track, weather, s, lateral) * depth };
   };
+  // how far each skid stands ahead of the car's origin along the lap, and to its right
+  const ahead = forwardX(p.yaw) * forwardX(hits[0].heading) + forwardZ(p.yaw) * forwardZ(hits[0].heading);
+  const aside = forwardX(p.yaw) * rightX(hits[0].heading) + forwardZ(p.yaw) * rightZ(hits[0].heading);
+  const skid = (z: number): number => bumpAt(track, p.s + z * ahead, p.lateral + z * aside) - turned * (a - z) * (b + z);
   return {
     grade, crossGrade, patches: [patch(0), patch(1), patch(2), patch(3)],
     bend: [bends[0] * along * along, bends[1] * along * along],
-    skids: [-turned * (a - SKIDS[0]) * (b + SKIDS[0]), -turned * (a - SKIDS[1]) * (b + SKIDS[1])],
+    skids: [skid(SKIDS[0]), skid(SKIDS[1])],
   };
 }
 
