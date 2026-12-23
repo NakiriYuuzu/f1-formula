@@ -49,8 +49,8 @@ fn behindAll(ray: vec3f, beyond: vec3f) -> vec3f {
 }
 
 // Light of the nearest floodlights caught by the air between the eye and a surface: the integral of 1 / distance^2 along
-// the ray, for each lamp (Sun et al., "A practical analytic single scattering model", 2005). Without what the drops take from it.
-fn floodlit(ray: vec3f, distance: f32) -> f32 {
+// the ray, for each lamp (Sun et al., "A practical analytic single scattering model", 2005).
+fn floodlit(ray: vec3f, distance: f32) -> vec3f {
   var sum = 0.;
   for (var i = 0u; i < LIGHTS; i++) {
     let to = f.lamps[i].xyz - f.eye;
@@ -68,23 +68,8 @@ fn floodlit(ray: vec3f, distance: f32) -> f32 {
     let half = (1.5707963 - .156583 * abs(cosine)) * sqrt(max(0, 1 - abs(cosine)));
     sum += f.lamps[i].w * (.35 + 1.9 * c8 * c4) * select(half, PI - half, cosine < 0) * off;
   }
-  return sum * 485 / (4 * PI);
-}
-const GLOW_REACH = 400.;
-// At half size, and beside it the distance it is for: light in the air has no detail of its own.
-@fragment fn lampGlow(@builtin(position) pos: vec4f) -> @location(0) vec2f {
-  let pixel = floor(pos.xy) * 2 + .5;
-  let ray = viewRay(pixel);
-  let far = min(distanceAt(pixel, ray, 0), GLOW_REACH);
-  return vec2f(floodlit(ray, far), far);
-}
-// The same for a whole pixel. Where the four around it are not for this distance, at the edges of things, it has to be worked out.
-fn floodlitAt(pixel: vec2f, ray: vec3f, distance: f32) -> f32 {
-  let place = floor(pixel) * .5;
-  let size = vec2f(textureDimensions(glowing));
-  let off = abs(textureGather(1, glowing, linearSampler, (floor(place) + 1) / size) - distance);
-  if (all(off < vec4f(.08 * distance))) { return textureSampleLevel(glowing, linearSampler, (place + .5) / size, 0).r; }
-  return floodlit(ray, distance);
+  let droplets = mediumAt(0).droplets / 1000;
+  return sum * 485 / (4 * PI) * droplets * vec3f(1, .97, .9);
 }
 
 // The MSAA samples of an edge are averaged, so that wires keep their edges against far hills.
@@ -118,6 +103,6 @@ fn floodlitAt(pixel: vec2f, ray: vec3f, distance: f32) -> f32 {
     // The picture is already averaged. Dimming it for the surface has dimmed the sky beside it too: give that back.
     if (open > 0) { veil += vec4f(behindAll(ray, vec3f(0)) * (1 - veil.a) * open / f32(SAMPLES), 0); }
   }
-  if (f.night > .12) { veil += vec4f(floodlitAt(pos.xy, ray, min(nearest, GLOW_REACH)) * mediumAt(0).droplets / 1000 * vec3f(1, .97, .9), 0); }
+  if (f.night > .12) { veil += vec4f(floodlit(ray, min(nearest, 400)), 0); }
   return vec4f(veil.rgb, 1 - veil.a);
 }
