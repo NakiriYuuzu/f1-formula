@@ -11,18 +11,20 @@
  *   before(encoder)       compute work and buffer copies: simulation, culling, look-up tables
  *   draw.probe            map of what stands and drives around the followed car, for car paint. probe.ts blurs it into levels
  *   draw.shadow           depth into one shadow map of the sun or of a floodlight, several times a view. See Shadows below
- *   draw.mirror           the scene mirrored in the wet road, or in the water that a dry view sees (mirrorLevel below), reduced size.
- *                         Turn things over with mirrorHeight() (roadMap.wgsl), which follows the hills or is the level of that
- *                         water, and put 1 / distance into alpha: mirror.ts then adds the sky and blurred levels, and wet.wgsl
- *                         takes the more blur the farther a thing is from the road
- *   draw.mirrorOver       blended over that picture and its sky, depth tested but not written: spray. It leaves alpha alone
+ *   draw.mirror           the scene turned over in the still water that a view sees (mirrorLevel below), reduced size. Turn things over
+ *                         with turnedOver() (roadMap.wgsl) and return inMirror(), which keeps 1 / distance in alpha: mirror.ts then
+ *                         adds the sky and blurred levels. The wet road does not use it: see reflections.ts
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
- *   draw.cutout           main pass, alpha to coverage: leaves, crowds, plants. With tier.samples 1 alpha does nothing: discard
+ *   draw.road             main pass: the lap itself and the land, behind everything that stands on them. The road writes a second picture,
+ *                         what the water on it is like (waterOf() in wet.wgsl). Only pipelines that say `water: true` write it
+ *   draw.cutout           main pass, alpha to coverage: leaves, crowds, plants. With tier.samples 1 alpha does nothing: discard. They hide the
+ *                         road behind them, so they say `water: true` and return 0 there (Drawn in light.wgsl)
  *   draw.sky              main pass, only where nothing was drawn
  *   draw.transparent      main pass, blended over, depth tested but not written (unless `solid`). The haze takes it for as far away as what is behind it,
  *                         so this is only for what lies on a surface
  *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
- *   after(encoder, depth) own passes that need the depth of the main pass: froxels, reflections
+ *   (reflections.ts)      looks for what the wet road mirrors in the picture as it is now
+ *   after(encoder, depth) own passes that need the depth of the main pass: froxels
  *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, wire mesh, soft particles,
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0). The haze comes first
  *                         (layers/index.ts): what stands in front of something compares its depth with sceneDepth and mixes in
@@ -36,14 +38,14 @@
  *   0  `f` (frame.ts), `poses` and the shared samplers: declared in every module
  *   1  what earlier passes produced: gpu.lighting for the main pass, gpu.air for the air stage, empty in the others
  *   2  the layer's own, from bindings()
- *   3  the layer's own, for what changes between draws, or source.lap: roadAt(), mirrorHeight() and mirroredLight() in roadMap.wgsl read it
+ *   3  the layer's own, for what changes between draws, or source.lap: roadAt() in roadMap.wgsl reads it
  *
  * Textures. A shader stage may read 16, on every device, and all of a pipeline's groups count, used or not. Group 1 takes 6 in the main
  * pass, 7 in the air stage and 1 in the occlusion stage. That leaves the groups 2 and 3 of a layer together
- *   10  opaque, cutout, sky, transparent
+ *   10  opaque, road, cutout, sky, transparent
  *    9  air: also for a layer that shares one table of materials between the air stage and others
  *   15  occlusion
- *   16  probe, shadow, mirror and compute
+ *   16  probe, shadow and compute
  * tests/supernova-textures.test.ts counts them for every pipeline. Maps of one size and format go into one array texture.
  *
  * Shaders. gpu.module() puts the shared declarations and wgsl/common.wgsl in front of the given sources; anything a
@@ -102,7 +104,7 @@ import type { Bindings } from './bindings';
 import type { RenderTier } from './quality';
 import type { RoadInputs } from './roadInputs';
 
-export type Stage = 'probe' | 'shadow' | 'mirror' | 'mirrorOver' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
+export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'road' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
 export type Sees = (center: { x: number; y: number; z: number }, radius: number) => boolean;
 
@@ -146,7 +148,7 @@ export interface SceneLayer {
   before?(encoder: GPUCommandEncoder, view: FrameView): void;
   /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. `inputs` is gpu.air, bound: group 1 for own passes. */
   after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView, inputs: GPUBindGroup): void;
-  /** Height of the still water this view should mirror the scene in. Asked while the road is dry and needs no mirror itself. */
+  /** Height of the still water that this view should mirror the scene in. */
   mirrorLevel?(view: FrameView, sees: Sees): number | undefined;
   readonly draw: Partial<Record<Exclude<Stage, 'shadow'>, Draw>> & { shadow?(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, map: ShadowMap): void };
   dispose(): void;
@@ -178,6 +180,8 @@ export interface PipelineOptions {
   primitive?: GPUPrimitiveState;
   /** write the depth in the transparent stage too: the air and what is drawn later end here */
   solid?: boolean;
+  /** the fragment shader also returns location 1, the water on the road: see Drawn in wgsl/light.wgsl */
+  water?: boolean;
 }
 
 /** A pass that fills its target from textures: groups 0 and `input`, without MSAA, and without depth unless given. */

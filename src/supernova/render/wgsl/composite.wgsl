@@ -2,7 +2,7 @@
 // display colour.
 
 // The share of the light of a pixel that comes from all around, see car() and lit().
-fn around(alpha: f32) -> f32 { return select(alpha, saturate(-alpha - .5), alpha < 0); }
+fn around(alpha: f32) -> f32 { return select(min(alpha, 1), saturate(-alpha - .5), alpha < 0); }
 
 // Ambient occlusion at a pixel of the scene, from the pixels of half size on the same surface.
 fn opennessAt(at: vec2f, depth: f32) -> f32 {

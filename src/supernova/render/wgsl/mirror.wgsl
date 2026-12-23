@@ -1,12 +1,8 @@
-// The scene as the wet road, or water beside a dry one, mirrors it: everything is turned over at the height of the road below it, so that a picture of a
-// hilly lap stays joined to what it mirrors.
+// The scene as still water mirrors it: everything is turned over at the level of the water.
 @vertex fn mirrorScene(v: Vertex) -> Fragment {
   var out = transform(v);
-  var road = mirrorHeight(out.p.xz);
-  // A car knows better than the map what it stands on.
-  if (out.vehicle > 0 && !inWater()) { road += out.car.x - mirrorHeight(poses[1u + v.instance * 9u].model[3].xz); }
-  out.clip = projectWorld(vec3f(out.p.x, 2 * road - out.p.y, out.p.z));
-  out.local = vec3f(out.p.y - road, 0, 0);
+  out.clip = turnedOver(out.p);
+  out.local = vec3f(out.p.y - f.mirrorLevel, 0, 0);
   return out;
 }
 @fragment fn reflected(in: Fragment) -> @location(0) vec4f {

@@ -21,12 +21,16 @@ export const DEPTH = 'depth32float';
 const HORIZON = 512;
 /** Linear light, before exposure and tone mapping. */
 export const HDR = 'rgba16float';
+/** The water on the road, see waterOf() in wgsl/wet.wgsl. */
+export const WATER: GPUTextureFormat = 'rgba16float';
 
 const visible: GPUDepthStencilState = { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' };
 const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
 /** Hides what is behind it, and with that its share of light from all around, which alpha holds. */
 const cover: GPUBlendState = { color: over, alpha: { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' } };
 const uncovered: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'zero' } };
+/** What lies on the road takes away so much of the water under it. */
+const covered: GPUBlendComponent = { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' };
 const darker: GPUBlendComponent = { operation: 'min', srcFactor: 'one', dstFactor: 'one' };
 /** Six textures. A stage may read 16, on a phone as on a desktop, so each one more here is one less for every layer: see layer.ts. */
 const LIT = { shadowMap: 'texture_depth_2d_array', lampShadow: 'texture_depth_2d_array', shadowBlocks: 'texture_depth_2d_array', floodlights: 'read Floodlights',
@@ -44,20 +48,21 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const occlusion = bindings(device, 1, 'half depth', { halfDepth: 'unfilterable texture_2d<f32>' });
   const empty = bindings(device, 1, 'empty', {});
 
-  const main = { inputs: lighting.layout, targets: [{ format: HDR }] satisfies GPUColorTargetState[], multisample: { count: samples } };
+  /** Next to the picture lies that of the water. Only the road writes it, and what hides the road takes it away. */
+  const dry: GPUColorTargetState = { format: WATER, writeMask: 0 };
+  const main = { inputs: lighting.layout, targets: [{ format: HDR }, dry] as GPUColorTargetState[], multisample: { count: samples } };
   const blended: GPUColorTargetState[] = [{ format: HDR, blend: cover }];
-  const single = { inputs: empty.layout, targets: [{ format: HDR }] satisfies GPUColorTargetState[], depthStencil: visible };
   const stages: Record<Stage, { inputs: GPUBindGroupLayout; targets: GPUColorTargetState[] } & Pick<GPURenderPipelineDescriptor, 'multisample' | 'depthStencil'>> = {
-    probe: single,
+    probe: { inputs: empty.layout, targets: [{ format: HDR }], depthStencil: visible },
     shadow: { inputs: casting.layout, targets: [],
       depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.2 } },
-    mirror: single,
-    mirrorOver: { ...single, targets: [{ format: HDR, blend: { color: over, alpha: over }, writeMask: 7 }], depthStencil: { ...visible, depthWriteEnabled: false } },
+    mirror: { inputs: empty.layout, targets: [{ format: HDR }], depthStencil: visible },
     opaque: { ...main, depthStencil: visible },
     // Its alpha is spent on coverage: it takes no ambient occlusion.
-    cutout: { ...main, targets: [{ format: HDR, blend: uncovered }], depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
+    cutout: { ...main, targets: [{ format: HDR, blend: uncovered }, dry], depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
+    road: { ...main, depthStencil: visible },
     sky: { ...main, depthStencil: { ...visible, depthCompare: 'greater-equal', depthWriteEnabled: false } },
-    transparent: { ...main, targets: blended, depthStencil: { ...visible, depthWriteEnabled: false } },
+    transparent: { ...main, targets: [...blended, dry], depthStencil: { ...visible, depthWriteEnabled: false } },
     occlusion: { inputs: occlusion.layout, targets: [{ format: OPENNESS, blend: { color: darker, alpha: darker } }] },
     air: { inputs: air.layout, targets: blended },
   };
@@ -81,13 +86,14 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, horizon, tiles, tileRelief, lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};\nconst BLUR_TAPS = ${tier.blurTaps}u;`, shared.wgsl, COMMON, ...sources].join('\n') }),
-    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid }: PipelineOptions) {
-      const { inputs, targets, multisample, depthStencil: depth } = stages[stage], depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid, water }: PipelineOptions) {
+      const { inputs, multisample, depthStencil: depth } = stages[stage], depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
+      const targets = stages[stage].targets.map(target => water && target === dry ? { format: WATER, ...(stage === 'transparent' && { blend: { color: covered, alpha: covered } }) } : target);
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
         vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets, constants } : undefined });
     },
     litPipelines: (stage, options) => Promise.all([
-      gpu.pipeline(stage, { ...options, constants: { FLOODLIT: 0 } }), gpu.pipeline(stage, { ...options, constants: { FLOODLIT: 1 } }),
+      gpu.pipeline(stage, { ...options, constants: { ...options.constants, FLOODLIT: 0 } }), gpu.pipeline(stage, { ...options, constants: { ...options.constants, FLOODLIT: 1 } }),
     ]),
     compute: ({ label, module, entry, groups = [] }) =>
       device.createComputePipelineAsync({ label, layout: layout(label, empty.layout, ...groups), compute: { module, entryPoint: entry } }),

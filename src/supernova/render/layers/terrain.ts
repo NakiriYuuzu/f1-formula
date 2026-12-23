@@ -61,7 +61,7 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
     `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};\nconst SHORE_REACH = vec2f(${SHORE_REACH});\nconst TREES_END = ${tier.treeDetail[2]}.;\nconst STREET_LIGHT = vec3f(${STREET_LIGHT});`, LIGHTING, GROUND_TILES, roadMap, heightsSource, terrainSource);
   const buffers: GPUVertexBufferLayout[] = [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }];
   const [solid, mirrored] = await Promise.all([
-    gpu.litPipelines('opaque', { label: 'terrain', module, vertex: 'ground', fragment: 'terrain', groups: [materials.layout], primitive: { cullMode: 'back' }, buffers }),
+    gpu.litPipelines('road', { label: 'terrain', module, vertex: 'ground', fragment: 'terrain', water: true, groups: [materials.layout], primitive: { cullMode: 'back' }, buffers }),
     gpu.pipeline('mirror', { label: 'reflectedGround', module, vertex: 'mirroredGround', fragment: 'reflectedGround', groups: [materials.layout, lap.layout], primitive: { cullMode: 'front' }, buffers }),
     photographs,
   ]);
@@ -125,7 +125,7 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
   const triangles = new Uint16Array(cells.flatMap(a => [a, a + row, a + row + 1, a, a + row + 1, a + 1]));
   const index = device.createBuffer({ label: 'land', size: triangles.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(index, 0, triangles);
-  const stages: Stage[] = ['mirror', 'opaque'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const stages: Stage[] = ['mirror', 'road'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   held.push(uniform, sweep, index, pieces);
   const list = new Float32Array(MOST * 4);
 
@@ -171,7 +171,7 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
     before,
     draw: {
       mirror: (pass, view, sees) => draw(pass, view, sees, 'mirror', mirrored),
-      opaque: (pass, view, sees) => draw(pass, view, sees, 'opaque', solid[+view.floodlit]),
+      road: (pass, view, sees) => draw(pass, view, sees, 'road', solid[+view.floodlit]),
     },
     dispose() { for (const resource of held) resource.destroy(); },
   };

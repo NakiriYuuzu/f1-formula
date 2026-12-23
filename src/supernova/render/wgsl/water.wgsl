@@ -95,12 +95,10 @@ fn foamAt(at: vec2f, place: Place, steep: vec4f, crest: f32, footprint: f32) -> 
   return saturate(max(surf, max(.8 * fringe, .7 * caps)));
 }
 
-// What waves of this unseen steepness mirror of the scene along their mean direction: the mirror of the road, or of this
-// water when the road is dry (renderer.ts). They smear it towards the eye.
+// What waves of this unseen steepness mirror of the scene along their mean direction: that of mirror.ts. They smear it towards the eye.
 fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) -> vec3f {
   // A river may have fallen below the level that the mirror lies at.
-  var level = 1 - smoothstep(.3, 1.6, abs(f.mirrorLevel - p.y)) * step(f.wet, 0);
-  if (f.wet == 0) { level *= sea.mirrored * step(-1e5, f.mirrorLevel); }
+  let level = (1 - smoothstep(.3, 1.6, abs(f.mirrorLevel - p.y))) * sea.mirrored * step(-1e5, f.mirrorLevel);
   let ahead = normalize(v.xz + 1e-6);
   // Every ray stands for the rows of the mirror up to the next one: a smaller copy of it holds their mean, if it has one.
   let rows = 2 * 2.6 * spread / f32(RAYS) * .5 * f32(textureDimensions(reflection).y) * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y));
@@ -111,9 +109,9 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
     let m = normalize(n + vec3f(ahead.x, 0, ahead.y) * lean);
     var ray = reflect(-v, m);
     ray.y = max(abs(ray.y), .004);
-    // The mirror holds every place turned over, see mirrorHeight().
+    // The mirror holds every place turned over.
     let place = p + ray * 160;
-    let image = f.clip * vec4f(place.x, 2 * mirrorHeight(place.xz) - place.y, place.z, 1);
+    let image = f.clip * vec4f(place.x, 2 * f.mirrorLevel - place.y, place.z, 1);
     let read = textureSampleLevel(reflection, linearSampler, image.xy / image.w * vec2f(.5, -.5) + .5, copy).rgb;
     // Every one of these rays stands for a few degrees. A wider look at the sky would take in the ground below the horizon.
     sum += mix(sky(ray, .35 * rough), read, level * step(.01, image.w));
@@ -121,7 +119,7 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   return sum / f32(RAYS);
 }
 
-@fragment fn water(in: SheetPoint) -> @location(0) vec4f {
+@fragment fn water(in: SheetPoint) -> Drawn {
   let at = in.p.xz;
   let dx = dpdx(at);
   let dy = dpdy(at);
@@ -193,5 +191,5 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   let fall = falling(s, Film(0, 0, 1, n));
   let grain = fract(52.9829 * fract(dot(floor(in.clip.xy), vec2f(.06711, .00584))));
   let light = fall.around + fall.light + around(s.p, v, n, unseen, s.rough, grain) * mirror;
-  return vec4f(light, 1 - (1 - mirror) * least * (1 - foam));
+  return Drawn(vec4f(light, 1 - (1 - mirror) * least * (1 - foam)), vec4f(0, 0, 0, 1));
 }

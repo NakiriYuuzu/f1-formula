@@ -192,19 +192,13 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   }
   // Between the stones the water climbs up to them. A pool is level.
   let n = normalize(mix(level, (*s).n, .42 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
-  // Rings and stones too small to see still roughen the picture.
-  let rough = mix(mix(.55, .32, film), .07, pool) + .13 * rain * max(.7 * (1 - pool), smoothstep(.003, .012, g.footprint));
+  // Rings too small to see still roughen the picture.
+  let rough = filmRough(film, pool, rain * smoothstep(.003, .012, g.footprint));
   // Ground that is only damp has no surface that mirrors.
   return Film(max(film * mix(.9, 1, pool), damp * .08), .02, rough, n);
 }
-// The share of the light that a film mirrors. Seen flat, a rough one shows the sides that lean towards the eye.
-fn filmMirror(film: Film, v: vec3f) -> f32 {
-  let nv = saturate(dot(film.n, v));
-  let a = film.rough * film.rough;
-  return film.share * schlick(film.f0, sqrt(nv * nv + .8 * a * a)) * (1 - .3 * film.rough);
-}
 
-@fragment fn tarred(in: Fragment) -> @location(0) vec4f {
+@fragment fn tarred(in: Fragment) -> Drawn {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
   let g = broadly(s.p.xz, k);
@@ -220,12 +214,15 @@ fn filmMirror(film: Film, v: vec3f) -> f32 {
   }
   // Seen flat the tips of the stones hide the dark between them.
   s.base *= 1 + .3 * pow(1 - saturate(dot(s.face, s.v)), 4);
-  let film = soak(&s, g, bed, in.material.w);
+  var film = soak(&s, g, bed, in.material.w);
+  let share = filmMirror(film, s.v);
+  if (share > .002) { film = specked(film, s.p, s.v, g.footprint); }
   let fall = falling(s, film);
-  let nv = saturate(dot(s.n, s.v));
-  let matt = sky(mirrorRay(s), s.rough) * mirrored(vec3f(s.dielectric), s.rough, nv);
-  let clear = filmMirror(film, s.v);
-  var over = vec3f(0);
-  if (clear > .002) { over = wetMirror(s.p, s.v, in.clip.xy, film.n, s.face, film.rough) * clear; }
-  return leaving((fall.around + matt) * (1 - clear) + fall.light + over, fall.around, matt);
+  let matt = sky(mirrorRay(s), s.rough) * mirrored(vec3f(s.dielectric), s.rough, saturate(dot(s.n, s.v)));
+  let water = waterOf(film, s.face, share);
+  // The light in the water comes later (wetOver.wgsl), and no occlusion may take it away: about how much will it be?
+  let lit = (fall.around + matt) * (1 - water.w) + fall.light;
+  return Drawn(vec4f(lit, leaving(lit + skylight.horizon.rgb * water.w, fall.around, matt).a), water);
 }
+// The land is drawn after the road, which hides a good part of it. Where it hides the road it hides the water too.
+@fragment fn grounded(in: Fragment) -> Drawn { return Drawn(solid(in), LAND); }

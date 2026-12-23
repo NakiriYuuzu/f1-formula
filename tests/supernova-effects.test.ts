@@ -196,11 +196,11 @@ test('puffs are born all along the way of the car, not in heaps from tick to tic
   expect(Math.max(...inTick) - Math.min(...inTick)).toBeLessThan(.5);
 });
 
-test('red lamps take their place among the puffs, before the first metres of the spray behind them, and the wet road mirrors a share of the spray', () => {
+test('red lamps take their place among the puffs, before the first metres of the spray behind them', () => {
   const recorder = new EffectsRecorder(), { puffs } = recorder;
   run(recorder, 0, 2, 60, { spray: 1 }, 1);
   const gather = createGather(recorder), clip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
-  const { count, mirrored } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [5, .4, 60, 5, .4, -60], .25);
+  const { count } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [5, .4, 60, 5, .4, -60]);
   const order = Array.from(gather.order.subarray(0, count)), lamp = order.indexOf(LAMP);
   expect(order.filter(slot => slot >= LAMP)).toEqual([LAMP]);
   const ahead = (entry: number) => {
@@ -209,8 +209,6 @@ test('red lamps take their place among the puffs, before the first metres of the
   };
   expect(ahead(order[lamp - 1])).toBeGreaterThan(56 - .3);
   expect(ahead(order[lamp + 1])).toBeLessThan(56 + .3);
-  expect(mirrored).toBeWithin(.15 * count, .35 * count);
-  expect(Array.from(gather.order.subarray(count, count + mirrored)).every(slot => order.includes(slot) && slot < LAMP)).toBe(true);
 });
 
 test('spray knows its place on the road, in corners too: the threads in it lie along that', () => {
@@ -234,7 +232,7 @@ test('a car parts the spray that others left, not its own, and it closes again b
   const gather = createGather(recorder), clip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
   /** How much is left on average of the spray `from` to `to` metres ahead of a car at z = 60. */
   const left = (carId: number, from: number, to: number) => {
-    const { count } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [], 0, [{ carId, x: 5, z: 60, yaw: 0 }]), shares: number[] = [];
+    const { count } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [], [{ carId, x: 5, z: 60, yaw: 0 }]), shares: number[] = [];
     let seen = 0;
     for (const entry of gather.order.subarray(0, count)) {
       const o = (entry & PLACE) * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;

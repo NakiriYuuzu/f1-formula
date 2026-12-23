@@ -69,9 +69,8 @@ fn sort(tree: vec4u) {
     if (box < MESHED && f.cascades[box].w < LEAF) { if (!bush || away < 60) { put(CASTERS + box * PLANTS + plant, tree); } }
     else if (!bush) { put(CASTER_PICTURES + box, tree); }
   }
-  if (away < select(select(0., 2 * MIRRORED, inWater()), MIRRORED, f.wet > 0)) {
-    let road = mirrorHeight(foot.xz);
-    if (foot.y > road - 4 && seen(vec3f(centre.x, 2 * road - centre.y, centre.z), bound)) { put(IMAGES, giving(tree, 0, false)); }
+  if (f.mirrorLevel > -1e5 && away < MIRRORED) {
+    if (foot.y > f.mirrorLevel - 4 && seen(vec3f(centre.x, 2 * f.mirrorLevel - centre.y, centre.z), bound)) { put(IMAGES, giving(tree, 0, false)); }
   }
 }
 fn sorted(job: u32, i: u32) {

@@ -4,7 +4,7 @@ import type { crewInstances } from './crew';
 import { JOINTS, type Models } from './mesh';
 import { SceneData, FLEET, LAMPS_ON, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
 import { FRAME, NO_MIRROR, setFrame } from './render/frame';
-import { createSceneGpu, DEPTH, HDR } from './render/gpu';
+import { createSceneGpu, DEPTH, HDR, WATER } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
 import { createMirror } from './render/mirror';
@@ -12,6 +12,7 @@ import { createOcclusion } from './render/occlusion';
 import { perSize } from './render/perSize';
 import { createPost } from './render/post';
 import { createProbe } from './render/probe';
+import { createReflections } from './render/reflections';
 import { createRoadInputs } from './render/roadInputs';
 import type { RenderTier } from './render/quality';
 import { createShadows } from './render/shadows';
@@ -19,6 +20,8 @@ import { createTimer } from './render/timer';
 
 /** The eye may move this far on its own between two frames (m), and turn this far (cosine), before it counts as a cut. */
 const CUT_DISTANCE = 2, CUT_TURN = .6;
+/** What passes the eye in this time (s) runs together in the picture, however its blur is set: the stones of the road do. */
+const SHUTTER = 1 / 250;
 
 export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, models: Models, tier: RenderTier, crew?: ReturnType<typeof crewInstances>) {
   const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
@@ -28,23 +31,27 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
   const timer = createTimer(device), lap = await createRoadInputs(gpu, data.road);
-  const [post, shadows, occlusion, probe, mirror, layers] = await Promise.all([
-    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew, lap }))),
+  const [post, shadows, mirror, occlusion, probe, reflections, layers] = await Promise.all([
+    createPost(gpu, format), createShadows(gpu, data), createMirror(gpu), createOcclusion(gpu), createProbe(gpu), createReflections(gpu, lap, data.road), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew, lap }))),
   ]);
 
+  /** `samples` are resolved into `view` at the end of a pass. */
+  const resolved = (samples: GPUTexture | undefined, view: GPUTextureView): Pick<GPURenderPassColorAttachment, 'view' | 'resolveTarget' | 'storeOp'> =>
+    samples ? { view: samples.createView(), resolveTarget: view, storeOp: 'discard' } : { view, storeOp: 'store' };
   const sized = perSize((width, height) => {
     const { samples } = tier;
     // The samples of the main pass are resolved inside it and never leave the tile memory of a mobile or Apple GPU.
-    const color = samples > 1 ? target('scene samples', width, height, HDR, samples, GPUTextureUsage.TRANSIENT_ATTACHMENT ?? 0) : undefined;
+    const inTiles = (label: string, format: GPUTextureFormat) => samples > 1 ? target(label, width, height, format, samples, GPUTextureUsage.TRANSIENT_ATTACHMENT ?? 0) : undefined;
+    const color = inTiles('scene samples', HDR), waterSamples = inTiles('water samples', WATER), water = target('water', width, height, WATER);
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
-    const views = { depth: depth.createView(), scene: scene.createView() }, wet = mirror.targets(width, height);
-    const lit = { ...shadows.inputs, horizon: gpu.horizon.createView({ dimension: '2d-array' }), reflection: wet.view, surroundings: gpu.surroundings.createView() };
-    const open = occlusion.targets(views.depth, width, height);
+    const views = { depth: depth.createView(), scene: scene.createView(), water: water.createView() }, still = mirror.targets(width, height);
+    const open = occlusion.targets(views.depth, width, height), wet = reflections.targets({ ...views, halfDepth: open.halfDepth }, width, height);
+    const lit = { ...shadows.inputs, horizon: gpu.horizon.createView({ dimension: '2d-array' }), reflection: still.view, surroundings: gpu.surroundings.createView() };
     const glow = post.targets({ scene: views.scene, sceneDepth: views.depth, halfDepth: open.halfDepth, openness: open.openness }, width, height);
     return {
-      ...views, wet, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
-      color: (color ? { view: color.createView(), resolveTarget: views.scene, storeOp: 'discard' } : { view: views.scene, storeOp: 'store' }) as Pick<GPURenderPassColorAttachment, 'view' | 'resolveTarget' | 'storeOp'>,
-      dispose() { wet.dispose(); open.dispose(); glow.dispose(); for (const texture of [color, depth, scene]) texture?.destroy(); },
+      ...views, still, wet, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
+      color: resolved(color, views.scene), puddles: resolved(waterSamples, views.water), noPuddles: { view: (waterSamples ?? water).createView(), storeOp: 'discard' } as const,
+      dispose() { still.dispose(); wet.dispose(); open.dispose(); glow.dispose(); for (const texture of [color, depth, scene, waterSamples, water]) texture?.destroy(); },
     };
   });
   let previousTime = -1;
@@ -70,6 +77,17 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     return Math.min(moved.length(), ridden.length()) > CUT_DISTANCE || now.ahead.dot(last.ahead) < CUT_TURN;
   }
 
+  const travels: { eye: Vector3; time: number; moved: Vector3 }[] = [];
+  /** How far the eye goes in that time (m). After a cut it goes with the car, or stands still. While time stands still the last one counts. */
+  function exposed(slot: number, { yaw, speed }: DrawCar, time: number, cut: boolean, rides: boolean) {
+    const eye = new Vector3().fromArray(data.frame, FRAME.eye), last = travels[slot], passed = last ? time - last.time : 0;
+    let moved = last?.moved;
+    if (cut || !moved) moved = new Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(rides ? speed * SHUTTER : 0);
+    else if (passed > 0) moved = eye.clone().sub(last.eye).multiplyScalar(SHUTTER / passed);
+    travels[slot] = { eye, time, moved };
+    return moved.toArray();
+  }
+
   function draw(output: GPUTexture, cars: readonly DrawCar[], view: View | RaceView) {
     const race = 'target' in view ? view : undefined;
     const rect = race?.rect ?? { x: 0, y: 0, w: output.width, h: output.height };
@@ -79,26 +97,26 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const sky = data.update(cars, view, width, height);
     const seek = race?.seek ?? view.time < previousTime, cut = jumped(slot, focus) || seek;
     previousTime = view.time;
-    setFrame(data.frame, { slot, cut: +cut, rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
+    setFrame(data.frame, { slot, cut: +cut, moved: exposed(slot, focus, view.time, cut, race?.rides ?? true), rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
       glow: tier.glow * (.02 + .03 * sky.night), balance: sky.balance, key: sky.key, candela: sky.candela });
     const eye = new Vector3().fromArray(data.frame, FRAME.eye);
     const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, floodlit: sky.night > LAMPS_ON, cars, focus, eye, sky, view };
     const casting = shadows.place(current);
     const targets = sized.get(current), sees = culler();
-    // The road needs the mirror when it is wet, water in sight of a dry one may have it.
+    // Still water in sight has the scene in it.
     let level: number | undefined;
-    if (!view.wet && tier.mirrorScale) for (const layer of layers) level ??= layer.mirrorLevel?.(current, sees);
+    if (tier.mirrorScale) for (const layer of layers) level ??= layer.mirrorLevel?.(current, sees);
     setFrame(data.frame, { mirrorLevel: level ?? NO_MIRROR });
     device.queue.writeBuffer(uniforms, 0, data.frame);
     device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
     device.queue.writeBuffer(poses, 4 * data.shades * POSE_FLOATS, data.poses, data.shades * POSE_FLOATS, cars.length * POSE_FLOATS);
 
     const encoder = device.createCommandEncoder();
-    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor, more?: (pass: GPURenderPassEncoder) => void) {
+    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor, sooner?: (pass: GPURenderPassEncoder) => void) {
       const pass = gpu.screenPass(encoder, descriptor);
       pass.setBindGroup(1, inputs);
+      sooner?.(pass);
       for (const stage of stages) for (const layer of layers) layer.draw[stage]?.(pass, current, sees);
-      more?.(pass);
       pass.end();
     }
     const cleared = (view: GPUTextureView, stored: GPUStoreOp = 'discard', far = 0): GPURenderPassDepthStencilAttachment =>
@@ -117,20 +135,22 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       pass.end();
     }
     shadows.finish(encoder, casting);
-    if (view.wet && tier.mirrorScale || level !== undefined) {
-      pass(none, ({ x, y, z }, radius) => sees({ x, y: 2 * (level ?? data.road.mirrorHeight(x, z, focus, data.frame[FRAME.bridge] > 0)) - y, z }, radius), ['mirror'],
-        { label: 'mirror', colorAttachments: [{ view: targets.wet.target, ...black }], depthStencilAttachment: cleared(targets.wet.depth) }, pass => {
+    if (level !== undefined) {
+      const twice = 2 * level;
+      pass(none, ({ x, y, z }, radius) => sees({ x, y: twice - y, z }, radius), ['mirror'],
+        { label: 'mirror', colorAttachments: [{ view: targets.still.target, ...black }], depthStencilAttachment: cleared(targets.still.depth) }, pass => {
           mirror.drawSky(pass);
           pass.setBindGroup(1, none);
-          for (const layer of layers) layer.draw.mirrorOver?.(pass, current, sees);
         });
-      mirror.finish(encoder, targets.wet);
+      mirror.finish(encoder, targets.still);
     }
-    pass(targets.lighting, sees, ['opaque', 'cutout', 'sky', 'transparent'], { label: 'scene',
-      colorAttachments: [{ ...black, ...targets.color }], depthStencilAttachment: cleared(targets.depth, 'store') });
-    occlusion.encode(encoder, targets.open, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
+    pass(targets.lighting, sees, ['opaque', 'road', 'cutout', 'sky', 'transparent'], { label: 'scene',
+      colorAttachments: [{ ...black, ...targets.color }, { ...black, ...(view.wet ? targets.puddles : targets.noPuddles) }], depthStencilAttachment: cleared(targets.depth, 'store') });
+    occlusion.encode(encoder, targets.open, !!view.wet, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
+    if (view.wet) reflections.find(encoder, targets.wet);
     for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
-    pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] });
+    pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] },
+      view.wet ? pass => reflections.lay(pass, targets.wet) : undefined);
 
     const last = race?.last ?? true;
     const open = [FRAME.travel, FRAME.turn].some(at => data.frame.subarray(at, at + 3).some(v => Math.abs(v) > 1e-6)) || data.frame[FRAME.aperture] > 0;
@@ -150,6 +170,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     disposeShared();
     shadows.dispose();
     probe.dispose();
+    reflections.dispose();
     for (const resource of [uniforms, poses]) resource.destroy();
   };
   return draw;

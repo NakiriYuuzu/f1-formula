@@ -5,13 +5,9 @@ import { uniformStruct } from './uniform';
 
 /** Metres between two texels, and how far from the tarmac the map knows more than the nearest height. */
 const STEP = 4, REACH = 90;
-/** Metres from the eye over which things stop being mirrored at the height of the road beside them. */
-const NEAR = 200, FAR = 700;
 /** The map in the world, for wgsl/roadMap.wgsl: its first texel, and 1 / metres per texel. For wgsl/road.wgsl: 1 / metres of the lap, and its asphalt. */
 const PLACE = uniformStruct('RoadMap', { corner: 'vec2f', step: 'f32', lap: 'f32', dust: 'vec3f', tar: 'f32', age: 'f32' });
-export const ROAD_MAP_WGSL = `${PLACE.wgsl}
-const MIRROR_NEAR = f32(${NEAR});
-const MIRROR_FAR = f32(${FAR});`;
+export const ROAD_MAP_WGSL = PLACE.wgsl;
 
 /** Things within this distance of a bridge stand on it (m beyond its edge). */
 const BESIDE = 9;
@@ -32,8 +28,8 @@ export function crossing(t: BuiltTrack) {
 
 /**
  * The road seen from above: how high it lies at every place beside the lap, and how far that place is inside its edge. The wet
- * road mirrors each thing at the height of the road below it, and car paint shows the road under the car. Where the lap crosses
- * over itself there are two roads: a view sees the one its car drives on (`bridge` in frame.ts).
+ * road mirrors as it leans (tilts.wgsl), and car paint shows the road under the car. Where the lap crosses over itself there are
+ * two roads: a view sees the one its car drives on (`bridge` in frame.ts).
  */
 export class RoadMap {
   readonly width: number;
@@ -104,12 +100,5 @@ export class RoadMap {
     const i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j, first = 4 * (j * width + i) + 2 * +over, below = first + 4 * width;
     const mix = (k: number) => (1 - t) * ((1 - s) * roads[first + k] + s * roads[first + 4 + k]) + t * ((1 - s) * roads[below + k] + s * roads[below + 4 + k]);
     return [mix(0), mix(1)];
-  }
-
-  /** The height at which the wet road mirrors what stands at (x, z), for an eye above a car at `car`. As mirrorHeight() in wgsl/roadMap.wgsl. */
-  mirrorHeight(x: number, z: number, car: { x: number; y: number; z: number }, over: boolean): number {
-    const [road] = this.roadAt(x, z, over);
-    const k = Math.min(1, Math.max(0, (Math.hypot(x - car.x, z - car.z) - NEAR) / (FAR - NEAR)));
-    return road + (car.y - road) * k * k * (3 - 2 * k);
   }
 }

@@ -38,7 +38,9 @@ export interface RenderTier {
   lampShadowSize: number;
   /** directions in which ambient occlusion looks for what hides the sky. 0: none, only a dark patch under each car */
   occlusionSlices: number;
-  /** size of the wet-road mirror relative to the view. 0: none */
+  /** how finely the wet road looks for what it mirrors in the finished picture, as a share of its width. 0: it only mirrors the sky and what stands around the car */
+  searchScale: number;
+  /** size of the picture that still water mirrors, relative to the view. 0: none */
   mirrorScale: number;
   /** edge of the two maps that surfaces mirror: the sky, and what stands around the followed car */
   probeSize: number;
@@ -57,8 +59,6 @@ export interface RenderTier {
   /** smoke, dust and spray: metres up to which every puff is drawn, and the size of their picture relative to the view */
   puffReach: number;
   puffScale: number;
-  /** share of the spray that the wet road mirrors, each puff the denser. 0: none */
-  puffMirror: number;
   /** in the heaviest rain: drops in the air round the eye, and splashes on what they land on */
   rainDrops: number;
   splashes: number;
@@ -155,11 +155,11 @@ export const WEBGPU_GRAPHICS = {
     group: 'light', label: '反射', note: '濕路面與水面的倒影，以及車漆映出的周圍景物', cost: 'medium',
     presets: ['low', 'medium', 'medium', 'high', 'ultra'],
     levels: {
-      off: { mirrorScale: 0, probeSize: 128 },
-      low: { mirrorScale: .25, probeSize: 128 },
-      medium: { mirrorScale: .5, probeSize: 256 },
-      high: { mirrorScale: .75, probeSize: 512 },
-      ultra: { mirrorScale: 1, probeSize: 512 },
+      off: { searchScale: 0, mirrorScale: 0, probeSize: 128 },
+      low: { searchScale: .375, mirrorScale: .25, probeSize: 128 },
+      medium: { searchScale: .375, mirrorScale: .5, probeSize: 256 },
+      high: { searchScale: .5, mirrorScale: .75, probeSize: 512 },
+      ultra: { searchScale: .75, mirrorScale: 1, probeSize: 512 },
     },
   },
   sky: {
@@ -208,11 +208,6 @@ export const WEBGPU_GRAPHICS = {
       ultra: { puffReach: 70, puffScale: .5 },
       extreme: { puffReach: 110, puffScale: .6 },
     },
-  },
-  puffMirror: {
-    group: 'effects', label: '水霧的倒影', note: '濕路面的倒影裡看得到多少水霧', cost: 'light',
-    presets: ['off', 'low', 'medium', 'high', 'ultra'],
-    levels: { off: { puffMirror: 0 }, low: { puffMirror: .2 }, medium: { puffMirror: .25 }, high: { puffMirror: .4 }, ultra: { puffMirror: .6 } },
   },
   rain: {
     group: 'effects', label: '雨', note: '空中雨滴與落地水花的數量', cost: 'light',

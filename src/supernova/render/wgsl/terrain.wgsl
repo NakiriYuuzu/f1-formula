@@ -21,12 +21,11 @@ fn groundPoint(id: u32, piece: vec3f) -> vec3f {
   return GroundPoint(projectWorld(p), p);
 }
 
-// What a wet road mirrors of it, as mirrorScene and reflected do for the meshes.
+// What still water mirrors of it, as mirrorScene and reflected do for the meshes.
 struct MirroredPoint { @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) above: f32 }
 @vertex fn mirroredGround(@builtin(vertex_index) id: u32, @location(0) piece: vec3f) -> MirroredPoint {
   let p = groundPoint(id, piece);
-  let road = mirrorHeight(p.xz);
-  return MirroredPoint(turnedOver(p, road), p, p.y - road);
+  return MirroredPoint(turnedOver(p), p, p.y - f.mirrorLevel);
 }
 @fragment fn reflectedGround(in: MirroredPoint) -> @location(0) vec4f {
   if (in.above < .025) { discard; }
@@ -145,7 +144,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   return vec3f(at, .6);
 }
 
-@fragment fn terrain(in: GroundPoint) -> @location(0) vec4f {
+@fragment fn terrain(in: GroundPoint) -> Drawn {
   let p = in.p;
   let at = p.xz;
   let dx = dpdx(at);
@@ -170,7 +169,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     if (inner < 1) { lie = mixLies(lie, close, inner); } else { lie = close; }
   }
   // Deep under water nobody sees more than a pale bed.
-  if (lie.shore < -9) { return vec4f(vec3f(.2, .19, .15) * (skylight.sun.rgb * f.sun.y * .31831 + ambient(vec3f(0, 1, 0))), 1); }
+  if (lie.shore < -9) { return Drawn(vec4f(vec3f(.2, .19, .15) * (skylight.sun.rgb * f.sun.y * .31831 + ambient(vec3f(0, 1, 0))), 1), LAND); }
   // Beside the lap: a finer slope, and how far the barrier and the next local road are.
   let besideUv = (at - land.beside.xy) * land.beside.zw;
   var aside = 255.;
@@ -336,5 +335,5 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   s.water = water * .6;
   // Streets are dark by day and still the brightest thing at night: the lamps stand along them.
   s.glow = mix(colour, vec3f(.1), .25) * STREET_LIGHT * (lie.lamps * f.night);
-  return lit(s);
+  return Drawn(lit(s), LAND);
 }

@@ -31,8 +31,6 @@ export interface Body { carId?: number; x: number; z: number; yaw: number }
 
 export interface Gathered {
   count: number;
-  /** how many of them the wet road mirrors, in the order after the others */
-  mirrored: number;
   /** the part of the picture they are in: left, right, bottom, top in -1..1 */
   rect: [left: number, right: number, bottom: number, top: number];
   /** how thick the spray of other cars than `own` stands round the eye, 0..1 */
@@ -44,16 +42,16 @@ export interface Gathered {
  * Which puffs a view shows, the farthest first, as places in the ring. `clip` takes an offset from the eye to clip space,
  * column by column. Beyond `reach` metres only a share of the puffs is drawn, each the denser. The same moment gives the
  * same order. `own`: the car whose spray does not wet the lens. `subject`, from the eye: what has to be seen in spite of all
- * the puffs before it. `lamps`: places of the red lights in the spray, three numbers each. `mirror`: the share of the spray
- * that the wet road mirrors. `cars`: they part the spray that they drive into.
+ * the puffs before it. `lamps`: places of the red lights in the spray, three numbers each. `cars`: they part the spray that
+ * they drive into.
  */
 export function createGather(recorder: EffectsRecorder) {
   const { puffs } = recorder, { capacity, data } = puffs, most = capacity + 256;
-  const order = new Uint32Array(2 * most);
+  const order = new Uint32Array(most);
   const keys = new Uint16Array(most), slots = new Uint32Array(most), starts = new Uint32Array(257);
   let ranks = new Uint32Array(most), sorted = new Uint32Array(most);
 
-  function gather(time: number, eye: ArrayLike<number>, clip: ArrayLike<number>, reach: number, own?: number, subject?: ArrayLike<number>, lamps: ArrayLike<number> = [], mirror = 0, cars: readonly Body[] = []): Gathered {
+  function gather(time: number, eye: ArrayLike<number>, clip: ArrayLike<number>, reach: number, own?: number, subject?: ArrayLike<number>, lamps: ArrayLike<number> = [], cars: readonly Body[] = []): Gathered {
     const far = subject ? Math.hypot(subject[0], subject[1], subject[2]) : 0;
     const wide = Math.hypot(clip[0], clip[4], clip[8]), high = Math.hypot(clip[1], clip[5], clip[9]);
     const rect: Gathered['rect'] = [1, -1, 1, -1];
@@ -108,12 +106,7 @@ export function createGather(recorder: EffectsRecorder) {
       [ranks, sorted] = [sorted, ranks];
     }
     for (let i = 0; i < count; i++) order[i] = slots[ranks[i]];
-    let mirrored = 0;
-    if (mirror) for (let i = 0; i < count; i++) {
-      const o = (order[i] & PLACE) * puffs.floats;
-      if (order[i] < LAMP && data[o + 21] === LOOK.mist && data[o + 23] * 37.3 % 1 < mirror) order[count + mirrored++] = order[i];
-    }
-    return { count, mirrored, rect, spray: Math.min(1, near / SOAKED), clear: VEIL / (VEIL + veil) };
+    return { count, rect, spray: Math.min(1, near / SOAKED), clear: VEIL / (VEIL + veil) };
   }
   const radiusOf = (o: number, age: number) => data[o + 12] + data[o + 13] * age ** .55;
   /** Optical depth that puff `o` lays over the subject, much as wgsl/puffs.wgsl places and thins it. */

@@ -25,7 +25,7 @@ fn afloat(v: HullPoint) -> BoatPoint {
 @vertex fn boat(v: HullPoint) -> BoatPoint { return afloat(v); }
 @vertex fn mirroredBoat(v: HullPoint) -> BoatPoint {
   var out = afloat(v);
-  out.clip = turnedOver(out.p, mirrorHeight(v.place.xz));
+  out.clip = turnedOver(out.p);
   return out;
 }
 // Some have people below deck at night.
@@ -51,7 +51,7 @@ fn aglow(in: BoatPoint) -> vec3f {
   return lit(s);
 }
 @fragment fn reflectedBoat(in: BoatPoint) -> @location(0) vec4f {
-  let above = in.p.y - mirrorHeight(in.p.xz);
+  let above = in.p.y - f.mirrorLevel;
   if (above < 0) { discard; }
   return mirroredLight(in.p, normalize(in.n), in.colour.rgb, aglow(in), above);
 }

@@ -14,8 +14,8 @@ import seenSource from '../wgsl/town-seen.wgsl?raw';
 import townSource from '../wgsl/town.wgsl?raw';
 import wallsSource from '../wgsl/walls.wgsl?raw';
 
-/** Reflections in the paint of the cars, in the wet road and in open water reach this far (m). */
-const PROBE_REACH = 100, MIRROR_REACH = 700, WATER_REACH = 3500;
+/** Reflections in the paint of the cars and in open water reach this far (m). */
+const PROBE_REACH = 100, WATER_REACH = 3500;
 
 const constants = (names: readonly string[], value = (i: number) => i) => names.map((name, i) => `const ${name.toUpperCase()} = ${value(i)}u;`).join('\n');
 const flags = Object.entries(FLAGS), styles = Object.values(STYLES);
@@ -65,7 +65,7 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
   const pipeline = (stage: Stage, vertex: string, fragment: string | undefined, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode = 'none') =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module: plain, vertex, fragment, buffers, primitive: { cullMode }, groups: stage === 'mirror' ? [nothing.layout, lap.layout] : [] });
   const pipelines = (stage: Stage, vertex: string, fragment: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode = 'none') =>
-    gpu.litPipelines(stage, { label: fragment, module: lit, vertex, fragment, buffers, primitive: { cullMode } });
+    gpu.litPipelines(stage, { label: fragment, module: lit, vertex, fragment, buffers, primitive: { cullMode }, water: stage === 'cutout' });
   const [facades, roofs, posts, glows, rows, wallShade, roofShade, wallMirror, roofMirror, wallProbe, roofProbe] = await Promise.all([
     pipelines('opaque', 'wall', 'facade', [WALL], 'back'), pipelines('opaque', 'solid', 'made', [SOLID]), pipelines('opaque', 'post', 'made', [SOLID, LAMP(3)]),
     gpu.pipeline('transparent', { label: 'glow', module: lit, vertex: 'lampGlow', fragment: 'glow', buffers: [LAMP(0)] }), pipelines('cutout', 'row', 'crowd', [ROW]),
@@ -110,7 +110,7 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
       mirror(pass, view, sees) {
         pass.setBindGroup(2, none);
         pass.setBindGroup(3, lap.group);
-        draw(pass, view, sees, wallMirror, roofMirror, view.view.wet ? MIRROR_REACH : WATER_REACH, 0);
+        draw(pass, view, sees, wallMirror, roofMirror, WATER_REACH, 0);
       },
       opaque(pass, view, sees) {
         draw(pass, view, sees, facades[+view.floodlit], roofs[+view.floodlit], Infinity, detail);

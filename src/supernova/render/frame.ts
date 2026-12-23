@@ -9,7 +9,7 @@ export const LIGHTS = 8;
 export const CASCADES = 3;
 /** Most floodlights that cast shadows in a view: `lampShadows` has one number for each. */
 export const LAMP_MAPS = 4;
-/** `mirrorLevel` while no water is mirrored. */
+/** `mirrorLevel` while no water mirrors the scene. */
 export const NO_MIRROR = -1e6;
 
 const FIELDS = {
@@ -37,7 +37,8 @@ const FIELDS = {
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
   candela: 'f32', // light of the scene for each 1000 cd/m2, or 1000 lux on a surface: for lamps of a known strength
   probe: 'vec3f', // where the car reflection probe stands
-  mirrorLevel: 'f32', // height of the still water that the mirror shows while the road is dry, else NO_MIRROR. See mirrorHeight()
+  moved: 'vec3f', // how far the eye goes in 1/250 s, however the blur is set (m), see specked()
+  mirrorLevel: 'f32', // height of the still water that `reflection` shows the scene in, else NO_MIRROR. See mirror.ts
   land: 'vec4f', // centre of the surveyed land XZ, 1 / width of its near ring and of the horizon. 0: no land
   shelter: 'vec4f', // the map of what keeps the rain off: middle XZ, 1 / edge (0: there is none), height of its top. See shadows.ts
 } as const;

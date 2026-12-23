@@ -4,7 +4,6 @@ import { bindings } from '../bindings';
 import type { LayerFactory, Sees } from '../layer';
 import { CASTING, LIGHTING } from '../shaders';
 import source from '../wgsl/markers.wgsl?raw';
-import roadMap from '../wgsl/roadMap.wgsl?raw';
 
 const BLOCK_FLOATS = 8;
 /** All of a marker lies within this distance (m) of its place, whole and broken. */
@@ -12,18 +11,17 @@ const WHOLE_RADIUS = 1;
 const BROKEN_RADIUS = 16;
 
 /** The foam markers at the corner exits, whole or in pieces. */
-export const markers: LayerFactory = async (gpu, { models, lap }) => {
+export const markers: LayerFactory = async (gpu, { models }) => {
   const { device } = gpu;
   const places = models.race && models.layout ? trackMarkers(models.layout) : [];
   if (!places.length) return { draw: {}, dispose() {} };
   const blocks = new Float32Array(places.length * MARKER_PIECES * BLOCK_FLOATS);
   const buffer = device.createBuffer({ label: 'markers', size: blocks.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const own = bindings(device, 2, 'markers', { blocks: 'read array<Block>' });
-  const module = gpu.module('markers', gpu.lighting.wgsl, gpu.casting.wgsl, own.wgsl, lap.wgsl, LIGHTING, CASTING, roadMap, source);
-  const shared = { module, groups: [own.layout, lap.layout] };
-  const [solid, mirrored, shadowed] = await Promise.all([
+  const module = gpu.module('markers', gpu.lighting.wgsl, gpu.casting.wgsl, own.wgsl, LIGHTING, CASTING, source);
+  const shared = { module, groups: [own.layout] };
+  const [solid, shadowed] = await Promise.all([
     gpu.litPipelines('opaque', { ...shared, label: 'markers', vertex: 'block', fragment: 'foamLight' }),
-    gpu.pipeline('mirror', { ...shared, label: 'markers mirrored', vertex: 'mirrorBlock', fragment: 'foamMirrored' }),
     gpu.pipeline('shadow', { ...shared, label: 'marker shadows', vertex: 'blockShadow' }),
   ]);
   const group = own.bind({ blocks: { buffer } });
@@ -37,7 +35,6 @@ export const markers: LayerFactory = async (gpu, { models, lap }) => {
       if (!ready) {
         pass.setPipeline(pipe);
         pass.setBindGroup(2, group);
-        pass.setBindGroup(3, lap.group);
         ready = true;
       }
       pass.draw(36, MARKER_PIECES, 0, i * MARKER_PIECES);
@@ -49,7 +46,6 @@ export const markers: LayerFactory = async (gpu, { models, lap }) => {
     },
     draw: {
       shadow(pass, _view, sees) { draw(pass, shadowed, sees); },
-      mirror(pass, _view, sees) { draw(pass, mirrored, sees); },
       opaque(pass, view, sees) { draw(pass, solid[+view.floodlit], sees); },
     },
     dispose() { buffer.destroy(); },

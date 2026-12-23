@@ -31,7 +31,7 @@ fn capsule(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
   let d = b - a;
   return length(p - a - d * saturate(dot(p - a, d) / dot(d, d))) - r;
 }
-@fragment fn crowd(in: RowPoint) -> @location(0) vec4f {
+@fragment fn crowd(in: RowPoint) -> Drawn {
   let px = max(length(vec2f(dpdx(in.at.x), dpdy(in.at.x))), length(vec2f(dpdx(in.at.y), dpdy(in.at.y))));
   let seed = f32((in.look >> 16) & 255);
   let seat = floor(in.at.x / SEAT);
@@ -89,5 +89,5 @@ fn capsule(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
   s.base = colour * mix(.45, 1, smoothstep(.1, .8, in.at.y));
   s.rough = .9;
   s.dielectric = .03;
-  return vec4f(shade(s), coverage);
+  return Drawn(vec4f(shade(s), coverage), vec4f(0));
 }

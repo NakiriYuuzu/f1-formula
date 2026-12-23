@@ -11,10 +11,8 @@ import type { Mesh, Models } from '../../mesh';
 import { bindings } from '../bindings';
 import { MESH_VERTEX, uploadMesh, type DrawMesh } from '../buffers';
 import type { FrameView, SceneGpu, SceneLayer, Sees } from '../layer';
-import type { RoadInputs } from '../roadInputs';
 import { CASTING, FINISHES, LIGHTING } from '../shaders';
 import propSource from '../wgsl/props.wgsl?raw';
-import roadMap from '../wgsl/roadMap.wgsl?raw';
 
 /** Floats of a Prop in wgsl/props.wgsl. */
 const PROP = 24;
@@ -49,19 +47,18 @@ function directions({ yaw, side }: Place) {
 }
 
 /** What lies and stands beside the lap: pieces of cars, brake markers, soft blocks, marshals with panels and flags. */
-export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, loose, lap }: {
-  furniture?: Furniture; wreck: Wreckage; signals?: Signals; loose: ReturnType<typeof loosePieces>; lap: RoadInputs;
-}): Promise<{ update(view: FrameView, eye: ArrayLike<number>): void; draw: Required<Pick<SceneLayer['draw'], 'shadow' | 'mirror' | 'opaque'>>; dispose(): void }> {
+export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, loose }: {
+  furniture?: Furniture; wreck: Wreckage; signals?: Signals; loose: ReturnType<typeof loosePieces>;
+}): Promise<{ update(view: FrameView, eye: ArrayLike<number>): void; draw: Required<Pick<SceneLayer['draw'], 'shadow' | 'opaque'>>; dispose(): void }> {
   const { device, tier } = gpu;
   const blocks = furniture?.blocks ?? [], values = new Float32Array((blocks.length + LOOSE) * PROP);
   const storage = device.createBuffer({ label: 'props', size: values.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const seen = bindings(device, 2, 'props', { props: 'read array<Prop>' });
-  const module = gpu.module('props', gpu.lighting.wgsl, gpu.casting.wgsl, seen.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING, roadMap, propSource);
+  const module = gpu.module('props', gpu.lighting.wgsl, gpu.casting.wgsl, seen.wgsl, FINISHES, LIGHTING, CASTING, propSource);
   // A sheet of cloth is seen from both sides, a plate of carbon as well.
-  const shared = { module, buffers: [MESH_VERTEX], groups: [seen.layout, lap.layout] };
-  const [shaded, mirrored, solid] = await Promise.all([
+  const shared = { module, buffers: [MESH_VERTEX], groups: [seen.layout] };
+  const [shaded, solid] = await Promise.all([
     gpu.pipeline('shadow', { ...shared, label: 'prop shadows', vertex: 'thingShadow' }),
-    gpu.pipeline('mirror', { ...shared, label: 'props mirrored', vertex: 'thingMirrored', fragment: 'mirroredThing' }),
     gpu.litPipelines('opaque', { ...shared, label: 'props', vertex: 'thing', fragment: 'standing' }),
   ]);
   const group = seen.bind({ props: { buffer: storage } });
@@ -207,7 +204,6 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
   function draw(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, sees: Sees) {
     pass.setPipeline(pipeline);
     pass.setBindGroup(2, group);
-    pass.setBindGroup(3, lap.group);
     const run = <T>(mesh: DrawMesh, things: readonly T[], shows: (thing: T) => boolean, from: (i: number) => number) => {
       for (let i = 0; i < things.length; i++) {
         if (!shows(things[i])) continue;
@@ -225,7 +221,6 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     draw: {
       // What is not two texels large leaves no shadow to see.
       shadow(pass, _, sees, { texel }) { draw(pass, shaded, (center, radius) => radius > 2 * texel && sees(center, radius)); },
-      mirror(pass, _, sees) { draw(pass, mirrored, sees); },
       opaque(pass, view, sees) { draw(pass, solid[+view.floodlit], sees); },
     },
     dispose() { storage.destroy(); for (const mesh of uploaded.values()) mesh.destroy(); },

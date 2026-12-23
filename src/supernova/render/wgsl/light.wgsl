@@ -119,3 +119,8 @@ fn lit(s: Surface) -> vec4f {
   return leaving(fall.around + fall.light + mirror + s.glow + env * s.water * .13, fall.around, mirror * dullness(s.rough));
 }
 fn shade(s: Surface) -> vec3f { return lit(s).rgb; }
+
+// What pipelines with `water: true` return. `water`: that of the road, see waterOf() in wet.wgsl, and nothing for what stands before it.
+struct Drawn { @location(0) light: vec4f, @location(1) water: vec4f }
+// Too little to see, but search.wgsl tells by it the land from what stands on it, which has none.
+const LAND = vec4f(0, 0, .0003, .001);

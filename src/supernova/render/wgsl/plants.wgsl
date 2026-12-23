@@ -150,7 +150,8 @@ fn placed(v: PlantVertex, tree: Standing) -> vec3f {
   return Leaf(projectWorld(p), p, n, v.uv * UV_REACH, vec4f(ambient(n) * fall.sky + lampsOn(p, n, tree.street) * (.4 + .6 * fall.sky), sun),
     vec4f(base, plant.green.a), vec4f(plant.wood.rgb, tree.giving), vec2u(u32(round(v.looks.x * 255)), u32(leaf)));
 }
-struct Shown { @location(0) colour: vec4f, @builtin(sample_mask) mask: u32 }
+// `water`: none, before a wet road (Drawn in light.wgsl).
+struct Shown { @location(0) colour: vec4f, @location(1) water: vec4f, @builtin(sample_mask) mask: u32 }
 @fragment fn leaf(in: Leaf) -> Shown {
   let dx = dpdx(in.uv);
   let dy = dpdy(in.uv);
@@ -184,7 +185,7 @@ struct Shown { @location(0) colour: vec4f, @builtin(sample_mask) mask: u32 }
     let base = rel * in.wood.rgb * (1 - .4 * f.wet);
     colour = base * (in.light.rgb + skylight.sun.rgb * in.light.a * saturate(dot(n, f.sun)) * .31831);
   }
-  return Shown(vec4f(colour, 0), mask); // its crown has darkened it already
+  return Shown(vec4f(colour, 0), vec4f(0), mask); // its crown has darkened it already
 }
 
 struct Shade { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) picture: u32 }
@@ -320,21 +321,21 @@ fn litPicture(in: Picture, s: Seen) -> vec3f {
   }
   let mask = covered(saturate(s.alpha * 1.7 - .3), s.giving, in.clip.xy, f32(in.packed.z & 0xFFFF));
   if (mask == 0) { discard; }
-  return Shown(vec4f(litPicture(in, s), 0), mask);
+  return Shown(vec4f(litPicture(in, s), 0), vec4f(0), mask);
 }
 
 // Far away the hardware spreads the samples, and a picture has more leaves than the screen.
-@fragment fn crownSmall(in: Picture) -> @location(0) vec4f {
+@fragment fn crownSmall(in: Picture) -> Drawn {
   let s = seenIn(in, true);
   let alpha = saturate(s.alpha * 1.7 - .3) * select(-s.giving - 1, 1 - s.giving, s.giving >= 0);
   if (SAMPLES < 2 && alpha < hash(floor(in.clip.xy))) { discard; }
-  return vec4f(litPicture(in, s), alpha);
+  return Drawn(vec4f(litPicture(in, s), alpha), vec4f(0));
 }
 
-// What a wet road mirrors of them.
+// What still water mirrors of them.
 @vertex fn cardMirrored(@builtin(vertex_index) corner: u32, @location(4) tree: vec4u) -> Picture {
   var out = picture(tree, corner, f.eye);
-  out.clip = turnedOver(out.p, mirrorHeight(standing(tree).foot.xz));
+  out.clip = turnedOver(out.p);
   return out;
 }
 fn plainly(in: Picture, s: Seen) -> vec3f {
@@ -345,7 +346,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
 @fragment fn crownMirrored(in: Picture) -> @location(0) vec4f {
   let s = seenIn(in, true);
   if (s.alpha < .45) { discard; }
-  let above = in.p.y - mirrorHeight(in.p.xz);
+  let above = in.p.y - f.mirrorLevel;
   if (above < .025) { discard; }
   return inMirror(plainly(in, s), in.p, above);
 }

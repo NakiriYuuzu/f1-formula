@@ -1,24 +1,24 @@
-// The town in the shadow maps, in the wet road and in the paint of the cars.
+// The town in the shadow maps, in still water and in the paint of the cars.
 @vertex fn shadowWall(@builtin(vertex_index) id: u32, wall: Wall) -> @builtin(position) vec4f { return castShadow(wallCorner(id, wall).p); }
 @vertex fn shadowSolid(v: Solid) -> @builtin(position) vec4f { return castShadow(v.p); }
 
 @vertex fn mirroredWall(@builtin(vertex_index) id: u32, wall: Wall) -> WallPoint {
   var out = wallCorner(id, wall);
-  out.clip = turnedOver(out.p, mirrorHeight(out.p.xz));
+  out.clip = turnedOver(out.p);
   return out;
 }
 @fragment fn reflectedWall(in: WallPoint) -> @location(0) vec4f {
-  let above = in.p.y - mirrorHeight(in.p.xz);
+  let above = in.p.y - f.mirrorLevel;
   if (above < .025) { discard; }
   return inMirror(glance(in), in.p, above);
 }
 @vertex fn mirroredSolid(v: Solid) -> SolidPoint {
   var out = solidPoint(v);
-  out.clip = turnedOver(out.p, mirrorHeight(out.p.xz));
+  out.clip = turnedOver(out.p);
   return out;
 }
 @fragment fn reflectedSolid(in: SolidPoint) -> @location(0) vec4f {
-  let above = in.p.y - mirrorHeight(in.p.xz);
+  let above = in.p.y - f.mirrorLevel;
   if (above < .025) { discard; }
   return inMirror(seenPlain(in.p, in.n, in.colour, in.kind), in.p, above);
 }

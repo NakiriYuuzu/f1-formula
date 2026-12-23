@@ -19,8 +19,8 @@ import roadMap from '../wgsl/roadMap.wgsl?raw';
 const VIEWS = 8;
 /** Pictures of plants are drawn at this many times their size and then reduced. */
 const FINE = 2;
-/** Metres: as far as trunks darken the ground, trees throw shadows beyond the shadow maps, a wet road shows them (water twice as far), and car paint mirrors them. */
-const ROOTED = 90, CASTS = 900, MIRRORED = 700, AROUND = 100;
+/** Metres: as far as trunks darken the ground, trees throw shadows beyond the shadow maps, water shows them, and car paint mirrors them. */
+const ROOTED = 90, CASTS = 900, MIRRORED = 1400, AROUND = 100;
 /** Most plants a view draws whole, simplified and into a box of the shadows, of each kind, and in the lists for all kinds. */
 const MOST = { near: 500, middle: 3000, casters: 1000, casterPictures: 12000, pictures: 60000, small: 200000, roots: 6000, around: 3000, images: 20000, shades: 20000 };
 /** The smallest boxes of the sun take meshes, unless a texel (m) is larger than leaves. The others take pictures, which cost a thousandth. */
@@ -146,9 +146,9 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
   const sorter = gpu.module('forest', constants, CULL.wgsl, sorting.wgsl, lap.wgsl, roadMap, cullSource), step = (entry: string) => gpu.compute({ label: 'forest', entry, groups: [sorting.layout, lap.layout], module: sorter });
   const [count, place, fill, whole, large, small, cast, root, caster, casterPicture, mirrored, probed, plain, coloured] = await Promise.all([
     step('count'), step('place'), step('fill'),
-    pipeline('opaque', 'plant', 'leaf', { buffers: mesh }),
-    pipeline('opaque', 'card', 'crown', card),
-    pipeline('cutout', 'card', 'crownSmall', card),
+    pipeline('opaque', 'plant', 'leaf', { buffers: mesh, water: true }),
+    pipeline('opaque', 'card', 'crown', { ...card, water: true }),
+    pipeline('cutout', 'card', 'crownSmall', { ...card, water: true }),
     pipeline('transparent', 'cardCast', 'crownCast', card),
     pipeline('transparent', 'root', 'rootShade', card),
     pipeline('shadow', 'plantShadow', 'leafShadow', { buffers: mesh }),

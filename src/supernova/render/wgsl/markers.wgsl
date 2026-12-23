@@ -5,7 +5,6 @@ struct Foam {
   @location(0) p: vec3f,
   @location(1) normal: vec3f,
   @location(2) @interpolate(flat) red: f32,
-  @location(3) above: f32, // the wet road that mirrors it (m)
 }
 const QUAD = array(vec2f(-.5, -.5), vec2f(.5, -.5), vec2f(.5, .5), vec2f(-.5, -.5), vec2f(.5, .5), vec2f(-.5, .5));
 fn turned(v: vec3f, yaw: f32) -> vec3f {
@@ -25,16 +24,9 @@ fn foam(id: u32, instance: u32) -> Foam {
   var n: vec3f;
   n[axis] = side;
   let world = block.place.xyz + turned(p * block.size.xyz, block.place.w);
-  return Foam(projectWorld(world), world, turned(n, block.place.w), block.size.w, 0);
+  return Foam(projectWorld(world), world, turned(n, block.place.w), block.size.w);
 }
 @vertex fn block(@builtin(vertex_index) id: u32, @builtin(instance_index) instance: u32) -> Foam { return foam(id, instance); }
-@vertex fn mirrorBlock(@builtin(vertex_index) id: u32, @builtin(instance_index) instance: u32) -> Foam {
-  var out = foam(id, instance);
-  let road = mirrorHeight(out.p.xz);
-  out.clip = projectWorld(vec3f(out.p.x, 2 * road - out.p.y, out.p.z));
-  out.above = out.p.y - road;
-  return out;
-}
 @vertex fn blockShadow(@builtin(vertex_index) id: u32, @builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
   return castShadow(foam(id, instance).p);
 }
@@ -48,8 +40,4 @@ fn paint(red: f32) -> vec3f { return mix(vec3f(.78, .78, .75), vec3f(.68, .06, .
   s.rough = .92;
   s.dielectric = .04;
   return lit(s);
-}
-@fragment fn foamMirrored(in: Foam) -> @location(0) vec4f {
-  if (in.above < .025) { discard; }
-  return mirroredLight(in.p, in.normal, paint(in.red), vec3f(0), in.above);
 }

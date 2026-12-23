@@ -1,27 +1,33 @@
-// What the wet road mirrors: the picture of mirror.wgsl, blurred by how rough the water lies and how far away a thing is.
-// `n`: normal of the water, `level`: of the road below it.
-fn wetMirror(p: vec3f, v: vec3f, pixel: vec2f, n: vec3f, level: vec3f, rough: f32) -> vec3f {
-  let uv = pixel / f.size;
-  let at = textureSampleLevel(reflection, linearSampler, uv, 0);
-  // How much of the way from the eye to the mirrored thing lies behind the road. The nearer it is to the road the less it shifts.
-  let beyond = saturate(1 - length(f.eye - p) * at.a);
-  // A tilted surface looks elsewhere. The picture is turned over, so its rays are too.
-  let tilted = reflect(-v, normalize(n - level + vec3f(0, 1, 0)));
-  let q = f.clip * vec4f(tilted.x, -tilted.y, tilted.z, 0);
-  let moved = clamp((q.xy / max(q.w, .001) * vec2f(.5, -.5) + .5 - uv) * beyond, vec2f(-.12), vec2f(.12));
-  // The lobe is long towards the eye: 2 a up and down, but only 2 a sin(elevation) to the sides.
-  let scale = length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y)) * .5;
-  let lobe = rough * rough * beyond * scale;
-  let long = vec2f(0, lobe * 1.5);
-  let wide = max(lobe * max(v.y, .06), lobe * select(.8, .3, FINE)) * f32(textureDimensions(reflection).y);
-  let blur = log2(max(1, wide));
-  let to = uv + moved;
-  if (!FINE) {
-    // Two looks from a finer level hide its squares.
-    let step = vec2f(exp2(blur) / f32(textureDimensions(reflection).x) * .5, lobe * .6);
-    return (textureSampleLevel(reflection, linearSampler, to + step, blur - .6).rgb + textureSampleLevel(reflection, linearSampler, to - step, blur - .6).rgb) * .5;
-  }
-  return textureSampleLevel(reflection, linearSampler, to, blur).rgb * .3
-    + textureSampleLevel(reflection, linearSampler, to + long * .5, blur).rgb * .22 + textureSampleLevel(reflection, linearSampler, to - long * .5, blur).rgb * .22
-    + textureSampleLevel(reflection, linearSampler, to + long, blur).rgb * .13 + textureSampleLevel(reflection, linearSampler, to - long, blur).rgb * .13;
+// What the water on the road mirrors. The road only says what its water is like; the light in it comes over the finished picture,
+// from wetOver(), which looks into `reflection` (reflections.ts).
+
+// The share of the light that a film mirrors. Seen flat, a rough one shows the sides that lean towards the eye.
+fn filmMirror(film: Film, v: vec3f) -> f32 {
+  let nv = saturate(dot(film.n, v));
+  let a = film.rough * film.rough;
+  return film.share * schlick(film.f0, sqrt(nv * nv + .8 * a * a)) * (1 - .3 * film.rough);
 }
+// The water at a pixel of the main pass, weighted by that share, so that the samples of an edge average well:
+// xy the slope of its surface against the road below it, z how rough it is, w the share.
+fn waterOf(film: Film, level: vec3f, share: f32) -> vec4f { return vec4f(film.n.xz - level.xz, film.rough, 1) * share; }
+
+// How rough a film lies: 0 water only between the stones, 1 over them. `pool`: it stands. `rings`: the rain on it, where its rings are too small to see.
+fn filmRough(film: f32, pool: f32, rings: f32) -> f32 {
+  let still = mix(mix(.48, .22, film), .05, pool);
+  return sqrt(sqrt(pow(still, 4) + .0011 * rings));
+}
+// A rough film is not one mirror but many small ones, each with a slope of its own. Those as large as a pixel (`footprint`, m) break a light
+// into specks, only the smaller ones blur it. They run together when the eye goes fast. Call filmMirror() before it: a speck that leans
+// towards the eye mirrors less, but more of it is seen.
+fn specked(film: Film, p: vec3f, v: vec3f, footprint: f32) -> Film {
+  let size = .8 * footprint;
+  let seen = SPECKS / ((1 + 40 * size * size) * sqrt(1 + 9 * dot(f.moved, f.moved) / (size * size)));
+  if (seen < .15 || film.rough < .12) { return film; }
+  let level = floor(log2(size));
+  let next = fract(log2(size));
+  let at = p.xz * exp2(-level);
+  let slope = ((noise(at + 17 * level) - .5) * (1 - next) + (noise(at * .5 + 17 * (level + 1)) - .5) * next) * 4.8 / length(vec2f(1 - next, next));
+  let lean = .707 * film.rough * film.rough * seen * slope;
+  return Film(film.share, film.f0, film.rough * sqrt(sqrt(1 - seen * seen)), normalize(film.n + vec3f(v.x, 0, v.z) * lean));
+}
+const SPECKS = .7; // the share of the slopes that are as large as a pixel

@@ -86,7 +86,7 @@ export function createCars(device: GPUDevice, models: Models) {
         const entry = entries.get(car.carId);
         if (!entry || !sees(car, CAR_RADIUS)) return;
         const { position: eye, fov } = view.camera;
-        let lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z) / scale, fov);
+        let lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z), fov);
         if (texel > .15) lod = 'far'; else if (texel > .02 && lod === 'full') lod = 'mid';
         entry[lod](pass, 1, i, part);
         if (decals && lod !== 'far' && (!part || part === 'carBody')) entry.decals?.(pass, 1, i);

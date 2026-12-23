@@ -49,7 +49,7 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
   const own = bindings(device, 2, 'water', { sea: 'uniform Sea', besideShore: 'texture_2d<f32>', rings: 'texture_2d_array<f32>', waves: 'texture_2d_array<f32>', mapSampler: 'sampler' });
   const module = gpu.module('water', gpu.lighting.wgsl, SEA.wgsl, own.wgsl, lap.wgsl,
     `const ROWS = ${ROWS}u;\nconst SHORE_REACH = vec2f(${SHORE_REACH});\nconst DEEPEST = ${DEEPEST}.;\nconst FETCHES = ${FETCHES}.;\nconst FASTEST = f32(${FASTEST});\nconst RAYS = ${tier.probeSize < 256 ? 4 : 8};`, LIGHTING, roadMap, waterSource);
-  const surface = await gpu.litPipelines('transparent', { label: 'water', module, vertex: 'sheet', fragment: 'water', groups: [own.layout, lap.layout], primitive: { cullMode: 'back' }, solid: true,
+  const surface = await gpu.litPipelines('transparent', { label: 'water', module, vertex: 'sheet', fragment: 'water', groups: [own.layout, lap.layout], primitive: { cullMode: 'back' }, solid: true, water: true,
     buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] });
 
   const values = new Float32Array(SEA.floats), [salt, fresh] = tonesOf(def.id, def.biome), place = (x0: number, z0: number, step: number, w: number, h = w) => [x0 - step / 2, z0 - step / 2, 1 / (w * step), 1 / (h * step)];

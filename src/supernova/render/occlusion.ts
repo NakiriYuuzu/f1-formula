@@ -20,9 +20,9 @@ export async function createOcclusion(gpu: SceneGpu) {
 
   /** What depends on the size of a view. */
   function targets(sceneDepth: GPUTextureView, width: number, height: number) {
-    // Tiers without occlusion only need something to bind.
-    const size = on ? [Math.ceil(width / 2), Math.ceil(height / 2)] : [1, 1];
-    const [depths, between, open] = (['r32float', OPENNESS, OPENNESS] as const).map(format => device.createTexture({ label: 'occlusion', size, format,
+    // Tiers without occlusion only need something to bind for it.
+    const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
+    const [depths, between, open] = (['r32float', OPENNESS, OPENNESS] as const).map((format, i) => device.createTexture({ label: 'occlusion', size: on || !i ? half : [1, 1], format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
     const halfDepth = depths.createView(), halfway = between.createView(), openness = open.createView();
     return {
@@ -36,9 +36,9 @@ export async function createOcclusion(gpu: SceneGpu) {
     };
   }
 
-  /** `more` draws the occlusion stage of the layers. */
-  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, more: (pass: GPURenderPassEncoder) => void) {
-    if (!on) return;
+  /** Also makes the depth of half size, for reflections.ts when it is `wet`. `more` draws the occlusion stage of the layers. */
+  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, wet: boolean, more: (pass: GPURenderPassEncoder) => void) {
+    if (!on && !wet) return;
     const fill = (target: GPUTextureView, pipeline: GPURenderPipeline, group: GPUBindGroup, then?: (pass: GPURenderPassEncoder) => void) => {
       const pass = gpu.screenPass(encoder, { label: 'occlusion', colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);
@@ -48,6 +48,7 @@ export async function createOcclusion(gpu: SceneGpu) {
       pass.end();
     };
     fill(view.halfDepth, halve, view.whole);
+    if (!on) return;
     fill(view.openness, horizons, view.intoOpenness);
     fill(view.halfway, smoothed, view.intoHalfway);
     fill(view.openness, smoother, view.intoOpenness, pass => { pass.setBindGroup(1, view.stage); more(pass); });
