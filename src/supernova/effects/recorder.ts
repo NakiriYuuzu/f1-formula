@@ -23,17 +23,25 @@ const GAP = .5, FASTEST = 140;
 /** A contact harder than this throws something up (N s). */
 const CONTACT = 300;
 /**
- * Square metres of shade that a car at 300 km/h leaves over each metre of a road under 1.44 mm of water, as heavy rain keeps it: .4 to 2 where
- * intermediates would, 2.5 to 12 for full wets (extinction in a wake of 5 m2). A slower car throws less water, less of it stays up, and in
- * larger drops. The spray of a wheel is water / (water + 1 mm).
+ * Square metres of shade that a car at FULL (m/s) throws up over each metre of road in the heaviest rain. Behind four full wets at 300 km/h 2 % of the
+ * water that they move makes 2.5, 10 % makes 12. Half of it falls within half a second. The spray of a wheel is
+ * water / (water + 1 mm), which is HEAVY there: in light rain it is two thirds of that, for two fifths of the water.
  */
-const LOFT = 3.2, FULL = 83, DEEP = 1.44;
-const lofted = (speed: number, amount: number) => LOFT * (speed / FULL) ** 1.2 * Math.min(3, amount / Math.max(.05, 1 - amount) / DEEP);
-/** The shares of it that the rear and the front tyres throw as sheets. The rest is the rooster tail. */
-const SHEETS = .2, THREADS = .05;
+const LOFT = 8, FULL = 75, HEAVY = .59;
+const lofted = (speed: number, amount: number) => LOFT * (.2 + .8 * Math.min(1, speed / FULL)) * amount ** 2 / HEAVY;
+/** The shares of it that the rear and the front tyres throw as sheets, low and gone at once. The rest is the rooster tail. */
+const SHEETS = .42, THREADS = .1;
+/** The air tears what a car throws up into tongues, three to twenty metres of road long: how hard it pulls at one moment, about -1..1. */
+const gust = (t: number, id: number, k: number) => .45 * Math.sin(23 * t + 1.7 * id + 2.1 * k) + .35 * Math.sin(53 * t + 2.9 * id + 4.3 * k) + .3 * Math.sin(97 * t + 4.1 * id + 1.3 * k);
+/** Metres into the lap and to the right of its middle, and the way the road goes there. Where there is no road: north and west of the origin. */
+function alongRoad({ road }: Place, x: number, z: number): Colour {
+  if (!road) return [z, -x, 0];
+  const dx = x - road.x, dz = z - road.z, sin = Math.sin(road.heading), cos = Math.cos(road.heading);
+  return [road.s + dx * sin + dz * cos, road.lateral - dx * cos + dz * sin, road.heading];
+}
 const lastTick = (time: number) => Math.floor(time * TICKS + 1e-6);
 /** No puff and no bit lives longer (s). */
-export const PUFF_LIFE = 5.4, BIT_LIFE = 2.5, WET_LIFE = 7;
+export const PUFF_LIFE = 4.5, BIT_LIFE = 2.5, WET_LIFE = 7;
 /** Splinters stay on the road for so long (s). */
 export const LITTER_LIFE = 70;
 
@@ -168,6 +176,7 @@ export class EffectsRecorder {
     const { born, id, vx, vz, speed } = at;
     const { wheels, ahead, hit } = wheelWork(m, id, vx, vz, turn, wet, this.axles, this.track, trace.hint);
     trace.hint = hit?.index;
+    if (hit) at.road = { s: hit.s, lateral: hit.lateral, heading: hit.heading, x: m.x, z: m.z };
     let spray = 0;
     const flat = m.harm && m.harm.suspension >= PUNCTURE ? m.harm.corner : -1;
     wheels.forEach((w, i) => {
@@ -271,14 +280,14 @@ export class EffectsRecorder {
     trace.scar = { at: here, along: scar.along + long };
   }
 
-  /** `up`, `out`: velocity upwards and to the left on top of `follow` times the car's. */
-  private puff(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, shape: Shape, colour: Colour, mass: number) {
+  /** `up`, `out`: velocity upwards and to the left on top of `follow` times the car's. Without a `colour` it is spray, which has none and keeps its place on the road there. */
+  private puff(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, shape: Shape, colour: Colour | undefined, mass: number) {
     // The car drives on within the tick, and its puffs are born along that way: no gaps between the ticks.
-    const late = this.random() * DT;
+    const late = shape.late ?? this.random() * DT, px = x + at.vx * late, pz = z + at.vz * late;
     this.puffs.push([
-      x + at.vx * late, y + at.vy * late, z + at.vz * late, at.born + late,
+      px, y + at.vy * late, pz, at.born + late,
       at.vx * follow + at.cos * out, at.vy * follow + up, at.vz * follow - at.sin * out, shape.life,
-      ...colour, mass,
+      ...colour ?? alongRoad(at, px, pz), mass,
       shape.size, shape.growth, shape.drag, shape.rise,
       ground + at.vy * late, at.grade, shape.stretch ?? 1, follow,
       0, shape.look, at.id, this.random(),
@@ -299,14 +308,14 @@ export class EffectsRecorder {
   /** Water carried up by a tread: a sheet of fine drops that leaves it backwards and upwards, and lumps that the wind breaks up at once. */
   private jet(at: Place, w: WheelWork, i: number, amount: number) {
     const rear = i > 1, side = i % 2 ? -1 : 1, { speed } = at, share = rear ? SHEETS / 2 : THREADS / 2;
-    const rate = (rear ? 1.2 : .6) * speed * Math.min(1, 1.5 * amount), mass = share * lofted(speed, amount) * speed / Math.max(1, rate);
+    const rate = (rear ? 55 + .7 * speed : .6 * speed) * Math.min(1, 1.5 * amount), mass = share * lofted(speed, amount) * speed / Math.max(1, rate);
     for (let n = this.births(rate); n > 0; n--) {
-      const back = .15 + .3 * this.random(), high = this.random();
-      // The front ones trail along the car up to the height of the helmet, the rear ones are thrown up between the wheels and the wing.
-      this.puff(at, w.x - w.dx * back + at.cos * w.half * this.spread(), w.y + .06 + .3 * high, w.z - w.dz * back - at.sin * w.half * this.spread(), w.y,
-        rear ? .3 + .25 * high : .5 + .3 * high, speed * (.015 + (rear ? .13 : .1) * high * high), side * (rear ? .3 + .8 * this.random() : .8 + 1.4 * this.random()) + .5 * this.spread(),
-        { life: rear ? .3 + .6 * this.random() : .25 + .4 * this.random(), size: .12 + .06 * this.random(), growth: 1.1, drag: 3, rise: -.8, look: LOOK.mist, stretch: 4.5 },
-        WATER, mass);
+      const back = .15 + .3 * this.random(), high = this.random(), late = this.random() * DT, pull = 1 + .5 * gust(at.born + late, at.id, i);
+      // The front ones trail along the car up to the height of the helmet. The rear ones are thrown up between the wheels and the wing, and low ones far out to the side.
+      this.puff(at, w.x - w.dx * back + at.cos * w.half * this.spread(), w.y + .05 + .25 * high, w.z - w.dz * back - at.sin * w.half * this.spread(), w.y,
+        rear ? .5 - .2 * high : .5 + .3 * high, speed * (.015 + (rear ? .16 * high : .1 * high * high) * pull), side * (rear ? .11 * speed * (1 - .8 * high) * this.random() ** 1.5 : .8 + 1.4 * this.random()) + (rear ? 1.2 : .5) * this.spread(),
+        { life: rear ? .25 + .75 * this.random() : .25 + .4 * this.random(), size: .1 + .05 * this.random(), growth: rear ? .6 : 1.1, drag: 3, rise: -.8, look: LOOK.mist, stretch: 4.5, late },
+        undefined, mass);
     }
     const near = smoothstep(70, 15, speed);
     for (let n = this.births((rear ? 90 : 46) * amount); n > 0; n--) {
@@ -319,18 +328,16 @@ export class EffectsRecorder {
 
   /** The rooster tail: what the air behind the diffuser and under the wing lifts, carries along for a while and leaves hanging. */
   private wake(at: Place, m: Moment, amount: number) {
-    const { speed } = at, rate = (1 + .015 * speed) * speed * Math.min(1, 1.5 * amount), mass = (1 - SHEETS - THREADS) * lofted(speed, amount) * speed / Math.max(1, rate);
-    // It leaves in lumps, two to six metres of road apart.
-    const lump = 1 + .5 * Math.sin(67 * at.born + 1.7 * at.id) + .35 * Math.sin(41 * at.born + 2.9 * at.id);
+    const { speed } = at, rate = (1.2 + .015 * speed) * speed * Math.min(1, 1.5 * amount), mass = (1 - SHEETS - THREADS) * lofted(speed, amount) * speed / Math.max(1, rate);
     for (let n = this.births(rate); n > 0; n--) {
-      // Densest behind the two tyres; the highest comes from the middle, out of the diffuser.
-      const tail = -1.9 - .6 * this.random(), high = this.random(), left = (this.random() < .5 ? -1 : 1) * (.72 - .4 * high) + .4 * this.spread(), old = this.random();
-      const ground = m.y + m.grade * tail;
-      this.puff(at, m.x + at.sin * tail + at.cos * left, ground + .2 + .9 * high * this.random(), m.z + at.cos * tail - at.sin * left, ground,
-        .32 + .3 * this.random(), speed * (.02 + .3 * high ** 1.8) * (.75 + .25 * lump), left * (.8 + 3 * high) + .8 * this.spread(),
-        { life: 1.4 + 4 * old ** 1.7, size: .3 + .14 * this.random(), growth: 1.45 + .65 * this.random(), drag: 2.4 + .8 * this.random(), rise: -.12 - .25 * this.random(),
-          look: LOOK.mist, stretch: 3.2 },
-        WATER, mass * lump * (.6 + .8 * old));
+      const tail = -1.9 - .5 * this.random(), high = this.random(), left = (this.random() < .5 ? -1 : 1) * (.72 - .3 * high) + .35 * this.spread(), old = this.random(), late = this.random() * DT;
+      // What leaves together climbs together: the top is an edge of tongues, twenty degrees steep. The higher drops fall back from the car the faster, so the tongues lean.
+      const t = at.born + late, pull = gust(t, at.id, 7), ground = m.y + m.grade * tail;
+      this.puff(at, m.x + at.sin * tail + at.cos * left, ground + .12 + .6 * high * this.random(), m.z + at.cos * tail - at.sin * left, ground,
+        .55 - .28 * high + .1 * this.random(), speed * (.02 + (.2 + .1 * pull) * high), left * (.6 + 2.6 * high) + 1.3 * gust(t, at.id, 3) + .6 * this.spread(),
+        { life: 1.1 + 3.4 * old ** 1.7, size: .2 + .1 * this.random(), growth: 1.05 + .5 * this.random(), drag: 2.4 + .8 * this.random(), rise: -.12 - .25 * this.random(),
+          look: LOOK.mist, stretch: 3.2, late },
+        undefined, mass * (1 + .5 * pull) * (.6 + .8 * old));
     }
   }
 
@@ -456,11 +463,13 @@ export class EffectsRecorder {
 
 /** The car at one tick: how it moves over the ground, and the way it points. */
 interface Bit { kind: number; size: number; drag: number; bounce: number }
-interface Place { born: number; id: number; ground: number; vx: number; vy: number; vz: number; speed: number; grade: number; sin: number; cos: number }
+interface Place { born: number; id: number; ground: number; vx: number; vy: number; vz: number; speed: number; grade: number; sin: number; cos: number; road?: { s: number; lateral: number; heading: number; x: number; z: number } }
 interface Shape {
   /** seconds, metres, metres after a second, 1/s, m/s */
   life: number; size: number; growth: number; drag: number; rise: number;
   look: number;
   /** how many times longer it is born along the stream behind the car than across it */
   stretch?: number;
+  /** when it is born within its tick (s) */
+  late?: number;
 }

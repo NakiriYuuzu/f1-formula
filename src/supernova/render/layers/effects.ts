@@ -40,7 +40,7 @@ const RIDING = [13.5, 16], ONBOARD = 2.6, AHEAD = 5;
 /** From the middle of a car to its nose, with some room (m). */
 const NOSE = 3;
 /** The air before it clears within the first of these times when more spray comes, and fills again within the second (s). */
-const CLEARS = [.06, .4];
+const CLEARS = [.12, .6];
 
 /** When there is no room for more marks, those go that were born first: within this time (s). */
 const WEAR = 45;

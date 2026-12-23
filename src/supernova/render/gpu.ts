@@ -68,7 +68,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const frame = shared.bind({
     f: { buffer: uniforms }, skylight: { buffer: skylight }, poses: { buffer: poses },
     linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }),
-    tileSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear',
+    tileSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', minFilter: 'linear',
       magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: tier.anisotropy }),
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
   });

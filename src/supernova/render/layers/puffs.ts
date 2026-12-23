@@ -29,7 +29,7 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
   const gather = createGather(recorder);
   const storage = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const births = storage('puffs', recorder.puffs.data.byteLength), order = storage('puff order', gather.order.byteLength);
-  const seen = bindings(device, 2, 'puffs', { fx: 'uniform Fx', puffs: 'read array<Puff>', order: 'read array<u32>', nearSprites: 'texture_2d_array<f32>', farSprites: 'texture_2d_array<f32>' });
+  const seen = bindings(device, 2, 'puffs', { fx: 'uniform Fx', puffs: 'read array<Puff>', order: 'read array<u32>', nearSprites: 'texture_2d_array<f32>', farSprites: 'texture_2d_array<f32>', tears: 'texture_3d<f32>' });
   const behind = bindings(device, 3, 'puffs depth', { smallDepth: 'texture_depth_2d' });
   const over = bindings(device, 2, 'puffs over', { fx: 'uniform Fx', smallDepth: 'texture_depth_2d', smallMist: 'texture_2d<f32>' });
   const module = gpu.module('puffs', `const LAMP = ${LAMP}u;`, fx.wgsl, gpu.air.wgsl, seen.wgsl, behind.wgsl, LIGHTING, puffShapeSource, puffSource);
@@ -47,7 +47,7 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
       vertex: 'puffMirrored', fragment: 'billowMirrored', groups: [seen.layout, lap.layout], primitive }) : undefined,
   ]);
   const seenGroup = seen.bind({ fx: fx.resource, puffs: { buffer: births }, order: { buffer: order },
-    nearSprites: billows.near.createView({ dimension: '2d-array' }), farSprites: billows.far.createView({ dimension: '2d-array' }) });
+    nearSprites: billows.near.createView({ dimension: '2d-array' }), farSprites: billows.far.createView({ dimension: '2d-array' }), tears: billows.tears.createView() });
   const sized = perSize((width, height) => {
     const size = smallSize({ width, height }, tier.puffScale), usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
     const depth = device.createTexture({ label: 'puffs', size, format: DEPTH, usage }), mist = device.createTexture({ label: 'puffs', size, format: HDR, usage });
@@ -68,7 +68,7 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
     /** Chooses what this view shows. */
     gather(view: FrameView, own?: number, subject?: ArrayLike<number>) {
       const lamps = view.cars.flatMap(({ x, y, z, yaw }) => LIGHTS.flatMap(([left, up, ahead]) => [x + Math.cos(yaw) * left + Math.sin(yaw) * ahead, y + up, z + Math.cos(yaw) * ahead - Math.sin(yaw) * left]));
-      gathered = gather(view.view.time, frame.subarray(FRAME.eye), frame.subarray(FRAME.clip), tier.puffReach, own, subject, lamps, view.view.wet ? tier.puffMirror : 0);
+      gathered = gather(view.view.time, frame.subarray(FRAME.eye), frame.subarray(FRAME.clip), tier.puffReach, own, subject, lamps, view.view.wet ? tier.puffMirror : 0, view.cars);
       if (gathered.count) device.queue.writeBuffer(order, 0, gather.order, 0, gathered.count + gathered.mirrored);
       return gathered;
     },

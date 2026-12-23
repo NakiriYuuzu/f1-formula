@@ -23,3 +23,9 @@
   }
   textureStore(written, id, density * smoothstep(1., .82, r));
 }
+
+// What tears the spray: noise that repeats, lumps of a sixth and a twelfth of its length. Its spread is a sixth of what the texture holds.
+@compute @workgroup_size(4, 4, 4) fn fillTears(@builtin(global_invocation_id) id: vec3u) {
+  let p = (vec3f(id) + .5) / VOLUME;
+  textureStore(written, id, vec4f(.5 + TEAR_GAIN * (gradients(p * 6, 6) + .5 * gradients(p * 12, 12)), 0, 0, 1));
+}

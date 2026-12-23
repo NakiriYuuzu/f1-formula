@@ -10,6 +10,8 @@ struct Billow {
   @location(5) @interpolate(flat) left: vec4f, // share that is left of it in front of the car one follows
   @location(6) @interpolate(flat) below: vec3f,
   @location(7) @interpolate(flat) behind: vec3f,
+  @location(8) tile: vec3f, // place in the noise that tears spray
+  @location(9) @interpolate(flat) torn: vec2f, // how much its lumps and its threads tear
 }
 struct SixSides { right: vec3f, above: vec3f, front: vec3f, left: vec3f, below: vec3f, behind: vec3f }
 fn shineOn(s: ptr<function, SixSides>, axes: mat3x3f, to: vec3f, light: vec3f) {
@@ -30,11 +32,12 @@ const LAMPS_IN_MIST = .32;
 // Open sky and ground from all sides. Smoke hands on about two thirds of it, clear drops nearly all, and most of that straight on: spray
 // takes the brightness of what it hangs before.
 fn openLight(s: ptr<function, SixSides>, axes: mat3x3f, mist: bool) {
-  let share = select(vec3f(.24), vec3f(.18, .12, .54), mist);
-  (*s).right = ambient(axes[0]) * share.x; (*s).left = ambient(-axes[0]) * share.x;
-  (*s).above = ambient(axes[1]) * share.x; (*s).below = ambient(-axes[1]) * share.x;
-  (*s).front = ambient(axes[2]) * share.y; (*s).behind = ambient(-axes[2]) * share.z;
+  let share = select(vec3f(.24), vec3f(.21, .14, .62), mist);
+  (*s).right = around(axes[0], mist) * share.x; (*s).left = around(-axes[0], mist) * share.x;
+  (*s).above = around(axes[1], mist) * share.x; (*s).below = around(-axes[1], mist) * share.x;
+  (*s).front = around(axes[2], mist) * share.y; (*s).behind = around(-axes[2], mist) * share.z;
 }
+fn around(n: vec3f, mist: bool) -> vec3f { return select(ambient(n), colourless(ambient(n)), mist); }
 fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, mist: bool) {
   if (f.night <= LAMPS_ON) { return; }
   let lamps = (f.night - LAMPS_ON) / (1 - LAMPS_ON);
@@ -47,9 +50,9 @@ fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, 
 
 @vertex fn puff(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Billow {
   let at = vec2f(f32(vertex & 1u), f32(vertex >> 1u)) * 2 - 1;
-  let slot = order[instance];
-  if (slot >= LAMP) { return glowOf(slot - LAMP, at); }
-  let p = puffs[slot];
+  let entry = order[instance];
+  if (entry >= LAMP) { return glowOf(entry - LAMP, at); }
+  let p = puffOf(entry);
   let age = f.time - p.born;
   let radius = radiusOf(p, age);
   let c = placeOf(p, age, radius);
@@ -77,11 +80,10 @@ fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, 
   let axes = mat3x3f(right, above, front);
   // Nothing sticks to the lens.
   let depth = depthOf(p, age, half.x * half.y, distance, mist) * smoothstep(.25, 2.6, distance - .3 * radius);
-  // The share of it that stands in front of the car one follows, and how much of that is left: see billow(). Of spray more is to its sides.
-  let before = saturate((fx.clear.x - centre.w + half.z) / (2 * half.z));
+  // How much of it is left in front of the car one follows: see billow(). Of spray more is to its sides.
   let aside = length(cross(c - f.eye, fx.follow)) - .5 * radius;
   let kept = mix(fx.clear.y, max(fx.clear.y, .8), select(0., smoothstep(.8, 3., aside), mist));
-  if (depth * (1 - before * (1 - kept)) < .008) { out.clip = HIDDEN; return out; }
+  if (depth < .008) { out.clip = HIDDEN; return out; }
 
   let corner = projectWorld(c + (right * at.x * half.x + above * at.y * half.y) * .93); // the clouds end inside their pictures
   // As near as the front of the cloud, so that the depth test only drops what is hidden whole.
@@ -94,8 +96,14 @@ fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, 
     shineOn(&s, axes, f.sun, skylight.sun.rgb * visibility(c + vec3f(0, .3, 0), vec3f(0, 1, 0)) * onward(-dot(front, f.sun), mist));
   }
   lampLight(&s, axes, c, front, mist);
-  let albedo = p.colour;
+  let albedo = select(p.colour, WATER, mist);
   out.at = at * .93;
+  // The noise lies along the road and drifts with the wind: puffs that overlap are torn at the same places. It must not be finer than the pixels.
+  let beside = c + (right * at.x * half.x + above * at.y * half.y) * .93 - vec3f(p.p.x, 0, p.p.z) - vec3f(fx.wind.x, 0, fx.wind.y) * age;
+  let way = vec2f(sin(p.colour.z), cos(p.colour.z));
+  out.tile = vec3f((p.colour.x + dot(beside.xz, way)) / DRAWN, p.colour.y + dot(beside.xz, vec2f(-way.y, way.x)), beside.y) / TEARS;
+  let pixel = centre.w * 2 / (fx.small.y * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y)));
+  out.torn = select(vec2f(0), vec2f(.75 * smoothstep(.5, .12, pixel), .8 * smoothstep(.12, .03, pixel)), mist);
   out.shape = vec4f(p.look * 4 + floor(fract(p.seed * 17.3) * 4), depth, half.z, centre.w);
   out.right = vec4f(s.right * albedo, hazeOver(distance));
   out.above = vec4f(s.above * albedo, select(.32, .12, mist) * smoothstep(.1, 1, age / p.life));
@@ -106,6 +114,16 @@ fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, 
   return out;
 }
 
+// The air tears spray into lumps as large as a tyre and into threads a third as thick, both drawn out along the road: noise that repeats after
+// TEARS metres, and DRAWN times that along the road. On average it leaves as much as it finds.
+const TEARS = 4.;
+const DRAWN = 5.;
+fn tear(in: Billow) -> f32 {
+  let lumps = textureSampleLevel(tears, tileSampler, in.tile, 0).r - .5;
+  let threads = textureSampleLevel(tears, tileSampler, in.tile * vec3f(1, 3, 3) + .5, 0).r - .5;
+  return .28 + 1.44 * smoothstep(-.267, .267, in.torn.x * lumps + in.torn.y * threads);
+}
+
 @fragment fn billow(in: Billow) -> @location(0) vec4f {
   let scene = f.near / max(textureLoad(smallDepth, vec2i(in.clip.xy), 0), 1e-7);
   if (in.shape.x < 0) { return glow(in, scene); }
@@ -113,13 +131,15 @@ fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, 
   let near = textureSampleLevel(nearSprites, linearSampler, uv, u32(in.shape.x), in.front.w);
   let far = textureSampleLevel(farSprites, linearSampler, uv, u32(in.shape.x), in.front.w);
   let half = in.shape.z * sqrt(max(0, 1 - dot(in.at, in.at)));
-  // Only the part of the cloud between the lens and what stands in it, and up to the car one follows little of that: it stays in
-  // sight through all the spray it drives in.
+  // Only the part of the cloud between the lens and what stands in it, and before the car one follows and the road ahead of it little of that:
+  // they stay in sight through all the spray it drives in.
   let start = max(in.shape.w - half, .3);
   let end = min(scene, in.shape.w + half);
-  let inFront = saturate((end - start - (1 - in.left.w) * max(0, min(end, fx.clear.x) - start)) / max(2 * half, .02));
+  let inFront = saturate((end - start - (1 - in.left.w) * givesWay(scene) * max(0, min(end, fx.clear.x) - start)) / max(2 * half, .02));
   let thick = max(0, near.a - in.above.w * .5) / (1 - in.above.w * .5);
-  let alpha = 1 - exp(-in.shape.y * thick * inFront);
+  var depth = in.shape.y * thick * inFront;
+  if (in.torn.x > 0) { depth *= tear(in); }
+  let alpha = 1 - exp(-depth);
   let light = near.r * in.right.rgb + near.g * in.above.rgb + near.b * in.front.rgb + far.r * in.left.rgb + far.g * in.below + far.b * in.behind;
   return vec4f(mix(light, skylight.horizon.rgb, in.right.w) * alpha, alpha);
 }
@@ -128,11 +148,12 @@ fn lampLight(s: ptr<function, SixSides>, axes: mat3x3f, c: vec3f, front: vec3f, 
 // along a ray that passes it at b metres they add 1 / b, less what they take away. Drawn among the puffs by its distance, so
 // that the spray in front dims it.
 const RAIN_LIGHTS = array(vec3f(0, .362, -2.5), vec3f(-.514, .71, -2.56), vec3f(.514, .71, -2.56));
-const RAIN_LIGHT = vec3f(1, .035, .01);
+const RAIN_LIGHT = vec3f(1, .022, .02);
 const GLOW = 3.; // metres, as in effects/gather.ts
-// Radiance one metre beside the lamp, and that of the lamp itself times its area (m2): 800 cd, .audit materials section 8.
-const LAMP_IN_MIST = .1;
-const LAMP_SHINE = .2;
+// Radiance one metre beside the lamp, by day and by night.
+const LAMP_IN_MIST = vec2f(.035, .15);
+// That of the lamp itself as film shows it: red to the full, with next to nothing of the other colours.
+const LAMP_HOT = 4.;
 fn glowOf(index: u32, at: vec2f) -> Billow {
   var out: Billow;
   out.clip = HIDDEN;
@@ -154,12 +175,12 @@ fn glowOf(index: u32, at: vec2f) -> Billow {
   out.clip = vec4f(corner.xy, f.near * corner.w / max(centre.w - GLOW, f.near * 1.01), corner.w);
   out.at = at * GLOW;
   let pixel = centre.w / (.5 * fx.small.y * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y)));
-  out.shape = vec4f(-1, max(.045, .6 * pixel), 0, centre.w);
+  out.shape = vec4f(-1, max(.03, .6 * pixel), 0, centre.w);
   // The spray around the car one follows is cleared away: its lamps are seen themselves, and glow no farther than their brackets.
   let own = centre.w < fx.clear.x;
-  let light = RAIN_LIGHT * (on * beam * (1 + f.night) * (1 - hazeOver(distance)));
-  out.right = vec4f(light * LAMP_IN_MIST * select(1., .5 * fx.clear.y, own), select(1.2, 7., own));
-  out.above = vec4f(light * LAMP_SHINE * select(1., 0., own), 0);
+  let light = on * beam * (1 - hazeOver(distance));
+  out.right = vec4f(RAIN_LIGHT * (light * mix(LAMP_IN_MIST.x, LAMP_IN_MIST.y, f.night) * select(1., .4, own)), select(2., 7., own));
+  out.above = vec4f(RAIN_LIGHT * LAMP_HOT, select(light, 0., own));
   return out;
 }
 fn glow(in: Billow, scene: f32) -> vec4f {
@@ -167,8 +188,9 @@ fn glow(in: Billow, scene: f32) -> vec4f {
   let wide = in.shape.y;
   let ends = smoothstep(GLOW, .3 * GLOW, b);
   let halo = in.right.rgb * (ends * exp(-in.right.w * b) / (b + wide)) * saturate((scene - in.shape.w + GLOW) / GLOW);
-  let core = in.above.rgb * (exp(-.5 * b * b / (wide * wide)) / (6.283 * wide * wide)) * step(in.shape.w - .3, scene);
-  return vec4f(halo + min(core, in.above.rgb * 40), 0);
+  // The lamp hides the grey behind it: laid over that it would be pink.
+  let core = in.above.w * exp(-.2 * b * b / (wide * wide)) * step(in.shape.w - .3, scene);
+  return vec4f(halo * (1 - core) + in.above.rgb * core, core);
 }
 
 // Depth for the small picture: by turns the nearest and the farthest of a block, so that both sides of an edge are there later.

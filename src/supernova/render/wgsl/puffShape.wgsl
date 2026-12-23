@@ -2,12 +2,20 @@
 struct Puff {
   p: vec3f, born: f32,
   v: vec3f, life: f32,
+  // Spray has no colour: that is its place on the road there, metres into the lap and to the right, and the way the road goes.
   colour: vec3f, mass: f32, // of smoke and dust as it was tuned, of spray the square metres of shade it throws in all
   size: f32, growth: f32, drag: f32, rise: f32,
   ground: f32, grade: f32, stretch: f32, follow: f32,
   spare: f32, look: f32, car: f32, seed: f32,
 }
 const HIDDEN = vec4f(2, 2, 2, 1);
+const WATER = vec3f(.97);
+// An entry of the order: a puff, and how much the cars that drove through it left of it. See effects/gather.ts.
+fn puffOf(entry: u32) -> Puff {
+  var p = puffs[entry & 0xffffu];
+  p.mass *= f32((entry >> 16u) & 255u) / 255;
+  return p;
+}
 
 // How much denser the middle of a sprite of spray is than all of it on average: read from the sprites of billow.wgsl.
 const MIST_PEAK = 3.2;
@@ -45,6 +53,10 @@ fn eggOf(p: Puff, age: f32, radius: f32, stream: vec3f, front: vec3f, across: ve
   let wide = sqrt(radius * radius + (long * long - radius * radius) * dot(sidewards, sidewards));
   return Egg(right, cross(front, right), vec3f(wide, radius, radius * long / wide));
 }
+// How much of the spray at this distance along the view gives way for the car one follows: none behind its rear tyres, where the road can be hidden.
+fn givesWay(along: f32) -> f32 { return smoothstep(fx.clear.x - 8.2, fx.clear.x - 5, along); }
+// Drops have no colour, and in the thick of them light from the sky, the grass and the city has been mixed to grey.
+fn colourless(light: vec3f) -> vec3f { return vec3f(dot(light, LUMA)); }
 // The mip level at which a sprite of this radius (m) is as fine as a picture so many pixels high.
 fn spriteLevel(radius: f32, distance: f32, high: f32) -> f32 {
   let pixels = radius / distance * high * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y));

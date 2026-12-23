@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import type { CarRenderState, SurfaceKind } from '../src/core/types';
-import { createGather, LAMP, WIND } from '../src/supernova/effects/gather';
-import { BIT, EffectsRecorder, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
+import { getLayout } from '../src/data/tracks';
+import { createGather, LAMP, PLACE, WHOLE, WIND } from '../src/supernova/effects/gather';
+import { BIT, EffectsRecorder, LOOK, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
 import { momentOf, strike } from '../src/supernova/effects/work';
 import { fallen } from '../src/supernova/render/layers/weather';
+import { poseAt, projectToTrack } from '../src/track/project';
 
 const wheel = { spin: 0, compression: 0, load: 4000, water: 0, slip: 0, spray: 0 };
 /** Drives north at `speed` from the origin. `slips` are those of the four tyres. */
@@ -119,8 +121,8 @@ test('puffs are drawn from the farthest to the nearest, those behind the eye not
   // Looks north from `z`; w is the distance ahead.
   const look = (z: number, reach = 1000) => gather(2, [5, 1, z], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], reach);
   const { count } = look(-10);
-  const distances = Array.from(gather.order.subarray(0, count), slot => {
-    const o = slot * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14];
+  const distances = Array.from(gather.order.subarray(0, count), entry => {
+    const o = (entry & PLACE) * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14];
     expect(age).toBeWithin(0, PUFF_LIFE);
     const thrown = (1 - Math.exp(-drag * age)) / drag;
     return 10 + puffs.data[o + 2] + puffs.data[o + 6] * thrown + WIND[1] * (age - thrown);
@@ -161,29 +163,67 @@ test('puffs are born all along the way of the car, not in heaps from tick to tic
   expect(Math.max(...inTick) - Math.min(...inTick)).toBeLessThan(.5);
 });
 
-test('red lamps take their place among the puffs, and the wet road mirrors a share of the spray', () => {
+test('red lamps take their place among the puffs, before the first metres of the spray behind them, and the wet road mirrors a share of the spray', () => {
   const recorder = new EffectsRecorder(), { puffs } = recorder;
   run(recorder, 0, 2, 60, { spray: 1 }, 1);
   const gather = createGather(recorder), clip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
   const { count, mirrored } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [5, .4, 60, 5, .4, -60], .25);
   const order = Array.from(gather.order.subarray(0, count)), lamp = order.indexOf(LAMP);
   expect(order.filter(slot => slot >= LAMP)).toEqual([LAMP]);
-  const ahead = (slot: number) => {
-    const o = slot * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;
+  const ahead = (entry: number) => {
+    const o = (entry & PLACE) * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;
     return puffs.data[o + 2] + puffs.data[o + 6] * thrown + WIND[1] * (age - thrown);
   };
-  expect(ahead(order[lamp - 1])).toBeGreaterThan(60 - .3);
-  expect(ahead(order[lamp + 1])).toBeLessThan(60 + .3);
+  expect(ahead(order[lamp - 1])).toBeGreaterThan(56 - .3);
+  expect(ahead(order[lamp + 1])).toBeLessThan(56 + .3);
   expect(mirrored).toBeWithin(.15 * count, .35 * count);
   expect(Array.from(gather.order.subarray(count, count + mirrored)).every(slot => order.includes(slot) && slot < LAMP)).toBe(true);
 });
 
+test('spray knows its place on the road, in corners too: the threads in it lie along that', () => {
+  const track = getLayout('spa'), recorder = new EffectsRecorder(track), { puffs } = recorder;
+  for (let i = 0; i <= 600; i++) recorder.record(i / 60, [car(i / 60, { ...poseAt(track, 100 + i, 2), spray: 1 })], 1);
+  let seen = 0;
+  for (let i = puffs.since(10, PUFF_LIFE); i < puffs.head; i++) {
+    const o = puffs.at(i), [x, , z] = puffs.data.subarray(o, o + 3), [s, right, heading] = puffs.data.subarray(o + 8, o + 11), hit = projectToTrack(track, x, z);
+    if (puffs.data[o + 21] !== LOOK.mist) continue;
+    seen++;
+    expect(Math.abs(s - hit.s)).toBeLessThan(.3);
+    expect(Math.abs(right - hit.lateral)).toBeLessThan(.3);
+    expect(Math.cos(heading - hit.heading)).toBeGreaterThan(.99);
+  }
+  expect(seen).toBeGreaterThan(300);
+});
+
+test('a car parts the spray that others left, not its own, and it closes again behind it', () => {
+  const recorder = new EffectsRecorder(), { puffs } = recorder;
+  run(recorder, 0, 2, 60, { spray: 1 }, 1);
+  const gather = createGather(recorder), clip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+  /** How much is left on average of the spray `from` to `to` metres ahead of a car at z = 60. */
+  const left = (carId: number, from: number, to: number) => {
+    const { count } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [], 0, [{ carId, x: 5, z: 60, yaw: 0 }]), shares: number[] = [];
+    let seen = 0;
+    for (const entry of gather.order.subarray(0, count)) {
+      const o = (entry & PLACE) * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;
+      const ahead = puffs.data[o + 2] + puffs.data[o + 6] * thrown + WIND[1] * (age - thrown) - 60;
+      if (ahead >= from && ahead < to) { seen++; shares.push((entry >> 16) / WHOLE); }
+    }
+    return { seen, share: shares.reduce((sum, share) => sum + share, 0) / shares.length };
+  };
+  const own = puffs.data[puffs.at(0) + 22], other = own + 1;
+  expect(left(own, -30, 30).share).toBe(1);
+  expect(left(other, -30, -8).share).toBe(1);
+  expect(left(other, 8, 30).share).toBe(1);
+  // What is wholly gone is not drawn at all.
+  expect(left(other, -2, 2).seen).toBeLessThan(.3 * left(own, -2, 2).seen);
+});
+
 test('the more spray there is before the car one follows, the less of it stays; what is behind the car does not count', () => {
-  /** Share of the spray that may stay for an eye `z` metres ahead of the car. */
+  /** Share of the spray that may stay for an eye `z` metres ahead of the car: the mean over a second, as spray comes in gusts. */
   const clear = (spray: number, z: number) => {
-    const recorder = new EffectsRecorder();
-    run(recorder, 0, 2, 60, { spray }, 1);
-    return createGather(recorder)(2, [5, 2.2, 120 + z], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], 1000, undefined, [0, -1.7, -z]).clear;
+    const recorder = new EffectsRecorder(), gather = createGather(recorder), moments = Array.from({ length: 21 }, (_, i) => 2 + i / 20);
+    run(recorder, 0, 3, 60, { spray }, 1);
+    return moments.reduce((sum, time) => sum + gather(time, [5, 2.2, 60 * time + z], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], 1000, undefined, [0, -1.7, -z]).clear, 0) / moments.length;
   };
   expect(clear(0, -7)).toBe(1);
   expect(clear(1, -7)).toBeLessThan(.3);
