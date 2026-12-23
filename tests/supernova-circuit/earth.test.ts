@@ -3,6 +3,7 @@ import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import earth from '../../src/supernova/circuit/earth.json';
 import woodland from '../../src/supernova/circuit/woodland.json';
 import { SceneData } from '../../src/supernova/pose';
+import { FRAME } from '../../src/supernova/render/frame';
 
 test('every real circuit has a distinct local image covering its entire centre line', async () => {
   const photos = new Set<string>();
@@ -10,7 +11,7 @@ test('every real circuit has a distinct local image covering its entire centre l
   for (const id of Object.keys(earth) as (keyof typeof earth)[]) {
     const track = buildLayout(id);
     const scene = new SceneData(new Float32Array(), track);
-    const [x, z, inverseSpan, scale] = scene.frame.slice(-4);
+    const [x, z, inverseSpan, scale] = scene.frame.slice(FRAME.earth);
     expect(scene.satelliteId).toBe(id);
     expect(scale).toBeCloseTo(1, 4);
     expect(inverseSpan).toBeGreaterThan(0);
