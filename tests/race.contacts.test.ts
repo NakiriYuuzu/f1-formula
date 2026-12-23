@@ -2,7 +2,7 @@
  * Contacts and debris (RULEBOOK.incidents, RULEBOOK.stewards): every car can bring out the safety car, only so often a race;
  * foam markers break once and leave debris; the stewards announce a contact and its outcome, and never add time.
  */
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { SIM_DT } from '../src/core/defaults';
 import type { GameEvent, SafetyCarSetting, WorldState } from '../src/core/types';
@@ -20,6 +20,9 @@ import { noteContact, stepStewards } from '../src/race/stewards';
 import { poseAt } from '../src/track/track';
 import { MARKER_PIECES, MarkerField, type MarkerPiece } from '../src/render/track/markerPieces';
 import { controlLines } from '../src/ui/menus/screens/results';
+import { useRealGrid } from './rosterFixture';
+
+beforeEach(useRealGrid);
 
 const track = getLayout('silverstone');
 
