@@ -13,7 +13,7 @@ import { attitudeShare, floorGain, floorLag } from './aero';
 const KIN_BLEND_LO = 1.5;
 const KIN_BLEND_HI = 3;
 /** Friction of the plank and its skids on the road. */
-const PLANK_FRICTION = 0.3;
+export const PLANK_FRICTION = 0.3;
 const MAX_TURN_RATE = 6;
 const MAX_U = 130;
 const MAX_V = 80;
@@ -76,6 +76,28 @@ export function createChassisOut(): ChassisOut {
   };
 }
 
+/** What rests on the axles at speed `u` (`v` across), and how springs, wheels and plank carry it over the road for `h` seconds. */
+export function rideSubstep(spec: CarSpec, p: Pick<ChassisParams, 'contacts' | 'mass' | 'accelLong' | 'clFront' | 'clRear'>, u: number, v: number, h: number): ReturnType<typeof suspensionLoads> {
+  const m = p.mass;
+  const a = spec.cgToFront;
+  const b = spec.cgToRear;
+  const L = spec.wheelbase;
+  const q = 0.5 * AIR_DENSITY * u * u;
+  const contacts = p.contacts;
+  // (the force of the tyres that moves the load holds the car on a slope, too)
+  const transfer = clamp((m * (p.accelLong + G * contacts.road.grade) * spec.cgHeight) / L, -0.35 * m * G, 0.35 * m * G);
+  const { car, state } = contacts;
+  const lag = floorLag(spec, u);
+  const slide = v / Math.max(3, Math.abs(u));
+  const downforce = (axle: 'front' | 'rear', z: number, area: number): number => {
+    const height = spec.rideHeight + state.heave + z * car.pitch - lag * (state.heaveRate + z * state.pitchRate);
+    return q * area * floorGain(height) * attitudeShare(axle, slide, car.roll);
+  };
+  const fzF = Math.max((0.15 * m * G * b) / L, (m * G * b) / L + downforce('front', a, p.clFront) - transfer);
+  const fzR = Math.max((0.15 * m * G * a) / L, (m * G * a) / L + downforce('rear', -b, p.clRear) + transfer);
+  return suspensionLoads(contacts, spec, p.mass, fzF, fzR, h);
+}
+
 /** Advance the body state by `h` seconds. Writes results into `out`. */
 export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams, h: number, out: ChassisOut): void {
   const { u, v, w } = body;
@@ -84,22 +106,11 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   const b = spec.cgToRear;
   const L = spec.wheelbase;
   const absU = Math.abs(u);
-
-  // ── normal loads ──
   const q = 0.5 * AIR_DENSITY * u * u;
   const contacts = p.contacts;
-  // (the force of the tyres that moves the load holds the car on a slope, too)
-  const transfer = clamp((m * (p.accelLong + G * contacts.road.grade) * spec.cgHeight) / L, -0.35 * m * G, 0.35 * m * G);
-  const { car, state } = contacts;
-  const lag = floorLag(spec, u);
-  const slide = v / Math.max(3, absU);
-  const downforce = (axle: 'front' | 'rear', z: number, area: number): number => {
-    const height = spec.rideHeight + state.heave + z * car.pitch - lag * (state.heaveRate + z * state.pitchRate);
-    return q * area * floorGain(height) * attitudeShare(axle, slide, car.roll);
-  };
-  const fzF = Math.max((0.15 * m * G * b) / L, (m * G * b) / L + downforce('front', a, p.clFront) - transfer);
-  const fzR = Math.max((0.15 * m * G * a) / L, (m * G * a) / L + downforce('rear', -b, p.clRear) + transfer);
-  const loads = suspensionLoads(contacts, spec, p, fzF, fzR, h);
+
+  // ── normal loads ──
+  const loads = rideSubstep(spec, p, u, v, h);
 
   // ── tyre forces ──
   const delta = p.steer;

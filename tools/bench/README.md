@@ -22,7 +22,7 @@ The link is a host and one guest on `LoopbackNetwork` with a manual clock, so re
 - `remote pos err vs host @shown time` is how far a drawn car is from where the host had it.
 
 ```sh
-bun run tools/bench/net/pose.ts            # spin, height, wall, flight, outage, sc
+bun run tools/bench/net/pose.ts            # spin, height, wall, flight, outage, skids, sc
 bun run tools/bench/net/pose.ts spin,wall  # some of them
 ```
 
@@ -33,6 +33,7 @@ The pose probe scores where the guest draws the other cars against where the hos
 - `wall`: a car turned square into the barrier. `pastBarrier` counts frames whose drawn body reaches past it, `offRoad` frames drawn more than 1 m further off the road than the host has the car.
 - `flight`: a car whose tyre climbs another one flies, tumbles and comes to rest. How far its drawn attitude (rad) and height over the road are off the host's, and the largest turn between two frames.
 - `outage`: the link stalls for 1.0, 1.6 and 1.9 s. `carsPut` is cars that took one frame over 0.5 m to get back, `carsSlid` cars that took more.
+- `skids`: what the planks of the other cars turn into heat on the road (MJ), by the host's physics and by the guest's own springs under the drawn poses, and the share of the host's strikes that the guest has within a second. `tests/skid.test.ts` gates it.
 - `sc`: the safety car's drawn place once it is out.
 
 ## AI: do faster cars get through

@@ -49,6 +49,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     shadow: { inputs: casting.layout, targets: [],
       depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.2 } },
     mirror: single,
+    mirrorOver: { ...single, targets: [{ format: HDR, blend: { color: over, alpha: over }, writeMask: 7 }], depthStencil: { ...visible, depthWriteEnabled: false } },
     opaque: { ...main, depthStencil: visible },
     // Its alpha is spent on coverage: it takes no ambient occlusion.
     cutout: { ...main, targets: [{ format: HDR, blend: uncovered }], depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
@@ -76,8 +77,8 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(), lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
-    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
-      const { inputs, targets, multisample, depthStencil } = stages[stage];
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, blend }: PipelineOptions) {
+      const { inputs, targets: own, multisample, depthStencil } = stages[stage], targets = blend ? own.map(target => ({ ...target, blend })) : own;
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
         vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets, constants } : undefined });
     },

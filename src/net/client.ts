@@ -49,12 +49,15 @@ import type {
 } from '../core/types';
 import { SIM_DT } from '../core/defaults';
 import { blendAttitude, turnBetween, uprightness, type Attitude } from '../core/attitude';
-import { angleDiff, clamp, lerp, rightX, rightZ } from '../core/math';
+import { angleDiff, clamp, forwardX, forwardZ, lerp, rightX, rightZ } from '../core/math';
 import { axleGeometry } from '../physics/spec';
+import { PEAK_SLIP_RATIO } from '../physics/tyreForce';
+import { rubsSeen } from '../physics/wreck';
 import { isCarHeld, seenWork, stepHeat } from '../physics/index';
-import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep } from '../race/index';
+import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep, rideSeen } from '../race/index';
 import { marshalFlags } from '../race/frame';
 import { WATER } from '../supernova/contract';
+import { slipTold } from '../supernova/dynamics/race';
 import { lieOf, roadUnder } from '../track/road';
 import { barrierLimits, forwardDistance, projectToTrack } from '../track/track';
 import { Follower, MAX_CARRY, shownTime, type Fix, type Ground, type Pose } from './follow';
@@ -105,6 +108,8 @@ const HANDOVER_MAX = 30;
 const PIT_HANDOFF = 150;
 /** Longest step (s) the heat of the other cars is worked out over: after a gap in the snapshots it goes on from there. */
 const MAX_HEAT_STEP = 0.25;
+/** Slower than this (m/s) nobody sees another car move on its springs. */
+const RIDING = 5;
 /** A car this high (m) over the road or tilted past this (cosine) in a snapshot is off its wheels. */
 const FLYING = 0.02;
 const TILTED = 0.97;
@@ -295,6 +300,7 @@ export class ClientSession {
     if (this.hostClock !== null) this.hostClock += SIM_DT;
     this.advanceView();
     this.syncOthers();
+    this.rideOthers();
     if (car && to === 'predicted') {
       if (this.drive === 'predicted') this.predict(car, input);
       else this.handOver(car, to, this.drawnOwn(car));
@@ -385,6 +391,8 @@ export class ClientSession {
         if (car?.damage.torn) c.damage.torn = car.damage.torn;
         c.tread = car?.tread;
         c.discs = car?.discs;
+        if (c.lift !== undefined) c.rubs = rubsSeen({ ...c, pitch: c.pitch - (c.groundPitch ?? 0) }, c.lift, c.speed);
+        else if (car?.wheels && c.carId !== this.carId) Object.assign(c, { heave: car.heave, skid: car.skid, wheels: wheelsSeen(car.wheels, c, this.world.cars[c.carId]!.spec.peakSlipAngle) });
       }
     }
     const car = this.car;
@@ -471,6 +479,21 @@ export class ClientSession {
       // (not mirrored: the mirrored laps and this place; the AI driving the own car reads it to see a car lap it)
       car.timing.progress = raceDistance(car.timing.progress, car.timing.lapsCompleted, place.s, this.track.length);
     }
+  }
+
+  /** The other cars on their springs over the road here, for their wheels and the sparks of their planks: the host does not send them. */
+  private rideOthers(): void {
+    const { newest } = this;
+    newest?.frame.cars.forEach((c, i) => {
+      const car = c.carId === this.carId ? undefined : this.world.cars[c.carId], motion = newest.motion[i];
+      if (!car) return;
+      const p = car.phys;
+      if (motion && p.speed > RIDING && !this.tumbles.has(c.carId)) {
+        p.vx = p.speed * forwardX(p.yaw);
+        p.vz = p.speed * forwardZ(p.yaw);
+        rideSeen(this.world, this.track, car, motion.accel, motion.turn, SIM_DT);
+      } else if (p.internal.suspension) delete p.internal.suspension;
+    });
   }
 
   /** The newest snapshot's frame with everything in it where its follower is drawn at the view time. */
@@ -826,6 +849,13 @@ function intoBarrier(track: BuiltTrack, place: TrackProjection, yaw: number, bod
   if (!(wall > 0)) return 0;
   const rel = angleDiff(place.heading, yaw);
   return Math.abs(place.lateral) + Math.abs(Math.sin(rel)) * body.length * 0.5 + Math.abs(Math.cos(rel)) * body.width * 0.5 - wall;
+}
+
+/** The wheels of another car as this side has them roll over the road, sliding as the host says of the whole car. */
+function wheelsSeen(wheels: NonNullable<CarRenderState['wheels']>, told: CarRenderState, peakSlipAngle: number): CarRenderState['wheels'] {
+  const slips = [true, true, false, false].map((front) => slipTold(front, told));
+  const across = slips.some(Boolean) ? 0 : (told.slip * 0.15) / peakSlipAngle;
+  return wheels.map((w, i) => ({ ...w, slip: slips[i]!, slide: Math.hypot(slips[i]! / PEAK_SLIP_RATIO, across) }));
 }
 
 /** A record's input with the one-shots fired since `prev` counters (what the host applies for it). */

@@ -87,11 +87,11 @@ const inSeries = (at: number): number => (at * TREAD) / (TREAD - at);
  * mass of its own between spring and road: the road pushes it, never pulls it, so over a drop it falls at 9.81 m/s² and is thrown
  * down by its spring as far as that lets it. Axle targets include aero and longitudinal transfer exactly once.
  */
-export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams, front: number, rear: number, h: number) {
+export function suspensionLoads(c: RaceContacts, spec: CarSpec, mass: number, front: number, rear: number, h: number) {
   const { car, state, road, limits, hub, rate, ground, rise, tread, weight } = c;
   const half = spec.trackWidth / 2;
   const { cgToFront: a, cgToRear: b, wheelbase, springRate } = spec;
-  const body = p.mass - 4 * UNSPRUNG;
+  const body = mass - 4 * UNSPRUNG;
   const bendFront = road.bend?.[0] ?? 0, bendRear = road.bend?.[1] ?? 0;
   const spring = inSeries(springRate);
   const dt = h / SWINGS;
@@ -155,8 +155,8 @@ export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams
       c.skid[i] += force * dt;
     }
     state.heaveRate += dt * ((push - front - rear + 2 * hung) / body - (b * bendFront + a * bendRear) / wheelbase);
-    state.pitchRate += dt * ((pitch - a * (front - hung) + b * (rear - hung)) / (PITCH_INERTIA * p.mass) - (bendFront - bendRear) / wheelbase);
-    state.rollRate += (dt * (roll - p.mass * (car.internal.accelLat + G * road.crossGrade) * spec.cgHeight)) / (ROLL_INERTIA * p.mass);
+    state.pitchRate += dt * ((pitch - a * (front - hung) + b * (rear - hung)) / (PITCH_INERTIA * mass) - (bendFront - bendRear) / wheelbase);
+    state.rollRate += (dt * (roll - mass * (car.internal.accelLat + G * road.crossGrade) * spec.cgHeight)) / (ROLL_INERTIA * mass);
     state.heave += dt * state.heaveRate;
     car.pitch += dt * state.pitchRate;
     car.roll += dt * state.rollRate;
@@ -177,6 +177,9 @@ export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams
   return { normal, plank, drag: drag / Math.max(1, normal) };
 }
 
+/** How much water (0..1) a wheel rolling at `along` (m/s) throws up. */
+export const sprayOf = (w: Wheel, along: number): number => w.water / (w.water + 0.001) * clamp01((Math.abs(along) - 1) / 25) * clamp01(w.load / 1800);
+
 /** Combined slip of each wheel over its peak, as axleForces measures it: 1 = the limit, above it the tyre slides. */
 export function wheelSlides(car: CarPhysicsState, spec: CarSpec, state: Suspension): Four<number> {
   const slide = (i: number): number => {
@@ -190,6 +193,10 @@ export function wheelSlides(car: CarPhysicsState, spec: CarSpec, state: Suspensi
   };
   return [slide(0), slide(1), slide(2), slide(3)];
 }
+
+/** Slip ratio of a wheel of a car that only tells how far it slides as a whole (online, and in old replays). */
+export const slipTold = (front: boolean, { slip, lockup, throttle }: { slip: number; lockup: number; throttle: number }): number =>
+  front ? -(lockup > 0.02 ? 0.1 + 0.9 * lockup : 0) : throttle > 0.5 && slip > lockup ? slip / 3 : 0;
 
 /** Combined slip (1 = the peak) the electronics hold a wheel at: ABS per axle (the rear keeps some of its cornering grip), TC per setting. */
 const ABS_HOLD = { front: 0.88, rear: 0.65 };
@@ -258,7 +265,7 @@ export function axleForces(c: RaceContacts, spec: CarSpec, p: ChassisParams, bod
     w.omega = next / spec.wheelRadius;
     w.spin += h * (tread + next) / (2 * spec.wheelRadius);
     w.slip = (next - along) / speed;
-    w.spray = w.water / (w.water + 0.001) * clamp01((Math.abs(along) - 1) / 25) * clamp01(w.load / 1800);
+    w.spray = sprayOf(w, along);
     const skid = clamp01((Math.abs(w.slip) - 0.12) / 0.88);
     if (force * along < 0) locked = Math.max(locked, skid);
     else spinning = Math.max(spinning, skid);

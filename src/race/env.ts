@@ -5,7 +5,7 @@
  */
 import type { BuiltTrack, CarEntry, PhysicsEnv, WeatherState, WorldState } from '../core/types';
 import { capability, carCondition, carGripScale, targetSpeedAt } from '../ai/index';
-import { fuelPerKm } from '../physics/index';
+import { fuelPerKm, rideAlong } from '../physics/index';
 import { tyreHalf } from '../physics/hull';
 import { SKIDS } from '../physics/spec';
 import type { WheelRoad } from '../physics/types';
@@ -79,6 +79,11 @@ function wheelRoad(track: BuiltTrack, car: CarEntry, weather: WeatherState): Whe
     bend: [bends[0] * along * along, bends[1] * along * along],
     skids: [skid(SKIDS[0]), skid(SKIDS[1])],
   };
+}
+
+/** How the springs and the plank of a car that somebody else drives take the road here: the host of an online race does not send it. */
+export function rideSeen(world: WorldState, track: BuiltTrack, car: CarEntry, accel: number, turn: number, dt: number): void {
+  rideAlong(car.phys, car.spec, { wheelRoad: wheelRoad(track, car, world.weather), wake: aeroWake(world, track, car) }, accel, turn, dt);
 }
 
 export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): PhysicsEnv {

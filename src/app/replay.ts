@@ -235,29 +235,34 @@ interface ReplayDetail {
   wheels: Float32Array;
   /** per car and wheel in HEAT_STEPS: tread and disc temperature (0: a car without them), sliding, height of the floor */
   heat: Uint8Array;
+  /** force on each car's front and rear skid, in SKID_STEP */
+  skid: Uint8Array;
   offLine?: number;
   safetyCar: RenderFrame['safetyCar'];
   work?: Record<number, CarRenderState['pitWork']>;
   /** flags and light panels; the same object as long as nothing changes */
   control?: RenderFrame['raceControl'];
   /** cars off their wheels: their height over the road, the grade under them; cars with torn wheels: which */
-  wreck?: Record<number, { lift?: number; groundPitch?: number; torn?: number }>;
+  wreck?: Record<number, Pick<CarRenderState, 'lift' | 'groundPitch' | 'rubs'> & { torn?: number }>;
 }
 
 const DETAIL_FIELDS = 1 + 4 * 6;
 /** °C, °C, combined slip, m */
 const HEAT_STEPS = [1, 5, 0.02, 0.0005] as const;
 const HEAT_FIELDS = 4 * HEAT_STEPS.length;
+/** N */
+const SKID_STEP = 100;
 
 function captureDetail(frame: RenderFrame, last?: ReplayDetail): ReplayDetail | undefined {
   if (!frame.cars.some(c => c.wheels || c.pitWork || c.tread || c.lift !== undefined) && !frame.safetyCar && !frame.raceControl) return;
   const control = last?.control && JSON.stringify(last.control) === JSON.stringify(frame.raceControl) ? last.control : frame.raceControl;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   const heat = new Uint8Array(frame.cars.length * HEAT_FIELDS);
+  const skid = Uint8Array.from(frame.cars.flatMap(car => car.skid ?? [0, 0]), force => clamp(Math.round(force / SKID_STEP), 0, 255));
   let work: ReplayDetail['work'], wreck: ReplayDetail['wreck'];
   frame.cars.forEach((car, i) => {
     if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
-    if (car.lift !== undefined || car.damage.torn) (wreck ??= {})[car.carId] = { lift: car.lift, groundPitch: car.lift === undefined ? undefined : car.groundPitch, torn: car.damage.torn };
+    if (car.lift !== undefined || car.damage.torn) (wreck ??= {})[car.carId] = { lift: car.lift, groundPitch: car.lift === undefined ? undefined : car.groundPitch, rubs: car.rubs, torn: car.damage.torn };
     for (let w = 0; w < 4; w++) {
       const at = car.wheels?.[w];
       [car.tread?.[w], car.discs?.[w], at?.slide, at?.ride].forEach((x, k) => { heat[i * HEAT_FIELDS + w * 4 + k] = clamp(Math.round((x ?? 0) / HEAT_STEPS[k]), 0, 255); });
@@ -270,7 +275,7 @@ function captureDetail(frame: RenderFrame, last?: ReplayDetail): ReplayDetail | 
       wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
     }
   });
-  return { wheels, heat, offLine: frame.weather.offLine, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work, wreck, control };
+  return { wheels, heat, skid, offLine: frame.weather.offLine, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work, wreck, control };
 }
 
 function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): RenderFrame {
@@ -296,7 +301,9 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
       const other = (near === first ? last : first)?.wreck?.[car.carId]?.lift ?? wreck.lift;
       car.lift = lerp(wreck.lift, other, near === first ? f : 1 - f);
       car.groundPitch = wreck.groundPitch;
+      car.rubs = wreck.rubs;
     }
+    if (near.skid[2 * i] + near.skid[2 * i + 1]) car.skid = [near.skid[2 * i] * SKID_STEP, near.skid[2 * i + 1] * SKID_STEP];
     const heat = (w: number, k: number): number => near.heat[i * HEAT_FIELDS + w * 4 + k] * HEAT_STEPS[k];
     if (heat(0, 1) > 0) {
       car.tread = [0, 1, 2, 3].map((w) => heat(w, 0));

@@ -5,14 +5,15 @@
  *
  * Births fall on a fixed grid of race time, whatever the frame rate, and every random number comes from car, tick and count.
  */
-import type { Biome, BuiltTrack, RenderFrame, TrackProjection } from '../../core/types';
+import type { Biome, BuiltTrack, RenderFrame, Rub, TrackProjection } from '../../core/types';
 import { angleDiff, clamp01, smoothstep } from '../../core/math';
-import { barrierLimits } from '../../track/project';
+import { PLANK_FRICTION } from '../../physics/chassis';
+import { barrierLimits, projectToTrack } from '../../track/project';
 import { isWheel, PIECE, PIECES, PUNCTURE } from '../car/pieces';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 import { Ring } from './ring';
 import type { Vec3 } from './tumble';
-import { blend, hash, momentOf, strike, wheelWork, type Axles, type Moment, type WheelWork } from './work';
+import { blend, hash, momentOf, skidWork, wheelWork, type Axles, type Moment, type WheelWork } from './work';
 import type { Fallout, Wreckage } from './wreckage';
 
 /** Ticks per second of race time. */
@@ -30,11 +31,35 @@ export const PUFF_LIFE = 5, BIT_LIFE = 2.5, WET_LIFE = 7;
 /** Splinters stay on the road for so long (s). */
 export const LITTER_LIFE = 70;
 
+/**
+ * Metal rubbed off on the road, by photographs of real cars from behind and in the sun (1/320 to 1/6400 s). Drops for each joule: some
+ * 800 hang behind a car that strikes hard, for a tenth of a second. Two such strikes a lap wear the skids by the millimetre that the
+ * rules allow in a race. Diameters (mm): one that outshines the asphalt in the sun gives 10 candela, 1.5 mm of burning titanium. They
+ * rise by 10 m/s, one in ten by 19, at some 60 m/s, all of it the air behind the diffuser, which ends so far behind the car's middle (m).
+ */
+const DROPS = .15, DIAMETER = [.15, 1.35] as const, DIFFUSER = 2.1;
+/** The most drops of one place in a tick. */
+const CROWD = 120;
+/** Titanium burns at 2670 K (particles of .26 mm, Molodetsky et al. 1998). Other metal is only as hot as it was rubbed, or burns too. */
+const BURNS = 2670, RUBBED = 2000;
+/** How long a drop burns (s), by its diameter (mm): ln t = 1.59 ln d - 2.56 (Gordon; ms, micrometres). Large ones burst before. */
+const burning = (diameter: number) => .001 * Math.exp(1.59 * Math.log(1000 * diameter) - 2.56);
+/** Then a drop of 1 mm cools by radiation, T^-3 growing so fast (1/s): 18 e s T^3 / (c rho d) with e = .4, a smaller one the more. */
+const COOLS = 2.7;
+/** Air slows a drop of 1 mm so fast (1/s) that moves through it at 40 m/s, a smaller one the more. */
+const SLOWED = 4.8;
+/** Light of a shower on the road: kilocandela for each watt. */
+const LIGHTS = 4e-6;
+/** Metres each side of the middle where the titanium stands in the plank, and how the car's lean shares the force between them (N/rad). */
+const PLATES = .12, LEANS = 1.4e5;
+/** A body that turns so much into heat (W) digs as deep as a wheel does. */
+const DIGS = 30_000;
+
 /** Floats per record. The WGSL structs Puff, Bit and Mark read the same order. */
-export const PUFF_FLOATS = 24, BIT_FLOATS = 20, MARK_FLOATS = 16;
+export const PUFF_FLOATS = 24, BIT_FLOATS = 24, MARK_FLOATS = 16;
 /** Looks of a puff: rows of the sprites that wgsl/billow.wgsl makes. */
 export const LOOK = { billow: 0, mist: 1 } as const;
-export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4, shard: 5 } as const;
+export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4, shard: 5, metal: 6, glow: 7 } as const;
 export const MARK = { rubber: 0, soil: 1, gravel: 2, dirt: 3, wet: 4, scar: 5 } as const;
 
 type Colour = readonly [number, number, number];
@@ -86,7 +111,7 @@ export class EffectsRecorder {
   /** `paint`: the colour of a car's bodywork. */
   constructor(private readonly track?: BuiltTrack, private readonly axles?: Axles, marks = 16384, readonly wreck?: Wreckage, private readonly paint: (id: number) => Colour | undefined = () => undefined) {
     this.puffs = new Ring(24576, PUFF_FLOATS, 3);
-    this.bits = new Ring(16384, BIT_FLOATS, 3);
+    this.bits = new Ring(32768, BIT_FLOATS, 3);
     this.litter = new Ring(6144, BIT_FLOATS, 3);
     this.marks = new Ring(marks, MARK_FLOATS, 15);
     this.tracks = new Ring(8192, MARK_FLOATS, 15);
@@ -162,7 +187,7 @@ export class EffectsRecorder {
   /** What tyres, floor and broken parts do to the road and the air. */
   private drive(at: Place, trace: Trace, m: Moment, turn: number, wet: number) {
     const { born, id, vx, vz, speed } = at;
-    const { wheels, ahead, hit } = wheelWork(m, id, vx, vz, turn, wet, this.axles, this.track, trace.hint);
+    const { wheels, hit } = wheelWork(m, id, vx, vz, turn, wet, this.axles, this.track, trace.hint);
     trace.hint = hit?.index;
     let spray = 0;
     const flat = m.harm && m.harm.suspension >= PUNCTURE ? m.harm.corner : -1;
@@ -182,8 +207,11 @@ export class EffectsRecorder {
     });
     if (spray > .01) this.wake(at, m, spray);
     if (id === SAFETY_CAR) return;
-    const { depth, at: skid } = strike(m, wheels.some(w => w.kind === 'kerb'));
-    if (depth > 0 && !m.off && ahead > 30 && wheels.every(w => w.kind !== 'grass' && w.kind !== 'gravel')) this.sparks(at, m, skid, smoothstep(0, .016, depth) * (1 - .6 * wet));
+    if (m.skid) for (const { ahead, power } of skidWork(m, speed)) if (power > 0) {
+      const lean = Math.max(-1, Math.min(1, m.roll * LEANS * PLANK_FRICTION * speed / power));
+      for (const side of [-1, 1]) this.scour(at, m, { x: at.sin * ahead + side * PLATES * at.cos, z: at.cos * ahead - side * PLATES * at.sin, power: power * (1 - side * lean) / 2, metal: 1 }, wet, trace.hint, ahead + DIFFUSER);
+    }
+    for (const rub of m.rubs ?? []) this.scour(at, m, rub, wet, trace.hint);
     // In the air it touches neither the road nor a barrier.
     if (m.y - m.ground < .15) this.drag(at, m, 1 - .6 * wet);
     this.scrape(at, trace, m, turn, m.y - m.ground < 1 ? hit : undefined);
@@ -233,6 +261,30 @@ export class EffectsRecorder {
       for (let n = this.births(520 * share * amount); n > 0; n--) this.spark(at, x, ground + .02, z, ground, .3 + .55 * this.random(), .4 + 2.8 * this.random() ** 3, 2.6 * this.spread() * this.random());
       if (this.random() < .7 * share * amount) this.bit(at, x, ground + .02, z, ground, .8, 0, 0, .07, { kind: BIT.flash, size: 1.1, drag: 0, bounce: 0 }, [.8, .48, .2]);
     }
+  }
+  /** What stands or lies on the ground with a part of its body: sparks, and the dust of carbon, on the road; earth and stones beside it.
+   * `under`: so far (m) the sparks fly below the car before the air behind it lifts them; absent: nothing does. */
+  private scour(at: Place, m: Moment, { x: east, z: south, power, metal }: Rub, wet: number, hint?: number, under?: number) {
+    const { speed } = at, x = m.x + east, z = m.z + south, hit = this.track && projectToTrack(this.track, x, z, hint, m.ground);
+    const kind = hit?.surface ?? m.surface ?? 'asphalt', ground = hit?.height ?? m.ground;
+    if (kind === 'grass' || kind === 'gravel') {
+      this.dig(at, { x, y: ground, z, dx: at.vx / speed, dz: at.vz / speed, half: under ? PLATES : .3, kind, along: speed, across: 0, power }, wet, Math.min(2, power / DIGS));
+      return;
+    }
+    // Water cools what rubs, and carries a part of the force. An estimate.
+    const shine = power * metal * (1 - .7 * wet), air = under ? .25 : .1, close = Math.max(0, (under ?? 0) / (.7 * speed));
+    for (let n = Math.min(CROWD, this.births(DROPS * shine)); n > 0; n--) {
+      const size = DIAMETER[0] + DIAMETER[1] * this.random() ** 2.5, burns = Math.min(burning(size), .1 + .6 * this.random() ** 2), cools = COOLS / size, side = .04 * this.spread(), hard = .5 + .5 * Math.min(1, power / 6e4);
+      const up = under ? speed * (.05 + .5 * this.random() ** 1.3) : 0, drift = speed * air * (1 + this.random());
+      this.throw(this.bits, at, x + at.cos * side, ground + .01, z - at.sin * side, ground, .35 + .6 * this.random(), (.3 + 2.6 * this.random() ** 2) * hard, 3 * this.spread() * hard,
+        burns + Math.min(8 / cools, .8), { kind: BIT.metal, size: size / 2000, drag: SLOWED / size, bounce: .4 }, [under ? BURNS : RUBBED + (BURNS - RUBBED) * this.random(), burns, cools],
+        [at.sin * drift + at.cos * .3 * up * this.spread(), up, at.cos * drift - at.sin * .3 * up * this.spread(), close]);
+    }
+    if (shine > 0) this.throw(this.bits, at, x, ground, z, ground, .6, 0, 0, 4 * DT, { kind: BIT.glow, size: 1.6, drag: 0, bounce: 0 }, [LIGHTS * shine, 0, 0], [at.sin, 0, at.cos, 0]);
+    const dust = Math.min(1.5, power * (1 - metal) / DIGS) * (1 - wet);
+    for (let n = this.births(46 * dust); n > 0; n--) this.puff(at, x + .2 * this.spread(), ground + .05, z + .2 * this.spread(), ground, .1 + .3 * this.random(), .3 + this.random(), this.spread(),
+      { life: .7 + 1.3 * this.random(), size: .16, growth: 1, drag: 2.6, rise: .15, look: LOOK.billow }, CARBON.map(v => 4 * v) as unknown as Colour, .5);
+    if (this.random() < 9 * dust * DT) this.splinters(at, [x, ground, z], 2, .2);
   }
   private spark(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number) {
     this.bit(at, x, y, z, ground, follow, up, out, .16 + .75 * this.random() ** 2, { kind: BIT.spark, size: .005 + .006 * this.random(), drag: 1.5, bounce: .42 }, [1, .6 + .2 * this.random(), .28]);
@@ -329,10 +381,10 @@ export class EffectsRecorder {
     }
   }
 
-  /** Dust, earth, turf and stones from a tyre off the road. */
-  private dig(at: Place, w: WheelWork, wet: number) {
+  /** Dust, earth, turf and stones from a tyre off the road, or `share` times as much from something else. */
+  private dig(at: Place, w: Pick<WheelWork, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'half' | 'kind' | 'along' | 'across' | 'power'>, wet: number, share = 1) {
     const gravel = w.kind === 'gravel', dry = 1 - wet;
-    const push = Math.min(1, Math.hypot(w.along, w.across) / 9), amount = smoothstep(3, 32, at.speed) * (.45 + .55 * push) * +(w.power > 0 || at.speed > 3);
+    const push = Math.min(1, Math.hypot(w.along, w.across) / 9), amount = share * smoothstep(3, 32, at.speed) * (.45 + .55 * push) * +(w.power > 0 || at.speed > 3);
     const dust = gravel ? GRAVEL : this.soil;
     const side = () => at.cos * w.half * this.spread();
     for (let n = this.births((gravel ? 95 : 52) * amount * dry); n > 0; n--) {
@@ -357,26 +409,18 @@ export class EffectsRecorder {
   private fragment(at: Place, x: number, y: number, z: number, follow: number, up: number, out: number, look: Bit, colour: Colour) {
     this.throw(this.litter, at, x, y, z, at.ground, follow, up, out, LITTER_LIFE * (.7 + .3 * this.random()), look, colour);
   }
-  private throw(ring: Ring, at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, life: number, { kind, size, drag, bounce }: Bit, colour: Colour) {
+  private throw(ring: Ring, at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, life: number, { kind, size, drag, bounce }: Bit, colour: Colour, [ax, ay, az, close] = STILL) {
     ring.push([
       x, y, z, at.born + this.random() * DT,
-      at.vx * follow + at.cos * out, at.vy * follow + up, at.vz * follow - at.sin * out, life,
+      // (upwards over the slope, which the ground of its flight has already)
+      at.vx * follow + at.cos * out, (at.vy - at.grade * at.speed) * follow + up, at.vz * follow - at.sin * out, life,
       ...colour, size,
       ground, at.grade, drag, bounce,
-      kind, this.random(), 0, 0,
+      kind, this.random(), close, 0,
+      ax, ay, az, 0,
     ]);
   }
 
-  /** Titanium skids on the road: a shower that streams back under the car, low and white-hot. */
-  private sparks(at: Place, m: Moment, skid: number, strength: number) {
-    const x = m.x + at.sin * skid, z = m.z + at.cos * skid, ground = m.y + m.grade * skid;
-    for (let n = this.births(1500 * strength); n > 0; n--) {
-      const left = .16 * this.spread(), lift = this.random();
-      this.bit(at, x + at.cos * left, ground + .02, z - at.sin * left, ground, .25 + .6 * this.random(), .4 + 4.4 * lift * lift * lift, 4.6 * this.spread() * this.random(),
-        .16 + .75 * this.random() ** 2, { kind: BIT.spark, size: .006 + .006 * this.random(), drag: 1.5, bounce: .42 }, [1, .62 + .2 * this.random(), .3]);
-    }
-    if (this.random() < strength) this.bit(at, x, ground + .02, z, ground, .8, 0, 0, .07, { kind: BIT.flash, size: 1.5, drag: 0, bounce: 0 }, [1, .6, .25]);
-  }
   /** A hit: the change of the car's motion tells from where. */
   private crash(at: Place, m: Moment, impulse: number, now: Vec3, before: Vec3) {
     const dx = now[0] - before[0], dz = now[2] - before[2], hard = Math.min(1, impulse / 9000);
@@ -441,6 +485,8 @@ export class EffectsRecorder {
   }
 }
 
+/** The air a bit flies in: how fast (m/s) it blows east, up behind the car and south, and for how long (s) the floor is over the bit. */
+const STILL = [0, 0, 0, 0];
 /** The car at one tick: how it moves over the ground, and the way it points. */
 interface Bit { kind: number; size: number; drag: number; bounce: number }
 interface Place { born: number; id: number; ground: number; vx: number; vy: number; vz: number; speed: number; grade: number; sin: number; cos: number }

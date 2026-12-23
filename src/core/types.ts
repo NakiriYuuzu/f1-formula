@@ -1019,6 +1019,15 @@ export interface WorldState {
 }
 
 // ───────────────────────────── render view-model ─────────────────────────────
+/** A point of a wrecked car's body on the ground: metres east and south of the car's own point, what the friction there turns
+ * into heat (W), and how much of what rubs is metal (0..1, the rest carbon). */
+export interface Rub {
+  x: number;
+  z: number;
+  power: number;
+  metal: number;
+}
+
 /** Everything the renderer and audio need for one car (also used for replays / ghost). */
 export interface CarRenderState {
   /** car id; -1 for the time-trial ghost */
@@ -1049,6 +1058,11 @@ export interface CarRenderState {
    * road), the height of the floor over the road there (m) and how far the tyre is off the ground (m, only without load)
    */
   wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number; slide: number; ride: number; gap?: number }[];
+  /** force (N) of the road on the plank's front and rear titanium skids: it makes the sparks. Worked out by every side for
+   * itself, never sent; absent: not known, or none */
+  skid?: readonly [number, number];
+  /** where a car off its wheels scrapes over the ground with its body (absent: nowhere). Never sent either */
+  rubs?: readonly Rub[];
   /** surface temperature (°C) of each tread and brake disc, FL, FR, RL, RR (a disc glows from about 600) */
   tread?: number[];
   discs?: number[];

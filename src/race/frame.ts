@@ -70,6 +70,8 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     wheelSpin: fin(p.wheelSpin) % TAU,
     ...(suspension && slides ? { heave: suspension.heave + (wreck ? 0 : under.middle - p.y), wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
       ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression), gap: gap(i) })) } : {}),
+    ...(suspension?.skid && !wreck && suspension.skid[0] + suspension.skid[1] > 0 ? { skid: suspension.skid } : {}),
+    ...(wreck?.rubs.length ? { rubs: wreck.rubs } : {}),
     tread: [...p.tire.tread],
     discs: [...p.discs],
     throttle: fin(p.throttle),

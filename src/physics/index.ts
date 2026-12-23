@@ -36,7 +36,8 @@ export { circuitTrim } from './trim';
 export { tyreGrip, wetGrip, dampGrip, temperatureGrip, wearGrip, rubberGrip, COMPOUND_PARAMS, SURFACE_GRIP, SURFACE_DRAG_DECEL } from './tyres';
 export { MID_STOP, brakeBite, seenWork, stepHeat, tyrePressure } from './heat';
 export { filmUnder } from './film';
-export { stepCarPhysics, SUBSTEPS, isBroken } from './step';
+export { stepCarPhysics, SUBSTEPS, isBroken, rideAlong } from './step';
+export { PLANK_FRICTION } from './chassis';
 export { collideWithBarrier, collideCars, liftWheel, applyImpactDamage, contactCorner, isFrontalContact } from './collision';
 export { REVERSE_HOLD_TIME, REVERSE_MAX_SPEED, UPSHIFT_TIME, DOWNSHIFT_TIME, assistedErsMode, nextErsMode } from './powertrain';
 

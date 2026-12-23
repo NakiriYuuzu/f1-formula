@@ -3,7 +3,7 @@ import type { CarRenderState, SurfaceKind } from '../src/core/types';
 import { createGather, WIND } from '../src/supernova/effects/gather';
 import { BIT, EffectsRecorder, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
-import { momentOf, strike } from '../src/supernova/effects/work';
+import { PLANK_FRICTION } from '../src/physics/chassis';
 import { fallen } from '../src/supernova/render/layers/weather';
 import { WATER } from '../src/supernova/contract';
 
@@ -109,11 +109,40 @@ test('smoke and rubber follow what the physics says of a tyre: how far it slides
   expect(after(locked, { lift: 0 }).marks.head).toBeGreaterThan(0);
 });
 
-test('the plank strikes when the car is pressed down, not at its ride height', () => {
-  const at = (heave: number) => Array.from({ length: 400 }, (_, i) => strike(momentOf(car(0, { x: 3 * i, z: 5 * i, heave }))!, false).depth);
-  expect(at(0).every(depth => depth === 0)).toBe(true);
-  expect(at(-.028).filter(depth => depth > 0).length).toBeWithin(1, 60);
-  expect(at(-.05).every(depth => depth > 0)).toBe(true);
+/** How many bits of each kind a second of it throws up. */
+const thrown = (state: Parameters<typeof car>[1], wet = 0) => {
+  const recorder = new EffectsRecorder(), counts: Record<number, number> = {};
+  run(recorder, 0, 1, 60, state, wet);
+  for (let i = 0; i < recorder.bits.head; i++) { const kind = recorder.bits.data[recorder.bits.at(i) + 16]; counts[kind] = (counts[kind] ?? 0) + 1; }
+  return { recorder, count: (kind: number) => counts[kind] ?? 0 };
+};
+test('sparks come from the force of the road on the skids and from nothing else: as many as its work, fewer in the wet, none on grass', () => {
+  const none = thrown({ speed: 92, heave: -.05, surface: 'kerb' });
+  expect(none.recorder.bits.head).toBe(0);
+  const sparks = (force: number, speed: number, wet = 0) => thrown({ speed, skid: [force / 2, force / 2] } as never, wet).count(BIT.metal);
+  const light = sparks(300, 60);
+  expect(light).toBeGreaterThan(300);
+  expect(sparks(600, 60) / light).toBeCloseTo(2, 1);
+  expect(sparks(300, 90) / light).toBeCloseTo(1.5, 1);
+  expect(sparks(300, 60, 1)).toBeLessThan(.6 * light);
+  // Drops for each joule, whatever the skid it is.
+  const joules = PLANK_FRICTION * 300 * 60;
+  expect(thrown({ speed: 60, skid: [300, 0] } as never).count(BIT.metal) / joules).toBeCloseTo(light / joules, 1);
+  expect(thrown({ speed: 60, skid: [300, 300], surface: 'grass' } as never).count(BIT.metal)).toBe(0);
+});
+
+test('a wreck scrapes sparks where metal rubs over the road, dust where carbon does, and digs up the gravel', () => {
+  const wreck = (metal: number, surface: SurfaceKind = 'asphalt') => thrown({ speed: 30, lift: .1, surface, wheels: undefined, rubs: [{ x: .5, z: 1.2, power: 60_000, metal }] } as never);
+  const steel = wreck(1), carbon = wreck(0), stones = wreck(1, 'gravel');
+  expect(steel.count(BIT.metal)).toBeGreaterThan(300);
+  expect(steel.recorder.puffs.head).toBe(0);
+  expect(carbon.count(BIT.metal)).toBe(0);
+  expect(carbon.recorder.puffs.head).toBeGreaterThan(10);
+  expect(stones.count(BIT.metal)).toBe(0);
+  expect(stones.count(BIT.stone)).toBeGreaterThan(20);
+  // They start where it rubs.
+  const { bits } = steel.recorder, o = bits.at(bits.head - 1);
+  expect(bits.data[o]).toBeWithin(5, 6);
 });
 
 test('the rain keeps falling evenly hours into a race, and stands still for an eye that falls along', () => {
