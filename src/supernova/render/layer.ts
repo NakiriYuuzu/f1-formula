@@ -33,6 +33,14 @@
  *   2  the layer's own, from bindings()
  *   3  the layer's own, for what changes between draws
  *
+ * Textures. A shader stage may read 16, on every device, and all of a pipeline's groups count, used or not. Group 1 takes 6 in the main
+ * pass, 7 in the air stage and 1 in the occlusion stage. That leaves the groups 2 and 3 of a layer together
+ *   10  opaque, cutout, sky, transparent
+ *    9  air: also for a layer that shares one table of materials between the air stage and others
+ *   15  occlusion
+ *   16  probe, shadow, mirror and compute
+ * tests/supernova-textures.test.ts counts them for every pipeline. Maps of one size and format go into one array texture.
+ *
  * Shaders. gpu.module() puts the shared declarations and wgsl/common.wgsl in front of the given sources; anything a
  * module names must be among them. To light a surface like the rest of the scene, give it gpu.lighting.wgsl and LIGHTING
  * (shaders.ts), fill a Surface, return lit(s), and build the pipeline with gpu.litPipelines(). Position vertices with projectWorld(), which keeps
@@ -63,7 +71,7 @@
  * returns the share of that light which is left, and the darkest of all that is drawn there counts.
  *
  * Light comes from ../daylight.ts: one Sky per frame, from place, date, hour and weather, with the camera's exposure for that
- * hour in it. layers/atmosphere.ts turns it into the uniform `skylight` (skylight.ts, group 0) and the texture `dome`. Do not
+ * hour in it. layers/atmosphere.ts turns it into the uniform `skylight` (skylight.ts, group 0) and the first layer of `surroundings`. Do not
  * invent sky colours. A shader that does its own lighting takes the sun's from skylight.sun.rgb, diffuse sky light from
  * ambient(n), what a surface mirrors from sky(ray, roughness) (reflect.wgsl, in LIGHTING), and for blended things
  * hazeOver(distance) with skylight.horizon. `f.night` is the share of the floodlights, for lamps and windows only.
@@ -161,7 +169,7 @@ export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' 
   fragment: string;
   input: GPUBindGroupLayout;
 }
-export type LightingInput = 'shadowMap' | 'shadowBlocks' | 'lampShadow' | 'lampBlocks' | 'floodlights' | 'terrainShade' | 'reflection' | 'surroundings' | 'dome';
+export type LightingInput = 'shadowMap' | 'lampShadow' | 'shadowBlocks' | 'floodlights' | 'terrainShade' | 'reflection' | 'surroundings';
 
 /** The device with everything the layers share. */
 export interface SceneGpu {
@@ -179,9 +187,10 @@ export interface SceneGpu {
   readonly occlusion: Bindings<'halfDepth'>;
   /** Joint transforms, POSE_FLOATS each. The cars' come first, see pose.ts. */
   readonly poses: GPUBuffer;
-  /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */
+  /** What the sky gives to surfaces, see skylight.ts. layers/atmosphere.ts writes it, and the first layer of `surroundings`. */
   readonly skylight: GPUBuffer;
-  readonly dome: GPUTexture;
+  /** What surfaces mirror, blurred level by level: the sky, and what stands around the followed car (probe.ts). */
+  readonly surroundings: GPUTexture;
   /** The land's own shadow. The layer that bakes it sets this in its factory, see Shadows above. */
   terrainShade: GPUTextureView;
   module(label: string, ...sources: string[]): GPUShaderModule;

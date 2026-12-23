@@ -2,6 +2,8 @@
 
 // Light on a surface that faces the lens, straight below it.
 const LAMP_LIGHT = 2.6;
+// The share of a layer of `shadowBlocks` that the map of a lamp fills, see shadows.ts.
+const LAMP_BLOCKS = vec2f(.5, .25);
 // The lens is this long along the road and this wide across it (m).
 const LENS = vec2f(4.16, 1.65);
 // Half the edge of a square lens as large, halved again: a mirror turns light by twice its own turn.
@@ -34,7 +36,7 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   let at = vec2f(slopes.x, 1 - slopes.y);
   let scale = LAMP_FAR / (LAMP_FAR - LAMP_NEAR);
   // Is there anything in the light within 4 texels? See reduce.wgsl.
-  if (textureSampleCompareLevel(lampBlocks, shadowSampler, at, map, scale * (1 - LAMP_NEAR / (below - .12))) >= 1) { return 1.; }
+  if (textureSampleCompareLevel(shadowBlocks, shadowSampler, at * LAMP_BLOCKS, CASCADES + map, scale * (1 - LAMP_NEAR / (below - .12))) >= 1) { return 1.; }
   // How the surface falls for each metre along and across the road.
   var fall = vec2f(dot(n.xz, along), dot(n.xz, lamp.aim.xy)) / max(n.y, .001);
   fall *= min(1, 4 / max(length(fall), .001));

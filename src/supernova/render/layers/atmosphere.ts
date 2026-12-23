@@ -4,7 +4,7 @@ import { bindings } from '../bindings';
 import { HDR } from '../gpu';
 import type { LayerFactory } from '../layer';
 import { AIR } from '../shaders';
-import { DOME_MIPS, SKYLIGHT_BYTES } from '../skylight';
+import { SKY, SKYLIGHT_BYTES, SURROUNDINGS_MIPS } from '../skylight';
 import { uniformStruct } from '../uniform';
 import aroundSource from '../wgsl/around.wgsl?raw';
 import atmosphereSource from '../wgsl/atmosphere.wgsl?raw';
@@ -84,8 +84,8 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
   const a = { buffer: uniform }, throughView = through.createView();
   const litGroup = lit.bind({ a, through: throughView, around: around.createView() });
   const seenGroup = seen.bind({ a, through: throughView, skyView: sky.createView(), haze: haze.createView(), cloudsA: clouds.views[0], cloudsB: clouds.views[1] });
-  const level = (baseMipLevel: number) => gpu.dome.createView({ baseMipLevel, mipLevelCount: 1 });
-  const { width: domeSize } = gpu.dome;
+  const level = (baseMipLevel: number) => gpu.surroundings.createView({ dimension: '2d', baseArrayLayer: SKY, arrayLayerCount: 1, baseMipLevel, mipLevelCount: 1 });
+  const { width: domeSize } = gpu.surroundings;
   const steps: [GPUComputePipeline, GPUBindGroup, GPUBindGroup, ...number[]][] = [
     [throughAir, airGroup, target.bind({ written: throughView }), ...THROUGH],
     [aroundAir, first.bind({ a, through: throughView }), target.bind({ written: around.createView() }), ...AROUND],
@@ -94,10 +94,10 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
     [gather, seenGroup, collect.bind({ gathered: { buffer: gathered } }), 1, 1],
   ];
   const domeSteps: typeof steps = [[paintDome, seenGroup, paintInto.bind({ gathered: { buffer: gathered }, written: level(0) }), domeSize, domeSize]];
-  for (let i = 1; i < DOME_MIPS; i++) {
+  for (let i = 1; i < SURROUNDINGS_MIPS; i++) {
     domeSteps.push([blurDome, seenGroup, blurInto.bind({ gathered: { buffer: gathered }, written: level(i), dome: level(0) }), domeSize >> i, domeSize >> i]);
   }
-  domeSteps.push([projectDome, seenGroup, blurInto.bind({ gathered: { buffer: gathered }, written: level(DOME_MIPS - 1), dome: level(2) }), 1, 1]);
+  domeSteps.push([projectDome, seenGroup, blurInto.bind({ gathered: { buffer: gathered }, written: level(SURROUNDINGS_MIPS - 1), dome: level(2) }), 1, 1]);
 
   const values = new Float32Array(AIR_AT.floats);
   const tabled = new Float32Array(AIR_AT.offsets.turnover);

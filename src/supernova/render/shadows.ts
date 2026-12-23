@@ -29,17 +29,21 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
     vertex: { module, entryPoint: 'fullscreen' }, fragment: { module, entryPoint: 'reduce', targets: [] },
     depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'always' } });
   const texels = device.createSampler();
-  const maps = (label: string, width: number, height: number, count: number) => {
-    const [whole, blocks] = [1, 8].map(share => device.createTexture({ label, size: [Math.max(1, width / share), Math.max(1, height / share), Math.max(1, count)],
-      format: SHADOW_DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
-    const layer = (texture: GPUTexture, baseArrayLayer: number) => texture.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 });
-    return { whole, blocks, layers: Array.from({ length: count }, (_, i) => {
+  const stack = (label: string, width: number, height: number, count: number) => device.createTexture({ label, size: [Math.max(1, width), Math.max(1, height), Math.max(1, count)],
+    format: SHADOW_DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+  const layer = (texture: GPUTexture, baseArrayLayer: number) => texture.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 });
+  const levels = shadowReach.length;
+  // The blocks of the lamps follow those of the sun. Their maps are smaller, so they fill a corner: LAMP_BLOCKS in wgsl/lamps.wgsl.
+  const blocks = stack('shadow blocks', size / 8, size / 8, levels + lampShadows);
+  const maps = (label: string, width: number, height: number, count: number, first: number) => {
+    const whole = stack(label, width, height, count);
+    return { whole, layers: Array.from({ length: count }, (_, i) => {
       const caster = device.createBuffer({ label, size: CASTER.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       const target = layer(whole, i);
-      return { caster, target, inputs: casting.bind({ caster: { buffer: caster } }), blocks: layer(blocks, i), reduced: input.bind({ whole: target, texels }) };
+      return { caster, target, inputs: casting.bind({ caster: { buffer: caster } }), blocks: layer(blocks, first + i), reduced: input.bind({ whole: target, texels }) };
     }) };
   };
-  const sun = maps('shadow sun', size, size, size ? shadowReach.length : 0), lamps = maps('shadow lamp', size / 2, size / 4, lampShadows);
+  const sun = maps('shadow sun', size, size, size ? levels : 0, 0), lamps = maps('shadow lamp', size / 2, size / 4, lampShadows, levels);
   const packed = data.floodlights.pack();
   const floodlights = device.createBuffer({ label: 'floodlights', size: packed.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(floodlights, 0, packed);
@@ -55,7 +59,7 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
   const all = (texture: GPUTexture) => texture.createView({ dimension: '2d-array' });
   return {
     /** what group 1 of the main pass reads */
-    inputs: { shadowMap: all(sun.whole), shadowBlocks: all(sun.blocks), lampShadow: all(lamps.whole), lampBlocks: all(lamps.blocks), floodlights: { buffer: floodlights } },
+    inputs: { shadowMap: all(sun.whole), lampShadow: all(lamps.whole), shadowBlocks: all(blocks), floodlights: { buffer: floodlights } },
     /** Places the maps of a view, writes them to the frame uniform and returns the passes that fill them. */
     place({ slot, first, focus, sky, floodlit }: Pick<FrameView, 'slot' | 'first' | 'focus' | 'sky' | 'floodlit'>): ShadowPass[] {
       const { frame } = data, passes: ShadowPass[] = [];
@@ -102,8 +106,8 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
       }
     },
     dispose() {
-      floodlights.destroy();
-      for (const { whole, blocks, layers } of [sun, lamps]) for (const resource of [whole, blocks, ...layers.map(l => l.caster)]) resource.destroy();
+      for (const resource of [floodlights, blocks]) resource.destroy();
+      for (const { whole, layers } of [sun, lamps]) for (const resource of [whole, ...layers.map(l => l.caster)]) resource.destroy();
     },
   };
 }

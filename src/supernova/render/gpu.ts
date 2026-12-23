@@ -4,7 +4,7 @@ import { OPENNESS } from './occlusion';
 import type { RenderTier } from './quality';
 import { COMMON, DECLARATIONS } from './shaders';
 import { SHADOW_DEPTH } from './shadows';
-import { DOME_MIPS, SKYLIGHT_BYTES } from './skylight';
+import { SKYLIGHT_BYTES, SURROUNDINGS_MIPS } from './skylight';
 
 // The DOM lib includes WebGPU interfaces but not these WebIDL namespaces.
 declare global {
@@ -25,7 +25,9 @@ const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-al
 const cover: GPUBlendState = { color: over, alpha: { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' } };
 const uncovered: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'zero' } };
 const darker: GPUBlendComponent = { operation: 'min', srcFactor: 'one', dstFactor: 'one' };
-const LIT = { shadowMap: 'texture_depth_2d_array', shadowBlocks: 'texture_depth_2d_array', lampShadow: 'texture_depth_2d_array', lampBlocks: 'texture_depth_2d_array', floodlights: 'read Floodlights', terrainShade: 'texture_2d<f32>', reflection: 'texture_2d<f32>', surroundings: 'texture_2d<f32>', dome: 'texture_2d<f32>' };
+/** Six textures. A stage may read 16, on a phone as on a desktop, so each one more here is one less for every layer: see layer.ts. */
+const LIT = { shadowMap: 'texture_depth_2d_array', lampShadow: 'texture_depth_2d_array', shadowBlocks: 'texture_depth_2d_array', floodlights: 'read Floodlights',
+  terrainShade: 'texture_2d<f32>', reflection: 'texture_2d<f32>', surroundings: 'texture_2d_array<f32>' };
 
 /** `uniforms` and `poses` are written by the frame graph before a view is submitted. */
 export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GPUBuffer, poses: GPUBuffer) {
@@ -60,8 +62,8 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
 
   const skylight = device.createBuffer({ label: 'skylight', size: SKYLIGHT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const unshaded = device.createTexture({ label: 'no terrain shade', size: [1, 1], format: HDR, usage: GPUTextureUsage.TEXTURE_BINDING });
-  const dome = device.createTexture({ label: 'dome', size: [tier.domeSize, tier.domeSize], mipLevelCount: DOME_MIPS, format: HDR,
-    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
+  const surroundings = device.createTexture({ label: 'surroundings', size: [tier.probeSize, tier.probeSize, 2], mipLevelCount: SURROUNDINGS_MIPS, format: HDR,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const frame = shared.bind({
     f: { buffer: uniforms }, skylight: { buffer: skylight }, poses: { buffer: poses },
     linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }),
@@ -71,7 +73,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   });
   const none = empty.bind({});
   const gpu: SceneGpu = {
-    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, dome, terrainShade: unshaded.createView(),
+    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(),
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
@@ -99,5 +101,5 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       return pass;
     },
   };
-  return { gpu, none, dispose() { skylight.destroy(); dome.destroy(); unshaded.destroy(); } };
+  return { gpu, none, dispose() { skylight.destroy(); surroundings.destroy(); unshaded.destroy(); } };
 }

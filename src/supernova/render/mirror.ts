@@ -11,12 +11,12 @@ const LEVELS = 6;
 /** The picture in the wet road, at a part of the size of the view, with its blurred mip levels. wgsl/wet.wgsl reads it. */
 export async function createMirror(gpu: SceneGpu) {
   const { device, tier } = gpu;
-  const input = bindings(device, 1, 'mirror sky', { dome: 'texture_2d<f32>' });
+  const input = bindings(device, 1, 'mirror sky', { surroundings: 'texture_2d_array<f32>' });
   const module = gpu.module('mirror sky', input.wgsl, reflect, mirrorSky);
   const [soften, sky] = await Promise.all([createSoften(gpu), device.createRenderPipelineAsync({ label: 'mirror sky', layout: gpu.layout('mirror sky', input.layout),
     vertex: { module, entryPoint: 'fullscreen' }, fragment: { module, entryPoint: 'mirroredSky', targets: [{ format: HDR }] },
     depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' } })]);
-  const dome = input.bind({ dome: gpu.dome.createView() });
+  const inputs = input.bind({ surroundings: gpu.surroundings.createView() });
   return {
     targets(width: number, height: number) {
       const size = [width, height].map(n => Math.max(1, Math.ceil(n * tier.mirrorScale)));
@@ -27,7 +27,7 @@ export async function createMirror(gpu: SceneGpu) {
         dispose() { picture.destroy(); depth.destroy(); } };
     },
     /** In the mirror pass, after what the layers draw. */
-    drawSky(pass: GPURenderPassEncoder) { pass.setPipeline(sky); pass.setBindGroup(1, dome); pass.draw(3); },
+    drawSky(pass: GPURenderPassEncoder) { pass.setPipeline(sky); pass.setBindGroup(1, inputs); pass.draw(3); },
     finish(encoder: GPUCommandEncoder, { steps }: { steps: ReturnType<typeof soften.steps> }) { soften.encode(encoder, 'mirror', steps); },
   };
 }

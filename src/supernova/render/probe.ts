@@ -1,22 +1,20 @@
 import { bindings } from './bindings';
-import { DEPTH, HDR } from './gpu';
+import { DEPTH } from './gpu';
 import type { SceneGpu } from './layer';
+import { AROUND_CAR } from './skylight';
 import softenSource from './wgsl/soften.wgsl?raw';
 
 /** What stands around the followed car, as its paint mirrors it: one map of the upper hemisphere, blurred step by step for rough surfaces. */
 export async function createProbe(gpu: SceneGpu) {
-  const { device, tier } = gpu, size = tier.probeSize, levels = Math.log2(size) - 2;
-  const map = device.createTexture({ label: 'probe', size: [size, size], format: HDR, mipLevelCount: levels,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
+  const { device, surroundings } = gpu, size = surroundings.width;
   const depth = device.createTexture({ label: 'probe', size: [size, size], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT });
   const soften = await createSoften(gpu);
-  const steps = soften.steps(map);
-  const target = map.createView({ baseMipLevel: 0, mipLevelCount: 1 }), depthView = depth.createView();
+  const steps = soften.steps(surroundings, AROUND_CAR);
   return {
-    view: map.createView(), target, depth: depthView,
+    target: surroundings.createView({ dimension: '2d', baseArrayLayer: AROUND_CAR, arrayLayerCount: 1, mipLevelCount: 1 }), depth: depth.createView(),
     /** After the pass that fills it. */
     finish(encoder: GPUCommandEncoder) { soften.encode(encoder, 'probe', steps); },
-    dispose() { map.destroy(); depth.destroy(); },
+    dispose() { depth.destroy(); },
   };
 }
 
@@ -28,8 +26,8 @@ export async function createSoften(gpu: SceneGpu) {
   const module = gpu.module('soften', inputs.wgsl, softenSource);
   const pipeline = await gpu.compute({ label: 'soften', module, entry: 'soften', groups: [inputs.layout] });
   return {
-    steps(texture: GPUTexture): Step[] {
-      const level = (baseMipLevel: number) => texture.createView({ baseMipLevel, mipLevelCount: 1 });
+    steps(texture: GPUTexture, baseArrayLayer = 0): Step[] {
+      const level = (baseMipLevel: number) => texture.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1, baseMipLevel, mipLevelCount: 1 });
       return Array.from({ length: texture.mipLevelCount - 1 }, (_, i) => ({ group: inputs.bind({ source: level(i), written: level(i + 1) }),
         x: Math.max(1, texture.width >> (i + 1)), y: Math.max(1, texture.height >> (i + 1)) }));
     },

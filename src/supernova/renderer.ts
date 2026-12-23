@@ -37,7 +37,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const color = samples > 1 ? target('scene samples', width, height, HDR, samples, GPUTextureUsage.TRANSIENT_ATTACHMENT ?? 0) : undefined;
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
     const views = { depth: depth.createView(), scene: scene.createView() }, wet = mirror.targets(width, height);
-    const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: wet.view, surroundings: probe.view, dome: gpu.dome.createView() };
+    const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: wet.view, surroundings: gpu.surroundings.createView() };
     const open = occlusion.targets(views.depth, width, height);
     const glow = post.targets({ scene: views.scene, sceneDepth: views.depth, halfDepth: open.halfDepth, openness: open.openness }, width, height);
     return {

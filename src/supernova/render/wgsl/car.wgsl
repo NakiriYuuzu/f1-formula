@@ -25,7 +25,7 @@ fn groundAt(p: vec3f, ray: vec3f, road: f32, spread: f32) -> vec3f {
 fn about(p: vec3f, ray: vec3f, rough: f32, road: f32) -> vec3f {
   let spread = rough * rough;
   let level = log2(max(1, 80. / 256 * f32(textureDimensions(surroundings).x) * spread));
-  let around = textureSampleLevel(surroundings, linearSampler, .5 + .42 * ray.xz / max(.5, 1 + ray.y), level);
+  let around = textureSampleLevel(surroundings, linearSampler, .5 + .42 * ray.xz / max(.5, 1 + ray.y), AROUND_CAR, level);
   let near = (1 - smoothstep(10, 57, length(p - f.probe))) * smoothstep(-.16, -.09, ray.y);
   let width = .012 + .7 * spread;
   let above = smoothstep(-width, width, ray.y);

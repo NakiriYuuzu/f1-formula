@@ -9,5 +9,7 @@ const SKYLIGHT = uniformStruct('Skylight', {
 });
 export const SKYLIGHT_WGSL = SKYLIGHT.wgsl;
 export const SKYLIGHT_BYTES = SKYLIGHT.floats * 4;
-/** Mip levels of the reflected sky, from sharp to matt. DOME_LEVELS in wgsl/sky.wgsl is one less. */
-export const DOME_MIPS = 6;
+/** Mip levels of what surfaces mirror, from sharp to matt. DOME_LEVELS in wgsl/sky.wgsl is one less. */
+export const SURROUNDINGS_MIPS = 6;
+/** The two maps in the layers of `surroundings`: the sky, and what stands around the followed car. As in wgsl/reflect.wgsl. */
+export const SKY = 0, AROUND_CAR = 1;
