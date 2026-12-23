@@ -14,7 +14,7 @@ import { button, heading, panel } from '../widgets';
 import { MainMenuScreen } from './mainMenu';
 
 const EXPERIENCE_TEXT: Record<ExperienceLevel, string> = {
-  beginner: '煞車／轉向輔助、完整行車線、自排：專心享受駕駛，車子幫你守住賽道',
+  beginner: '煞車輔助、完整行車線、自排：專心享受駕駛，車子幫你守住賽道',
   intermediate: '循跡控制與僅彎道行車線、自排：保留一點輔助，開始掌握煞車點',
   expert: '無輔助、手排、無行車線：完全由你掌控每一次入彎與出彎',
 };

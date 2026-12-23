@@ -6,42 +6,51 @@ import bitSource from '../wgsl/bits.wgsl?raw';
 import dropSource from '../wgsl/drop.wgsl?raw';
 import type { EffectsUniform } from './effects';
 
+/** Light on top of what is there. The fragment's alpha of -1 keeps the shutter off it, as off a car: a streak is drawn as long as the shutter makes it. */
+const SHINES: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { operation: 'min', srcFactor: 'one', dstFactor: 'one' } };
+
 /** Sparks, stones and clods of turf, and the splinters that stay on the road. */
 export async function createBits(gpu: SceneGpu, { bits, litter }: EffectsRecorder, fx: EffectsUniform) {
   const { device } = gpu, { capacity, data } = bits;
   const storage = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const births = storage('bits', data.byteLength), order = storage('bit order', capacity * 4);
   const lying = storage('litter', litter.data.byteLength), litterOrder = storage('litter order', litter.capacity * 4);
-  // Solid ones from the front, glowing ones from the back.
+  // Solid ones, flung drops and light on the road, and hot metal, one after the other.
   const slots = new Uint32Array(capacity);
   const seen = bindings(device, 2, 'bits', { fx: 'uniform Fx', bits: 'read array<Bit>', order: 'read array<u32>' });
   const module = gpu.module('bits', fx.wgsl, gpu.lighting.wgsl, seen.wgsl, LIGHTING, dropSource, bitSource);
   const groups = [seen.layout];
-  const [stony, glowing] = await Promise.all([
+  const strip = { topology: 'triangle-strip' } as const;
+  const [stony, glowing, metal] = await Promise.all([
     gpu.litPipelines('opaque', { label: 'bits', module, vertex: 'solid', fragment: 'stony', groups }),
-    gpu.pipeline('transparent', { label: 'sparks', module, vertex: 'streak', fragment: 'glowing', groups, primitive: { topology: 'triangle-strip' } }),
+    gpu.pipeline('transparent', { label: 'drops', module, vertex: 'streak', fragment: 'glowing', groups, primitive: strip }),
+    gpu.pipeline('transparent', { label: 'sparks', module, vertex: 'streak', fragment: 'burning', groups, primitive: strip, blend: SHINES }),
   ]);
   const group = seen.bind({ fx: fx.resource, bits: { buffer: births }, order: { buffer: order } });
   const litterGroup = seen.bind({ fx: fx.resource, bits: { buffer: lying }, order: { buffer: litterOrder } });
   // Litter is drawn as it lies in its ring.
   device.queue.writeBuffer(litterOrder, 0, Uint32Array.from({ length: litter.capacity }, (_, i) => i));
-  let solid = 0, glow = 0, now = 0;
+  const kinds = [[BIT.stone, BIT.clod], [BIT.drop, BIT.flash, BIT.glow], [BIT.spark, BIT.metal]] as const, counts = [0, 0, 0];
+  let now = 0;
   return {
     upload({ view: { time } }: FrameView) {
       bits.upload(device.queue, births);
       litter.upload(device.queue, lying);
       now = time;
-      solid = glow = 0;
-      for (let i = bits.since(time, BIT_LIFE); i < bits.head; i++) {
-        const o = bits.at(i), kind = data[o + 16];
-        if (time - data[o + 3] > data[o + 7]) continue;
-        slots[kind === BIT.stone || kind === BIT.clod ? solid++ : capacity - ++glow] = i % capacity;
-      }
-      if (solid) device.queue.writeBuffer(order, 0, slots, 0, solid);
-      if (glow) device.queue.writeBuffer(order, (capacity - glow) * 4, slots, capacity - glow, glow);
+      const first = bits.since(time, BIT_LIFE);
+      let end = 0;
+      kinds.forEach((group, k) => {
+        const start = end;
+        for (let i = first; i < bits.head; i++) {
+          const o = bits.at(i);
+          if ((group as readonly number[]).includes(data[o + 16]) && time - data[o + 3] <= data[o + 7]) slots[end++] = i % capacity;
+        }
+        counts[k] = end - start;
+      });
+      if (end) device.queue.writeBuffer(order, 0, slots, 0, end);
     },
     opaque(pass: GPURenderPassEncoder, { floodlit }: FrameView) {
-      const first = litter.since(now, LITTER_LIFE), count = litter.head - first, from = first % litter.capacity, straight = Math.min(count, litter.capacity - from);
+      const [solid] = counts, first = litter.since(now, LITTER_LIFE), count = litter.head - first, from = first % litter.capacity, straight = Math.min(count, litter.capacity - from);
       if (!solid && !count) return;
       pass.setPipeline(stony[+floodlit]);
       if (solid) { pass.setBindGroup(2, group); pass.draw(24, solid); }
@@ -51,10 +60,10 @@ export async function createBits(gpu: SceneGpu, { bits, litter }: EffectsRecorde
       if (count > straight) pass.draw(24, count - straight);
     },
     transparent(pass: GPURenderPassEncoder) {
-      if (!glow) return;
-      pass.setPipeline(glowing);
+      const [solid, flung, hot] = counts;
       pass.setBindGroup(2, group);
-      pass.draw(4, glow, 0, capacity - glow);
+      if (flung) { pass.setPipeline(glowing); pass.draw(4, flung, 0, solid); }
+      if (hot) { pass.setPipeline(metal); pass.draw(4, hot, 0, solid + flung); }
     },
     dispose() { for (const buffer of [births, order, lying, litterOrder]) buffer.destroy(); },
   };

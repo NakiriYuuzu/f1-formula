@@ -61,6 +61,8 @@ export const CHASE_LOOK_AHEAD_STEER_MIX = 0.3;
 export const CHASE_LOOK_AHEAD_RATE = 2.5;
 /** Chase-cam roll per g of lateral acceleration (degrees; + = lean to the outside like body roll). */
 export const CHASE_ROLL_PER_G = 0.6;
+/** Natural frequency (rad/s) of the roll: at 6 the picture still leaned for a second after the car had gone straight. */
+export const CHASE_ROLL_OMEGA = 12;
 /** Largest chase-cam roll (degrees), soft-saturated. */
 export const CHASE_ROLL_MAX_DEG = 2;
 /** Cockpit / T-cam head translation per g (m) and its soft-saturated maximum (m). */
@@ -104,6 +106,16 @@ export function springStep(s: Spring, target: number, omega: number, dt: number)
   s.v = (s.v - omega * k * dt) * e;
 }
 
+/**
+ * A value that follows its target at `rate` (1/s), exact for a target that moves evenly from `from` to `to` during `dt`:
+ * taking it to stand still makes the distance it trails by depend on the frame time, and every late picture a jolt.
+ */
+export function trail(x: number, from: number, to: number, rate: number, dt: number): number {
+  if (!(dt > 0)) return x;
+  const lag = (to - from) / (rate * dt);
+  return to - lag + (x - from + lag) * Math.exp(-rate * dt);
+}
+
 /** Soft saturation: ≈ value·perUnit for small values, never beyond ±max. */
 export function saturate(value: number, perUnit: number, max: number): number {
   if (!Number.isFinite(value) || !(max > 0)) return 0;
@@ -133,6 +145,9 @@ export class CameraRig {
   readonly velocity = new THREE.Vector3();
   private readonly pos = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
+  /** where the look point was going, and the height of the road, in the last picture */
+  private readonly aim = new THREE.Vector3();
+  private road = 0;
   private readonly lastTarget = new THREE.Vector3();
   private readonly prevPos = new THREE.Vector3();
   private camYaw = 0;
@@ -201,7 +216,8 @@ export class CameraRig {
     const d = ctx.dims;
     const effMode: CameraMode | 'back' = lookBack && mode !== 'tv' ? 'back' : mode;
     const inCar = effMode === 'cockpit' || effMode === 'tcam';
-    this.trackDynamics(target, speed, yaw, ctx.time, snap, dt, inCar ? HEAD_SPRING_OMEGA : CHASE_SPRING_OMEGA);
+    const turned = angleDiff(this.prevYaw, yaw);
+    this.trackDynamics(target, speed, yaw, ctx.time, snap, dt, inCar);
     // no leaning, nodding or looking into corners
     if (calm) this.gLong.x = this.gLat.x = this.lookTurn = 0;
     /** camera roll applied after lookAt (rad, + = right side down) and in-car head pitch (rad, + = nose up) */
@@ -216,7 +232,7 @@ export class CameraRig {
       const wreck = back ? undefined : target.lift;
       const road = ty - (wreck ?? 0);
       if (snap) this.camYaw = yaw;
-      else if (wreck === undefined) this.camYaw += angleDiff(this.camYaw, yaw) * (1 - Math.exp(-(far ? 5 : 6.5) * dt));
+      else if (wreck === undefined) this.camYaw = yaw + trail(-angleDiff(this.camYaw, yaw), -turned, 0, far ? 5 : 6.5, dt);
       // distance is held in the car frame (no positional lag); the swing comes from the smoothed yaw
       const pull = back ? 0 : 0.6 * smoothstep(30, 90, speed);
       const baseDist = back ? -3.9 : (far ? 11 : 7) + pull;
@@ -233,14 +249,14 @@ export class CameraRig {
       }
       this.pos.x = tx - _f.x * dist;
       this.pos.z = tz - _f.z * dist;
-      this.pos.y = snap ? road + height : damp(this.pos.y, road + height, 9, dt);
+      this.pos.y = snap ? road + height : trail(this.pos.y, this.road + height, road + height, 9, dt);
+      this.road = road;
       this.pos.y = Math.max(this.pos.y, road + 0.6);
       const ahead = back ? -14 : far ? 6 : 5;
       const lookH = back ? 0.8 : far ? 1.2 : 1.0;
       if (wreck === undefined) _w.set(tx + Math.sin(yaw) * ahead, ty + lookH, tz + Math.cos(yaw) * ahead);
       else _w.set(tx, ty + 0.4, tz);
-      if (snap) this.look.copy(_w);
-      else this.look.lerp(_w, 1 - Math.exp(-16 * dt));
+      this.follow(_w, 16, snap, dt);
       if (back) desiredFov = baseFov;
       cam.up.set(0, 1, 0);
     } else if (effMode === 'tcam' || effMode === 'cockpit' || effMode === 'nose') {
@@ -286,8 +302,7 @@ export class CameraRig {
         this.pos.copy(_w);
       }
       _w.set(tx + Math.sin(yaw) * Math.min(6, speed * 0.08), ty + 0.6, tz + Math.cos(yaw) * Math.min(6, speed * 0.08));
-      if (snap) this.look.copy(_w);
-      else this.look.lerp(_w, 1 - Math.exp(-12 * dt));
+      this.follow(_w, 12, snap, dt);
       const dist = Math.max(1, this.pos.distanceTo(this.look));
       if (shot) this.fov = desiredFov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(shot.tall / 2 / dist)), 2.2, 50);
       else desiredFov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(5.5 / dist)), 5, 55);
@@ -334,7 +349,7 @@ export class CameraRig {
    * g estimate from the target's speed / yaw over SIMULATION time (exact for any number of sim steps per frame;
    * held while paused), then critically damped springs over render time. Snaps reset everything to rest.
    */
-  private trackDynamics(target: CarRenderState, speed: number, yaw: number, simTime: number, snap: boolean, dt: number, omega: number): void {
+  private trackDynamics(target: CarRenderState, speed: number, yaw: number, simTime: number, snap: boolean, dt: number, inCar: boolean): void {
     const time = Number.isFinite(simTime) ? simTime : 0;
     if (snap) {
       this.rawGLong = 0;
@@ -351,13 +366,21 @@ export class CameraRig {
         // centripetal acceleration v·ω points to the right when turning right (yaw rate < 0)
         this.rawGLat = clamp((-this.yawRate * speed) / G, -G_ESTIMATE_LIMIT, G_ESTIMATE_LIMIT);
       }
-      springStep(this.gLong, this.rawGLong, omega, dt);
-      springStep(this.gLat, this.rawGLat, omega, dt);
+      springStep(this.gLong, this.rawGLong, inCar ? HEAD_SPRING_OMEGA : CHASE_SPRING_OMEGA, dt);
+      springStep(this.gLat, this.rawGLat, inCar ? HEAD_SPRING_OMEGA : CHASE_ROLL_OMEGA, dt);
       this.lookTurn = damp(this.lookTurn, lookAheadSignal(this.yawRate, target.steerAngle, speed), CHASE_LOOK_AHEAD_RATE, dt);
     }
     this.prevSimTime = time;
     this.prevSpeed = speed;
     this.prevYaw = yaw;
+  }
+
+  /** Moves the look point after its target. */
+  private follow(to: THREE.Vector3, rate: number, snap: boolean, dt: number): void {
+    const { look, aim } = this;
+    if (snap) look.copy(to);
+    else look.set(trail(look.x, aim.x, to.x, rate, dt), trail(look.y, aim.y, to.y, rate, dt), trail(look.z, aim.z, to.z, rate, dt));
+    aim.copy(to);
   }
 
   /** Distance (m) the point lies inside the visual barrier, minus CHASE_WALL_MARGIN; 0 when outside or no track frame. */

@@ -64,14 +64,16 @@ fn placed(v: Vertex) -> vec3f {
   let model = poses[joint].model;
   let p = (model * vec4f(articulated(v, v.p, 1), 1)).xyz;
   let kind = u32(v.material.z);
-  let tyre = poses[joint].data; // y: how far it is pressed in, z: slope of the road along the car
-  if (kind != RUBBER || v.material.w < 2 || v.material.w > 5 || tyre.y <= 0) { return p; }
+  let tyre = poses[joint].data; // y: how far it is pressed in (negative: off the ground), z: slopes of the ground, packSlopes in pose.ts
+  if (kind != RUBBER || v.material.w < 2 || v.material.w > 5 || tyre.y == 0) { return p; }
   let flat = poses[9u + v.instance * 9u].data.y == v.material.w;
   let d = p - model[3].xyz;
   let ahead = normalize(poses[1u + v.instance * 9u].model[2].xz);
-  let below = max(0, dot(d.xz, ahead) * tan(tyre.z) - (.36 - tyre.y) - d.y);
+  let along = round(tyre.z / 4096);
+  let slope = ahead * along / 4096 + vec2f(ahead.y, -ahead.x) * (tyre.z / 4096 - along);
+  let below = max(0, dot(d.xz, slope) - (.36 - tyre.y) - d.y);
   let r = length(v.p.yz);
-  let bulge = .5 * tyre.y * smoothstep(.82, 1, -d.y / r) * smoothstep(.25, .3, r) * (1 - smoothstep(.315, .36, r));
+  let bulge = .5 * max(tyre.y, 0) * smoothstep(.82, 1, -d.y / r) * smoothstep(.25, .3, r) * (1 - smoothstep(.315, .36, r));
   return p + normalize(model[0].xyz) * sign(v.p.x) * select(bulge + .3 * below, .9 * below, flat) + vec3f(0, below, 0);
 }
 fn transform(v: Vertex) -> Fragment {

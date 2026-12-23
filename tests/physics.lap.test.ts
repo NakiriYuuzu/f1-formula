@@ -1,6 +1,6 @@
 /**
  * Physics lap tests: a ~5 km synthetic lap (straights + corners of many radii) driven at racing pace by a simple
- * pure-pursuit driver that uses the exported AI helpers (steerInputForAngle, maxLateralAccel, maxBrakeDecel).
+ * pure-pursuit driver that uses the exported AI helpers (maxLateralAccel, maxBrakeDecel).
  * Checks tyre wear per lap per compound, fuel per km, tyre temperature window and ERS bounds.
  */
 import { describe, expect, test } from 'bun:test';
@@ -11,7 +11,6 @@ import {
   maxBrakeDecel,
   maxLateralAccel,
   stepCarPhysics,
-  steerInputForAngle,
   warmTyres,
 } from '../src/physics/index';
 import { TEAMS } from '../src/data/teams';
@@ -140,7 +139,8 @@ function driveLaps(compound: TireCompound, laps: number): LapResult {
         {
           throttle,
           brake,
-          steer: steerInputForAngle(spec, car.speed, wheel),
+          steer: 0,
+          wheel,
           shiftUp: false,
           shiftDown: false,
           drsPressed: false,

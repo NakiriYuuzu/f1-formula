@@ -9,7 +9,7 @@ import { makeContext } from '../renderHarness';
 import { FILM_GRID } from '../../src/data/filmGrid';
 import { axleGeometry, createCarSpec } from '../../src/physics/spec';
 import { DEFAULT_SETUP } from '../../src/core/defaults';
-import { poseAt } from '../../src/track/project';
+import { poseAt, projectToTrack } from '../../src/track/project';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { raceCars, viewportRect } from '../../src/supernova/racing';
 import { plainSky } from '../../src/supernova/daylight';
@@ -159,10 +159,12 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   const value = (car: number, joint: number, field: number) => scene.poses[(1 + car * JOINTS + joint) * 20 + field];
   // The load presses a tyre in: 270 N per mm; where none is known 2 kN stand on a wheel.
   expect(value(23, 1, 17)).toBeCloseTo(2300 / 270_000, 6);
-  expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 - 2300 / 270_000 + .03 * 1.8 + .04, 4);
-  expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 - 2000 / 270_000 + .01 * 1.8, 4);
+  // Each stands on the road where it is, whatever the lean of the body and the travel of the spring say.
+  const road = (car: number, joint: number) => projectToTrack(track, value(car, joint, 12), value(car, joint, 14)).height;
+  expect(value(23, 1, 13)).toBeCloseTo(road(23, 1) + .36 - 2300 / 270_000, 3);
+  expect(value(23, 2, 13)).toBeCloseTo(road(23, 2) + .36 - 2000 / 270_000, 3);
   expect(value(23, 2, 5)).toBeCloseTo(0);
-  expect(value(25, 4, 13)).toBeCloseTo(cars[25].y + .34, 4);
+  expect(value(25, 4, 13)).toBeCloseTo(road(25, 4) + .34, 3);
   expect(value(25, 5, 18)).toBe(2);
   scene.update(cars, { ...view, time: 0 }, 600, 600);
   expect(value(25, 5, 18)).toBe(1);

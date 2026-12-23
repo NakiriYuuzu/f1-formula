@@ -96,7 +96,6 @@ export function assistsEditor(initial: Assists, onChange: (a: Assists) => void, 
   return panel(
     title,
     preset.el,
-    add('steering', toggle(ASSIST_LABEL.steering, value.steering, set('steering'), '高速時降低轉向幅度並協助反打')),
     add('braking', cycler({ label: ASSIST_LABEL.braking, options: opts(['off', 'low', 'high'] as const, BRAKING_LABEL), value: value.braking, onChange: set('braking') })),
     add('abs', toggle(ASSIST_LABEL.abs, value.abs, set('abs'))),
     add('traction', cycler({ label: ASSIST_LABEL.traction, options: opts(['off', 'medium', 'full'] as const, TRACTION_LABEL), value: value.traction, onChange: set('traction') })),

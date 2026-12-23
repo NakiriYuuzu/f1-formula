@@ -45,9 +45,9 @@ const input = (p: Partial<ControlInput>): ControlInput => ({
   throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...p,
 });
 
-/** Hold a speed (km/h) and a steering input for some seconds. */
-function hold(car: CarPhysicsState, env: PhysicsEnv, kmh: number, steer: number, seconds: number): void {
-  for (let i = 0; i < seconds / SIM_DT; i++) stepCarPhysics(car, spec, input({ throttle: Math.min(1, Math.max(0, (kmh / 3.6 - car.speed) * 0.5)), steer }), env, SIM_DT);
+/** Hold a speed (km/h) and an angle of the front wheels (rad) for some seconds. */
+function hold(car: CarPhysicsState, env: PhysicsEnv, kmh: number, wheel: number, seconds: number): void {
+  for (let i = 0; i < seconds / SIM_DT; i++) stepCarPhysics(car, spec, input({ throttle: Math.min(1, Math.max(0, (kmh / 3.6 - car.speed) * 0.5)), wheel }), env, SIM_DT);
 }
 
 /** Metres it takes to stop from `from` to `to` km/h at full pedal. */
@@ -82,21 +82,21 @@ describe('tyre heat', () => {
   });
 
   test('graining comes from sliding on a cold carcass and wears off a warm one; blistering from an overheated one, for good', () => {
-    const run = (carcass: number, steer: number, seconds: number, wetness = 0, car = makeCar('medium', 150)): CarPhysicsState => {
+    const run = (carcass: number, wheel: number, seconds: number, wetness = 0, car = makeCar('medium', 150)): CarPhysicsState => {
       const env = makeEnv(wetness);
       for (let t = 0; t < seconds; t += 0.5) {
         car.tire.carcass = [carcass, carcass, carcass, carcass];
-        hold(car, env, 150, steer, 0.5);
+        hold(car, env, 150, wheel, 0.5);
       }
       return car;
     };
-    const cold = run(65, 0.5, 60);
+    const cold = run(65, 0.07, 60);
     expect(cold.tire.graining[0]).toBeGreaterThan(0.2);
     expect(cold.tire.blistering).toEqual([0, 0]);
     // (rolling straight on it tears nothing, nor does sliding on water)
     expect(run(65, 0, 60).tire.graining[0]).toBeLessThan(cold.tire.graining[0] / 5);
-    expect(run(65, 0.2, 60, 0.6).tire.graining[0]).toBe(0);
-    const hot = run(120, 0.5, 60);
+    expect(run(65, 0.028, 60, 0.6).tire.graining[0]).toBe(0);
+    const hot = run(120, 0.07, 60);
     expect(hot.tire.blistering[0]).toBeGreaterThan(0.02);
     expect(hot.tire.graining).toEqual([0, 0]);
     // both cost grip
@@ -107,8 +107,8 @@ describe('tyre heat', () => {
       expect(wheelGrip(car.tire, 0)).toBeLessThan(wheelGrip(clean, 0));
     }
     const grained = cold.tire.graining[0], blisters = hot.tire.blistering[0];
-    run(95, 0.5, 120, 0, cold);
-    run(95, 0.5, 120, 0, hot);
+    run(95, 0.07, 120, 0, cold);
+    run(95, 0.07, 120, 0, hot);
     expect(cold.tire.graining[0]).toBeLessThan(grained / 2);
     expect(hot.tire.blistering[0]).toBe(blisters);
   });
@@ -117,7 +117,7 @@ describe('tyre heat', () => {
     const worn = (kind: 'graining' | 'blistering' | null): number => {
       const car = makeCar('medium', 150);
       if (kind) car.tire[kind] = [1, 1];
-      hold(car, makeEnv(), 150, 0.3, 3);
+      hold(car, makeEnv(), 150, 0.042, 3);
       return car.tire.wear;
     };
     expect(worn('graining')).toBeGreaterThan(worn(null) * 1.1);

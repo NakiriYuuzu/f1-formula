@@ -182,6 +182,8 @@ export interface PipelineOptions {
   solid?: boolean;
   /** the fragment shader also returns location 1, the water on the road: see Drawn in wgsl/light.wgsl */
   water?: boolean;
+  /** in place of the stage's own */
+  blend?: GPUBlendState;
 }
 
 /** A pass that fills its target from textures: groups 0 and `input`, without MSAA, and without depth unless given. */

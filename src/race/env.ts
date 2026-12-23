@@ -5,12 +5,15 @@
  */
 import type { BuiltTrack, CarEntry, PhysicsEnv, WeatherState, WorldState } from '../core/types';
 import { capability, carCondition, carGripScale, targetSpeedAt } from '../ai/index';
-import { fuelPerKm } from '../physics/index';
+import { fuelPerKm, rideAlong } from '../physics/index';
+import { tyreHalf } from '../physics/hull';
+import { SKIDS } from '../physics/spec';
 import type { WheelRoad } from '../physics/types';
 import { SIM_DT } from '../core/defaults';
-import { TAU, clamp01, forwardX, forwardZ } from '../core/math';
-import { projectToTrack, sampleAt } from '../track/track';
-import { kerbRise } from '../supernova/circuit/route';
+import { TAU, clamp01, forwardX, forwardZ, rightX, rightZ } from '../core/math';
+import { sampleAt } from '../track/loop';
+import { kerbUnder, roadUnder } from '../track/road';
+import { bumpAt } from '../track/roughness';
 import { WATER } from '../supernova/contract';
 import { damageMultiplier } from './contact';
 import { fin, isHuman } from './events';
@@ -52,27 +55,35 @@ export function kerbTeeth(s: number, step: number): number {
   return wave;
 }
 
-/** Resolve the road plane separately from kerb height so riding a kerb deflects the spring, not gravity. */
+/** The plane of the road under the wheels, what of it stands above that plane, and how the road bends. */
 function wheelRoad(track: BuiltTrack, car: CarEntry, weather: WeatherState): WheelRoad {
-  const { phys: p, spec } = car;
-  const sin = forwardX(p.yaw), cos = forwardZ(p.yaw);
-  const half = spec.trackWidth / 2;
+  const p = car.phys;
   const step = Math.max(1e-3, p.speed * SIM_DT);
-  const patch = (x: number, z: number) => {
-    const hit = projectToTrack(track, p.x + x * cos + z * sin, p.z - x * sin + z * cos, p.trackIndex, p.y);
-    const { surface, height, s, lateral } = hit;
-    const rise = surface === 'kerb'
-      ? kerbRise(Math.abs(lateral) - hit.halfWidth, sampleAt(track, lateral > 0 ? track.kerbRight : track.kerbLeft, s)) * (1 + kerbTeeth(s, step)) : 0;
+  const { hits, grade, crossGrade } = roadUnder(track, car.spec, p.x, p.z, p.yaw, p.trackIndex, p.y);
+  // (the plane runs through the axles: over a crest the road stands above it between them, in a dip below)
+  const { cgToFront: a, cgToRear: b } = car.spec;
+  const bends = [sampleAt(track, track.bend, hits[0].s), sampleAt(track, track.bend, hits[2].s)] as const, turned = (bends[0] + bends[1]) / 4;
+  const along = p.vx * forwardX(hits[0].heading) + p.vz * forwardZ(hits[0].heading);
+  const patch = (i: number) => {
+    const { surface, s, lateral } = hits[i];
+    const { rise } = kerbUnder(track, hits[i], p.yaw, tyreHalf(i));
     const depth = surface === 'kerb' ? WATER.kerb : surface === 'grass' || surface === 'gravel' ? WATER.grass : WATER.asphalt;
-    return { surface, height: rise, water: wetnessAt(track, weather, s, lateral) * depth, elevation: height };
+    return { surface, height: (rise && rise * (1 + kerbTeeth(s, step))) + bumpAt(track, s, lateral), water: wetnessAt(track, weather, s, lateral) * depth };
   };
-  const fl = patch(half, spec.cgToFront), fr = patch(-half, spec.cgToFront);
-  const rl = patch(half, -spec.cgToRear), rr = patch(-half, -spec.cgToRear);
+  // how far each skid stands ahead of the car's origin along the lap, and to its right
+  const ahead = forwardX(p.yaw) * forwardX(hits[0].heading) + forwardZ(p.yaw) * forwardZ(hits[0].heading);
+  const aside = forwardX(p.yaw) * rightX(hits[0].heading) + forwardZ(p.yaw) * rightZ(hits[0].heading);
+  const skid = (z: number): number => bumpAt(track, p.s + z * ahead, p.lateral + z * aside) - turned * (a - z) * (b + z);
   return {
-    grade: (fl.elevation + fr.elevation - rl.elevation - rr.elevation) / (2 * spec.wheelbase),
-    crossGrade: (fr.elevation + rr.elevation - fl.elevation - rl.elevation) / (2 * spec.trackWidth),
-    patches: [fl, fr, rl, rr],
+    grade, crossGrade, patches: [patch(0), patch(1), patch(2), patch(3)],
+    bend: [bends[0] * along * along, bends[1] * along * along],
+    skids: [skid(SKIDS[0]), skid(SKIDS[1])],
   };
+}
+
+/** How the springs and the plank of a car that somebody else drives take the road here: the host of an online race does not send it. */
+export function rideSeen(world: WorldState, track: BuiltTrack, car: CarEntry, accel: number, turn: number, dt: number): void {
+  rideAlong(car.phys, car.spec, { wheelRoad: wheelRoad(track, car, world.weather), wake: aeroWake(world, track, car) }, accel, turn, dt);
 }
 
 export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): PhysicsEnv {
@@ -96,8 +107,6 @@ export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): P
     trackTemp: fin(w.trackTemp, 30),
     airTemp: fin(w.airTemp, 20),
     assists: car.assists,
-    slideHelp: human && car.assists.traction !== 'off',
-    hands: human,
     assistTargetSpeed,
     wearMultiplier: rules.tyreWear ? (human ? 1 : car.ai.tyreWear) : 0,
     fuelMultiplier: rules.fuel ? fuelSaving(world, track, car) : 0,

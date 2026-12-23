@@ -1,31 +1,24 @@
 /**
  * Car specification: builds CarSpec from team ratings + setup, plus static capability helpers
- * (steering map, power curve, lateral/braking limits) shared by the physics step and the AI.
+ * (power curve, lateral/braking limits) shared by the physics step and the AI.
  */
 import type { CarPartGains, CarPartId, CarSetup, CarSpec, TeamDef } from '../core/types';
 import { AIR_DENSITY, clamp, clamp01 } from '../core/math';
 import { DEFAULT_SETUP } from '../core/defaults';
 import { MEDIUM_TRIM, wingAero, type CircuitTrim } from './trim';
 
-/** Max rate the wheel angle can change (rad/s). AI: the applied angle moves toward the target by STEER_RATE·dt per step. */
-export const STEER_RATE = 1.6;
-/** Speed (m/s) at which half of the steering lock's speed-dependent part is gone (with the steering assist: sooner). */
-export const STEER_SPEED_REF = 24;
-export const STEER_SPEED_REF_ASSIST = 20;
-/** Share of the lock left at any speed: with the angle a flat-out bend takes, full lock reaches the front tyres' peak. */
-export const STEER_LOCK_FLOOR = 0.11;
 /** Anti-roll bars, front and rear (N per m of difference between the two wheels' travel, per N/m of corner spring). */
 export const ANTI_ROLL = { front: 0.4, rear: 0.08 } as const;
-/** Share of the lateral load transfer the front axle takes with those bars. */
+/**
+ * Where the plank's titanium skids meet the road first: metres ahead of the centre of mass. The plank reaches from 430 mm behind
+ * the front axle to 600 mm ahead of the rear one (technical regulations 3.5.9); one skid sits behind its front, one at its tail.
+ */
+export const SKIDS = [1.28, -0.98] as const;/** Share of the lateral load transfer the front axle takes with those bars. */
 export const FRONT_ROLL_SHARE = (0.5 + ANTI_ROLL.front) / (1 + ANTI_ROLL.front + ANTI_ROLL.rear);
 /** Nominal fuel load (kg) used for capability estimates. */
 export const NOMINAL_FUEL_KG = 50;
 /** Racing-pace fuel use of a 640 kW power unit (kg/km); scales with ICE power. */
 export const FUEL_KG_PER_KM_REF = 0.33;
-/** Max front slip angle (rad) the steering can command beyond the zero-slip direction (tyre peak ≈ 0.1 rad). */
-export const FRONT_SLIP_STEER_CAP = 0.12;
-/** Speed (m/s) above which the front-slip steering cap applies (low-speed manoeuvres keep full lock). */
-export const FRONT_SLIP_CAP_SPEED = 6;
 /**
  * Limited-slip differential: force (N at the tread) it moves from the faster to the slower rear wheel, a base plus a
  * share of the drive between the open and the locked end of the setting, in full from about LOCK_SLIP m/s between them.
@@ -205,25 +198,6 @@ export function powerCurve(spec: CarSpec, rpm: number): number {
   }
   const over = n - 0.88;
   return clamp(1 - 0.5 * over * over, 0, 1);
-}
-
-/** Lock reduction with speed: full lock at rest, down to STEER_LOCK_FLOOR of it (assist: sooner). */
-export function steerSpeedScale(speed: number, steeringAssist = false): number {
-  const ref = steeringAssist ? STEER_SPEED_REF_ASSIST : STEER_SPEED_REF;
-  const v = Math.abs(finiteOr(speed, 0)) / ref;
-  return STEER_LOCK_FLOOR + (1 - STEER_LOCK_FLOOR) / (1 + v * v);
-}
-
-/** Wheel angle (rad, + right) commanded by a steer input at a speed (before the rate limit). */
-export function steerAngleForInput(spec: CarSpec, speed: number, steer: number, steeringAssist = false): number {
-  return clamp(finiteOr(steer, 0), -1, 1) * spec.maxSteer * steerSpeedScale(speed, steeringAssist);
-}
-
-/** Inverse of steerAngleForInput: steer input (clamped to [-1, 1]) that commands wheel angle `angle` at `speed`. */
-export function steerInputForAngle(spec: CarSpec, speed: number, angle: number, steeringAssist = false): number {
-  const maxAngle = spec.maxSteer * steerSpeedScale(speed, steeringAssist);
-  if (!(maxAngle > 1e-6) || !Number.isFinite(angle)) return 0;
-  return clamp(angle / maxAngle, -1, 1);
 }
 
 /** Locking force of the differential per m/s of tread speed between the rear wheels (N·s/m), at that difference `gap` and drive (N). */

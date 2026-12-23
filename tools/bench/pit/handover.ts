@@ -1,6 +1,6 @@
 const R = (process.env.BENCH_ROOT ?? new URL('../../..', import.meta.url).pathname.replace(/\/$/, '')) + '/src';
 const { createWorld, isSessionOver, requestPit, stepWorld } = await import(`${R}/race/index`);
-const { computeAIInput, steerToward } = await import(`${R}/ai/index`);
+const { computeAIInput, steerTo, steerToward } = await import(`${R}/ai/index`);
 const { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } = await import(`${R}/core/defaults`);
 const { DRIVERS, TEAMS } = await import(`${R}/data/teams`);
 const { getLayout } = await import(`${R}/data/tracks/index`);
@@ -40,7 +40,7 @@ function go(layoutId: string, laneSpeed: number, limiter: boolean, pitAssist: bo
       if (lat !== null) {
         const target = d < ramp ? Math.max(laneSpeed, Math.sqrt(laneSpeed ** 2 + 2 * 14 * Math.max(0, ramp - d - 8))) : d < zone - ramp ? laneSpeed : 60;
         const err = target - p.speed;
-        inp = { ...ai, steer: steerToward(c, track, lat, look), throttle: err > 0 ? Math.min(1, err * 0.6 + 0.1) : 0, brake: err < -0.3 ? Math.min(1, -err * 0.4) : 0, limiterToggle: limiter && !p.limiter && d > ramp * 0.5 && d < zone - ramp };
+        inp = { ...ai, ...steerTo(c, steerToward(c, track, lat, look)), throttle: err > 0 ? Math.min(1, err * 0.6 + 0.1) : 0, brake: err < -0.3 ? Math.min(1, -err * 0.4) : 0, limiterToggle: limiter && !p.limiter && d > ramp * 0.5 && d < zone - ramp };
       }
     }
     stepWorld(world, track, [inp], SIM_DT); world.events.length = 0;

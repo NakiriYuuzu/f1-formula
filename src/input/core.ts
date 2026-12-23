@@ -6,7 +6,7 @@ import { clamp } from '../core/math';
 import type { ControlInput, KeyAction, Settings } from '../core/types';
 import { buildBindingTable, resolveKey, type BindingTable, type InputAction } from './bindings';
 import { PAD_MENU_BUTTONS, buttonPressed, padsForPlayer, readPad, readPadSteps, type GamepadLike, type PadMenuInput } from './gamepad';
-import { digitalSteerTarget, stepDigitalSteer, stepPedal, steerRampRate } from './smoothing';
+import { digitalSteerTarget, stepKeySteer, stepPedal } from './smoothing';
 import type { TouchReading } from './touch';
 
 /** The last deliberate input: picks glyphs and wording everywhere. Mouse use counts as keyboard. */
@@ -83,8 +83,6 @@ interface PlayerState {
   steerKb: number;
   throttleKb: number;
   brakeKb: number;
-  /** vehicle speed (m/s) reported by the App for the speed-dependent keyboard steering ramp; null = unknown */
-  speed: number | null;
   pad: PadState;
   latches: Record<LatchFlag, boolean>;
 }
@@ -98,7 +96,7 @@ function emptyPad(): PadState {
 }
 
 function createPlayer(): PlayerState {
-  return { steerKb: 0, throttleKb: 0, brakeKb: 0, speed: null, pad: emptyPad(), latches: emptyLatches() };
+  return { steerKb: 0, throttleKb: 0, brakeKb: 0, pad: emptyPad(), latches: emptyLatches() };
 }
 
 export type InputCoreSettings = Pick<Settings, 'keyBindings' | 'keyBindingsP2' | 'deadzone' | 'steeringSensitivity'>;
@@ -203,19 +201,10 @@ export class InputCore {
     for (const playerIndex of [0, 1] as const) {
       const p = this.players[playerIndex];
       const target = digitalSteerTarget(this.isDigitalHeld('steerLeft', playerIndex), this.isDigitalHeld('steerRight', playerIndex));
-      p.steerKb = stepDigitalSteer(p.steerKb, target, step, this.sensitivity, steerRampRate(p.speed));
+      p.steerKb = stepKeySteer(p.steerKb, target, step, this.sensitivity);
       p.throttleKb = stepPedal(p.throttleKb, this.isDigitalHeld('throttle', playerIndex), step);
       p.brakeKb = stepPedal(p.brakeKb, this.isDigitalHeld('brake', playerIndex), step);
     }
-  }
-
-  /**
-   * Vehicle speed (m/s) of a player's car: keyboard steering then ramps out faster at low speed and slower at high
-   * speed (see steerRampRate). null / non-finite = unknown (fixed STEER_RAMP_RATE). Kept across reset().
-   */
-  setVehicleSpeed(playerIndex: 0 | 1, speedMs: number | null): void {
-    const p = this.players[playerIndex];
-    if (p) p.speed = speedMs !== null && Number.isFinite(speedMs) ? Math.abs(speedMs) : null;
   }
 
   /** Controls for a player; one-shot flags are returned true once per press, then cleared. */

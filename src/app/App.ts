@@ -369,7 +369,6 @@ export class App {
           if (!s) break;
           // menus open above the session (settings overlay, fast-forward card): driving actions are void
           const acts = menusOpen ? [] : actions;
-          this.feedVehicleSpeeds(s);
           if (manualSteps === null) s.frame(dt, this.fps.fps, acts, menusOpen ? [] : menuInputs, timing);
           else s.advanceManual(manualSteps, this.fps.fps, acts);
           if (this.session === s && s.isOver()) this.finishSession();
@@ -387,21 +386,6 @@ export class App {
       reportError(err, '主迴圈');
       this.errorStreak++;
       if (this.errorStreak >= MAX_ERROR_STREAK && (this.session || this.replay)) this.abortActive();
-    }
-  }
-
-  /** Speed-sensitive steering: tell the input layer how fast each human car goes (when InputManager supports it). */
-  private feedVehicleSpeeds(s: SessionRuntime): void {
-    const setSpeed: unknown = Reflect.get(this.input, 'setVehicleSpeed');
-    if (typeof setSpeed !== 'function') return;
-    // online: this computer's player is input 0 (a guest's car may be any seat)
-    if (s.onlineRole) {
-      const car = s.world.cars[s.ownCarId];
-      if (car) Reflect.apply(setSpeed, this.input, [0, car.phys.speed]);
-      return;
-    }
-    for (const car of s.world.cars) {
-      if (car.playerIndex === 0 || car.playerIndex === 1) Reflect.apply(setSpeed, this.input, [car.playerIndex, car.phys.speed]);
     }
   }
 

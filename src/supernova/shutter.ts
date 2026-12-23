@@ -4,6 +4,10 @@ import type { Sky } from './daylight';
 
 /** Seconds the shutter is open: of a camera with an operator in full sun and at night, and of the small ones on the cars, which have no iris. */
 const OPEN = { operated: [1 / 250, 1 / 100], mounted: [1 / 800, 1 / 125] } as const;
+export function openFor(mounted: boolean, { night, overcast }: Sky) {
+  const [day, dark] = OPEN[mounted ? 'mounted' : 'operated'];
+  return day * (dark / day) ** Math.max(night, .5 * overcast);
+}
 /** A camera that moves (m/s) or turns (rad/s) faster than this has been cut to another place. */
 const CUT = { speed: 160, turn: 9 };
 /** Aperture of a long lens on the 36 mm x 24 mm of a photograph, and the widest front lens (m): 54 to 70 mm at 280 to 560 mm in the pictures from 2023 on. */
@@ -37,7 +41,7 @@ export class Shutter {
 
   /** `mounted`: on the car. `long`: the lens may be out of focus behind and before `car`. `strength`: 0 none, 1 as in life. */
   expose(camera: PerspectiveCamera, sky: Sky, car: { x: number; y: number; z: number }, { mounted, long, strength }: { mounted: boolean; long: boolean; strength: number }): Exposure {
-    const [day, night] = OPEN[mounted ? 'mounted' : 'operated'], open = strength * day * (night / day) ** Math.max(sky.night, .5 * sky.overcast);
+    const open = strength * openFor(mounted, sky);
     const at = step.set(car.x, car.y + .5, car.z).applyMatrix4(camera.matrixWorldInverse).toArray(), tan = Math.tan(camera.fov * Math.PI / 360);
     return {
       travel: this.speed.clone().multiplyScalar(open).toArray(), turn: this.spin.clone().multiplyScalar(open).toArray(),

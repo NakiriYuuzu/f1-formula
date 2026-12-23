@@ -86,9 +86,10 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, horizon, tiles, tileRelief, lens: {}, mist: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};\nconst BLUR_TAPS = ${tier.blurTaps}u;`, shared.wgsl, COMMON, ...sources].join('\n') }),
-    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid, water }: PipelineOptions) {
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid, water, blend }: PipelineOptions) {
       const { inputs, multisample, depthStencil: depth } = stages[stage], depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
-      const targets = stages[stage].targets.map(target => water && target === dry ? { format: WATER, ...(stage === 'transparent' && { blend: { color: covered, alpha: covered } }) } : target);
+      const targets = stages[stage].targets.map(target => target !== dry ? blend ? { ...target, blend } : target
+        : water ? { format: WATER, ...(stage === 'transparent' && { blend: { color: covered, alpha: covered } }) } : target);
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
         vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets, constants } : undefined });
     },

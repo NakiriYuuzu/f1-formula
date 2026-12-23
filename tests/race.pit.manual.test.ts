@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWorld, getPlayerCarId, isSessionOver, requestPit, stepWorld } from '../src/race/index';
 import { PIT_SPEEDING_PENALTY } from '../src/race/pitlane';
-import { computeAIInput, steerToward } from '../src/ai/index';
+import { computeAIInput, steerTo, steerToward } from '../src/ai/index';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
@@ -66,7 +66,7 @@ function pitDriver(track: BuiltTrack, opts: DriverOpts): (w: WorldState) => (Con
     const d = forwardDistance(track, track.pit.entry, p.s);
     // (stays on the racing line from 100 m before the entry to past the entry road)
     if (opts.missEntry && (forwardDistance(track, p.s, track.pit.entry) < 100 || d < ramp + 50)) {
-      return [{ ...ai, steer: steerToward(car, track, 0, 30), throttle: 0.5, brake: 0, limiterToggle: false }];
+      return [{ ...ai, ...steerTo(car, steerToward(car, track, 0, 30)), throttle: 0.5, brake: 0, limiterToggle: false }];
     }
     if (car.pit.phase === 'none' || car.race.pitAuto || opts.controller) return [ai];
     const look = 14;
@@ -76,7 +76,7 @@ function pitDriver(track: BuiltTrack, opts: DriverOpts): (w: WorldState) => (Con
     return [
       {
         ...ai,
-        steer: steerToward(car, track, lat, look),
+        ...steerTo(car, steerToward(car, track, lat, look)),
         throttle: err > 0 ? Math.min(1, err * 0.6 + 0.1) : 0,
         brake: err < -0.3 ? Math.min(1, -err * 0.4) : 0,
         limiterToggle: opts.limiter && !p.limiter && d > ramp * 0.5 && d < zone - ramp,

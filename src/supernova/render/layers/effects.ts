@@ -10,6 +10,7 @@ import { EffectsRecorder, SOIL } from '../../effects/recorder';
 import { Signals } from '../../effects/signals';
 import { Wreckage } from '../../effects/wreckage';
 import type { Models } from '../../mesh';
+import { openFor } from '../../shutter';
 import { FRAME } from '../frame';
 import type { FrameView, LayerFactory } from '../layer';
 import { uniformStruct } from '../uniform';
@@ -23,6 +24,9 @@ import { createWeather, fallen, lensSize, nearestCars, rainfall, type Shower } f
 /** What the effects of one view share. */
 const FX = uniformStruct('Fx', {
   motion: 'vec3f', // velocity of the eye (m/s)
+  open: 'f32', // seconds that the shutter is open
+  spin: 'vec3f', // how the camera turns about the axes of the world (rad/s)
+  candela: 'f32', // scene units for each 1000 cd/m2
   wind: 'vec2f', // near the ground, east and south (m/s)
   small: 'vec2f', // pixels of the picture the puffs are drawn in
   thinning: 'f32', // see gather.ts
@@ -83,9 +87,9 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   }
 
   let shower: Shower = { rain: 0, soaked: 0, glass: 'lens', speed: 0, passing: 0 };
-  const eyes: { at: Float32Array; time: number; motion: number[]; clear: number }[] = [];
+  const eyes: { at: Float32Array; time: number; motion: number[]; axes: number[][]; spin: number[]; clear: number }[] = [];
   function describe(view: FrameView) {
-    const { slot, cut, focus, view: { time } } = view;
+    const { slot, cut, focus, sky, view: { time } } = view;
     const at = data.frame.slice(FRAME.eye, FRAME.eye + 3), away = Math.hypot(at[0] - focus.x, at[1] - focus.y, at[2] - focus.z);
     const riding = 'rides' in view.view && !view.view.rides ? 0 : 1 - Math.min(1, Math.max(0, (away - RIDING[0]) / (RIDING[1] - RIDING[0])));
     const last = eyes[slot], passed = last ? time - last.time : 0;
@@ -93,18 +97,26 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     // After a cut the eye's own motion is not known yet: it has the car's, or none.
     if (!motion || cut) motion = [Math.sin(focus.yaw), 0, Math.cos(focus.yaw)].map(v => v * focus.speed * Math.round(riding));
     else if (passed > 0) motion = motion.map((_, i) => (at[i] - last.at[i]) / passed);
+    // To its right, up and ahead. A small turn takes each axis over to its new place.
+    const axes = [0, 1, 3].map(row => {
+      const axis = [0, 4, 8].map(column => data.frame[FRAME.clip + column + row]), long = Math.hypot(...axis);
+      return axis.map(v => v / long);
+    });
+    let spin = last?.spin;
+    if (!spin || cut) spin = [0, 0, 0];
+    else if (passed > 0) spin = [0, 1, 2].map(i => axes.reduce((sum, now, k) => sum + last.axes[k][(i + 1) % 3] * now[(i + 2) % 3] - last.axes[k][(i + 2) % 3] * now[(i + 1) % 3], 0) / (2 * passed));
     // The spray a car drives through hides neither itself nor the next metres of road from the eye that rides with it.
     const onboard = away < ONBOARD, ahead = onboard ? AHEAD : 0;
     const subject = [focus.x + Math.sin(focus.yaw) * ahead - at[0], focus.y + .5 - at[1], focus.z + Math.cos(focus.yaw) * ahead - at[2]];
     const id = 'carId' in focus ? focus.carId : 0, { spray, clear: now } = puffs.gather(view, riding ? id : undefined, riding ? subject : undefined);
     const clear = last && !cut ? now + (last.clear - now) * Math.exp(-Math.max(0, passed) / (now < last.clear ? CLEARS[0] : CLEARS[1])) : now;
-    eyes[slot] = { at, time, motion, clear };
+    eyes[slot] = { at, time, motion, axes, spin, clear };
     const { clip } = FRAME, reach = data.frame[clip + 3] * subject[0] + data.frame[clip + 7] * subject[1] + data.frame[clip + 11] * subject[2] + (onboard ? 0 : NOSE);
     const { rain, glass = 'lens' } = 'rain' in view.view ? view.view : { rain: 0 }, falling = rain && !roofed(at) ? rain : 0;
     // The glass of a camera that rides on the car takes the spray too.
     shower = { rain: falling, soaked: Math.min(1, .85 * falling + (glass === 'lens' ? 0 : spray)), glass, speed: focus.speed, passing: Math.hypot(...motion) };
     const slope = data.frame[clip + 1] ** 2 + data.frame[clip + 5] ** 2 + data.frame[clip + 9] ** 2, zoom = Math.sqrt(slope), opening = openingOf(glass, zoom);
-    FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
+    FX.set(values, { motion, open: openFor(onboard, sky), spin, candela: sky.candela, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
       follow: subject.map(v => v / Math.hypot(...subject)),
       soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
       ...fallen(time, at, WIND), fineness: rainfall(rain).fineness, middle: Math.max(6, 3.2 * zoom), focus: [Math.max(4, reach), opening / 1000],

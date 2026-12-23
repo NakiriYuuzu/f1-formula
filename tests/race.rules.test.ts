@@ -25,7 +25,7 @@ import {
   stepWorld,
   TRACK_LIMIT_PENALTY,
 } from '../src/race/index';
-import { computeAIInput, steerToward } from '../src/ai/index';
+import { computeAIInput, steerTo, steerToward } from '../src/ai/index';
 import { updateClassification } from '../src/race/classification';
 import { finishCar } from '../src/race/session';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, POINTS_TABLE, SIM_DT } from '../src/core/defaults';
@@ -387,7 +387,7 @@ describe('track limits', () => {
       if (d < 45 || d > track.length - 12) {
         const hw = sampleAt(track, track.halfWidth, c.apexS);
         const kerb = sampleAt(track, c.direction > 0 ? track.kerbRight : track.kerbLeft, c.apexS);
-        return [{ ...input, steer: steerToward(car, track, c.direction * (hw + kerb + 3), 22) }];
+        return [{ ...input, ...steerTo(car, steerToward(car, track, c.direction * (hw + kerb + 3), 22)) }];
       }
     }
     return [input];

@@ -4,12 +4,11 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_SETTINGS } from '../src/core/defaults';
-import { kmhToMs } from '../src/core/math';
 import type { KeyAction, Settings, TouchSteering } from '../src/core/types';
 import { InputCore } from '../src/input/core';
 import { stickToSteer, type GamepadLike } from '../src/input/gamepad';
 import { InputManager } from '../src/input/index';
-import { PEDAL_RAMP_RATE, STEER_RAMP_RATE_HIGH } from '../src/input/smoothing';
+import { KEY_STEER_RATE, PEDAL_RAMP_RATE } from '../src/input/smoothing';
 import {
   NO_TOUCH,
   STEER_CONTROL,
@@ -120,13 +119,12 @@ describe('InputCore with touch', () => {
     expect(byFinger.getControl(0).throttle).toBe(0);
   });
 
-  test('◀ held follows the speed-sensitive steering ramp', () => {
+  test('◀ held steers as the key does', () => {
     const core = new InputCore(settings());
-    core.setVehicleSpeed(0, kmhToMs(300));
     const touch = driver('buttons');
     touch.down(1, button('steerLeft', 'steerLeft', true));
     core.update(0.1, [], touch.read(0.1));
-    expect(core.getControl(0).steer).toBeCloseTo(-STEER_RAMP_RATE_HIGH * 0.1, 9);
+    expect(core.getControl(0).steer).toBeCloseTo(-KEY_STEER_RATE * 0.1, 9);
   });
 
   test('steer is the largest magnitude of pad, keyboard and touch', () => {
@@ -142,7 +140,7 @@ describe('InputCore with touch', () => {
     const keyWins = new InputCore(settings());
     keyWins.keyDown('KeyA');
     keyWins.update(0.1, [], reading({ steer: 0.1 }));
-    expect(keyWins.getControl(0).steer).toBeCloseTo(-0.4, 9);
+    expect(keyWins.getControl(0).steer).toBeCloseTo(-KEY_STEER_RATE * 0.1, 9);
   });
 
   test('a non-finite or out-of-range touch steer is clamped, never passed on', () => {

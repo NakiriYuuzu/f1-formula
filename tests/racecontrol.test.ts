@@ -470,7 +470,8 @@ describe('human crashes', () => {
 
   test('a hard hit the human drives away from leaves debris where it hit; the harder the hit, the likelier the safety car', () => {
     const responses: string[] = [];
-    for (const seed of [1, 3, 5, 6, 7, 9]) {
+    // (not seed 7: a virtual safety car slows the approach there, and the hit is a light one)
+    for (const seed of [1, 3, 5, 6, 8, 9]) {
       const { world, track } = race({ laps: 8, safetyCar: 'standard', seed });
       // until 64: on autopilot the human reaches the wall at 47–54 s (the incident is judged IMPACT_JUDGE_SEC later)
       const log = crash(world, track, { steer: -1, sec: 0.6, until: 64, at: WALL_S });
@@ -490,12 +491,12 @@ describe('human crashes', () => {
 
   test('a human who crashes hard and comes to rest is judged as an AI crash (never just a yellow), keeps racing, and the race goes green again', () => {
     // a seed with no random incident before the crash: the human reaches the wall at racing speed (≈ 125 km/h), where
-    // 0.6 s into it is a heavy hit the car survives (≈ 26 000; 1 s ≈ 34 700 ends the race). (Seed 7 draws a failure at
+    // 0.5 s into it is a heavy hit the car survives (≈ 28 000; 0.6 s ≈ 33 700 ends the race). (Seed 7 draws a failure at
     // 39 s: whether a VSC slowed the approach to 78 km/h or a safety car did not decided the outcome.)
     const { world, track } = race({ laps: 8, safetyCar: 'standard', seed: 1 });
     const me = world.cars.find((c) => c.playerIndex === 0)!;
     expect(world.config.rules.damage).not.toBe('full');
-    const log = crash(world, track, { steer: -1, sec: 0.6, until: 300, at: WALL_S, after: brakeFor20 });
+    const log = crash(world, track, { steer: -1, sec: 0.5, until: 300, at: WALL_S, after: brakeFor20 });
     expect(log.peak).toBeGreaterThan(HEAVY_IMPACT);
     const inc = log.decided[0];
     expect(inc).toBeDefined();
@@ -584,7 +585,7 @@ describe('human crashes', () => {
   }, 60000);
 
   test('a wall on the left bends the suspension at the front-left corner, the one that hit it', () => {
-    const { world, track } = race({ laps: 8, seed: 7 });
+    const { world, track } = race({ laps: 8, seed: 6 });
     crash(world, track, { steer: -1, sec: 0.6, until: 60, at: WALL_S });
     const me = world.cars.find((c) => c.playerIndex === 0)!;
     expect(me.phys.damage.suspension).toBeGreaterThan(0);

@@ -9,7 +9,7 @@
  * The level part of the motion stays in the car's own fields (x, z, vx, vz, yaw, yawRate, pitch, roll); internal.wreck
  * holds the rest. Only the host of a session runs this; everybody else is shown its poses.
  */
-import type { CarPhysicsState, CarSpec } from '../core/types';
+import type { CarPhysicsState, CarSpec, Rub } from '../core/types';
 import { AIR_DENSITY, G, clamp, moveToward } from '../core/math';
 import { attitudeOf, matrixOf, turned, uprightness, type Matrix3 } from '../core/attitude';
 import type { Four } from '../supernova/contract';
@@ -41,6 +41,8 @@ export interface Wreck {
   age: number;
   /** it has been on its roof */
   over: boolean;
+  /** where its body scrapes over the ground, over the last step */
+  rubs: Rub[];
 }
 
 /** An upright plane the car stays inside of: nx · x + nz · z ≤ d. */
@@ -55,9 +57,12 @@ export interface Place {
   /** friction of the ground on a sliding tyre and on bodywork */
   tyre: number;
   hull: number;
-  /** pull (m/s²) of the road's slope */
+  /** pull (m/s²) of the road's slope, and how fast the road under it bends up (WheelRoad.bend; absent: it does not) */
   ax: number;
   az: number;
+  bend?: number;
+  /** height (m) of the kerb and the bumps under each wheel; absent: 0 */
+  under?: readonly number[];
   walls: readonly Wall[];
 }
 
@@ -69,10 +74,11 @@ const ROLL = 0.2;
 const MAX_SPIN = 11;
 /** Drag area (m²) of a car that no longer points where it flies. */
 const DRAG_AREA = 1.6;
-/** Damping of a wheel's spring, how far (m) it can be pressed in and hang out. */
-const WHEEL_DAMPING = 6000;
+/** Damping of a wheel's spring, how far (m) it can be pressed in, and how far it hangs out: until its spring no longer pushes, as on
+ * its wheels (suspension.ts), so that nothing jumps when a car passes from one to the other. */
+const WHEEL_DAMPING = 8000;
 const BUMP = 0.07;
-const DROOP = 0.05;
+const DROOP = 0.01;
 /** Spin-down (rad/s²) of a wheel that runs free, and with the brakes locked: the car is broken or on its roof, or has
  * not come back onto its wheels in HOP seconds. Inertia (kg m²) of a wheel. */
 const WHEEL_DRAG = 15;
@@ -109,7 +115,14 @@ const POINTS: readonly (readonly [number, number, number])[] = [
   [0.52, 0.95, -2.2], [-0.52, 0.95, -2.2], [0.4, 0.12, -2.3], [-0.4, 0.12, -2.3], // rear wing and diffuser
 ];
 
+/** How much of each of them is metal: the titanium halo, roll hoop and skids between carbon. Estimates. The stump of a corner is all metal. */
+const METAL = [0.1, 0.1, 0.1, 0.5, 0.5, 0.5, 0.5, 0.05, 0.05, 0.05, 0.05, 1, 1, 0.8, 0.1, 0.1, 0.3, 0.3];
+/** Less than this (W) shows nothing. */
+const FAINT = 300;
+
 interface Contact {
+  /** place in POINTS, behind them the stump of each corner (−1: a tyre) */
+  part: number;
   /** from the centre of mass */
   rx: number;
   ry: number;
@@ -230,7 +243,7 @@ class Body {
 const torn = (car: CarPhysicsState, wheel: number): boolean => (((car.torn ?? 0) >> wheel) & 1) === 1;
 
 export const newWreck = (cause: WreckCause): Wreck => ({
-  cause, lift: 0, vy: 0, wx: 0, wy: 0, wz: 0, blow: 0, wheels: [0, 0, 0, 0], left: 0, forward: 0, dealt: 0, quiet: 0, still: 0, age: 0, over: false,
+  cause, lift: 0, vy: 0, wx: 0, wy: 0, wz: 0, blow: 0, wheels: [0, 0, 0, 0], left: 0, forward: 0, dealt: 0, quiet: 0, still: 0, age: 0, over: false, rubs: [],
 });
 
 /** Let a car go from its wheels, with the motion its springs had. */
@@ -274,7 +287,7 @@ export function standing(car: CarPhysicsState): boolean {
 }
 
 /** Back on its wheels: the springs go on from the pose it has. */
-export function endWreck(car: CarPhysicsState): void {
+export function endWreck(car: CarPhysicsState, spec: CarSpec): void {
   const w = car.internal.wreck;
   if (!w) return;
   const state = car.internal.suspension;
@@ -284,6 +297,10 @@ export function endWreck(car: CarPhysicsState): void {
     state.heaveRate = w.vy;
     state.pitchRate = -(w.wx * cos - w.wz * sin);
     state.rollRate = w.wx * sin + w.wz * cos;
+    // the wheels on the road have come to rest there, one still in the air goes with the body
+    state.wheels.forEach((wheel, i) => {
+      wheel.rate = wheel.load > 0 ? 0 : state.heaveRate + wheelZ(spec, i) * state.pitchRate + wheelX(i) * state.rollRate;
+    });
   }
   car.internal.wreck = null;
 }
@@ -315,20 +332,20 @@ function hurt(body: Body, j: number, rx: number, ry: number, rz: number, wheel: 
 function contacts(body: Body, place: Place, h: number): Contact[] {
   const { car, spec, m, cx, cy, cz } = body;
   const out: Contact[] = [];
-  const add = (r: readonly number[], nx: number, ny: number, nz: number, depth: number, more: Pick<Contact, 'friction' | 'bounce' | 'limit'>, wheel = -1, t: readonly number[] = [0, 0, 0]): void => {
-    out.push({ rx: r[0], ry: r[1], rz: r[2], nx, ny, nz, depth, ...more, wheel, tx: t[0], ty: t[1], tz: t[2], aim: 0, came: 0, push: 0, rub: 0 });
+  const add = (r: readonly number[], nx: number, ny: number, nz: number, depth: number, more: Pick<Contact, 'friction' | 'bounce' | 'limit'>, part: number, wheel = -1, t: readonly number[] = [0, 0, 0]): void => {
+    out.push({ part, rx: r[0], ry: r[1], rz: r[2], nx, ny, nz, depth, ...more, wheel, tx: t[0], ty: t[1], tz: t[2], aim: 0, came: 0, push: 0, rub: 0 });
   };
   const near = place.walls.map((wall) => wall.nx * cx + wall.nz * cz - wall.d).map((gap) => gap > -4);
-  for (const [x, y, z] of POINTS) {
+  POINTS.forEach(([x, y, z], part) => {
     const r = body.arm(x, y, z);
     const low = -(cy + r[1]);
-    if (low > 0) add(r, 0, 1, 0, low, { friction: place.hull, bounce: BOUNCE.ground, limit: Infinity });
+    if (low > 0) add(r, 0, 1, 0, low, { friction: place.hull, bounce: BOUNCE.ground, limit: Infinity }, part);
     place.walls.forEach((wall, i) => {
       if (!near[i]) return;
       const depth = wall.nx * (cx + r[0]) + wall.nz * (cz + r[2]) - wall.d;
-      if (depth > 0) add(r, -wall.nx, 0, -wall.nz, depth, { friction: WALL_FRICTION, bounce: BOUNCE.wall, limit: depth < CRUSH ? CRUSH_FORCE * h : Infinity });
+      if (depth > 0) add(r, -wall.nx, 0, -wall.nz, depth, { friction: WALL_FRICTION, bounce: BOUNCE.wall, limit: depth < CRUSH ? CRUSH_FORCE * h : Infinity }, part);
     });
-  }
+  });
   const weight = (i: number): number => (body.mass * G * (i < 2 ? spec.cgToRear : spec.cgToFront)) / (2 * spec.wheelbase);
   const state = car.internal.suspension;
   for (let i = 0; i < 4; i++) {
@@ -337,7 +354,7 @@ function contacts(body: Body, place: Place, h: number): Contact[] {
       // what is left of the corner drags along; the wheel hangs on its tethers
       const r = body.arm(wheelX(i) * 0.75, 0.12, wheelZ(spec, i));
       const low = -(cy + r[1]);
-      if (low > 0) add(r, 0, 1, 0, low, { friction: place.hull, bounce: BOUNCE.ground, limit: Infinity });
+      if (low > 0) add(r, 0, 1, 0, low, { friction: place.hull, bounce: BOUNCE.ground, limit: Infinity }, POINTS.length + i);
       if (wheel) wheel.load = 0;
       continue;
     }
@@ -358,16 +375,17 @@ function contacts(body: Body, place: Place, h: number): Contact[] {
       ];
     };
     const [r, t, flat] = reach(0, -1, 0);
-    const deep = -(cy + r[1]);
+    const under = place.under?.[i] ?? 0, deep = under - (cy + r[1]);
+    if (wheel) wheel.height = under;
     if (deep > -DROOP) {
       const vy = body.velocity(r[0], r[1], r[2])[1];
       // upright it stands on its spring, on its side on its face
       const spring = clamp((weight(i) + spec.springRate * deep - WHEEL_DAMPING * vy) * flat, 0, 60_000);
       if (spring > 0) {
         body.push(r[0], r[1], r[2], 0, spring * h, 0);
-        add(r, 0, 1, 0, deep - BUMP * flat, { friction: place.tyre, bounce: BOUNCE.ground, limit: Infinity }, i, t);
+        add(r, 0, 1, 0, deep - BUMP * flat, { friction: place.tyre, bounce: BOUNCE.ground, limit: Infinity }, -1, i, t);
         out[out.length - 1].push = spring * h;
-      } else if (deep > BUMP) add(r, 0, 1, 0, deep - BUMP, { friction: place.tyre, bounce: BOUNCE.ground, limit: Infinity }, i, t);
+      } else if (deep > BUMP) add(r, 0, 1, 0, deep - BUMP, { friction: place.tyre, bounce: BOUNCE.ground, limit: Infinity }, -1, i, t);
       if (wheel) wheel.load = spring;
     } else if (wheel) wheel.load = 0;
     if (wheel) wheel.compression = clamp(deep, -DROOP, BUMP);
@@ -375,7 +393,7 @@ function contacts(body: Body, place: Place, h: number): Contact[] {
       if (!near[k]) return;
       const [q, run] = reach(wall.nx, 0, wall.nz);
       const depth = wall.nx * (cx + q[0]) + wall.nz * (cz + q[2]) - wall.d;
-      if (depth > 0) add(q, -wall.nx, 0, -wall.nz, depth, { friction: TYRE_WALL_FRICTION, bounce: BOUNCE.wall, limit: depth < CRUSH / 2 ? CRUSH_FORCE * h : Infinity }, i, run);
+      if (depth > 0) add(q, -wall.nx, 0, -wall.nz, depth, { friction: TYRE_WALL_FRICTION, bounce: BOUNCE.wall, limit: depth < CRUSH / 2 ? CRUSH_FORCE * h : Infinity }, -1, i, run);
     });
   }
   return out;
@@ -433,10 +451,11 @@ export function stepWreck(car: CarPhysicsState, spec: CarSpec, place: Place, dt:
   const omega = [0, 1, 2, 3].map((i) => wheels?.[i].omega ?? 0);
   const slowing = w.over || w.age > HOP || car.damage.suspension >= 1 ? WHEEL_LOCK : WHEEL_DRAG;
   const h = dt / SUBSTEPS;
+  const rubs = new Map<number, Rub>();
   for (let n = 0; n < SUBSTEPS; n++) {
     const air = Math.max(0, 1 - ((0.5 * AIR_DENSITY * DRAG_AREA * Math.hypot(body.vx, body.vy, body.vz)) / body.mass) * h);
     body.vx = body.vx * air + place.ax * h;
-    body.vy = body.vy * air - G * h;
+    body.vy = body.vy * air - (G + (place.bend ?? 0)) * h;
     body.vz = body.vz * air + place.az * h;
     for (let i = 0; i < 4; i++) omega[i] = moveToward(omega[i], 0, slowing * h);
     const list = contacts(body, place, h);
@@ -445,8 +464,13 @@ export function stepWreck(car: CarPhysicsState, spec: CarSpec, place: Place, dt:
     const inward = place.walls.map(() => 0);
     for (const c of list) {
       if (c.depth > 0 && c.came < -HIT_SPEED) hurt(body, (c.ny === 0 ? WALL_BLOW : 1) * Math.hypot(c.push, c.rub), c.rx, c.ry, c.rz, c.wheel);
-      if (c.ny > 0) up = Math.max(up, c.depth - 0.005);
-      else {
+      if (c.ny > 0) {
+        up = Math.max(up, c.depth - 0.005);
+        if (c.part < 0 || c.rub <= 0) continue;
+        const [vx, , vz] = body.velocity(c.rx, c.ry, c.rz);
+        const power = (rubs.get(c.part)?.power ?? 0) + (c.rub * Math.hypot(vx, vz)) / dt;
+        rubs.set(c.part, { x: body.cx + c.rx, z: body.cz + c.rz, power, metal: METAL[c.part] ?? 1 });
+      } else {
         const wall = place.walls.findIndex((o) => o.nx === -c.nx && o.nz === -c.nz);
         inward[wall] = Math.max(inward[wall], c.depth - EMBEDDED);
       }
@@ -469,6 +493,7 @@ export function stepWreck(car: CarPhysicsState, spec: CarSpec, place: Place, dt:
     });
   }
   body.store();
+  w.rubs = [...rubs.values()].filter(({ power }) => power > FAINT).map((rub) => ({ ...rub, x: rub.x - car.x, z: rub.z - car.z }));
   wheels?.forEach((wheel, i) => {
     wheel.omega = omega[i];
     wheel.spin += omega[i] * dt;
@@ -483,7 +508,24 @@ export function stepWreck(car: CarPhysicsState, spec: CarSpec, place: Place, dt:
   w.still = w.age > LONGEST ? REST : calm && w.age > REST ? w.still + dt : 0;
   if (w.still < REST) return;
   car.vx = car.vz = car.yawRate = w.vy = w.wx = w.wy = w.wz = car.lockup = 0;
+  w.rubs = [];
   refreshDerived(car);
+}
+
+/** Weight and friction (0..1) of a car that is only shown, and how much higher (m) than its lowest point one still touches the ground. */
+const SHOWN = { weight: 850 * G, friction: 0.4, reach: 0.03 } as const;
+
+/**
+ * The same for a car that somebody else moves, from how it lies and its speed alone: the points of its body that touch the ground
+ * share its weight. The host of an online race does not send what it worked out.
+ */
+export function rubsSeen(pose: Parameters<typeof matrixOf>[0], lift: number, speed: number): Rub[] {
+  const m = matrixOf(pose);
+  const points = POINTS.map(([x, y, z], part) => ({ x: m[0] * x + m[1] * y + m[2] * z, y: lift + m[3] * x + m[4] * y + m[5] * z, z: m[6] * x + m[7] * y + m[8] * z, metal: METAL[part] }));
+  const low = Math.min(...points.map(({ y }) => y));
+  const down = low < 2 * SHOWN.reach ? points.filter(({ y }) => y < low + SHOWN.reach) : [];
+  const power = (SHOWN.friction * SHOWN.weight * speed) / Math.max(1, down.length);
+  return power > FAINT ? down.map(({ x, z, metal }) => ({ x, z, power, metal })) : [];
 }
 
 /** Corners a car can touch another one with: its bodywork and four points round each wheel. */

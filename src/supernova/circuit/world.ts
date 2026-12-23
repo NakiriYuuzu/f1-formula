@@ -11,7 +11,7 @@ import { Batch, frame, type Laid, type Point } from './geometry';
 import type { Ground } from './ground';
 import { climateOf, TILES } from './landMaps';
 import { buildQuays } from './quays';
-import { raceDetails } from './racing';
+import { PAINT, raceDetails } from './racing';
 import { kerbRise } from './route';
 import { siteOf } from './site';
 import { APRON, tyreWalls, tyreWork } from './trackside';
@@ -36,6 +36,13 @@ function scenery(group: Group): Part[] {
   });
   return parts;
 }
+
+/**
+ * The road is laid in strips side by side: two triangles over its whole width leave the lap's own height by up to 40 mm where a
+ * steep road bends. Metres from the middle, on a road that reaches `half` metres to each side: those along its edges, under the
+ * painted line, are the narrowest.
+ */
+const strips = (half: number) => [-half, ...[-1, -.6, -.2, .2, .6, 1].map(u => u * (half - .5)), half];
 
 function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground['heightAt']): Part[] {
   const road = new Batch('Asphalt', 0x50545a, .86, 'asphalt');
@@ -65,7 +72,8 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
     // On the road: metres from the racing line, along the lap, from the middle. The two ends of a stretch are samples i and j.
     const lane = (k: number, l: number, h = 0): Laid => ({ p: at(k, l, h), u: l - t.racingLine[k], v: k === i ? s : end });
     const tar = (k: number, l: number): Laid => ({ ...lane(k, l), state: [l, t.halfWidth[k], work[k]] });
-    road.lay(tar(i, -a), tar(i, a), tar(j, b), tar(j, -b));
+    const near = strips(a), far = strips(b);
+    for (let k = 1; k < near.length; k++) road.lay(tar(i, near[k - 1]), tar(i, near[k]), tar(j, far[k]), tar(j, far[k - 1]));
     if (t.deck[i]) steel.quad(at(i, -a, -.55), at(j, -b, -.55), at(j, b, -.55), at(i, a, -.55));
     for (const side of [-1, 1]) {
       const kerb = side > 0 ? t.kerbRight : t.kerbLeft;
@@ -79,8 +87,8 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
       };
       const beside = besideTrack(t, f, i, side, racing), pitSide = beside === 'pit';
       if (!pitSide || f.pitStraight[i] || i % 3 === 0) {
-        lay(edge, lane(i, side * (a - .32), .009), lane(i, side * (a - .14), .009),
-          lane(j, side * (b - .14), .009), lane(j, side * (b - .32), .009));
+        lay(edge, lane(i, side * (a - .32), PAINT), lane(i, side * (a - .14), PAINT),
+          lane(j, side * (b - .14), PAINT), lane(j, side * (b - .32), PAINT));
       }
       if (w || v) {
         const paint = stripes[(i >> 1) % 2];
@@ -174,14 +182,14 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   }
   if (!racing) for (let i = 0; i < 40; i++) {
     const step = t.halfWidth[0] / 20;
-    white.box(...p((i - 19.5) * step, home.y + .012, i % 2 * .28), step, .012, .28, home.yaw);
+    white.box(...p((i - 19.5) * step, home.y, i % 2 * .28), step, 2 * PAINT, .28, home.yaw);
   }
   finish('Timing-gantry');
   if (!racing) for (let i = 0; i < 22; i++) {
     const { x, y, z, yaw } = poseAt(t, -8 - 8 * i, (i % 2 ? 1 : -1) * 2.4);
     const q = frame(x, z, yaw);
-    white.box(x, y + .015, z, 2.9, .015, .15, yaw);
-    for (const side of [-1, 1]) white.beam(q(side * 1.4, y + .015, 0), q(side * 1.4, y + .015, -.85), .1, .015);
+    white.box(x, y, z, 2.9, 2 * PAINT, .15, yaw);
+    for (const side of [-1, 1]) white.beam(q(side * 1.4, y, 0), q(side * 1.4, y, -.85), .1, 2 * PAINT);
     finish(`Grid-${i + 1}`);
   }
   const garages = (i: number, side: number, room = 6) => racing && side === f.pitSign && Math.abs(signedDeltaS(t, t.pit.box, t.s[i])) < PIT_BOX_ROW_HALF + room;

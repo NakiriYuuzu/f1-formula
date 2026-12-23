@@ -1,7 +1,7 @@
 /**
  * Car-driven effects: tyre smoke on wheelspin / lockups, wet-road spray behind fast cars, off-track
- * dust, impact spark bursts, skid-block sparks at very high speed and (dusk / night) bright floor-spark bursts
- * when a very fast car strikes a kerb or a track bump. Emission is budgeted by pool size, limited to cars near a
+ * dust, impact spark bursts and (dusk / night) the sparks of what the physics presses onto the road: the plank's
+ * skids and the body of a wreck. Emission is budgeted by pool size, limited to cars near a
  * camera, and allocation-free per frame (one reused EmitParams, inline car-to-world transforms).
  */
 import * as THREE from 'three';
@@ -10,9 +10,7 @@ import { clamp01, smoothstep } from '../../core/math';
 import { Rng } from '../core/canvas';
 import type { CarDims } from '../car/dims';
 import {
-  bumpCellOf,
   floorSparkIntensity,
-  floorStrikes,
   refillBurstBudget,
   takeBurst,
   FLOOR_SPARK,
@@ -27,13 +25,10 @@ interface Accum {
   smoke: number;
   spray: number;
   dust: number;
-  skid: number;
+  scrape: number;
   prevImpact: number;
   /** time until this car may emit its next floor-spark burst (s) */
   floorCd: number;
-  /** bump grid cell the car was in last frame */
-  cellX: number;
-  cellZ: number;
 }
 
 const SMOKE = new THREE.Color(0.8, 0.8, 0.82);
@@ -60,6 +55,8 @@ export function sprayAlpha(wet: number, budget: number): number {
 export const TYRE_SMOKE = { slipMin: 0.45, rate: 16, size: 0.45, growth: 1.3, lifeMin: 0.5, lifeMax: 0.95, alphaBase: 0.05, alphaSlip: 0.1 } as const;
 const SPARK = new THREE.Color(1.0, 0.62, 0.22);
 const SPARK_HOT = new THREE.Color(1.0, 0.85, 0.5);
+/** sparks for each joule that the metal of a wreck rubs off on the road */
+const WRECK_SPARKS = 0.0015;
 /** cars farther than this from every camera emit nothing (m) */
 const EMIT_RANGE = 260;
 /** spark pool size at which floor bursts reach FLOOR_SPARK.perBurst */
@@ -113,17 +110,12 @@ export class CarEffects {
       const near = cameras.length === 0 || camD2 < EMIT_RANGE * EMIT_RANGE;
       let a = this.acc.get(c.carId);
       if (!a) {
-        a = { smoke: 0, spray: 0, dust: 0, skid: 0, prevImpact: 0, floorCd: 0, cellX: bumpCellOf(c.x), cellZ: bumpCellOf(c.z) };
+        a = { smoke: 0, spray: 0, dust: 0, scrape: 0, prevImpact: 0, floorCd: 0 };
         this.acc.set(c.carId, a);
       }
       const impact = Number.isFinite(c.impact) ? Math.max(0, c.impact) : 0;
       const rising = impact - a.prevImpact;
       a.prevImpact = impact;
-      const cellX = bumpCellOf(c.x);
-      const cellZ = bumpCellOf(c.z);
-      const enteredCell = cellX !== a.cellX || cellZ !== a.cellZ;
-      a.cellX = cellX;
-      a.cellZ = cellZ;
       a.floorCd = Math.max(0, a.floorCd - dt);
       if (!near || dt <= 0) continue;
       const speed = Number.isFinite(c.speed) ? Math.max(0, c.speed) : 0;
@@ -219,25 +211,22 @@ export class CarEffects {
         const count = Math.round(Math.min(40, Math.max(10, impact / 150)));
         for (let k = 0; k < count; k++) this.spark(c.x + fx * 1.6, y + 0.3, c.z + fz * 1.6, fx * speed * 0.5, fz * speed * 0.5, 4, 12);
       }
-      // skid-block sparks at very high speed (dusk / night only: in daylight they were just pale dots over the road)
-      if (speed > 74 && onTarmac && this.floorLight > 0) {
-        a.skid += 22 * smoothstep(74, 92, speed) * this.floorLight * dt;
-        const lz = this.dims.rearAxleZ + 0.3;
-        while (a.skid >= 1) {
-          a.skid -= 1;
-          const lat = this.rng.range(-0.3, 0.3);
-          this.spark(c.x + rx * lat + fx * lz, y + 0.04, c.z + rz * lat + fz * lz, fx * speed * 0.15, fz * speed * 0.15, 1.5, 5);
+      // the body of a wreck scraping over the road
+      if (c.rubs && onTarmac && this.floorLight > 0) {
+        for (const rub of c.rubs) {
+          a.scrape = Math.min(8, a.scrape + WRECK_SPARKS * rub.power * rub.metal * this.floorLight * dt);
+          for (; a.scrape >= 1; a.scrape--) this.spark(c.x + rub.x, y - fin(c.lift ?? 0) + 0.04, c.z + rub.z, fx * speed * 0.5, fz * speed * 0.5, 1.5, 6);
         }
-      } else a.skid = 0;
+      } else a.scrape = 0;
 
-      // floor sparks (dusk / night): the plank strikes a kerb or a bump at very high speed; rate-limited per car
-      // (cooldown) and for the whole field (burst budget)
+      // floor sparks (dusk / night): the skids are on the road; rate-limited per car (cooldown) and for the whole
+      // field (burst budget)
       if (this.floorLight > 0 && a.floorCd <= 0 && camD2 < FLOOR_SPARK.maxCameraDist * FLOOR_SPARK.maxCameraDist) {
-        if (floorStrikes(c.surface, speed, enteredCell, cellX, cellZ) && takeBurst(this.floorBudget)) {
+        const k = onTarmac ? floorSparkIntensity(c) : 0;
+        if (k > 0 && takeBurst(this.floorBudget)) {
           a.floorCd = FLOOR_SPARK.carCooldown;
-          const k = floorSparkIntensity(speed);
           const pool = clamp01(this.sparks.poolSize / FLOOR_SPARK_FULL_POOL);
-          const n = Math.max(2, Math.round(FLOOR_SPARK.perBurst * this.floorLight * pool * (0.5 + 0.5 * k) * (1 - 0.6 * wet)));
+          const n = Math.max(2, Math.round(FLOOR_SPARK.perBurst * this.floorLight * pool * k * (1 - 0.6 * wet)));
           for (let s = 0; s < n; s++) this.floorSpark(c.x, y, c.z, fx, fz, rx, rz, speed);
         }
       }

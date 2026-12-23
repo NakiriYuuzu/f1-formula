@@ -5,6 +5,7 @@ import { TrackFrame } from '../../src/render/track/trackFrame';
 import { signedDeltaS } from '../../src/track/loop';
 import { PIT_BOX_ROW_HALF } from '../../src/track/pit';
 import { poseAt, projectToTrack } from '../../src/track/project';
+import { kerbUnder } from '../../src/track/road';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { contact } from '../../src/supernova/circuit/route';
 import { buildWorld } from '../../src/supernova/circuit/world';
@@ -58,6 +59,38 @@ test('the practice page gets houses, stands with people, street lamps and the Su
   const near = Array.from({ length: at.length / 5 }, (_, v) => 5 * v).filter(v => Math.hypot(at[v] - x, at[v + 2] - z) < 30).map(v => at[v + 1]);
   expect(Math.max(...near) - Math.min(...near)).toBeGreaterThan(45);
 }, 60000);
+
+test('the tarmac lies where the lap has it, also where a steep road bends', async () => {
+  for (const [id, from, to] of [['monaco', 1280, 1440], ['spa', 100, 400]] as const) {
+    const track = buildLayout(id), p = buildWorld(track, 'practice', await groundFor(track)).find(part => part.name === 'Asphalt')!.geometry.toNonIndexed().getAttribute('position');
+    let worst = 0, seen = 0;
+    for (let i = 0; i < p.count; i += 3) {
+      const [x, y, z] = [0, 1, 2].map(axis => (p.array[3 * i + axis] + p.array[3 * i + 3 + axis] + p.array[3 * i + 6 + axis]) / 3), hit = projectToTrack(track, x, z);
+      if (hit.s < from || hit.s > to) continue;
+      seen++;
+      worst = Math.max(worst, Math.abs(hit.height - y));
+    }
+    expect(seen).toBeGreaterThan(500);
+    expect(worst).toBeLessThan(.01);
+  }
+});
+
+test('a kerb stands under a tyre as it is laid: in a hairpin, and where it begins and ends', async () => {
+  const track = buildLayout('spielberg'), parts = buildWorld(track, 'practice', await groundFor(track)).filter(part => part.name.endsWith('kerbs'));
+  let worst = 0, seen = 0;
+  for (const { geometry } of parts) {
+    const p = geometry.toNonIndexed().getAttribute('position');
+    for (let i = 0; i < p.count; i += 3) {
+      const [x, y, z] = [0, 1, 2].map(axis => (p.array[3 * i + axis] + p.array[3 * i + 3 + axis] + p.array[3 * i + 6 + axis]) / 3);
+      const hit = projectToTrack(track, x, z, undefined, y), { rise } = kerbUnder(track, hit, hit.heading, 1e-3);
+      seen++;
+      worst = Math.max(worst, Math.abs(hit.height + rise - y));
+    }
+  }
+  expect(seen).toBeGreaterThan(500);
+  // (it was up to 18 mm where a kerb begins, and 5 in the hairpin)
+  expect(worst).toBeLessThan(.006);
+});
 
 for (const { id } of circuits) {
   test(`${id}: closed course, elevation and an unassisted dry and wet lap`, () => {
