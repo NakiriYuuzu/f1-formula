@@ -141,7 +141,7 @@ struct Streak {
   let width = max(b.size, 1.5 * pixel);
   let end = select(before, here, at.y > 0) + along * at.y * width;
   out.clip = projectWorld(end + side * at.x * width);
-  if (out.clip.w < f.near || distance < .3) { out.clip = vec4f(2, 2, 2, 1); return out; }
+  if (distance < .3) { out.clip = vec4f(2, 2, 2, 1); return out; }
   // Spread over a longer way and a wider line the same light is weaker.
   let share = b.size / width * mix(1, min(1, 14 * b.size / (long + 2 * width)), .55);
   let clear = 1 - hazeOver(distance);
@@ -158,6 +158,6 @@ struct Streak {
 }
 @fragment fn glowing(in: Streak) -> @location(0) vec4f {
   let r = dot(in.at, in.at);
-  let soft = select(pow(1 - in.at.x * in.at.x, 2), pow(saturate(1 - r), 2) * .12, in.round > .5);
+  let soft = select(pow(saturate(1 - in.at.x * in.at.x), 2), pow(saturate(1 - r), 2) * .12, in.round > .5);
   return in.light * soft;
 }
