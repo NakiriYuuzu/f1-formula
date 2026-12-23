@@ -8,6 +8,8 @@ import { DEFAULT_RULES, SIM_DT } from '../src/core/defaults';
 import type { RenderFrame } from '../src/core/types';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { getLayout } from '../src/data/tracks/index';
+import { NOSE } from '../src/physics/hull';
+import { PLANK_FRICTION } from '../src/physics/suspension';
 import { climbed } from '../src/race/wreck';
 import { buildRenderFrame, createWorld, stepWorld } from '../src/race/index';
 import { skids } from '../tools/bench/net/pose';
@@ -48,6 +50,38 @@ test('full of fuel down to Eau Rouge the plank strikes, by a force that the fram
   hit.cars[0]!.skid!.forEach((force, i) => expect(Math.abs((shown?.[i] ?? 0) - force)).toBeLessThanOrEqual(50));
 }, 60_000);
 
+test('the plank strikes in bursts at the end of the straights and in the compressions, more of it with a full tank, never at 200 km/h', () => {
+  for (const [layoutId, bursts, least] of [['spa', 15, 120e3], ['las-vegas', 15, 60e3], ['bahrain', 8, 25e3]] as const) {
+    const work = [100, 10].map((fuel) => {
+      const { world, step, me } = race(layoutId, 1);
+      let heat = 0, struck = 0, fast = 0, hits = 0, since = 1;
+      while (me.timing.lapsCompleted < 2) {
+        me.phys.fuelKg = fuel;
+        step();
+        if (me.timing.lapsCompleted < 1) continue;
+        const [front, rear] = me.phys.internal.suspension!.skid ?? [0, 0], kmh = me.phys.speed * 3.6;
+        if (kmh > 300) fast += SIM_DT;
+        since += SIM_DT;
+        if (front + rear <= 0) continue;
+        expect(kmh).toBeGreaterThan(200);
+        if (since > 0.1) hits++;
+        since = 0;
+        struck += SIM_DT;
+        heat += PLANK_FRICTION * (front + rear) * me.phys.speed * SIM_DT;
+      }
+      if (fuel === 100) {
+        expect(hits, layoutId).toBeGreaterThan(bursts);
+        // (it touches, it does not lie on the road)
+        expect(struck / fast, layoutId).toBeLessThan(0.35);
+      }
+      return heat;
+    });
+    // measured, MJ a lap: Spa 0.20 and 0.11, Las Vegas 0.10 and 0.05, Bahrain 0.04 and 0.02
+    expect(work[0]! / work[1]!, layoutId).toBeGreaterThan(1.4);
+    expect(work[0]!, layoutId).toBeGreaterThan(least);
+  }
+}, 120_000);
+
 test('a car thrown on its roof scrapes only while it slides, by no more than it had in motion, and the replay shows where', () => {
   const { world, track, step, me } = race('spa', 2);
   while (world.time < 34) step();
@@ -64,7 +98,8 @@ test('a car thrown on its roof scrapes only while it slides, by no more than it 
     expect(car.skid).toBeUndefined();
     for (const { x, z, power, metal } of car.rubs) {
       work += power * SIM_DT;
-      expect(Math.hypot(x, z)).toBeLessThan(3.5);
+      // (a corner of the wing, from where the car stood within the step)
+      expect(Math.hypot(x, z)).toBeLessThan(Math.hypot(1, NOSE) + 0.05 + me.phys.speed * SIM_DT);
       expect(metal).toBeWithin(0, 1.01);
     }
   }

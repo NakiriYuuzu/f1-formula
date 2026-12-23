@@ -219,8 +219,9 @@ export function updateTyre(tire: TireState, rubbed: Readonly<Four<number>>, spee
     const slid = (rubbed[2 * a] + rubbed[2 * a + 1]) * (a === 0 ? 1 : REAR_SPREAD) * wm;
     const cold = clamp01((p.windowLo - (left + right) / 2) / GRAIN_COLD);
     const g = tire.graining[a], b = tire.blistering[a];
-    tire.graining[a] = clamp01(g + slid * (((1 - g) * cold * dry) / GRAIN_WORK - (g * (1 - cold)) / CLEAN_WORK));
-    tire.blistering[a] = clamp01(b + ((1 - b) * clamp01((Math.max(left, right) - p.windowHi) / BLISTER_HOT) * wm * dt) / BLISTER_TIME);
+    // (in single precision, as an online guest gets them)
+    tire.graining[a] = Math.fround(clamp01(g + slid * (((1 - g) * cold * dry) / GRAIN_WORK - (g * (1 - cold)) / CLEAN_WORK)));
+    tire.blistering[a] = Math.fround(clamp01(b + ((1 - b) * clamp01((Math.max(left, right) - p.windowHi) / BLISTER_HOT) * wm * dt) / BLISTER_TIME));
   }
   const torn = 1 + (GRAINING_WEAR * (tire.graining[0] + tire.graining[1]) + BLISTERING_WEAR * (tire.blistering[0] + tire.blistering[1])) / 2;
   const dryPenalty = 1 + p.dryWearPenalty * (1 - w) * (1 - w);

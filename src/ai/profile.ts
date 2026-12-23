@@ -9,7 +9,7 @@
  */
 import type { AeroWake, BuiltTrack, CarSpec } from '../core/types';
 import { angleDiff, clamp, clamp01 } from '../core/math';
-import { SPEED_CAP, brakingDecel, carLimits, cornerSpeed, type Capability, type Condition } from '../physics/limits';
+import { SPEED_CAP, brakingDecel, brakingLimit, carLimits, cornerSpeed, lateralLimit, type Capability, type Condition } from '../physics/limits';
 import { RACING_LINE_MARGIN, computeRacingLine, pitLaneOffsetAt, sampleAt } from '../track/track';
 
 export { SPEED_CAP, brakingDecel, brakingLimit, cornerSpeed, lateralLimit, type Capability } from '../physics/limits';
@@ -143,19 +143,22 @@ export function kerbReachAt(
   return out;
 }
 
+/** The wake is read in steps, so that a car that follows another keeps the spec it has there, and with it its limits (carLimits). */
+const WAKE_STEP = 1 / 250;
+const steps = (share: number): number => Math.round(clamp(share, 0.5, 1) / WAKE_STEP);
+const inWake = new WeakMap<CarSpec, { drag: number; front: number; rear: number; spec: CarSpec }>();
+
 /** The spec as the air sees it in a wake: drag and front / rear downforce scaled (downforce balance shifts rearward). */
 export function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
   if (wake.drag === 1 && wake.frontDownforce === 1 && wake.rearDownforce === 1) return spec;
-  const f = clamp(wake.frontDownforce, 0.5, 1);
-  const r = clamp(wake.rearDownforce, 0.5, 1);
-  const front = spec.aeroBalance * f;
-  const total = front + (1 - spec.aeroBalance) * r;
-  return {
-    ...spec,
-    dragArea: spec.dragArea * clamp(wake.drag, 0.5, 1),
-    downforceArea: spec.downforceArea * total,
-    aeroBalance: total > 0 ? front / total : spec.aeroBalance,
-  };
+  const drag = steps(wake.drag), front = steps(wake.frontDownforce), rear = steps(wake.rearDownforce);
+  const last = inWake.get(spec);
+  if (last && last.drag === drag && last.front === front && last.rear === rear) return last.spec;
+  const f = spec.aeroBalance * front * WAKE_STEP;
+  const total = f + (1 - spec.aeroBalance) * rear * WAKE_STEP;
+  const changed = { ...spec, dragArea: spec.dragArea * drag * WAKE_STEP, downforceArea: spec.downforceArea * total, aeroBalance: f / total };
+  inWake.set(spec, { drag, front, rear, spec: changed });
+  return changed;
 }
 
 /**
@@ -370,7 +373,8 @@ export function targetSpeedAt(
   const v0 = Number.isFinite(fromCurrentSpeed) ? Math.abs(fromCurrentSpeed) : 0;
   const k = Math.max(0.3, Number.isFinite(scale) ? scale : 1);
   const probeAhead = probe && Number.isFinite(probe.ahead) ? Math.max(0, probe.ahead) : 0;
-  const horizon = Math.min(450, Math.max(60, (v0 * v0) / (2 * cap.brkA) + 40));
+  // (the way it takes to stop, by the mean of the slowness of braking here and at the end: more than it takes, as that sags)
+  const horizon = Math.min(450, Math.max(60, ((v0 * v0) / 2.96) * (1 / brakingLimit(cap, v0) + 1 / brakingLimit(cap, 0)) + 15));
   const steps = Math.min(n - 1, Math.ceil(horizon / sp));
   // the sample the probe reads (step 0 = the queried position itself; beyond the horizon: its last sample)
   const at = probe ? Math.round(frac + probeAhead / sp) : -1;
@@ -381,16 +385,21 @@ export function targetSpeedAt(
   const { bend } = track;
   let bNext = bend[(i0 + steps) % n];
   let v = cornerSpeed(cap, kNext, bNext) * k;
+  let lat = lateralLimit(cap, v, bNext);
   if (probe && at >= steps) probe.speed = v;
   for (let step = steps - 1; step >= 1; step--) {
     const i = (i0 + step) % n;
     const ki = pathCurvature(track, base, kerb, ku, off, i, offs, step, steps, steered);
     const dsi = kerb ? ds[i] + ku * (kerb.ds[i] - ds[i]) : ds[i];
-    const reach = Math.sqrt(v * v + 2 * brakingDecel(cap, v, kNext, bNext) * dsi);
-    const lim = cornerSpeed(cap, ki, bend[i]) * k;
-    v = reach < lim ? reach : lim;
+    const bi = bend[i];
+    // (most samples are reached far below their corner speed, which takes no root to see)
+    const reach = Math.min(Math.sqrt(v * v + 2 * brakingDecel(cap, v, kNext, bNext, lat) * dsi) / k, SPEED_CAP);
+    lat = lateralLimit(cap, reach, bi);
+    const free = reach * reach * Math.abs(ki) < lat;
+    v = (free ? reach : cornerSpeed(cap, ki, bi)) * k;
+    if (!free || k !== 1) lat = lateralLimit(cap, v, bi);
     kNext = ki;
-    bNext = bend[i];
+    bNext = bi;
     if (step === at && probe) probe.speed = v;
   }
   // current position: between i0 and i0 + 1

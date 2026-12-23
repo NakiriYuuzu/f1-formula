@@ -5,7 +5,7 @@
  */
 import type { BuiltTrack, CarEntry, PhysicsEnv, WeatherState, WorldState } from '../core/types';
 import { capability, carCondition, carGripScale, targetSpeedAt } from '../ai/index';
-import { fuelPerKm, rideAlong } from '../physics/index';
+import { ASSIST_PEDAL, fuelPerKm, rideAlong } from '../physics/index';
 import { tyreHalf } from '../physics/hull';
 import { SKIDS } from '../physics/spec';
 import type { WheelRoad } from '../physics/types';
@@ -23,6 +23,8 @@ import { wetnessAt } from './weather';
 /** Fractions of the car's limits the braking assist plans with: what is left is for a driver who misses the line. */
 const ASSIST_LAT = 0.82;
 const ASSIST_BRAKE = 0.82;
+/** Share of the assist's own reach on the pedal that its plan counts on. */
+const ASSIST_REACH = 0.9;
 
 /** Fuel burn multiplier (≤ 1) that lets the remaining fuel reach the end of the race (an endurance race refuels instead). */
 function fuelSaving(world: WorldState, track: BuiltTrack, car: CarEntry): number {
@@ -98,7 +100,11 @@ export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): P
     const wetness = wetnessAt(track, w, p.s, p.lateral);
     const grip = carGripScale(car, wetness, w.rubber, performance);
     const cap = capability(car.spec, grip, p.fuelKg, ASSIST_LAT, ASSIST_BRAKE, wake, 0, carCondition(car, wetness));
-    assistTargetSpeed = targetSpeedAt(track, cap, p.s, p.speed);
+    // it presses by how much too fast the car is, so it has to look as far ahead as the pedal the plan asks for lags behind
+    const { gain, most } = ASSIST_PEDAL[car.assists.braking];
+    const full = cap.brkMax / ASSIST_BRAKE;
+    cap.brkMax = Math.min(cap.brkMax, ASSIST_REACH * most * full);
+    assistTargetSpeed = targetSpeedAt(track, cap, p.s + p.speed / (gain * full), p.speed);
   }
   return {
     pitSpeedLimit: track.pit.speedLimit,

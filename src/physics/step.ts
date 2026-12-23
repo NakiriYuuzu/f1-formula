@@ -8,7 +8,8 @@ import { G, clamp, clamp01, damp, forwardX, forwardZ, rightX, rightZ, wrapAngle 
 import { PIT_SPEED } from '../core/defaults';
 import { WATER, type Four } from '../supernova/contract';
 import { moveCar, pressOfAir, sprayOf, SUBSTEPS, type Hold, type Motion } from './body';
-import { loadGrip, PEAK_SLIP_RATIO } from './carcass';
+import { PEAK_SLIP_RATIO, loadGrip } from './carcass';
+import { refreshDerived } from './collision';
 import { contactShare, filmLift, filmUnder } from './film';
 import { discBite, stepHeat, tyrePressure, type Surroundings } from './heat';
 import {
@@ -48,20 +49,19 @@ function sanitizeInput(input: ControlInput): SafeInput {
   };
 }
 
-/** Braking assist: env.assistTargetSpeed = max speed allowed NOW (runtime computes it from the braking curve). */
+/** Pedal of the braking assist per m/s over the speed it was given, and the most it presses. */
+export const ASSIST_PEDAL = { high: { gain: 1 / 4, most: 1 }, low: { gain: 1 / 8, most: 0.6 } } as const;
+
+/** Braking assist: env.assistTargetSpeed = the speed to come down to now (race/env.ts takes it from the braking curve). */
 function applyBrakingAssist(env: PhysicsEnv, u: number, inp: SafeInput): void {
   const target = env.assistTargetSpeed;
   if (env.assists.braking === 'off' || target === null || !Number.isFinite(target) || u < 5) return;
   const excess = u - Math.max(0, target);
   if (excess <= 0) return;
-  if (env.assists.braking === 'high') {
-    inp.brake = Math.max(inp.brake, clamp(excess / 4, 0, 1));
-    // (no throttle against the brake: the car would come into the bend too fast)
-    inp.throttle *= clamp(1 - 2 * excess, 0, 1);
-  } else {
-    inp.brake = Math.max(inp.brake, clamp(excess / 8, 0, 0.6));
-    inp.throttle *= clamp(1 - excess / 4, 0, 1);
-  }
+  const { gain, most } = ASSIST_PEDAL[env.assists.braking];
+  inp.brake = Math.max(inp.brake, Math.min(most, excess * gain));
+  // (no throttle against the brake: the car would come into the bend too fast)
+  inp.throttle *= clamp(1 - 2 * excess, 0, 1);
 }
 
 function updateDrs(car: CarPhysicsState, input: ControlInput, env: PhysicsEnv, brake: number): void {
@@ -123,14 +123,14 @@ function axleAreas({ damage, drs }: CarPhysicsState, spec: CarSpec, wake: Physic
 }
 
 /** What road, rubber, water, discs and air give the car in this step, at `speed` (m/s, forward). */
-function whatHolds(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, speed: number, performance: number, wakeDrag: number): Hold {
+function whatHolds(car: CarPhysicsState, spec: CarSpec, env: Pick<PhysicsEnv, 'wheelRoad' | 'wake'> & { rubber?: number }, speed: number, performance: number, wakeDrag: number): Hold {
   const { tire, damage, drs } = car;
   const { patches } = env.wheelRoad;
   const mu =
     spec.baseMu *
     spec.tyreGripScale *
     wearGrip(tire.wear) *
-    (1 + 0.03 * clamp01(num(env.rubber))) *
+    (1 + 0.03 * clamp01(num(env.rubber ?? 0))) *
     (1 + (performance - 1) * 0.6) *
     (1 - SUSPENSION_GRIP_LOSS * clamp01(num(damage.suspension)));
   const four = (of: (i: number) => number): Four<number> => [of(0), of(1), of(2), of(3)];
@@ -244,9 +244,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   it.spin = damp(it.spin, work.spinning, 10, h);
   it.odometer += Math.abs(motion.u) * h;
   it.icePowerW = drive.iceW;
-  car.speed = Math.hypot(car.vx, car.vz);
-  car.vLong = motion.u;
-  car.vLat = motion.v;
+  refreshDerived(car);
   car.gLong = it.accelLong / G;
   car.gLat = it.accelLat / G;
   car.rpm = damp(car.rpm, drive.rpm, 30, h);
@@ -288,15 +286,14 @@ export function rideAlong(car: CarPhysicsState, spec: CarSpec, { wheelRoad, wake
   const { speed, internal } = car;
   const rode = startRide(car, spec, wheelRoad, speed, dt);
   const { mass } = rode;
+  const holds = whatHolds(car, spec, { wheelRoad, wake }, speed, 1, 1);
   // Its tyres push it sideways, so by no more than the load on them lets them: a car on two wheels comes down again. (The host
   // tells the turn of the car itself, which twitches on the bumps of the road: its path does not.)
-  const grip = rode.state.wheels.reduce((sum, w, i) => sum + loadGrip(w.load) * SURFACE_GRIP[wheelRoad.patches[i].surface], 0);
-  const hold = (spec.baseMu * spec.tyreGripScale * wearGrip(car.tire.wear) * grip) / mass;
-  internal.accelLat = clamp(damp(internal.accelLat, -speed * turn, PATH_RATE, dt), -hold, hold);
-  const areas = axleAreas(car, spec, wake);
+  const most = rode.state.wheels.reduce((sum, { load }, i) => sum + holds.mu[i] * loadGrip(load) * contactShare(load, holds.lift[i]), 0) / mass;
+  internal.accelLat = clamp(damp(internal.accelLat, -speed * turn, PATH_RATE, dt), -most, most);
   const h = dt / SUBSTEPS;
   for (let n = 0; n < SUBSTEPS; n++) {
-    const [front, rear] = pressOfAir(rode, spec, areas, speed, 0);
+    const [front, rear] = pressOfAir(rode, spec, holds, speed, 0);
     press(rode, front, rear, h);
     // (the forces at the road hold it on a slope, too)
     ride(rode, spec, front, rear, mass * (accel + G * wheelRoad.grade), mass * (internal.accelLat + G * wheelRoad.crossGrade), h);

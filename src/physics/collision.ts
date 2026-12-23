@@ -10,6 +10,9 @@ import { NOMINAL_FUEL_KG } from './spec';
 
 const BARRIER_RESTITUTION = 0.2;
 const BARRIER_FRICTION = 0.35;
+/** Turn (rad/s) a barrier gives a car per radian it does not point along it, and at most, in each step they touch. */
+const WALL_TURN = 4;
+const WALL_TURN_MOST = 2;
 const CAR_RESTITUTION = 0.3;
 /** Friction between two cars by how many of the two parts are tyres. */
 const CAR_FRICTION = [0.25, 0.5, 0.8] as const;
@@ -92,10 +95,9 @@ export function collideWithBarrier(car: CarPhysicsState, spec: CarSpec, proj: Tr
   const dvt = Math.sign(vt) * scrub;
   car.vx -= dvt * tx;
   car.vz -= dvt * tz;
-  // yaw: damp spin and nudge the nose parallel to the wall
-  car.yawRate = num(car.yawRate) * 0.6;
+  // yaw: the spin is damped, and the nose turned along the wall: by a push, it does not stand there at once
   const align = angleDiff(car.yaw, Math.abs(rel) < Math.PI / 2 ? heading : wrapAngle(heading + Math.PI));
-  car.yaw = wrapAngle(car.yaw + clamp(align * 0.15, -0.08, 0.08));
+  car.yawRate = num(car.yawRate) * 0.6 + clamp(align * WALL_TURN, -WALL_TURN_MOST, WALL_TURN_MOST);
   refreshDerived(car);
   const impulse = m * Math.hypot(dvn, scrub);
   car.impact = Math.max(num(car.impact), impulse);

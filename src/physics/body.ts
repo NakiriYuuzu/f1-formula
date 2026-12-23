@@ -11,16 +11,16 @@ import { attitudeShare, floorGain, floorLag } from './aero';
 import { CARCASS, LONG_GRIP, PEAK_SLIP_RATIO, carcassDamping, loadGrip, renewal } from './carcass';
 import { contactShare } from './film';
 import { ABS, CONTROL_FLOOR, REACTION, TRACTION, allowedSlip, type SlipHold } from './slipControl';
-import { NOMINAL_FUEL_KG, SKIDS, lockStiffness } from './spec';
+import { NOMINAL_FUEL_KG, SKIDS, WHEEL_INERTIA, lockStiffness } from './spec';
 import { PLANK_FRICTION, press, ride, type Ride } from './suspension';
 import type { Suspension } from './types';
 
 /** Steps of the body in one of the simulation. */
 export const SUBSTEPS = 4;
-/** Mass (kg) a wheel turns with, at its tread: 1.65 kg m² of inertia over the radius squared. */
-const WHEEL_INERTIA = 1.65;
 /** Rounds in which a wheel's speed and the bend of its tyre are brought together. */
 const ROUNDS = 3;
+/** … fewer once the tread's speed (m/s) no longer moves by more than this. */
+const FOUND = 1e-4;
 /** Speed (m/s) at which a force that only slows the car down has half of its strength: at rest it has none. */
 const GENTLE = 0.1;
 
@@ -97,6 +97,7 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
   const { cgToFront: a, cgToRear: b, wheelRadius } = spec;
   const half = spec.trackWidth / 2;
   const inertia = spec.yawInertia * (mass / (spec.mass + NOMINAL_FUEL_KG));
+  // the mass (kg) a wheel turns with, at its tread, per second
   const heavy = WHEEL_INERTIA / (wheelRadius * wheelRadius) / h;
   const slope = mass * G;
   const work: Work = { rubbed: [0, 0, 0, 0], braked: [0, 0, 0, 0], locked: 0, spinning: 0 };
@@ -150,8 +151,9 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
 
       // the wheel and the bend of its tyre, both at the end of the substep
       const bendX = tyre.bendX ?? 0, bendY = tyre.bendY ?? 0;
-      let next = tread, renewX = 0, renewed = 0, damping = 0;
+      let next = tread + h * motion.pull, renewX = 0, renewed = 0, damping = 0;
       for (let k = 0; k < ROUNDS; k++) {
+        const guess = next;
         const slip = (next - along) / PEAK_SLIP_RATIO;
         renewed = renewal(speed, Math.sqrt(slip * slip + side * side));
         renewX = (CARCASS.along * PEAK_SLIP_RATIO * renewed) / gripX;
@@ -163,6 +165,7 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
         // (it lets go of the wheel, it never turns it)
         if (abs) next = way < 0 ? Math.min(next, Math.max(slowest, rolls)) : Math.max(next, Math.min(slowest, rolls));
         if (tc) next = motor < 0 ? Math.max(next, Math.min(fastest, rolls)) : Math.min(next, Math.max(fastest, rolls));
+        if (Math.abs(next - guess) < FOUND) break;
       }
       const slipX = next - along;
       // (a car that comes without the bend of its tyres, as from the net, has them settled)
@@ -215,8 +218,9 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
     const turned = clamp(w + (h * moment) / inertia, -6, 6);
     const u1 = u + (h * (ahead - slope * r.road.grade)) / mass, v1 = v + (h * (aside - slope * r.road.crossGrade)) / mass;
     const c = motion.turn, cosC = 1 - (c * c) / 2, sinC = c - (c * c * c) / 6;
-    motion.ahead += h * (u1 * cosC - v1 * sinC);
-    motion.aside += h * (u1 * sinC + v1 * cosC);
+    const midU = (u + u1) / 2, midV = (v + v1) / 2;
+    motion.ahead += h * (midU * cosC - midV * sinC);
+    motion.aside += h * (midU * sinC + midV * cosC);
     const e = h * turned, cosE = 1 - (e * e) / 2, sinE = e - (e * e * e) / 6;
     motion.pull = (u1 - u) / h;
     motion.u = u1 * cosE + v1 * sinE;

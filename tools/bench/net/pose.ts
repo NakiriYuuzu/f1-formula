@@ -1,7 +1,7 @@
 // Pose probe: where the guest draws the other cars against where the host has them at the frame's time, in the moments
 // the smoothness probe (probe.ts) does not score: a spin, grades, a wall hit, a link outage, the safety car.
 // Host and one guest on the target link (LoopbackNetwork, manual clock), frames at 60 fps. Read-only; BENCH_ROOT as in
-// probe.ts. Usage: bun run tools/bench/net/pose.ts [spin|height|wall|outage|sc|all]
+// probe.ts. Usage: bun run tools/bench/net/pose.ts [spin|height|wall|flight|outage|sc|all]
 const ROOT = (process.env.BENCH_ROOT ?? new URL('../../..', import.meta.url).pathname.replace(/\/$/, '')) + '/src';
 const { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } = await import(`${ROOT}/core/defaults`);
 const { DRIVERS, TEAMS } = await import(`${ROOT}/data/teams`);
@@ -35,10 +35,10 @@ function config(o: { layout?: string; weather?: string; safetyCar?: string }): a
 }
 
 /** A host and one guest on the target link; the host's every step kept to look its cars up at any time. */
-function session(o: { layout?: string; weather?: string; safetyCar?: string; netSeed: number }) {
+function session(o: { layout?: string; weather?: string; safetyCar?: string; netSeed: number; loss?: number }) {
   const cfg = config(o);
   const track = getLayout(cfg.layoutId);
-  const net = new LoopbackNetwork({ ...TARGET, seed: o.netSeed });
+  const net = new LoopbackNetwork({ ...TARGET, loss: o.loss ?? TARGET.loss, seed: o.netSeed });
   const [h, c] = net.pair();
   const world = R.createWorld(cfg, track);
   const host = new HostSession(world, track, 1, [{ playerIndex: 1, name: 'Ann', transport: h }], { now: () => net.now });
@@ -49,13 +49,14 @@ function session(o: { layout?: string; weather?: string; safetyCar?: string; net
   return {
     track, world, guest, net,
     get steps() { return steps; },
-    /** one 120 Hz step of host and guest (`before` runs on the host's world first) */
-    step(before?: (w: any) => void): void {
+    /** one 120 Hz step of host and guest (`before` runs on the host's world first, `after` before its events are dropped) */
+    step(before?: (w: any) => void, after?: (w: any) => void): void {
       before?.(world);
       const inputs: any[] = [null, null, null, null];
       inputs[0] = computeAIInput(world, world.cars[R.getPlayerCarId(world, 0)]!, track, SIM_DT);
       host.fillInputs(inputs);
       R.stepWorld(world, track, inputs, SIM_DT);
+      after?.(world);
       world.events.length = 0;
       host.afterStep();
       const f = R.buildRenderFrame(world, track);
@@ -99,124 +100,284 @@ const pct = (xs: number[], p: number) => (xs.length ? sorted(xs)[Math.min(xs.len
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const max = (xs: number[]) => (xs.length ? Math.max(...xs) : NaN);
 const yawErr = (a: number, b: number) => Math.abs(M.angleDiff(a, b));
+/** The angle (rad) between two attitudes. */
+const turnBetween = (a: any, b: any): number => A.turnBetween(a, b);
 /** How far a frame's step is off the car's drawn speed × the frame's host time step (smooth motion: millimetres). */
 const jumpOf = (c: any, p: any, dt: number) => Math.abs(Math.hypot(c.x - p.x, c.z - p.z) - ((c.speed + p.speed) / 2) * dt);
 
 /**
- * A random crash (race/control.ts startSpin, replicated) on the first AI car over 40 m/s at `at` s. The spun car's
- * drawn yaw (off its wheels: attitude) against the host's while it spins (host yaw rate over 1 rad/s), while it is slow and barely turning (under
- * 3 m/s and 0.2 rad/s), and its drawn place, for 6 s.
+ * A scene is something done to one car. Where a seeded race has such a car at such a second depends on every change of
+ * the physics, so a scene is looked for by what has to happen in it: at each moment the act is tried on a copy of the
+ * host's race, and the first car that goes on as wanted gets it in the race itself. Only the host is asked, never the
+ * guest's picture, and a scene the race then plays differently is left out.
  */
-export function spin(netSeed = 9, at = 20) {
-  const s = session({ netSeed });
-  let target = -1;
-  let speed = 0;
-  let kicked = 0;
-  let wrecked = false;
-  const frames: Frame[] = [];
-  while (s.world.time < at + 8) {
-    s.step((w) => {
-      if (target >= 0 || w.time < at) return;
-      const c = w.cars.find((c: any) => c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none' && c.phys.speed > 40);
-      if (!c) return;
-      target = c.id;
-      kicked = w.time;
-      const p = c.phys;
-      const toward = p.lateral >= 0 ? 1 : -1;
-      p.yaw = M.wrapAngle(p.yaw + 0.55);
-      p.yawRate = 2.4;
-      const v = (speed = Math.hypot(p.vx, p.vz));
-      const rx = M.rightX(p.yaw);
-      const rz = M.rightZ(p.yaw);
-      p.vx = p.vx * Math.cos(0.22) + rx * v * Math.sin(0.22) * toward;
-      p.vz = p.vz * Math.cos(0.22) + rz * v * Math.sin(0.22) * toward;
-      c.ai.crashTimer = 5;
-    });
-    wrecked ||= target >= 0 && !!s.world.cars[target].phys.internal.wreck;
-    if (s.steps % 2 === 0 && s.world.time >= 12) frames.push(s.frame());
-  }
-  const spinning: number[] = [], slow: number[] = [], all: number[] = [], place: number[] = [], told: number[] = [], others: number[] = [];
-  for (const fr of frames) {
-    for (const [id, c] of fr.cars) {
-      if (id === s.guest.carId || !c.visible) continue;
-      const h = s.truth(fr.time, id);
-      if (!h) continue;
-      const e = h.lift === undefined ? yawErr(c.yaw, h.yaw) : turnBetween(c, h);
-      if (id !== target) others.push(e);
-      else if (fr.hostTime >= at && fr.hostTime < at + 6) {
-        all.push(e);
-        place.push(Math.hypot(c.x - h.x, c.z - h.z));
-        if (fr.hostTime >= kicked + 0.3) told.push(place[place.length - 1]);
-        if (Math.abs(h.yawRate) > 1) spinning.push(e);
-        if (h.speed < 3 && Math.abs(h.yawRate) < 0.2) slow.push(e);
-      }
-    }
-  }
-  return {
-    yawMean: mean(all), spinYawMean: mean(spinning), spinYawMax: max(spinning), slowYawMax: max(slow), slowFrames: slow.length,
-    speed, wrecked, placeMean: mean(place), placeMax: max(place), toldMax: max(told), othersYawP99: pct(others, 0.99),
-  };
+export type Act = (world: any, car: any) => boolean | void;
+
+/** What the car did after the act, as the host has it (times in s after it). */
+export interface Played {
+  /** its contacts with cars, and with all else: a barrier, or the ground it comes down on off its wheels */
+  blows: number[];
+  cars: number[];
+  wrecked: boolean;
+  /** it has been on its roof; the highest it was over the road (m) */
+  over: boolean;
+  highest: number;
+  /** driving on its wheels at the end, right way up (if only as a wreck), or upside down */
+  standing: boolean;
+  upright: boolean;
+  upturned: boolean;
+  /** how long its nose turned (over 1 rad/s), and how long it was slow and barely turned */
+  spinning: number;
+  slow: number;
 }
 
-/** The angle (rad) between two attitudes. */
-const turnBetween = (a: any, b: any): number => A.turnBetween(a, b);
+/** Slow and barely turning. */
+const still = (speed: number, yawRate: number): boolean => speed < 3 && Math.abs(yawRate) < 0.2;
+const nothing = (): Played => ({ blows: [], cars: [], wrecked: false, over: false, highest: 0, standing: true, upright: true, upturned: false, spinning: 0, slow: 0 });
+
+function note(p: Played, w: any, id: number, t: number): void {
+  for (const e of w.events) {
+    if (e.type === 'collision' && (e.carId === id || e.otherCarId === id)) (e.otherCarId === null ? p.blows : p.cars).push(t);
+  }
+  const c = w.cars[id].phys;
+  const wreck = c.internal.wreck;
+  p.wrecked ||= !!wreck;
+  p.over ||= !!wreck?.over;
+  p.highest = Math.max(p.highest, wreck?.lift ?? 0);
+  p.standing = !wreck;
+  p.upright = A.uprightness(c) > 0.97;
+  p.upturned = !!wreck && A.uprightness(c) < 0;
+  if (Math.abs(c.yawRate) > 1) p.spinning += SIM_DT;
+  if (still(c.speed, c.yawRate)) p.slow += SIM_DT;
+}
+
+/** What has to happen in a scene, looked at when it is over, and what must not happen in it at any time. */
+export interface Wish {
+  want: (p: Played) => boolean;
+  not: (p: Played) => boolean;
+}
+
+/** The act on a copy of the race, every car driven by the AI: does the car go on as wanted? */
+function rehearse(s: ReturnType<typeof session>, id: number, { act, secs, want, not }: Wish & { act: Act; secs: number }): boolean {
+  const w = structuredClone(s.world);
+  if (act(w, w.cars[id]) === false) return false;
+  const p = nothing();
+  for (let t = SIM_DT; t < secs; t += SIM_DT) {
+    const drive = (seat: number) => computeAIInput(w, w.cars[R.getPlayerCarId(w, seat)]!, s.track, SIM_DT);
+    R.stepWorld(w, s.track, [drive(0), drive(1), null, null], SIM_DT);
+    note(p, w, id, t);
+    w.events.length = 0;
+    if (not(p)) return false;
+  }
+  return want(p);
+}
+
+export interface Scene {
+  id: number;
+  /** host time (s) of the act and the car's speed (m/s) at it */
+  at: number;
+  speed: number;
+  played: Played;
+  frames: Frame[];
+}
 
 /**
- * The first AI car over 40 m/s at `at` s climbs a tyre (race/wreck.ts): it flies, tumbles and comes to rest. Over the
- * 6 s after, once the guest has heard of it (0.2 s): how far its drawn attitude (rad) and its drawn height over the road
- * (m) are off the host's, the largest turn between two frames, and how high it was. `own`: the guest's own car instead.
+ * `count` scenes of `secs` s, one after the other in one race: the act on a running AI car (`own`: the guest's) at
+ * `from` to `to` m/s, no car twice.
  */
-export function flight(netSeed = 9, at = 20, impulse = 1500, own = false) {
-  const s = session({ netSeed });
-  let target = -1, hit = 0;
-  const frames: Frame[] = [];
-  while (s.world.time < at + 6) {
+export function scenes(o: Wish & { netSeed: number; act: Act; count: number; secs: number; from: number; to?: number; own?: boolean; loss?: number }): { s: ReturnType<typeof session>; list: Scene[] } {
+  const s = session(o);
+  const list: Scene[] = [];
+  const had = new Set<number>();
+  let now: Scene | null = null;
+  let look = 14;
+  while (list.length < o.count && s.world.time < SEARCH) {
     s.step((w) => {
-      if (target >= 0 || w.time < at) return;
-      const c = w.cars.find((c: any) => c.playerIndex === (own ? 1 : -1) && c.status === 'running' && c.pit.phase === 'none' && c.phys.speed > 40);
-      if (!c || !W.climbed(w, c, 0, impulse)) return;
-      target = c.id;
-      hit = w.time;
-    });
-    if (s.steps % 2 === 0 && target >= 0 && s.world.time >= hit + 0.2) frames.push(s.frame());
+      if (now || w.time < look) return;
+      look += 1;
+      for (const c of w.cars) {
+        if ((o.own ? c.playerIndex !== 1 : c.playerIndex !== -1) || had.has(c.id) || c.status !== 'running' || c.pit.phase !== 'none' || c.ai.crashTimer > 0 || c.phys.speed <= o.from || c.phys.speed > (o.to ?? Infinity)) continue;
+        if (!rehearse(s, c.id, o)) continue;
+        if (!o.own) had.add(c.id);
+        now = { id: c.id, at: w.time, speed: c.phys.speed, played: nothing(), frames: [] };
+        o.act(w, c);
+        return;
+      }
+    }, (w) => { if (now) note(now.played, w, now.id, w.time - now.at); });
+    if (s.steps % 2 === 0 && s.world.time >= 12) {
+      const f = s.frame();
+      (now as Scene | null)?.frames.push(f);
+    }
+    const done = now as Scene | null;
+    if (!done || s.world.time < done.at + o.secs) continue;
+    if (o.want(done.played) && !o.not(done.played)) list.push(done);
+    now = null;
+    look = s.world.time + 1;
   }
-  const turn: number[] = [], lift: number[] = [], steps: number[] = [], over: number[] = [], place: number[] = [];
-  let prev: any = null;
-  for (const fr of frames) {
-    const c = fr.cars.get(target), h = s.truth(fr.time, target);
-    if (!h) continue;
-    turn.push(turnBetween(c, h));
-    lift.push(Math.abs((c.lift ?? 0) - (h.lift ?? 0)));
-    over.push(h.lift ?? 0);
-    place.push(Math.hypot(c.x - h.x, c.z - h.z));
-    if (prev) steps.push(turnBetween(c, prev));
-    prev = c;
-  }
-  return { turnMean: mean(turn), turnP95: pct(turn, 0.95), liftMean: mean(lift), liftMax: max(lift), frameTurnMax: max(steps), placeMean: mean(place), highest: max(over) };
+  return { s, list };
+}
+
+/** Host time (s) at which the search for scenes ends: what a race does not have by then it is not going to have. */
+const SEARCH = 240;
+
+const alone = (p: Played): boolean => p.cars.length === 0;
+/** A spin on open road, touching nothing, that ends slow. */
+export const OPEN_ROAD: Wish = { not: (p) => !alone(p) || p.blows.length > 0, want: (p) => p.spinning > 0.7 && p.slow > 0.3 };
+/** A spin that ends at a barrier or goes along it, on its wheels, and one that ends there as a wreck. */
+export const ALONG_BARRIER: Wish = { not: (p) => !alone(p) || p.wrecked, want: (p) => p.spinning > 0.7 && p.blows.length > 0 };
+export const WRECKED: Wish = { not: (p) => !alone(p), want: (p) => p.spinning > 0.7 && p.blows.length > 0 && p.wrecked };
+/** Straight into the barrier. */
+export const INTO_BARRIER: Wish = { not: (p) => !alone(p), want: (p) => p.blows.length > 0 };
+/** Up and down again onto its wheels. */
+export const HOP: Wish = { not: (p) => !alone(p) || p.blows.length > 0 || p.over, want: (p) => p.highest > 0.3 && p.standing };
+/** Over in the air and down onto its roof, on which it comes to rest: no more than one blow after the landing. */
+export const OVER: Wish = { not: (p) => !alone(p) || p.blows.length > 2, want: (p) => p.highest > 1.5 && p.upturned };
+/** Once round in the air and down onto its wheels again. */
+export const ROUND: Wish = { not: (p) => !alone(p) || p.blows.length > 2, want: (p) => p.over && p.upright };
+
+/** A random crash (race/control.ts startSpin, replicated): the nose snaps round, the path veers to the nearer edge. */
+export const spinAct: Act = (_w, c) => {
+  const p = c.phys;
+  const toward = p.lateral >= 0 ? 1 : -1;
+  p.yaw = M.wrapAngle(p.yaw + 0.55);
+  p.yawRate = 2.4;
+  const v = Math.hypot(p.vx, p.vz);
+  const rx = M.rightX(p.yaw);
+  const rz = M.rightZ(p.yaw);
+  p.vx = p.vx * Math.cos(0.22) + rx * v * Math.sin(0.22) * toward;
+  p.vz = p.vz * Math.cos(0.22) + rz * v * Math.sin(0.22) * toward;
+  c.ai.crashTimer = 5;
+};
+
+/** Turned `angle` rad toward the nearer barrier, heading and velocity both. */
+export const wallAct = (angle: number): Act => (_w, c) => {
+  const p = c.phys;
+  p.yaw = M.wrapAngle(p.yaw - (p.lateral >= 0 ? 1 : -1) * angle);
+  p.vx = M.forwardX(p.yaw) * p.speed;
+  p.vz = M.forwardZ(p.yaw) * p.speed;
+  p.yawRate = 0;
+};
+
+/** Its front left wheel climbs a tyre (race/wreck.ts) with `impulse` N·s. */
+export const climbAct = (impulse: number): Act => (w, c) => W.climbed(w, c, 0, impulse);
+
+/** … and it is thrown up hard enough to turn over in the air: `up` m/s, rolling to its right at `roll` rad/s. */
+export const rollAct = (up: number, roll: number): Act => (w, c) => {
+  if (!W.climbed(w, c, 0, 1500)) return false;
+  const { phys: p } = c;
+  Object.assign(p.internal.wreck, { vy: up, wx: roll * M.forwardX(p.yaw), wz: roll * M.forwardZ(p.yaw) });
+};
+
+/** How late (s) a guest hears of something at the worst (a packet sent again), and the time (s) its speed is taken over there. */
+const LATE = (TARGET.delayMs + TARGET.retransmitMs) / 1000;
+const LATE_STEP = 0.02;
+
+/**
+ * How the guest draws spinning cars: the drawn yaw (off its wheels: attitude) against the host's while it spins (host yaw
+ * rate over 1 rad/s), while it is slow and barely turns, and once it has stood for half a second; its drawn place against
+ * the host's, also as a share (`placeShare`) of the largest error of a guest that hears of everything LATE s late and
+ * carries it straight on: how far off a car can be drawn goes with how hard it is thrown about.
+ */
+export function spins(o: Wish & { netSeed: number; count: number }) {
+  const { s, list } = scenes({ ...o, act: spinAct, secs: 6, from: 40 });
+  return list.map(({ id, at, speed, played, frames }) => {
+    const spinning: number[] = [], slow: number[] = [], rest: number[] = [], place: number[] = [], late: number[] = [];
+    let stood = at;
+    for (const fr of frames) {
+      const c = fr.cars.get(id), h = s.truth(fr.time, id);
+      if (!h || !c.visible) continue;
+      const e = h.lift === undefined ? yawErr(c.yaw, h.yaw) : turnBetween(c, h);
+      if (Math.abs(h.yawRate) > 1) spinning.push(e);
+      if (still(h.speed, h.yawRate)) slow.push(e);
+      if (h.speed > 0.3) stood = fr.time;
+      else if (fr.time - stood > 0.5) rest.push(e);
+      place.push(Math.hypot(c.x - h.x, c.z - h.z));
+      const a = s.truth(fr.time - LATE - LATE_STEP, id)!, b = s.truth(fr.time - LATE, id)!;
+      late.push(Math.hypot(h.x - b.x - ((b.x - a.x) / LATE_STEP) * LATE, h.z - b.z - ((b.z - a.z) / LATE_STEP) * LATE));
+    }
+    return {
+      id, at, speed, played, spinYawMean: mean(spinning), spinYawMax: max(spinning), slowYawMax: max(slow), slowFrames: slow.length, restYawMax: rest.length ? max(rest) : 0,
+      placeMean: mean(place), placeMax: max(place), placeShare: max(place) / max(late),
+    };
+  });
+}
+
+/** Seconds after a car has come down until the guest has heard of it and shown it: the link's delay, a lost packet, the glide. */
+const TOLD = 0.5;
+
+/**
+ * How the guest draws cars that climb a tyre, fly, tumble and come to rest, once it has heard of it (0.2 s): how far the
+ * drawn attitude (rad) and the drawn height over the road (m) are off the host's, the largest turn between two frames, and
+ * the height over the road it is still drawn at when it has been back on its wheels for a moment.
+ */
+export function flights(o: Wish & { netSeed: number; act: Act; count: number; own?: boolean }) {
+  const { s, list } = scenes({ ...o, secs: 6, from: 40 });
+  return list.map(({ id, at, played, frames }) => {
+    const turn: number[] = [], lift: number[] = [], steps: number[] = [], place: number[] = [];
+    let prev: any = null, off = Infinity, floating = 0, down = 0;
+    for (const fr of frames) {
+      const c = fr.cars.get(id), h = s.truth(fr.time, id);
+      if (!h || fr.hostTime < at + 0.2) continue;
+      turn.push(turnBetween(c, h));
+      lift.push(Math.abs((c.lift ?? 0) - (h.lift ?? 0)));
+      place.push(Math.hypot(c.x - h.x, c.z - h.z));
+      if (prev) steps.push(turnBetween(c, prev));
+      prev = c;
+      if (h.lift !== undefined) off = fr.time;
+      else if (fr.time > off + TOLD) {
+        down++;
+        floating = Math.max(floating, c.y - T.projectToTrack(s.track, c.x, c.z, undefined, c.y).height);
+      }
+    }
+    return { id, at, played, turnMean: mean(turn), turnP95: pct(turn, 0.95), liftMean: mean(lift), liftMax: max(lift), frameTurnMax: max(steps), placeMean: mean(place), downFrames: down, floatMax: floating };
+  });
 }
 
 /**
  * Every other car's drawn height against the host's, from 12 s to `secs`, and against the road's under the drawn place
- * (a car floating or sunk in the road; the host takes a car's height from there).
+ * (a car floating or sunk in the road; the host takes a car's height from there). Frames in which the host has the car off
+ * its wheels, or had it until a moment ago, are counted apart (`air`): how much higher over the road it is drawn there
+ * than the host ever had it around that time. So are those of a car that was hit a moment ago (`hit`), which no guest can
+ * foresee.
  */
 export function height(layout = 'spa', netSeed = 9, secs = 70, weather = 'clear') {
   const s = session({ layout, weather, netSeed });
   const frames: Frame[] = [];
+  // [host time, height over the road] of every step a car is off its wheels
+  const flown = new Map<number, [number, number][]>();
+  const blows: [number, number][] = [];
   while (s.world.time < secs) {
-    s.step();
+    s.step(undefined, (w) => {
+      for (const e of w.events) if (e.type === 'collision') blows.push([w.time, e.carId], [w.time, e.otherCarId ?? -1]);
+      for (const c of w.cars) {
+        const { wreck } = c.phys.internal;
+        if (!wreck) continue;
+        if (!flown.has(c.id)) flown.set(c.id, []);
+        flown.get(c.id)!.push([w.time, wreck.lift]);
+      }
+    });
     if (s.steps % 2 === 0 && s.world.time >= 12) frames.push(s.frame());
   }
   const dy: number[] = [];
-  let float = 0;
+  let float = 0, air = 0, above = 0, hit = 0;
   for (const fr of frames) {
     for (const [id, c] of fr.cars) {
       if (id === s.guest.carId || !c.visible) continue;
-      float = Math.max(float, Math.abs(c.y - T.projectToTrack(s.track, c.x, c.z, undefined, c.y).height));
+      const over = c.y - T.projectToTrack(s.track, c.x, c.z, undefined, c.y).height;
+      const near = flown.get(id)?.filter(([t]) => t > fr.time - TOLD && t < fr.time + TOLD);
+      if (near?.length) {
+        air++;
+        above = Math.max(above, over - Math.max(...near.map(([, lift]) => lift)));
+        continue;
+      }
+      float = Math.max(float, Math.abs(over));
       const h = s.truth(fr.time, id);
-      if (h) dy.push(Math.abs(c.y - h.y));
+      if (!h) continue;
+      if (blows.some(([t, car]) => car === id && t > fr.time - TOLD && t < fr.time)) hit++;
+      else dy.push(Math.abs(c.y - h.y));
     }
   }
-  return { dyMean: mean(dy), dyP99: pct(dy, 0.99), dyMax: max(dy), over20cm: dy.filter((x) => x > 0.2).length, floatMax: float };
+  return { dyMean: mean(dy), dyP99: pct(dy, 0.99), dyMax: max(dy), over20cm: dy.filter((x) => x > 0.2).length, floatMax: float, frames: dy.length, air, airAbove: above, hit };
 }
 
 /** How far (m) a car body at this pose reaches past the barrier (race/contact.ts barrierContact; ≤ 0: inside). */
@@ -229,52 +390,34 @@ function intoBarrier(track: any, spec: any, x: number, z: number, yaw: number): 
 }
 
 /**
- * An AI car over 60 m/s turned `angle` rad toward the nearer barrier at `at` s, heading and velocity both. For 2 s:
- * frames the guest draws its body past the barrier (by over 5 cm) and the host's own count, frames drawn more than
- * 1 m further off the road than the host has it, each frame's jump, and the drawn place's error.
+ * AI cars at 60 to 70 m/s turned `angle` rad toward the nearer barrier. For 2 s: frames the guest draws the body past the
+ * barrier (by over 5 cm) and the host's own count, frames drawn more than 1 m further off the road than the host has it,
+ * each frame's jump, and the drawn place's error. No car can turn like that: with a packet lost just then the guest takes
+ * it for one that was put somewhere else and shows it there at once, as it should, so the link loses none here.
  */
-export function wall(netSeed = 9, at = 20, angle = 1.2) {
-  const s = session({ netSeed });
-  let target = -1;
-  let hitAt = 0;
-  let prev: any = null;
-  let prevTime = 0;
-  const frames: Frame[] = [];
-  const jumps: number[] = [];
-  while (s.world.time < at + 4) {
-    s.step((w) => {
-      if (target >= 0 || w.time < at) return;
-      const c = w.cars.find((c: any) => c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none' && c.phys.speed > 60);
-      if (!c) return;
-      target = c.id;
-      hitAt = w.time;
-      const p = c.phys;
-      p.yaw = M.wrapAngle(p.yaw - (p.lateral >= 0 ? 1 : -1) * angle);
-      p.vx = M.forwardX(p.yaw) * p.speed;
-      p.vz = M.forwardZ(p.yaw) * p.speed;
-      p.yawRate = 0;
-    });
-    if (s.steps % 2 !== 0 || target < 0) continue;
-    const fr = s.frame();
-    const c = fr.cars.get(target);
-    if (prev) jumps.push(jumpOf(c, prev, fr.time - prevTime));
-    prev = c;
-    prevTime = fr.time;
-    frames.push(fr);
-  }
-  const spec = s.world.cars[target].spec;
-  const place: number[] = [];
-  let past = 0, hostPast = 0, offRoad = 0;
-  for (const fr of frames) {
-    const c = fr.cars.get(target);
-    const h = s.truth(fr.time, target);
-    if (!h || fr.hostTime > hitAt + 2) continue;
-    place.push(Math.hypot(c.x - h.x, c.z - h.z));
-    if (intoBarrier(s.track, spec, c.x, c.z, c.yaw) > 0.05) past++;
-    if (intoBarrier(s.track, spec, h.x, h.z, h.yaw) > 0.05) hostPast++;
-    if (Math.abs(T.projectToTrack(s.track, c.x, c.z).lateral) - Math.abs(T.projectToTrack(s.track, h.x, h.z).lateral) > 1) offRoad++;
-  }
-  return { pastBarrier: past, hostPastBarrier: hostPast, offRoad, jumpMax: max(jumps), jumpsOver50cm: jumps.filter((j) => j > 0.5).length, placeMean: mean(place), placeMax: max(place) };
+export function walls(o: Wish & { netSeed: number; angle: number; count: number }) {
+  const { s, list } = scenes({ ...o, act: wallAct(o.angle), secs: 2, from: 60, to: 70, loss: 0 });
+  return list.map(({ id, at, speed, played, frames }) => {
+    const spec = s.world.cars[id].spec;
+    const place: number[] = [], jumps: number[] = [];
+    let past = 0, hostPast = 0, offRoad = 0, prev: any = null, prevTime = 0;
+    for (const fr of frames) {
+      const c = fr.cars.get(id), h = s.truth(fr.time, id);
+      if (prev) {
+        // (a frame in which it is stopped by the barrier: by how much its step is longer or shorter than either speed gives)
+        const step = Math.hypot(c.x - prev.x, c.z - prev.z), dt = fr.time - prevTime;
+        jumps.push(Math.max(0, step - Math.max(c.speed, prev.speed) * dt, Math.min(c.speed, prev.speed) * dt - step));
+      }
+      prev = c;
+      prevTime = fr.time;
+      if (!h) continue;
+      place.push(Math.hypot(c.x - h.x, c.z - h.z));
+      if (intoBarrier(s.track, spec, c.x, c.z, c.yaw) > 0.05) past++;
+      if (intoBarrier(s.track, spec, h.x, h.z, h.yaw) > 0.05) hostPast++;
+      if (Math.abs(T.projectToTrack(s.track, c.x, c.z).lateral) - Math.abs(T.projectToTrack(s.track, h.x, h.z).lateral) > 1) offRoad++;
+    }
+    return { id, at, speed, played, pastBarrier: past, hostPastBarrier: hostPast, offRoad, jumpMax: max(jumps), jumpsOver50cm: jumps.filter((j) => j > 0.5).length, placeMean: mean(place), placeMax: max(place) };
+  });
 }
 
 /**
@@ -375,15 +518,24 @@ export function skids(layout: string, netSeed: number, secs: number) {
 }
 
 const RUNS: Record<string, [string, () => object][]> = {
-  spin: ([[9, 20], [9, 26], [9, 31], [9, 37], [9, 44], [11, 26]] as const).map(([seed, at]) => [`spin ${seed} ${at}`, () => spin(seed, at)] as [string, () => object]),
+  spin: [
+    ['open road 9', () => spins({ netSeed: 9, count: 3, ...OPEN_ROAD })],
+    ['open road 11', () => spins({ netSeed: 11, count: 3, ...OPEN_ROAD })],
+    ['along the barrier 9', () => spins({ netSeed: 9, count: 3, ...ALONG_BARRIER })],
+    ['wrecked 9', () => spins({ netSeed: 9, count: 3, ...WRECKED })],
+  ],
+  wall: [['into the barrier 9', () => walls({ netSeed: 9, count: 3, angle: 1.2, ...INTO_BARRIER })]],
+  flight: [
+    ['hop 9', () => flights({ netSeed: 9, count: 2, act: climbAct(1500), ...HOP })],
+    ['over 9', () => flights({ netSeed: 9, count: 2, act: rollAct(6, 3), ...OVER })],
+    ['own hop 9', () => flights({ netSeed: 9, count: 2, act: climbAct(1500), own: true, ...HOP })],
+  ],
   height: [
     ['height spa 9 70', () => height('spa', 9, 70)],
     ['height monza 9 50', () => height('monza', 9, 50)],
     ['height suzuka 9 70', () => height('suzuka', 9, 70)],
     ['height spa heavyRain 10 70', () => height('spa', 10, 70, 'heavyRain')],
   ],
-  wall: [['wall 9 20 1.2', () => wall(9, 20, 1.2)]],
-  flight: [['flight 9 14 1500', () => flight(9, 14, 1500)], ['flight 9 20 1500', () => flight(9, 20, 1500)]],
   outage: [1000, 1600, 1900].map((ms) => [`outage ${ms} ms`, () => outage(ms, 9)] as [string, () => object]),
   skids: [['skids spa 9 45', () => skids('spa', 9, 45)], ['skids las-vegas 9 40', () => skids('las-vegas', 9, 40)]],
   sc: [['sc 9', () => sc(9)], ['sc 10', () => sc(10)]],
@@ -391,11 +543,12 @@ const RUNS: Record<string, [string, () => object][]> = {
 
 if (import.meta.main) {
   const which = process.argv[2] ?? 'all';
-  const fmt = (v: unknown) => (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(3) : String(v));
+  const fmt = (v: unknown): string =>
+    typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(3) : v && typeof v === 'object' ? `[${Object.values(v).map(fmt).join(' ')}]` : String(v);
   console.log(`root=${ROOT}`);
   for (const k of which === 'all' ? Object.keys(RUNS) : which.split(',')) {
     for (const [label, run] of RUNS[k] ?? []) {
-      console.log(`${label.padEnd(28)} ${Object.entries(run()).map(([n, v]) => `${n}=${fmt(v)}`).join(' ')}`);
+      for (const r of [run()].flat()) console.log(`${label.padEnd(28)} ${Object.entries(r).map(([n, v]) => `${n}=${fmt(v)}`).join(' ')}`);
     }
   }
 }

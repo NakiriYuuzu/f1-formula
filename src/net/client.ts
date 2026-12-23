@@ -115,6 +115,8 @@ const RIDING = 5;
 /** A car this high (m) over the road or tilted past this (cosine) in a snapshot is off its wheels. */
 const FLYING = 0.02;
 const TILTED = 0.97;
+/** … and one drawn within this (rad) of how it stands on them is put there. */
+const STANDING = 0.05;
 /** Longest time (s) a tumbling car glides to where a snapshot has it, and the furthest it is taken on past that. */
 const MAX_GLIDE = 0.1;
 const MAX_LEAD = 0.15;
@@ -560,8 +562,9 @@ export class ClientSession {
       const from = this.tumbleOf(c.carId), last = this.tumbles.get(c.carId);
       const at = this.stepCount * SIM_DT;
       if (seen.lift < FLYING && uprightness({ pitch: flat, roll: c.roll }) > TILTED) {
-        // (back on its wheels, after a last glide down onto them)
-        if (from && from.lift > FLYING) this.tumbles.set(c.carId, { from, to: { ...seen, lift: 0 }, at, span, seen, before: seen, gap });
+        // (back on its wheels, after a last glide down onto them, and round: one that landed turning is drawn some way behind)
+        const tilt = from ? turnBetween({ ...from, yaw: 0 }, { ...seen, yaw: 0 }) : 0;
+        if (from && (from.lift > FLYING || tilt > STANDING)) this.tumbles.set(c.carId, { from, to: { ...seen, lift: 0 }, at, span: Math.max(span, tilt / TURN_RATE), seen, before: seen, gap });
         else if (from) {
           this.followers.get(c.carId)?.face(from.yaw);
           this.tumbles.delete(c.carId);
