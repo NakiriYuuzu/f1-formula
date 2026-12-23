@@ -43,9 +43,13 @@ fn wavesAt(at: vec2f, dx: vec2f, dy: vec2f, steep: vec4f) -> Waves {
   let shares = array<f32, 5>(steep.x, steep.y, .5 * steep.z, .5 * steep.z, steep.w);
   for (var i = 0; i < 5; i++) {
     let place = sea.bands[i];
-    let variance = shares[i];
+    var variance = shares[i];
+    if (i == 4) {
+      let blurred = smoothstep(.001, .01, max(dot(dx, dx), dot(dy, dy)));
+      out.rest += variance * blurred;
+      variance *= 1 - blurred;
+    }
     if (variance < 1e-5) { continue; }
-    if (i == 4 && max(dot(dx, dx), dot(dy, dy)) > .01) { out.rest += variance; continue; }
     let back = vec2f(place.x, -place.y);
     let wave = textureSampleGrad(waves, tileSampler, turn(at, back) * place.z, min(i, 2), turn(dx, back) * place.z, turn(dy, back) * place.z);
     out.lean += turn(wave.xy, place.xy) * sqrt(variance);
@@ -134,7 +138,8 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   let row = clamp((place.fetch - 4) / 2, 0, f32(ROWS) - 1.001);
   var steep = mix(sea.steep[u32(row)], sea.steep[u32(row) + 1], fract(row));
   let gusts = .55 + .9 * noise(at / 370 - sea.wind.xy * f.time * .012) * mix(.6 + .8 * noise(at / 83 - sea.wind.xy * f.time * .05), 1, smoothstep(20, 90, footprint));
-  steep *= vec4f(vec3f(gusts * smoothstep(-.5, 3, place.off)), 1);
+  // The long ones die down on the shore.
+  steep *= vec4f(vec2f(gusts * smoothstep(-.5, 3, place.off)), gusts * smoothstep(-.5, .4, place.off), 1);
   if (pool) { steep = vec4f(0, 0, .002, .0006); }
 
   var waves: Waves;
@@ -181,6 +186,8 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   let bed = select(select(vec3f(.15, .135, .095), vec3f(.27, .24, .18), place.kind == SEA), vec3f(.5, .62, .64), pool);
   s.base = sea.deep[place.kind].rgb * (1 - through) + bed * (through - least);
   let foam = foamAt(at, place, steep, waves.crest, footprint);
+  // Lamps and the glow of a city light the water at a slant, and little of that comes back out of it.
+  if (!pool) { s.base *= 1 - .65 * f.night; }
   s.base = mix(s.base, vec3f(.78, .8, .8), foam);
   s.rough = mix(s.rough, .9, foam);
   let mirror = mirrored(vec3f(s.dielectric), s.rough, saturate(dot(n, v))).g;

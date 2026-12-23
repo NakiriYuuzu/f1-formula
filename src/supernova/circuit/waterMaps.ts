@@ -16,9 +16,9 @@ const blue: Tone = { loss: [.55, .2, .17], deep: [.005, .022, .032], fall: .9, d
 const reef: Tone = { loss: [.4, .075, .055], deep: [.004, .036, .055], fall: .055, deepest: 12 };
 const shelf: Tone = { loss: [.85, .6, .75], deep: [.036, .046, .036], fall: .02, deepest: 9 };
 const estuary: Tone = { loss: [.75, .48, .6], deep: [.015, .029, .023], fall: .28, deepest: 9 };
-const lake: Tone = { loss: [1, .76, .95], deep: [.015, .021, .015], fall: .22, deepest: 4 };
-const stream: Tone = { loss: [.9, .6, .7], deep: [.012, .022, .019], fall: .3, deepest: 6 };
-const silty: Tone = { loss: [1.3, 1.1, 1.5], deep: [.042, .044, .026], fall: .2, deepest: 3 };
+const lake: Tone = { loss: [2.3, 1.8, 2.2], deep: [.015, .021, .015], fall: .22, deepest: 4 };
+const stream: Tone = { loss: [1.5, 1, 1.15], deep: [.012, .022, .019], fall: .3, deepest: 6 };
+const silty: Tone = { loss: [2.2, 1.9, 2.5], deep: [.042, .044, .026], fall: .2, deepest: 3 };
 /** Of the sea and of the water inland. */
 const TONES: Record<Biome, [Tone, Tone]> = { temperate: [shelf, lake], autumn: [shelf, lake], tropical: [reef, silty], coastal: [blue, lake], desert: [reef, stream], city: [blue, stream] };
 const LOCAL: Record<string, [Tone, Tone]> = {
