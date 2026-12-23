@@ -30,6 +30,8 @@ const VERGE = .03;
 export const SHOULDER = 3;
 /** Width of an embankment per metre of height, in the country and between the walls of a street circuit, and its limits (m). */
 const BANK = 3.2, STREET_BANK = 1.5, BANK_LIMITS = [10, 150] as const;
+/** Between two parts of the lap at different heights the ground climbs so steeply (m per m), over this much of the way to the wall of the higher one at most (m). */
+const STEEP = 2, CLIMB = 11;
 /** Under a bridge the ground stays clear of the deck by this much (m). */
 const DECK_CLEARANCE = 2;
 /** The distance from the barriers is known this far out (m), beyond the widest quay. */
@@ -279,6 +281,19 @@ export function layGround(track: BuiltTrack, geo: Geo, scale: number, { tunnels,
       }
     });
   }
+  // Below a higher part of the lap the ground stays down as far as the first nodes outside the barriers: a triangle from one of them up
+  // to the other road would slant through this one. From there it climbs to the wall of the higher part, which reaches down to it: see
+  // pavement() in world.ts. Under the road behind that wall it lies as low, or it would slant out through the wall.
+  const flat = step * Math.SQRT2, lid = new Float32Array(nodes).fill(Infinity), climb = new Float32Array(nodes).fill(Infinity);
+  for (let i = 0; i < count; i++) if (!frame.deck[i] && !under?.[i]) cover(i, () => CLIMB, (k, side, lateral, height) => {
+    const beyond = lateral - frame.occupiedTo(i, side) - flat;
+    climb[k] = Math.min(climb[k], height - VERGE + STEEP * Math.max(0, beyond));
+    if (beyond < 0) lid[k] = Math.min(lid[k], height - VERGE);
+  });
+  for (let k = 0; k < nodes; k++) if (zone[k]) level[k] = Math.min(level[k], zone[k] === 3 ? lid[k] : climb[k]);
+  for (let k = width + 1; k < nodes - width - 1; k++) if (zone[k] === 1 || zone[k] === 2) for (const row of [-width, 0, width]) for (const n of [k + row - 1, k + row, k + row + 1]) {
+    if (zone[n] === 3 && level[k] < level[n] - .5) level[n] = Math.min(level[n], climb[n]);
+  }
 
   // Lakes and the sea keep their level right up to a wall beside the road.
   const known = new Uint8Array(nodes), shift = new Float32Array(nodes), classes = geo.near.cover, lap = new Float32Array(nodes).fill(WALLS);
@@ -321,6 +336,7 @@ export function layGround(track: BuiltTrack, geo: Geo, scale: number, { tunnels,
     const change = applyEdits([e], x, z, heights[k]) - heights[k];
     heights[k] += change * smoothstep(0, Math.max(BANK_LIMITS[0], bank * Math.abs(change)), (outside[k] - 1) * step);
   }
+  for (let k = 0; k < nodes; k++) heights[k] = Math.min(heights[k], lid[k]);
   if (frame.hasDeck) for (let i = 0; i < count; i++) if (frame.deck[i]) {
     cover(i, () => 1, (k, _side, _lateral, height) => { heights[k] = Math.min(heights[k], height - DECK_CLEARANCE); });
   }
