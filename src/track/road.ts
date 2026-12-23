@@ -4,18 +4,21 @@
  * the same numbers (supernova/circuit/world.ts).
  */
 import type { BuiltTrack, TrackProjection } from '../core/types';
-import { forwardX, forwardZ, rightX, rightZ } from '../core/math';
-import { sampleAt, segmentAt } from './loop';
+import { forwardX, forwardZ, lerp, rightX, rightZ } from '../core/math';
+import { segmentAt } from './loop';
 import { projectToTrack } from './project';
 
 /** Where across its width a kerb is highest. */
 const KERB_PEAK = 0.35;
 
+/** How high (m) a kerb of this width is at its highest. */
+const kerbHeight = (width: number): number => Math.min(1, width) * 0.05;
+
 /** Height (m) of a kerb `distance` metres from the road over a kerb `width` wide: up to 5 cm after a third of it, and down again. */
-export function kerbRise(distance: number, width: number): number {
+export function kerbRise(distance: number, width: number, highest = kerbHeight(width)): number {
   if (width <= 0 || distance <= 0 || distance >= width) return 0;
   const u = distance / width;
-  return Math.min(1, width) * 0.05 * Math.min(u / KERB_PEAK, (1 - u) / (1 - KERB_PEAK));
+  return highest * Math.min(u / KERB_PEAK, (1 - u) / (1 - KERB_PEAK));
 }
 
 /**
@@ -25,15 +28,20 @@ export function kerbRise(distance: number, width: number): number {
  */
 export function kerbUnder(track: BuiltTrack, hit: TrackProjection, yaw: number, half: number): { rise: number; tilt: number } {
   const { s, lateral, halfWidth, heading } = hit;
-  const beside = Math.abs(lateral) - halfWidth, width = beside + half <= 0 ? 0 : sampleAt(track, lateral > 0 ? track.kerbRight : track.kerbLeft, s);
+  if (Math.abs(lateral) + half <= halfWidth) return { rise: 0, tilt: 0 };
+  const { i, f } = segmentAt(track, s), j = i + 1 === track.count ? 0 : i + 1;
+  // A kerb is laid straight from one section of the lap to the next: in a bend it cuts the corner, and where it begins or ends it is a ramp.
+  const beside = Math.abs(lateral) / Math.hypot(lerp(track.rx[i], track.rx[j], f), lerp(track.rz[i], track.rz[j], f)) - halfWidth;
+  const kerbs = lateral > 0 ? track.kerbRight : track.kerbLeft, from = kerbs[i], to = kerbs[j];
+  const width = lerp(from, to, f), highest = lerp(kerbHeight(from), kerbHeight(to), f);
   if (width <= 0 || beside - half >= width) return { rise: 0, tilt: 0 };
   // Metres away from the road per metre to the left on the tread.
   const out = -Math.sign(lateral) * (forwardX(yaw) * forwardX(heading) + forwardZ(yaw) * forwardZ(heading)) || 1e-6;
-  const tilt = (kerbRise(beside + half * out, width) - kerbRise(beside - half * out, width)) / (2 * half);
-  let rise = (kerbRise(beside + half * out, width) + kerbRise(beside - half * out, width)) / 2;
+  const tilt = (kerbRise(beside + half * out, width, highest) - kerbRise(beside - half * out, width, highest)) / (2 * half);
+  let rise = (kerbRise(beside + half * out, width, highest) + kerbRise(beside - half * out, width, highest)) / 2;
   for (const edge of [0, KERB_PEAK * width, width]) {
     const left = (edge - beside) / out;
-    if (Math.abs(left) < half) rise = Math.max(rise, kerbRise(edge, width) - left * tilt);
+    if (Math.abs(left) < half) rise = Math.max(rise, kerbRise(edge, width, highest) - left * tilt);
   }
   return { rise, tilt };
 }
