@@ -34,7 +34,7 @@ export function step(tree: Tree, preset: Preset, skill: Skill, kmh: number, by: 
   if (by === 'keys') cockpit.core.keyDown('KeyD');
   const read = (steer: number) => log.push(pad.step(control(gas(pad.phys.speed, DT), 0, steer)));
   if (by === 'half') for (let i = 0; i < 2 / DT; i++) read(half);
-  else for (let i = 0; i < 2 * 60; i++) cockpit.core.update(1 / 60, []), cockpit.core.setVehicleSpeed(0, pad.phys.speed), read(cockpit.core.getControl(0).steer), read(cockpit.core.getControl(0).steer);
+  else for (let i = 0; i < 2 * 60; i++) cockpit.core.update(1 / 60, []), cockpit.core.setVehicleSpeed?.(0, pad.phys.speed), read(cockpit.core.getControl(0).steer), read(cockpit.core.getControl(0).steer);
   const last = log.slice(Math.round(1.2 / DT));
   const answer = (f: (r: Reading) => number) => {
     const end = mean(last.map(f)), xs = log.map((r) => f(r) / end);

@@ -89,7 +89,7 @@ export class Cockpit {
     this.t += dt;
     this.move(dt, wish);
     this.core.update(dt, this.device === 'pad' ? [this.pad] : [], this.touch.read(dt));
-    this.core.setVehicleSpeed(0, speed);
+    this.core.setVehicleSpeed?.(0, speed);
     const steps: number = this.clock.advance(dt);
     this.given = this.core.getControl(0);
     const { first, rest } = this.tree.controls.substepInputs([this.given]);
