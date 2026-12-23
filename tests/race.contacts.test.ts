@@ -11,6 +11,7 @@ import { getLayout } from '../src/data/tracks';
 import { buildQuickStart } from '../src/meta/sessionBuilder';
 import { buildRenderFrame, buildSessionResult, createWorld, snapshotWorld } from '../src/race';
 import { recordRace } from '../src/meta/season';
+import { setCarHeld } from '../src/physics';
 import { carContacts } from '../src/race/contact';
 import { forceIncident, stepRaceControl } from '../src/race/control';
 import { breakMarkers, trackMarkers } from '../src/race/markers';
@@ -124,6 +125,19 @@ describe('who a safety car is put down to', () => {
     carContacts(w, track);
     return w;
   }
+
+  test('a wreck stays at rest when it is hit: its speed is what the others go by', () => {
+    const w = touch([0, 0], [20, 0], 50);
+    const [wreck, other] = w.cars;
+    wreck.status = 'retired';
+    wreck.race.hazard = true;
+    setCarHeld(wreck.phys, true);
+    const { x, y, z } = poseAt(track, 2995, 0);
+    Object.assign(other.phys, { x, y, z, s: 2995 });
+    carContacts(w, track);
+    expect(Math.hypot(other.phys.vx, other.phys.vz)).toBeLessThan(19);
+    expect([wreck.phys.vx, wreck.phys.vz, wreck.phys.speed]).toEqual([0, 0, 0]);
+  });
 
   test('the car that ran into the other, else the one behind', () => {
     for (const w of [

@@ -6,7 +6,7 @@
  */
 import type { BuiltTrack, CarEntry, DamageState, TrackProjection, WorldState } from '../core/types';
 import { angleDiff, rightX, rightZ } from '../core/math';
-import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isFrontalContact } from '../physics/index';
+import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isCarHeld, isFrontalContact, setCarHeld } from '../physics/index';
 import { barrierLimits, isInPitStraight, projectToTrack, sameLevel, signedDeltaS } from '../track/track';
 import { applyProjection, emit, fin } from './events';
 import { noteContact } from './stewards';
@@ -125,6 +125,8 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
       const bx = b.phys.x;
       const bz = b.phys.z;
       const impulse = collideCars(a.phys, a.spec, b.phys, b.spec, contactPoint);
+      // a wreck stays at rest: nothing would take the speed of a hit off it again, and the others would read it as driving
+      for (const { phys } of [a, b]) if (isCarHeld(phys)) setCarHeld(phys, true);
       if (impulse > 0) {
         const { x: cx, z: cz } = contactPoint;
         const noseA = isFrontalContact(a.phys, a.spec, bx, bz);
