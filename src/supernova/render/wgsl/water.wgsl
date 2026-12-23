@@ -100,7 +100,7 @@ fn foamAt(at: vec2f, place: Place, steep: vec4f, crest: f32, footprint: f32) -> 
 fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) -> vec3f {
   // A river may have fallen below the level that the mirror lies at.
   var level = 1 - smoothstep(.3, 1.6, abs(f.mirrorLevel - p.y)) * step(f.wet, 0);
-  if (f.wet == 0 && f.mirrorLevel < -1e5) { level = 0; }
+  if (f.wet == 0) { level *= sea.mirrored * step(-1e5, f.mirrorLevel); }
   let ahead = normalize(v.xz + 1e-6);
   // Every ray stands for the rows of the mirror up to the next one: a smaller copy of it holds their mean, if it has one.
   let rows = 2 * 2.6 * spread / f32(TAPS) * .5 * f32(textureDimensions(reflection).y) * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y));

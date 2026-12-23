@@ -13,12 +13,15 @@ const SEA = uniformStruct('Sea', {
   bands: 'array<vec4f, 5>', // of the tiles of waves, see wavesAt(): how far they are turned (cosine, sine), 1 / their edge
   steep: `array<vec4f, ${ROWS}>`, // mean squared slope of each band, and of the ripples, for every second doubling of the fetch
   loss: 'array<vec4f, 4>', deep: 'array<vec4f, 4>', // per metre, and what deep water throws back: pools, streams, inland, the sea
-  wind: 'vec4f', flows: 'f32', // direction; 1 where rivers run
+  wind: 'vec4f', flows: 'f32', mirrored: 'f32', // direction; 1 where rivers run; how much of the drawn mirror is used
 });
 /** A stream hides its bed sooner than a lake of the same depth: the ground map is too coarse to colour it. */
 const BROOK = { loss: [4.2, 3.4, 4.4], deep: [.03, .031, .019] };
 /** Wind over the water on a fair day, and what overcast and rain add to it (m/s). */
 const BREEZE = 4.6, WEATHER = [1.2, 3.2] as const;
+
+/** Share of the light of a picture that water has to mirror to be worth drawing the scene twice. */
+const LEAST = .015;
 
 /** Seas, harbours, lakes, rivers and pools, from ../../circuit/waterMaps.ts. */
 export const water: LayerFactory = async (gpu, { models }) => {
@@ -83,7 +86,9 @@ export const water: LayerFactory = async (gpu, { models }) => {
         seen.set(Math.round(4 * y), { share: level.share + share, height: level.height + share * y });
       }
       const { share, height } = [...seen.values()].reduce((a, b) => b.share > a.share ? b : a, { share: 0, height: 0 });
-      return share > .0025 ? height / share : undefined;
+      // It comes and goes softly.
+      device.queue.writeBuffer(uniform, SEA.offsets.mirrored * 4, new Float32Array([Math.min(1, Math.max(0, (share - LEAST) / .005))]));
+      return share > LEAST ? height / share : undefined;
     },
     draw: {
       transparent(pass: GPURenderPassEncoder, _view: FrameView, sees: Sees) {

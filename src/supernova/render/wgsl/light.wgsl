@@ -77,7 +77,7 @@ fn shade(s: Surface) -> vec3f {
   let visibilitySun = visibility(s.p, n);
   var light = diffuse * ambient(n);
   light += direct(n, v, f.sun, diffuse, f0, s.rough) * skylight.sun.rgb * visibilitySun;
-  if (night > LAMPS_ON) {
+  if (night > LAMPS_ON && distance(s.p, f.eye) < 500) {
     let lamps = (night - LAMPS_ON) / (1 - LAMPS_ON);
     for (var i = 0u; i < LIGHTS; i++) {
       let delta = f.lamps[i].xyz - s.p;
