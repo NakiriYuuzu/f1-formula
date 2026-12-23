@@ -45,8 +45,18 @@ export async function settle(track: BuiltTrack, base: string): Promise<Land> {
   return { ...land, town: layTown(track, land) };
 }
 
-/** Survey, blending, maps and buildings take a second: in a worker, where there is one. */
+/** The land of the last race. The next session is mostly at the same circuit, and a race holds its land in memory anyway. */
+let last: { track: BuiltTrack; land: Promise<Land> } | undefined;
+
 export function loadLand(track: BuiltTrack): Promise<Land> {
+  if (last?.track === track) return last.land;
+  const next = last = { track, land: lay(track) };
+  next.land.catch(() => { if (last === next) last = undefined; });
+  return next.land;
+}
+
+/** Survey, blending, maps and buildings take seconds: in a worker, where there is one. */
+function lay(track: BuiltTrack): Promise<Land> {
   if (typeof Worker === 'undefined' || typeof document === 'undefined') return settle(track, './');
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./ground.worker.ts', import.meta.url), { type: 'module' });

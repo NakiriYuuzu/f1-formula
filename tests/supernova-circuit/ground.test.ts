@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
+import { getLayout } from '../../src/data/tracks';
 import { SIZE } from '../../src/geo';
 import { TrackFrame } from '../../src/render/track/trackFrame';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { distances, groundOf } from '../../src/supernova/circuit/ground';
 import { bakedLight, CLIMATES, LAND, mapLand } from '../../src/supernova/circuit/landMaps';
-import { buffersOf } from '../../src/supernova/circuit/loadGround';
+import { buffersOf, loadLand } from '../../src/supernova/circuit/loadGround';
 import { besideTrack } from '../../src/supernova/circuit/verge';
 import { landOf } from './land';
 
@@ -70,3 +71,16 @@ test('a message hands every buffer over once', () => {
   const shared = new Float32Array(4), other = new Uint8Array(3);
   expect([...buffersOf({ a: shared, b: [{ c: other }, shared.subarray(1)], d: 'text', e: null })]).toEqual([shared.buffer, other.buffer]);
 });
+
+test('the next session at a circuit gets the land of the last one, and land that failed is laid again', async () => {
+  const sands = getLayout('mirage-sands'), first = loadLand(sands), { town } = await first;
+  expect(town!.vertices.length).toBeGreaterThan(0);
+  expect(loadLand(sands)).toBe(first);
+  // Scripts have no site to fetch the survey of a real circuit from.
+  const lost = loadLand(getLayout('spa'));
+  expect(lost).not.toBe(first);
+  await expect(lost).rejects.toThrow();
+  const again = loadLand(getLayout('spa'));
+  expect(again).not.toBe(lost);
+  await expect(again).rejects.toThrow();
+}, 30000);
