@@ -127,7 +127,7 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     if (!kept) return;
     if (kept !== ring) { ring = kept; [x, z] = centreOf(ring); }
     // No tower fills a block: where the map gives the height of one to its whole site, it stands in the middle.
-    if (areaOf(ring) > 6000 && mapped > 120) ring = ring.map((v, i) => { const c = i % 2 ? z : x; return c + (v - c) * .5; });
+    if (areaOf(ring) > 6000 && mapped > 120 && !base) ring = ring.map((v, i) => { const c = i % 2 ? z : x; return c + (v - c) * .5; });
     const area = areaOf(ring);
     // Models of whole blocks see hangars and stands as tall as hotels, and kiosks take the height of the towers around them.
     const guess = source === 'estimate' || source === 'model', most = guess && !street && away < 200 && kind !== 'apartments' && kind !== 'house' ? (kind === 'stand' ? 19 : area > 700 ? 12 : 7) : Infinity;
