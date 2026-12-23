@@ -355,18 +355,22 @@ describe('everybody else', () => {
   }
 
   test('engineers at a desk and on the radio, and marshals who wait, through the whole of what they do', () => {
-    for (const work of ['desk', 'radio', 'watch', 'rest'] as const) for (const seed of [.11, .43, .77]) {
-      const man = new Standing(work, seed), eyes = new Float64Array(4), seen = new Float64Array([0, 0, 0, 1]);
+    // At the counter of a garage and at the top of the pit wall.
+    for (const work of ['desk', 'lean', 'radio', 'watch', 'rest'] as const) for (const [seed, top, edge] of [[.11, 1.12, .345], [.43, 1.18, .365], [.77, 1.18, .365]]) {
+      const man = new Standing(work, seed, { top, edge }), eyes = new Float64Array(4), seen = new Float64Array([0, 0, 0, 1]);
+      let deepest = -Infinity;
       // A car goes by every eight seconds, ten metres before him, at 80 m/s.
       const pose = (t: number, f: Figure) => {
         seen[0] = 80 * (((t + 4) % 8) - 4); seen[2] = 10; seen[3] = Math.max(0, 1 - (seen[0] / 90) ** 2) ** 2;
         before(seen, 0, 0, 0, 0, 14, eyes); man.pose(t, f, eyes);
+        if (work === 'desk' || work === 'lean') for (const joint of FINGERS) { const [, y, z] = at(f, joint); deepest = Math.max(deepest, Math.min(z * man.scale - edge, top - y * man.scale)); }
       };
       expect(follow(`${work} ${seed}`, PERIOD + 1, pose, { scale: man.scale })).toEqual([]);
+      expect(deepest, `hand of ${work} ${seed} in the desk`).toBeLessThan(.005);
     }
   }, 60000);
   test('a marshal waves his flag, and holds up his board', () => {
-    for (const task of ['wave', 'show'] as const) for (const seed of [.13, .5]) {
+    for (const task of ['wave', 'show'] as const) for (const seed of [.13, .4, .5]) {
       const man = new Standing(task, seed);
       expect(follow(`${task} ${seed}`, 6, (t, f) => { const { pole, board } = held(task, t, seed); man.pose(t, f, undefined, (pole ?? board)!.elements); }, { scale: man.scale })).toEqual([]);
     }

@@ -1,5 +1,7 @@
 /** Movement in plain numbers: no three.js, and nothing is allocated while a frame is made. */
 
+/** Math.hypot takes many times as long. */
+export const norm = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 /** From rest to rest with the least jerk (Flash and Hogan 1985): how a hand reaches. */
 export const ease = (s: number) => s <= 0 ? 0 : s >= 1 ? 1 : s * s * s * (10 + s * (6 * s - 15));
 export const span = (t: number, from: number, to: number) => ease((t - from) / (to - from));
@@ -67,7 +69,7 @@ export function qMul(out: Float64Array, o: number, a: Float64Array, i: number, b
 }
 /** The turn by the length of a vector about its direction. */
 export function qVector(out: Float64Array, o: number, x: number, y: number, z: number): void {
-  const a = Math.hypot(x, y, z), k = a < 1e-9 ? .5 : Math.sin(a / 2) / a;
+  const a = norm(x, y, z), k = a < 1e-9 ? .5 : Math.sin(a / 2) / a;
   out[o] = x * k; out[o + 1] = y * k; out[o + 2] = z * k; out[o + 3] = Math.cos(a / 2);
 }
 /** Turned about the vertical, then tipped forward (+Y towards +Z), then to the side: Ry Rx Rz. */
@@ -109,13 +111,13 @@ export function qPair(out: Float64Array, o: number, rest: Float64Array, dx: numb
   else if (m00 > m11 && m00 > m22) { w = m21 - m12; x = 1 + m00 - m11 - m22; y = m01 + m10; z = m02 + m20; }
   else if (m11 > m22) { w = m02 - m20; x = m01 + m10; y = 1 + m11 - m00 - m22; z = m12 + m21; }
   else { w = m10 - m01; x = m02 + m20; y = m12 + m21; z = 1 + m22 - m00 - m11; }
-  const k = 1 / Math.hypot(x, y, z, w);
+  const k = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
   out[o] = x * k; out[o + 1] = y * k; out[o + 2] = z * k; out[o + 3] = w * k;
 }
 /** Part of the way from a to b, the short way round. */
 export function qMix(out: Float64Array, o: number, a: Float64Array, i: number, b: Float64Array, j: number, s: number): void {
   const side = a[i] * b[j] + a[i + 1] * b[j + 1] + a[i + 2] * b[j + 2] + a[i + 3] * b[j + 3] < 0 ? -s : s, r = 1 - s;
   const x = a[i] * r + b[j] * side, y = a[i + 1] * r + b[j + 1] * side, z = a[i + 2] * r + b[j + 2] * side, w = a[i + 3] * r + b[j + 3] * side;
-  const k = 1 / Math.hypot(x, y, z, w);
+  const k = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
   out[o] = x * k; out[o + 1] = y * k; out[o + 2] = z * k; out[o + 3] = w * k;
 }

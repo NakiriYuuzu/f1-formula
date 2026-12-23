@@ -116,11 +116,12 @@ export function raceDetails(ctx: SceneryContext): Part[] {
         const station = s + k * 3.68;
         const shelf = (m: Batch, at: number, level: number, length: number, width: number, height: number) =>
           m.beam(apron(station - length / 2, at, level), apron(station + length / 2, at, level), width, height);
-        shelf(black, cabinet, .65, 3.65, .82, 1.3);
-        shelf(team, cabinet - .42, .63, 3.52, .04, 1.12);
-        for (let j = 1; j < 6; j++) shelf(steel, cabinet - .45, j * .195 + .08, 3.44, .045, .032);
-        shelf(white, cabinet, 1.33, 3.8, .95, .064);
-        shelf(steel, cabinet, 1.67, .16, .16, .63);
+        // A counter to stand at: people/garage.ts knows its height.
+        shelf(black, cabinet, .53, 3.65, .82, 1.06);
+        shelf(team, cabinet - .42, .51, 3.52, .04, .9);
+        for (let j = 1; j < 6; j++) shelf(steel, cabinet - .45, j * .158 + .065, 3.44, .045, .032);
+        shelf(white, cabinet, 1.09, 3.8, .95, .064);
+        shelf(steel, cabinet, 1.55, .16, .16, .87);
         shelf(black, cabinet, 2.1, 2.16, .13, 1.04);
         shelf(glass, cabinet - .078, 2.1, 1.99, .04, .89);
         for (let j = 0; j < 4; j++) shelf(j ? blue : white, cabinet - .11, 2.35 - j * .16, 1.66 - j * .28, .03, .05);

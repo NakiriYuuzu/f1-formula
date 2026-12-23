@@ -4,7 +4,7 @@
  * is looked at. Metres; x left, y up, z forward, in the frame the goals are given in.
  */
 import { FIGURE_FLOATS, JOINT_FLOATS, JOINTS, PARENT, REST, type Figure, type Joint } from '../skeleton';
-import { excess, pair, qBody, qMul, qPair, qVector, span, turn, unturn, within } from './math';
+import { excess, norm, pair, qBody, qMul, qPair, qVector, span, turn, unturn, within } from './math';
 
 /** Things that hands hold, seven numbers each: x, y, z and a unit quaternion. */
 export const THING_FLOATS = 7;
@@ -138,14 +138,14 @@ function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: 
   if (goal.fx || goal.fy || goal.fz) {
     // the fingers too
     direct(goal, goal.fx, goal.fy, goal.fz, things, w);
-    const along = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], x = w[0] - along * v[0], y = w[1] - along * v[1], z = w[2] - along * v[2], l = 1 / Math.max(1e-6, Math.hypot(x, y, z));
+    const along = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], x = w[0] - along * v[0], y = w[1] - along * v[1], z = w[2] - along * v[2], l = 1 / Math.max(1e-6, norm(x, y, z));
     if (goal.flat) qPair(out, 0, LIMBS.hand[i], x * l, y * l, z * l, sign * l * (v[1] * z - v[2] * y), sign * l * (v[2] * x - v[0] * z), sign * l * (v[0] * y - v[1] * x));
     else qPair(out, 0, LIMBS.fist[i], x * l, y * l, z * l, v[0], v[1], v[2]);
     return;
   }
   qMul(out, 0, Q, fore * 4, HALFWAY, i * 4);
   if (goal.flat) turn(w, 0, out, 0, PALMAR[i][0], PALMAR[i][1], PALMAR[i][2]); else turn(w, 0, out, 0, sign * ASLANT * Math.SQRT1_2, -ASLANT * Math.SQRT1_2, LEVEL);
-  const x = w[1] * v[2] - w[2] * v[1], y = w[2] * v[0] - w[0] * v[2], z = w[0] * v[1] - w[1] * v[0], n = Math.max(1e-6, Math.hypot(x, y, z)), angle = Math.atan2(n, w[0] * v[0] + w[1] * v[1] + w[2] * v[2]);
+  const x = w[1] * v[2] - w[2] * v[1], y = w[2] * v[0] - w[0] * v[2], z = w[0] * v[1] - w[1] * v[0], n = Math.max(1e-6, norm(x, y, z)), angle = Math.atan2(n, w[0] * v[0] + w[1] * v[1] + w[2] * v[2]);
   const half = angle * fading(angle) / 2, l = Math.sin(half) / n;
   q0[0] = x * l; q0[1] = y * l; q0[2] = z * l; q0[3] = Math.cos(half);
   qMul(out, 0, q0, 0, out, 0);
@@ -153,14 +153,14 @@ function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: 
 /** Elbow for a wrist, turned by `swing` about the line from the shoulder from where it would hang. The wrist comes back within reach. */
 function bend(sx: number, sy: number, sz: number, sign: number, swing: number): void {
   let ux = wrist[0] - sx, uy = wrist[1] - sy, uz = wrist[2] - sz;
-  const far = Math.hypot(ux, uy, uz), d = Math.min(Math.max(far, .12), ARM - .0006);
+  const far = norm(ux, uy, uz), d = Math.min(Math.max(far, .12), ARM - .0006);
   ux /= far; uy /= far; uz /= far;
   wrist[0] = sx + ux * d; wrist[1] = sy + uy * d; wrist[2] = sz + uz * d;
   unturn(w, 0, Q, CHEST_J * 4, ux, uy, uz);
   const hx = sign * HANG[0], ex = sign * ELBOW[0], g = -(ex * w[0] + ELBOW[1] * w[1] + ELBOW[2] * w[2]) / Math.max(.04, 1 + hx * w[0] + HANG[1] * w[1] + HANG[2] * w[2]);
   turn(pole, 0, Q, CHEST_J * 4, ex + g * (hx + w[0]), ELBOW[1] + g * (HANG[1] + w[1]), ELBOW[2] + g * (HANG[2] + w[2]));
   // Straight against that it is not quite square to the arm any more.
-  const off = pole[0] * ux + pole[1] * uy + pole[2] * uz, one = 1 / Math.hypot(pole[0] - off * ux, pole[1] - off * uy, pole[2] - off * uz);
+  const off = pole[0] * ux + pole[1] * uy + pole[2] * uz, one = 1 / norm(pole[0] - off * ux, pole[1] - off * uy, pole[2] - off * uz);
   pole[0] = (pole[0] - off * ux) * one; pole[1] = (pole[1] - off * uy) * one; pole[2] = (pole[2] - off * uz) * one;
   const cos = Math.cos(swing), sin = Math.sin(swing), cx = uy * pole[2] - uz * pole[1], cy = uz * pole[0] - ux * pole[2], cz = ux * pole[1] - uy * pole[0];
   pole[0] = pole[0] * cos + cx * sin; pole[1] = pole[1] * cos + cy * sin; pole[2] = pole[2] * cos + cz * sin;
@@ -197,7 +197,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
     for (let i = 0; i < 2; i++) {
       const { thigh } = SIDES[i];
       turn(v, 0, Q, 0, O(thigh, 0), O(thigh, 1), O(thigh, 2));
-      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = Math.hypot(dx, dy, dz), e = excess(d - long, soft) / d;
+      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = norm(dx, dy, dz), e = excess(d - long, soft) / d;
       px += dx * e; py += dy * e; pz += dz * e;
     }
     // A knee on the ground carries the pelvis.
@@ -206,7 +206,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
       if (down < .001) continue;
       const { thigh } = SIDES[i];
       turn(v, 0, Q, 0, O(thigh, 0), O(thigh, 1), O(thigh, 2));
-      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = Math.hypot(dx, dy, dz), flat = Math.hypot(dx, dz);
+      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = norm(dx, dy, dz), flat = norm(dx, 0, dz);
       const a = (THIGH * THIGH - SHIN * SHIN + d * d) / (2 * d), h = Math.sqrt(Math.max(0, THIGH * THIGH - a * a));
       py += down * (KNEE - (py + v[1] + (dy * a - flat * h) / d));
     }
@@ -225,7 +225,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
       w[0] += P[J(CHEST_J)]; w[1] += P[J(CHEST_J) + 1]; w[2] += P[J(CHEST_J) + 2];
       place(from.on >= 0 ? from : to, k, things, spot);
       if (from.on >= 0 && to.on >= 0 && s > 0) { place(to, k, things, hold); for (let c = 0; c < 3; c++) spot[c] += (hold[c] - spot[c]) * s; }
-      const dx = spot[0] + vx * hump * k - w[0], dy = spot[1] + vy * hump * k - w[1], dz = spot[2] + vz * hump * k - w[2], d = Math.hypot(dx, dy, dz);
+      const dx = spot[0] + vx * hump * k - w[0], dy = spot[1] + vy * hump * k - w[1], dz = spot[2] + vz * hump * k - w[2], d = norm(dx, dy, dz);
       const e = excess(d - .555, .05) * held * .62 / d, ex = dx * e, ey = dy * e, ez = dz * e;
       const rx = w[0] - P[J(SPINE)], ry = w[1] - P[J(SPINE) + 1], rz = w[2] - P[J(SPINE) + 2], g = .75 / (rx * rx + ry * ry + rz * rz);
       ox += (ry * ez - rz * ey) * g; oy += (rz * ex - rx * ez) * g; oz += (rx * ey - ry * ex) * g;
@@ -241,13 +241,13 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
     let heel = feet[o + 4], dx = 0, dy = 0, dz = 0, d = 0, fx = 0, fy = 0, fz = 0, kx = 0, ky = 0, kz = 0;
     for (let round = 0; ; round++) {
       dx = ankles[i * 3] - hx; dy = ankles[i * 3 + 1] - hy; dz = ankles[i * 3 + 2] - hz;
-      const far = Math.hypot(dx, dy, dz);
+      const far = norm(dx, dy, dz);
       d = Math.min(Math.max(far, .2), THIGH + SHIN - 1e-4);
       dx /= far; dy /= far; dz /= far;
       // square to the leg and to the hinge, whichever way the leg goes
       const cos = Math.cos(yaw), sin = Math.sin(yaw);
       fx = -dy * sin; fy = dz * cos + dx * sin; fz = -dy * cos;
-      const l = 1 / Math.max(1e-6, Math.hypot(fx, fy, fz));
+      const l = 1 / Math.max(1e-6, norm(fx, fy, fz));
       fx *= l; fy *= l; fz *= l;
       const a = (THIGH * THIGH - SHIN * SHIN + d * d) / (2 * d), h = Math.sqrt(Math.max(0, THIGH * THIGH - a * a));
       kx = dx * a + fx * h; ky = dy * a + fy * h; kz = dz * a + fz * h;
@@ -269,9 +269,9 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
   // Head: 45 % of the turn in the neck.
   turn(v, 0, Q, CHEST_J * 4, 0, .365, .013);
   unturn(w, 0, Q, CHEST_J * 4, look[0] * k - v[0] - P[J(CHEST_J)], look[1] * k - v[1] - P[J(CHEST_J) + 1], look[2] * k - v[2] - P[J(CHEST_J) + 2]);
-  const flat = Math.hypot(w[0], w[2]) + 1e-6, front = w[2] > .2 * flat ? w[2] : .2 * flat * Math.exp(w[2] / (.2 * flat) - 1);
+  const flat = norm(w[0], 0, w[2]) + 1e-6, front = w[2] > .2 * flat ? w[2] : .2 * flat * Math.exp(w[2] / (.2 * flat) - 1);
   // What is behind him he does not turn to.
-  const yaw = within(Math.atan2(w[0], front), 1.35) * (1 - span(Math.abs(Math.atan2(w[0], w[2])), 2.1, 3.1)) * span(flat / Math.hypot(flat, w[1]), .1, .5), nod = within(-Math.atan2(w[1], flat), 1.15);
+  const yaw = within(Math.atan2(w[0], front), 1.35) * (1 - span(Math.abs(Math.atan2(w[0], w[2])), 2.1, 3.1)) * span(flat / norm(flat, w[1], 0), .1, .5), nod = within(-Math.atan2(w[1], flat), 1.15);
   qBody(q0, 0, yaw * .45, nod * .45, -body[7] * .3); qMul(Q, NECK * 4, Q, CHEST_J * 4, q0, 0);
   qBody(q0, 0, yaw, nod, -body[7] * .6); qMul(Q, HEAD * 4, Q, CHEST_J * 4, q0, 0);
 
@@ -291,7 +291,7 @@ const wristA = new Float64Array(3), wristB = new Float64Array(3);
 /** The turn of a forearm from elbow, wrist and pole. */
 function forearm(i: number, sx: number, sy: number, sz: number, fore: number): void {
   let ax = wrist[0] - sx, ay = wrist[1] - sy, az = wrist[2] - sz;
-  const d = 1 / Math.hypot(ax, ay, az);
+  const d = 1 / norm(ax, ay, az);
   ax *= d; ay *= d; az *= d;
   qPair(Q, fore * 4, LIMBS.arm[i], (wrist[0] - elbow[0]) / FORE, (wrist[1] - elbow[1]) / FORE, (wrist[2] - elbow[2]) / FORE,
     -(ay * pole[2] - az * pole[1]), -(az * pole[0] - ax * pole[2]), -(ax * pole[1] - ay * pole[0]));
@@ -302,13 +302,13 @@ function joints(i: number, fore: number, out: Float64Array): void {
   q0[0] = -Q[f]; q0[1] = -Q[f + 1]; q0[2] = -Q[f + 2]; q0[3] = Q[f + 3];
   qMul(q1, 0, q0, 0, palm, 0);
   if (q1[3] < 0) { q1[0] = -q1[0]; q1[1] = -q1[1]; q1[2] = -q1[2]; q1[3] = -q1[3]; }
-  const along = (sign * q1[0] - q1[1]) * Math.SQRT1_2, l = Math.hypot(along, q1[3]);
+  const along = (sign * q1[0] - q1[1]) * Math.SQRT1_2, l = norm(along, q1[3], 0);
   if (l < 1e-6) { out[0] = out[1] = out[2] = 0; return; }
   out[0] = 2 * Math.atan2(along, q1[3]);
   out[0] *= fading(Math.abs(out[0]));
   q0[0] = -sign * along / l * Math.SQRT1_2; q0[1] = along / l * Math.SQRT1_2; q0[2] = 0; q0[3] = q1[3] / l;
   qMul(q1, 0, q0, 0, q1, 0);
-  const n = Math.hypot(q1[0], q1[1], q1[2]), bent = 2 * Math.atan2(n, q1[3]), k = n < 1e-9 ? 2 : bent * fading(bent) / n;
+  const n = norm(q1[0], q1[1], q1[2]), bent = 2 * Math.atan2(n, q1[3]), k = n < 1e-9 ? 2 : bent * fading(bent) / n;
   out[1] = -sign * q1[2] * k;
   out[2] = (-sign * q1[0] - q1[1]) * Math.SQRT1_2 * k;
 }
@@ -332,7 +332,7 @@ function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: num
   if (s > 0) { place(to, k, things, spot); for (let c = 0; c < 3; c++) aim[c] = aim[c] * r + spot[c] * s; }
   aim[0] += vx * hump * k; aim[1] += vy * hump * k; aim[2] += vz * hump * k;
   // A palm leaves a surface, and comes to one, straight from above it; on the same one it goes as high as it goes far.
-  const over = OVER * k * (s > 0 && from.on === to.on && from.flat && to.flat ? Math.min(1, Math.hypot(from.x - to.x, from.y - to.y, from.z - to.z) / .3) : 1);
+  const over = OVER * k * (s > 0 && from.on === to.on && from.flat && to.flat ? Math.min(1, norm(from.x - to.x, from.y - to.y, from.z - to.z) / .3) : 1);
   if (s > 0) for (const [goal, h] of [[from, s * r * r], [to, s * s * r]] as const) if (goal.flat && goal.on >= 0) {
     direct(goal, goal.ax, goal.ay, goal.az, things, v);
     for (let c = 0; c < 3; c++) aim[c] -= v[c] * h * over;
@@ -340,7 +340,7 @@ function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: num
   // The collar bone lifts and swings a little with the arm.
   turn(v, 0, Q, CHEST_J * 4, sign * .185, .205, -.002);
   unturn(w, 0, Q, CHEST_J * 4, aim[0] - v[0] - P[J(CHEST_J)], aim[1] - v[1] - P[J(CHEST_J) + 1], aim[2] - v[2] - P[J(CHEST_J) + 2]);
-  const l = Math.hypot(w[0], w[1], w[2]);
+  const l = norm(w[0], w[1], w[2]);
   qVector(q0, 0, 0, -sign * .24 * excess(w[2] / l - .2, .2), sign * .4 * excess(w[1] / l + .35, .25));
   qMul(Q, clavicle * 4, Q, CHEST_J * 4, q0, 0);
   carry(clavicle); carry(upper);
@@ -381,7 +381,7 @@ function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: num
   wrists[i].set(wristA); wrists[i][3] = swing;
   forearm(i, sx, sy, sz, fore);
   let ax = wrist[0] - sx, ay = wrist[1] - sy, az = wrist[2] - sz;
-  const d = 1 / Math.hypot(ax, ay, az);
+  const d = 1 / norm(ax, ay, az);
   ax *= d; ay *= d; az *= d;
   qPair(Q, upper * 4, LIMBS.arm[i], (elbow[0] - sx) / UPPER, (elbow[1] - sy) / UPPER, (elbow[2] - sz) / UPPER,
     -(ay * pole[2] - az * pole[1]), -(az * pole[0] - ax * pole[2]), -(ax * pole[1] - ay * pole[0]));

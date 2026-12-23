@@ -4,7 +4,7 @@
  */
 import { createFigure, type Figure } from '../skeleton';
 import { atEase, BODY, CHEST, FOOT, KNEE_L, goals, solve, THING_FLOATS, wrists, type Goal } from './body';
-import { chance, Curve, ease, excess, glide, hump, span, turn, wander, within } from './math';
+import { chance, Curve, ease, excess, glide, hump, norm, span, turn, wander, within } from './math';
 
 /** How somebody stands: the pelvis over a point of the ground, the back, and where the balls of the feet are from that point. */
 export interface Stance {
@@ -253,7 +253,7 @@ export class Plan {
       const lift = Math.min(.16, (p.b - p.a) * .4);
       return Math.min(n ? .35 + .65 * span(t, p.a, p.a + .14) : 1, p.b < Infinity ? 1 - span(t, p.b - lift, p.b) : 1);
     }
-    const q = list[n + 1], s = (t - p.b) / (q.a - p.b), e = glide(s), long = Math.hypot(q.x - p.x, q.z - p.z);
+    const q = list[n + 1], s = (t - p.b) / (q.a - p.b), e = glide(s), long = norm(q.x - p.x, 0, q.z - p.z);
     out[o] = p.x + (q.x - p.x) * e; out[o + 2] = p.z + (q.z - p.z) * e;
     // Whoever runs brings the heel up behind him.
     const far = excess(long - 2.35, .1);
@@ -282,14 +282,15 @@ export class Plan {
     const idle = body[BODY], breath = Math.sin(live * (1.5 + .5 * chance(seed, 11)) + 6.28 * chance(seed, 12));
     const wl = this.foot(0, t), wr = this.foot(1, t);
     const cos = Math.cos(body[3]), sin = Math.sin(body[3]), apart = within((feet[0] - feet[FOOT]) * cos - (feet[2] - feet[FOOT + 2]) * sin, .3);
-    const over = .5 * (wl - wr) / (wl + wr + .15) * .62 * apart + idle * .03 * wander(live * .45, seed, 1), sway = idle * .012 * wander(live * .6, seed, 2);
+    // Whoever waits has his weight on one leg, and on the other after a while; the hip above the free one hangs.
+    const rests = idle * wander(live * .45, seed, 1), over = .5 * (wl - wr) / (wl + wr + .15) * .62 * apart + .04 * rests, sway = idle * .012 * wander(live * .6, seed, 2);
     const to = goals.body;
     for (let c = 0; c < BODY; c++) to[c] = body[c] + (more?.body ? more.body[c] : 0);
     to[0] += over * cos + sway * sin; to[2] += sway * cos - over * sin;
     to[1] -= .06 * Math.abs(over) + idle * .004;
-    to[5] -= over * .35;
+    to[5] -= over * .35 + .05 * rests;
     to[6] += (.010 + .006 * idle) * breath + idle * .03 * wander(live * .5, seed, 3);
-    to[7] += over * .3; to[8] += idle * .06 * wander(live * .4, seed, 4);
+    to[7] += over * .3 + .05 * rests; to[8] += idle * .06 * wander(live * .4, seed, 4);
     for (const i of [0, 1] as const) {
       const list = this.holds[i], hand = hands[i];
       let n = list.length - 1;
