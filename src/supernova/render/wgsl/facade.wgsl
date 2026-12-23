@@ -14,7 +14,9 @@ fn mirroredTown(ray: vec3f, high: f32, seed: f32) -> vec3f {
 // A room behind the pane, by where the look through it ends. `start`: metres from the middle of the bay and above the floor.
 fn room(start: vec2f, into: vec3f, bay: vec2f, h: f32) -> vec3f {
   let depth = 3.6 + 2 * h;
-  let wall = vec3f(select(-.5, .5, into.x > 0) * bay.x - start.x, select(0., bay.y - .3, into.y > 0) - start.y, -depth) / (into + vec3f(.0001, .0001, 0));
+  // The look keeps its side when it runs along a wall: what it is divided by has the sign that chose the wall.
+  let side = select(vec2f(-1), vec2f(1), into.xy > vec2f(0));
+  let wall = vec3f(.5 * side.x * bay.x - start.x, select(0., bay.y - .3, side.y > 0) - start.y, -depth) / vec3f(side * max(abs(into.xy), vec2f(.0001)), into.z);
   let t = min(wall.x, min(wall.y, wall.z));
   let end = vec3f(start, 0) + into * t;
   let far = -end.z / depth;
