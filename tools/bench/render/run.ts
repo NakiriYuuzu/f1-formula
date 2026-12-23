@@ -1,5 +1,5 @@
 /** Installs Dawn once in the temp directory, bundles one check with this checkout's sources and runs it in Node. See README.md. */
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -13,7 +13,8 @@ const COMMANDS: Record<string, { entry: string; paths: number }> = {
   furnace: { entry: 'furnace.ts', paths: 1 },
 };
 const HERE = import.meta.dir;
-const ROOT = process.env.BENCH_ROOT ? resolve(process.env.BENCH_ROOT) : resolve(HERE, '../../..');
+// The bundler follows links such as /tmp: by another name every module would be there twice, and the cameras of race-view.ts would go to the wrong one.
+const ROOT = process.env.BENCH_ROOT ? realpathSync(process.env.BENCH_ROOT) : resolve(HERE, '../../..');
 
 const [name, ...args] = process.argv.slice(2);
 const command = COMMANDS[name];
