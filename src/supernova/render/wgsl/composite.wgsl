@@ -25,7 +25,8 @@ fn film(c: vec3f) -> vec3f {
   let bent = textureSampleLevel(lens, linearSampler, straight, 0);
   let uv = straight + bent.xy * saturate(-50 * bent.w);
   let texel = 1 / f.size;
-  let glow = textureSampleLevel(bloom, linearSampler, uv, 0).rgb * f.glow;
+  let blurred = textureSampleLevel(bloom, linearSampler, uv, 0).rgb;
+  let glow = blurred * f.glow;
   let gain = exposure[u32(f.slot)];
   let here = textureSampleLevel(scene, linearSampler, uv, 0);
   var keep = 1 - f.glow;
@@ -33,7 +34,13 @@ fn film(c: vec3f) -> vec3f {
   if (OCCLUSION) { keep *= 1 - here.a * (1 - opennessAt(uv * f.size)); }
   let through = min(bent.z, 1.);
   var light = keep * here.rgb + glow;
-  if (through > 0) { light = mix(light, textureSampleLevel(bloom, linearSampler, straight + bent.xy / bent.z, 0).rgb, through); }
+  // Between the drops there is only a veil.
+  if (through > 0) {
+    let off = bent.xy / bent.z;
+    var beyond = blurred;
+    if (bent.w >= 0 && any(abs(off) > texel)) { beyond = textureSampleLevel(bloom, linearSampler, straight + off, 0).rgb; }
+    light = mix(light, beyond, through);
+  }
   let c = film(gain * light * (1 - max(bent.w, 0)));
   var sharp = c;
   if (f.sharpen > 0 && through < .1) {

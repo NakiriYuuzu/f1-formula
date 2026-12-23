@@ -5,13 +5,15 @@ const SHUTTER = .01; // s
 const GRAVITY = 9.81;
 // Each drop that is drawn stands for this many, which do not all fit into a frame.
 const STANDS_FOR = 6.;
+const LAMP_BOX = 6.; // edge of the box of drops at each lamp (m)
 
 struct Fall {
   @builtin(position) clip: vec4f,
   @location(0) at: vec2f,
   @location(1) @interpolate(flat) light: vec4f, // premultiplied, and the share it covers
+  @location(2) @interpolate(flat) crown: f32, // 0: a line, else the seed of a splash
 }
-const NOTHING = Fall(vec4f(2, 2, 2, 1), vec2f(0), vec4f(0));
+const NOTHING = Fall(vec4f(2, 2, 2, 1), vec2f(0), vec4f(0), 0);
 
 fn scatter(n: u32) -> vec3f {
   var h = vec3u(n, n ^ 0x5bd1e995u, n + 0x27d4eb2fu) * vec3u(0x85ebca6bu, 0xc2b2ae35u, 0x9e3779b1u);
@@ -21,8 +23,8 @@ fn scatter(n: u32) -> vec3f {
 fn ahead() -> vec3f { return vec3f(f.clip[0].w, f.clip[1].w, f.clip[2].w); }
 
 // Water `size` metres across that moves by `way` against the eye while the shutter is open and is at `p` in the end.
-// `strength`: how much of what is behind it one such drop at rest would hide.
-fn streak(vertex: u32, p: vec3f, way: vec3f, size: f32, strength: f32) -> Fall {
+// `strength`: how much of what is behind it one such drop at rest would hide. `crown`: see Fall.
+fn streak(vertex: u32, p: vec3f, way: vec3f, size: f32, strength: f32, crown: f32) -> Fall {
   let toEye = f.eye - p;
   let distance = length(toEye);
   let look = toEye / max(distance, .01);
@@ -36,9 +38,9 @@ fn streak(vertex: u32, p: vec3f, way: vec3f, size: f32, strength: f32) -> Fall {
   let end = f32(vertex >> 1u);
   let at = vec2f(f32(vertex & 1u), end) * 2 - 1;
   let cover = min(.9, strength * 1.77 * size * size / (width * (long + width)));
-  return Fall(projectWorld(p - way * end + (side * at.x - along * at.y) * width * .5), at, vec4f(throughDrop(p, look) * cover, cover));
+  return Fall(projectWorld(p - way * end + (side * at.x - along * at.y) * width * .5), at, vec4f(waterLight(p, look, f32(crown > 0)) * cover, cover), crown);
 }
-fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall.light * share); }
+fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall.light * share, fall.crown); }
 
 @vertex fn raindrop(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Fall {
   let own = scatter(instance);
@@ -46,6 +48,24 @@ fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall
   // Marshall and Palmer's sizes. Nobody sees a drop under 1 mm.
   let size = .001 * min(5., 1 - log(1 - .995 * more.x) / fx.fineness);
   let kind = u32(size > .0015) + u32(size > .0021) + u32(size > .003);
+  let gust = (more.yz - .5) * 1.4;
+  let way = (vec3f(fx.wind.x + gust.x, -FALLS[kind], fx.wind.y + gust.y) - fx.motion) * SHUTTER;
+  if (f.night > LAMPS_ON && (instance & 1u) == 0) {
+    // By night the eye sees the rain between itself and a lamp, however far away.
+    let lamp = f.lamps[(instance / 2) % LIGHTS];
+    let to = f.eye - lamp.xyz;
+    let centre = lamp.xyz + to * min(.4, 3 / max(length(to), 1)) - vec3f(0, 1, 0);
+    let box = fract(own + (vec3f(fx.wind.x, -FALLS[kind], fx.wind.y) * f.time - centre) / LAMP_BOX) - .5;
+    let p = centre + box * LAMP_BOX;
+    if (lamp.w <= 0 || dot(p - f.eye, ahead()) < 2 || roofAt(p.xz) > p.y + .3) { return NOTHING; }
+    var fall = streak(vertex, p, way, size, 10 * STANDS_FOR, 0);
+    // So close to the lens the light is far stronger than on the road 12 m below it, even beside the beam.
+    let off = p - lamp.xyz;
+    let far = length(off);
+    let near = LAMP_LIGHT * mix(.35, 1, saturate(-2 * off.y / far)) * 144 / max(far * far, 2) * onwards(dot(off / far, normalize(f.eye - p)));
+    fall.light += vec4f(vec3f(.98, .97, .92) * near * fall.light.a, 0);
+    return weaken(fall, lamp.w * (1 - smoothstep(.36, .5, max(abs(box.x), max(abs(box.y), abs(box.z))))));
+  }
   // The drops fill a box that goes along with the eye. How far they have moved against it comes from the race time, see fallen().
   let middle = ahead() * fx.middle / BOX;
   let local = fract(own + vec3f(fx.drift.x, fx.falls[kind], fx.drift.y) / BOX - middle) - .5;
@@ -53,10 +73,8 @@ fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall
   let p = f.eye + offset;
   let distance = length(offset);
   if (distance < .35 || dot(offset, ahead()) < 0 || roofAt(p.xz) > p.y + .3) { return NOTHING; }
-  let gust = (more.yz - .5) * 1.4;
-  let way = (vec3f(fx.wind.x + gust.x, -FALLS[kind], fx.wind.y + gust.y) - fx.motion) * SHUTTER;
   let far = max(abs(local.x), max(abs(local.y), abs(local.z)));
-  return weaken(streak(vertex, p, way, size, STANDS_FOR), (1 - smoothstep(.36, .5, far)) * smoothstep(.35, .9, distance));
+  return weaken(streak(vertex, p, way, size, STANDS_FOR, 0), (1 - smoothstep(.36, .5, far)) * smoothstep(.35, .9, distance));
 }
 
 // Which splash is this one now, and how old, 0..1.
@@ -66,27 +84,28 @@ fn turnOf(instance: u32, life: f32) -> vec2f {
 }
 
 // A drop that lands throws up a crown. They stand on whatever is highest at a place: road, kerb, wall or roof.
-const CROWN = .07; // s
+const CROWN = .09; // s
 @vertex fn crown(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Fall {
   let turn = turnOf(instance, CROWN);
   let own = vec3f(hash(vec2f(f32(instance), turn.x)), hash(vec2f(turn.x + 91.7, f32(instance))), hash(vec2f(f32(instance) * 1.7, turn.x + 13.1)));
-  // Half of them close to the eye, on tilees of the world that go along with it.
-  let tile = select(30., 10., (instance & 1u) == 0u);
+  // Half of them close to the eye, on tiles of the world that go along with it.
+  let tile = select(24., 8., (instance & 1u) == 0u);
   let forward = ahead().xz;
   let middle = (f.eye.xz + forward / max(length(forward), .01) * .46 * tile) / tile;
   let xz = (floor(middle - own.xy + .5) + own.xy) * tile;
-  let ground = roofAt(xz);
+  let road = roadAt(xz);
+  // Without shadow maps only the road is known.
+  let ground = select(roofAt(xz), select(-1e6, road.x, road.y > -1.5), f.shelter.z <= 0);
   if (ground < f.eye.y - 60) { return NOTHING; }
   let size = .5 + .9 * own.z * own.z;
-  let high = .022 * size * sin(3.1416 * turn.y);
-  let p = vec3f(xz.x, ground + high, xz.y);
+  let high = .045 * size * sin(3.1416 * turn.y);
+  let p = vec3f(xz.x, ground + high + .01, xz.y);
   let off = p - f.eye;
   let edge = 1 - smoothstep(.38, .5, max(abs(xz.x / tile - middle.x), abs(xz.y / tile - middle.y)));
   if (dot(off, ahead()) < .4) { return NOTHING; }
   // Grass takes the drops in.
-  let road = roadAt(xz);
   let soft = smoothstep(.25, .05, ground - road.x) * smoothstep(-.7, -1.6, road.y);
-  return weaken(streak(vertex, p, vec3f(0, high, 0) - fx.motion * .3 * SHUTTER, .02 * size * (.5 + .5 * turn.y), .55), edge * (1 - .85 * soft));
+  return weaken(streak(vertex, p, vec3f(0, high, 0) - fx.motion * SHUTTER, .03 * size * (.5 + .5 * turn.y), .4, own.z + .01), edge * (1 - .85 * soft));
 }
 
 // The number of a car in `poses` and what one needs of it.
@@ -114,8 +133,8 @@ const MIST = .09; // s
   let p = (car.model * vec4f(local, 1)).xyz - forward * back * MIST * turn.y;
   if (length(p - f.eye) < .5 || roofAt(p.xz) > p.y + .6) { return NOTHING; }
   let velocity = forward * (car.speed - back) + vec3f(0, .5, 0);
-  let size = mix(.012 + .01 * own.z, .02 + .035 * turn.y, fast);
-  return weaken(streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, mix(.5, .35, fast)), sin(3.1416 * turn.y));
+  let size = mix(.012 + .012 * own.z, .02 + .035 * turn.y, fast);
+  return weaken(streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, mix(.45, .3, fast), own.z + .01), sin(3.1416 * turn.y));
 }
 
 // Water that gathers at an edge of a car: it hangs, lets go and falls. At speed the air takes it at once.
@@ -140,7 +159,18 @@ var<private> EDGES: array<vec3f, 16> = array(vec3f(-.3, .83, .1), vec3f(-.2, .85
   let p = (car.model * vec4f(local, 1)).xyz;
   if (length(p - f.eye) < .16 || roofAt(p.xz) > p.y + .6) { return NOTHING; }
   let velocity = car.model[2].xyz * (car.speed - push * age) - vec3f(0, GRAVITY * age, 0);
-  return streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, 1.2);
+  return streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, 1.2, 0);
 }
 
-@fragment fn wetLine(in: Fall) -> @location(0) vec4f { return in.light * saturate(1 - in.at.x * in.at.x) * saturate(1 - in.at.y * in.at.y); }
+@fragment fn wetLine(in: Fall) -> @location(0) vec4f {
+  var x = in.at.x;
+  var up = in.at.y;
+  if (in.crown > 0) {
+    // Jets that lean outwards round a hollow middle.
+    let height = up * .5 + .5;
+    x /= .5 + .5 * height;
+    up += .5 * height * sin(x * 8 + in.crown * 40);
+    x *= .75 + .25 * x * x;
+  }
+  return in.light * saturate(1 - x * x) * saturate(1 - up * up);
+}

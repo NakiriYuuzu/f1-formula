@@ -37,8 +37,8 @@ fn distanceToHeight(up: f32, height: f32) -> f32 {
   return -r * up + sqrt(r * r * up * up + height * (2 * r + height));
 }
 
-// A closed deck is three times as bright overhead as at the horizon (the CIE's overcast sky). The mean, by the light on open ground, is 1.
-fn underDeck(up: f32) -> f32 { return .43 + .855 * max(up, 0); }
+// A closed deck is three times as bright overhead as at the horizon (the CIE's overcast sky), a little more in rain. The mean, by the light on open ground, is 1.
+fn underDeck(up: f32) -> f32 { return .37 + .945 * max(up, 0); }
 fn molecularPhase(cosine: f32) -> f32 { return .0596831 * (1 + cosine * cosine); }
 fn lobe(cosine: f32, g: f32) -> f32 {
   return .0795775 * (1 - g * g) / pow(max(1e-4, 1 + g * g - 2 * g * cosine), 1.5);

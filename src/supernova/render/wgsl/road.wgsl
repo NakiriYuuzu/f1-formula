@@ -117,12 +117,12 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
 }
 
 // Water on the ground: it darkens the stones, then fills the gaps between them, then stands. `dry`: how well the tyres clear this place.
-fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
+// Under a roof there is only what the cars carry in.
+fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32, roof: f32) -> Film {
   let level = (*s).face;
   if (f.wet <= .01) { return Film(0, .02, .2, level); }
   let uv = (*s).p.xz;
-  // Under a roof there is only what the cars carry in.
-  let open = 1 - roofed((*s).p) * smoothstep(.02, .15, f.rain);
+  let open = 1 - roof;
   let wet = f.wet * mix(.42, 1, open);
   let bowl = noise(uv * .23) * .62 + noise(uv * .71 + 9) * .38 + hollow;
   // While it rains the tyres press out less than falls. After it their line is the first to dry.
@@ -143,6 +143,12 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
   return Film(film * mix(.62, 1, pool), .02, rough, n);
 }
 
+// The road needs no place in its own frame: how much of the rain a roof keeps off goes there. Between two vertices it dries by and by.
+@vertex fn laid(v: Vertex) -> Fragment {
+  var out = transform(v);
+  if (f.rain > .02) { out.local.x = roofed(out.p) * smoothstep(.02, .15, f.rain); } else { out.local.x = 0; }
+  return out;
+}
 @fragment fn tarred(in: Fragment) -> @location(0) vec4f {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
@@ -171,7 +177,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
       hollow = -.06;
     }
   }
-  let film = soak(&s, g, dry, hollow);
+  let film = soak(&s, g, dry, hollow, in.local.x);
   let fall = falling(s, film);
   let nv = saturate(dot(s.n, s.v));
   let matt = sky(reflect(-s.v, s.n), s.rough) * mirrored(vec3f(s.dielectric), s.rough, nv);
