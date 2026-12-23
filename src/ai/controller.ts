@@ -636,8 +636,9 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   // off its line it may need a tighter arc than the plan knew of: slow down to what that arc allows
   if (use > ARC_SPARE) target = Math.min(target, v * Math.sqrt(ARC_SPARE / use));
   let angle = Math.atan(arc * spec.wheelbase) + Math.sign(arc) * understeer(air, p.fuelKg, v, use, dragUse(cap, v), p.drs.open ? spec.drsRearDownforceScale : 1);
-  // … and what the car still turns too little or too much for it: rear tyres busy driving in the wet let it swing about its way
-  angle += TURN_HOLD * (arc * v + fin(p.yawRate));
+  // … and what the car still turns too little or too much for it (as far as the tyres can turn it): rear tyres busy
+  // driving in the wet let it swing about its way
+  angle += TURN_HOLD * (arc * v * Math.min(1, 1 / use) + fin(p.yawRate));
   if (ai.mistakeTimer > 0) angle *= 0.97;
   const slideR = fin(p.slipAngleRear);
   const slideExcess = Math.abs(slideR) - Math.abs(fin(p.slipAngleFront)) - 0.02;

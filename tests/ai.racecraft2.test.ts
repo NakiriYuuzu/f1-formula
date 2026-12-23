@@ -432,7 +432,7 @@ describe('rejoining the line', () => {
       // The worst is 0.748, 5 m off at 1300 m of Monza: the road falls away through Curva Grande, and since that takes load
       // off the tyres it brakes to 266 km/h there and not to 284 (0.799). (At 3850 m the car on the line
       // is out itself: set down straight ahead at 265 km/h in the middle of Ascari it runs 24 m into the gravel, and since the
-      // road has bumps to the wall. That start measures nothing.)
+      // road has bumps to the wall, where it may stop or slide on. That start measures nothing and is left out.)
       const out: string[] = [];
       for (const id of ['monza', 'sepang']) {
         const track = getLayout(id);
@@ -440,6 +440,7 @@ describe('rejoining the line', () => {
         let worst = 1;
         let where = '';
         for (let s0 = 0; s0 < track.length; s0 += 50) {
+          if (id === 'monza' && s0 === 3850) continue;
           const ref = run(track, s0, 0, 500);
           if (ref.length <= 100) {
             out.push(`${id} ${s0}`);
@@ -464,7 +465,7 @@ describe('rejoining the line', () => {
         expect(fast).toBeGreaterThan(1000);
         expect(worst, where).toBeGreaterThan(0.74);
       }
-      expect(out).toEqual(['monza 3850']);
+      expect(out).toEqual([]);
     },
     120_000,
   );
