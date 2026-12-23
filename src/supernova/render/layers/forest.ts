@@ -149,7 +149,7 @@ const UV_REACH = ${UV_REACH}.;`;
   await takePictures(gpu, { foliage, relief, pictures, vertices, indices, frames, plain, coloured, count: shapes.map(({ meshes: [near] }, i) => [near.count, firstIndex[i] + near.first, firstVertex[i]]) });
   const sorted = sorting.bind({ cull: { buffer: cull }, jobs: { buffer: jobs }, trees: { buffer: trees }, lists: { buffer: places }, tally: { buffer: tally }, counts: { buffer: counts }, drawn: { buffer: drawn } });
   const group = own.bind({ forest: { buffer: looksBuffer }, foliage: foliage.createView(), foliageRelief: relief.createView(), pictures: pictures.createView(),
-    leafSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' }) });
+    leafSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: Math.min(4, tier.anisotropy) }) });
 
   const frustum = new Frustum(), matrix = new Matrix4(), { chunks } = woods, distances = new Float32Array(chunks.length / 6);
   /** Squares of land that any of the lists may take plants from, the near ones first. */

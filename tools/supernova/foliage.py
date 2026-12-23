@@ -148,8 +148,8 @@ class Spray:
         half = lambda v: v.reshape(SIZE, 2, SIZE, 2, -1).mean((1, 3))
         colour, lean, leaf, alpha = half(colour), half(lean), half(leaf), half(self.alpha[..., None])
         colour = colour / LEAF * MEAN
-        shown = (alpha * leaf)[..., 0]
-        light = (colour @ [.2126, .7152, .0722] * shown).sum() / shown.sum()
+        shown = alpha * leaf
+        light = (colour * shown).sum((0, 1)) / shown.sum()
         length = np.sqrt(1 + (lean ** 2).sum(-1, keepdims=True))
         return np.dstack([encoded(colour * MEAN / light), alpha]), np.dstack([.5 + .5 * lean / length, leaf])
 

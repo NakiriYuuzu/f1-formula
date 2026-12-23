@@ -152,7 +152,7 @@ struct Shown { @location(0) colour: vec4f, @builtin(sample_mask) mask: u32 }
   let sharp = saturate((picture.a - .45) / max(fwidth(picture.a), .001) + .5);
   // A card seen from its edge would be a streak.
   let size = max(.000001, length(across));
-  let edgeways = smoothstep(.04, .3, abs(dot(across / size, normalize(f.eye - in.p))));
+  let edgeways = smoothstep(.23, .32, abs(dot(across / size, normalize(f.eye - in.p))));
   let alpha = select(1, edgeways * mix(sharp, picture.a * (1 + .07 * max(0, level)), saturate(level + .5)), in.kind.y == 1);
   let mask = covered(alpha, in.wood.a, in.clip.xy, f32(in.kind.x) + floor(in.base.r * 400));
   if (mask == 0) { discard; }
@@ -274,16 +274,20 @@ fn litPicture(in: Picture, s: Seen) -> vec3f {
   let green = greenOf(in);
   let above = vec4f(unpack2x16float(in.sky.x), unpack2x16float(in.sky.y));
   let beside = vec4f(unpack2x16float(in.sky.z), unpack2x16float(in.sky.w));
-  let tall = in.uv2.z / forest.plants[in.packed.x >> 16].crown.w;
+  // Seen from above, the crown bulges out of its picture towards the eye.
+  let crown = forest.plants[in.packed.x >> 16].crown;
+  let tall = (in.uv2.z + crown.z * s.n.y * saturate(normalize(f.eye - in.p).y)) / crown.w;
   let facing = dot(s.n, unpack4x8snorm(in.packed.w).xyz);
   let sun = skylight.sun.rgb * green.a * .31831 * mix(1, exp(-max(0, .9 - tall) * beside.a), above.a);
   let sky = mix(beside.rgb, above.rgb, s.n.y * s.n.y) * mix(1, .4 + .6 * smoothstep(.15, 1, tall), above.a * .85);
   if (s.shade < .22) { return forest.plants[in.packed.x >> 16].wood.rgb * s.shade * 5 * (sky * .55 + sun * .3 * saturate(facing)); }
   let thin = forest.plants[in.packed.x >> 16].green.a;
-  // Behind the edge between light and shade the sun has come through the crown.
-  let lit = (1 - .35 * thin) * saturate(.24 + .76 * facing) * smoothstep(-.7, .25, facing);
-  let through = thin * (.45 * saturate(.2 - .8 * facing) * .5 + 1.1 * unpack4x8unorm(in.packed.y).a * smoothstep(-1.4, .2, facing));
-  return green.rgb * max(0, s.shade - .25) * 2.6667 * (sky + sun * (lit + vec3f(1.4, 1.22, .5) * through));
+  // The way of the light through a round crown to a place a little inside, from how it faces the sun: as wayOut().
+  let direct = exp(-.63 + facing * (.84 - .42 * facing));
+  let lit = (1 - .35 * thin) * saturate(.24 + .76 * facing);
+  let through = thin * (.45 * saturate(.2 - .8 * facing) + 1.1 * unpack4x8unorm(in.packed.y).a);
+  // The brightness holds how open the crown is to the sky. The sun does not care, and leaves shine in it.
+  return green.rgb * max(0, s.shade - .25) * 2.6667 * (sky + 1.2 * direct * sun * (lit + vec3f(1.4, 1.22, .5) * through)) + sun * .012 * lit * lit * s.shade;
 }
 @vertex fn card(@builtin(vertex_index) corner: u32, @location(4) tree: vec4u) -> Picture {
   var out = picture(tree, corner, f.eye);
