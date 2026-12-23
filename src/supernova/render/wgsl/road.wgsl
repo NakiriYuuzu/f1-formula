@@ -180,7 +180,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
   let depth = .9 * pow(f.wet, .7) + (bed.low - .32) * 1.5 * smoothstep(0, .4, f.wet) - clears;
   let damp = smoothstep(-.02, .28, depth + bed.height * -.12);
   // The water line against the height of the stones, in the same measure. Where stones are too small to see, their mean.
-  let line = (depth - .5) * 1.6;
+  let line = (depth - .5 + .25 * f.rain) * 1.6; // falling drops keep the film closed
   let soft = .07 + min(.5, g.footprint * 22);
   let film = smoothstep(-soft, soft, line - bed.height * (1 - min(1, soft)));
   let pool = smoothstep(.74, .94, depth);
