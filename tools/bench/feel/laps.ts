@@ -20,6 +20,7 @@ export interface Drive {
 
 export interface Lap extends Drive {
   km: number;
+  /** by himself: a car that a barrier has turned round within the last second counts as a hit alone */
   spins: number;
   /** hits on a barrier hard enough for the game to report */
   walls: number;
@@ -36,6 +37,8 @@ export interface Lap extends Drive {
   /** 99 % of the time the turning is less rough than this (rad/s³) */
   jerk: number;
   where: number[];
+  /** how long (s) each spin took from the car being 4 degrees out of line */
+  falls: number[];
 }
 
 const MARGIN = 1.3; // m he keeps from the edge of the road
@@ -53,8 +56,8 @@ export function drive(tree: Tree, d: Drive): Lap {
   const { poseAt, sampleAt, projectToTrack } = tree.road, L: number = track.length;
   const wrap = (s: number) => ((s % L) + L) % L;
   let hint: number = car.phys.trackIndex;
-  // less grip, the same line: speeds go with the root of it, braking and cornering alike
-  const wet = (v: number) => Math.sqrt(Math.min(1, skill.most(v) / dry.most(v)));
+  // less grip, the same line: speeds go with the root of it, by what is lost more of, braking or cornering
+  const wet = (v: number) => Math.sqrt(Math.min(1, skill.most(v) / dry.most(v), skill.stop(v) / dry.stop(v)));
   const line = (s: number) => {
     const edge = sampleAt(track, track.halfWidth, s) - MARGIN;
     return Math.max(-edge, Math.min(edge, sampleAt(track, track.racingLine, s)));
@@ -76,9 +79,9 @@ export function drive(tree: Tree, d: Drive): Lap {
     driver.blink();
   };
 
-  const out: Lap = { ...d, km: 0, spins: 0, walls: 0, off: 0, corrections: 0, wobbles: 0, catching: 0, time: null, jerk: 0, where: [] };
+  const out: Lap = { ...d, km: 0, spins: 0, walls: 0, off: 0, corrections: 0, wobbles: 0, catching: 0, time: null, jerk: 0, where: [], falls: [] };
   const turns: number[][] = track.corners.map(() => []), hands: number[][] = track.corners.map(() => []), rough: number[] = [];
-  let gone = -Infinity, last: number = car.phys.s, started = 0, whole = true, stray = 0, slow = 0, r1 = 0, a1 = 0, clear = 0;
+  let gone = -Infinity, last: number = car.phys.s, started = 0, whole = true, stray = 0, slow = 0, r1 = 0, a1 = 0, clear = 0, held = 0, hit = -Infinity;
   const limit = track.referenceLapTime * 2.5 + 40;
   while (gone < L && cockpit.t < limit) {
     const p = car.phys, dt = (1 + 0.08 * rng.normal()) / d.fps;
@@ -88,7 +91,7 @@ export function drive(tree: Tree, d: Drive): Lap {
       if (lost) return;
       tree.race.stepWorld(world, track, [input, null, null, null], DT);
       const c = car.phys;
-      for (const e of world.events) if (e.type === 'collision') { out.walls++; clear = 0; }
+      for (const e of world.events) if (e.type === 'collision') { out.walls++; clear = 0; hit = cockpit.t; }
       world.events.length = 0;
       let ds = c.s - last;
       if (ds < -L / 2) ds += L; else if (ds > L / 2) ds -= L;
@@ -105,7 +108,8 @@ export function drive(tree: Tree, d: Drive): Lap {
       stray = on ? 0 : stray + DT;
       slow = c.speed < 6 ? slow + DT : 0;
       const spun = c.speed > 8 && Math.abs(c.vLat) > Math.tan(SPIN) * Math.abs(c.vLong);
-      if (spun) { out.spins++; out.where.push(Math.round(c.s)); }
+      held = Math.abs(c.vLat) < 0.07 * c.vLong ? 0 : held + DT;
+      if (spun && cockpit.t - hit > 1) { out.spins++; out.where.push(Math.round(c.s)); out.falls.push(held); }
       if (spun || stray > 4 || slow > 1.5) lost = true;
     });
     if (lost) {
@@ -139,16 +143,17 @@ export interface Tally {
   catching: number;
   time: number | null;
   jerk: number;
+  fall: number | null;
 }
 
 /** Sums over laps: spins and walls per 100 km, seconds off the road and seconds of catching per lap, means of the rest. */
 export function tally(laps: readonly Lap[]): Tally {
   const sum = (f: (l: Lap) => number) => laps.reduce((n, l) => n + f(l), 0), n = Math.max(1, laps.length), km = Math.max(1, sum((l) => l.km));
-  const timed = laps.filter((l) => l.time !== null);
+  const timed = laps.filter((l) => l.time !== null), falls = laps.flatMap((l) => l.falls).sort((a, b) => a - b);
   return {
     laps: laps.length, clean: laps.filter((l) => l.time !== null && !l.walls && l.off < 0.5).length / n,
     spins: (100 * sum((l) => l.spins)) / km, walls: (100 * sum((l) => l.walls)) / km, off: sum((l) => l.off) / n,
     corrections: sum((l) => l.corrections) / n, wobbles: sum((l) => l.wobbles) / n, catching: sum((l) => l.catching) / n,
-    time: timed.length ? timed.reduce((a, l) => a + l.time!, 0) / timed.length : null, jerk: sum((l) => l.jerk) / n,
+    time: timed.length ? timed.reduce((a, l) => a + l.time!, 0) / timed.length : null, jerk: sum((l) => l.jerk) / n, fall: falls[Math.floor(falls.length / 2)] ?? null,
   };
 }

@@ -29,18 +29,18 @@ interface Row {
 export type Skill = ReturnType<typeof learn>;
 
 const LEVELS = [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] as const;
-/** The pedal that stops the car best, or drives it best, straight on: without ABS or traction control all of it is too much. */
-function pedalOf(tree: Tree, preset: Preset, condition: Condition, kmh: number, pedal: 'throttle' | 'brake', tyre?: string): number {
+/** The pedal that stops the car best, or drives it best, straight on (all of it with ABS or traction control, without them that is too much), and what it gives (m/s²). */
+function pedalOf(tree: Tree, preset: Preset, condition: Condition, kmh: number, pedal: 'throttle' | 'brake', helped: boolean, tyre?: string) {
   const pad = new tree.Pad(preset, kmh, condition, null, tyre);
   for (let i = 0; i < 20; i++) pad.step(control(0.3, 0, 0));
   let best = 0, level = 1;
-  for (const l of LEVELS) {
+  for (const l of helped ? [1] : LEVELS) {
     const twin = pad.fork(), v = twin.phys.speed;
     for (let i = 0; i < 0.4 / tree.DT; i++) twin.step(pedal === 'brake' ? control(0, l, 0) : control(l, 0, 0));
     const got = Math.abs(twin.phys.speed - v);
     if (got > 1.02 * best) { best = got; level = l; }
   }
-  return level;
+  return { level, pull: best / 0.4 };
 }
 
 /** Throttle that keeps a speed. */
@@ -108,8 +108,8 @@ function lagOf(tree: Tree, preset: Preset, condition: Condition, row: Row, tyre?
 export function learn(tree: Tree, preset: Preset, condition: Condition, tyre?: string) {
   const rows = LEARN_AT.map((kmh) => circle(tree, preset, condition, kmh, tyre)), { abs, traction } = tree.defaults.ASSIST_PRESETS[preset];
   const foot = {
-    brake: LEARN_AT.map((v) => (abs ? 1 : pedalOf(tree, preset, condition, v, 'brake', tyre))),
-    throttle: LEARN_AT.map((v) => (traction === 'off' ? pedalOf(tree, preset, condition, v, 'throttle', tyre) : 1)),
+    brake: LEARN_AT.map((v) => pedalOf(tree, preset, condition, v, 'brake', abs, tyre)),
+    throttle: LEARN_AT.map((v) => pedalOf(tree, preset, condition, v, 'throttle', traction !== 'off', tyre)),
   };
   for (const row of rows) row.lag = lagOf(tree, preset, condition, row, tyre);
   const between = (speed: number, f: (r: Row) => number): number => {
@@ -132,7 +132,9 @@ export function learn(tree: Tree, preset: Preset, condition: Condition, tyre?: s
     /** most lateral acceleration (m/s²) */
     most: (speed: number): number => between(speed, (r) => r.most),
     /** the most of a pedal that is of use at a speed, straight on */
-    foot: (speed: number, pedal: 'throttle' | 'brake'): number => between1(rows.map((r) => r.speed), foot[pedal], speed),
+    foot: (speed: number, pedal: 'throttle' | 'brake'): number => between1(rows.map((r) => r.speed), foot[pedal].map((x) => x.level), speed),
+    /** how hard it brakes straight on (m/s²) */
+    stop: (speed: number): number => between1(rows.map((r) => r.speed), foot.brake.map((x) => x.pull), speed),
     /** yaw rate (rad/s) a full share of steering is worth, near the middle */
     gain: (speed: number): number => between(speed, (r) => r.speed / Math.max(1e-3, steerOf(r, 0.4 * r.bend.at(-1)!) / (0.4 * r.bend.at(-1)!))),
     /** speed (m/s) at which a radius (m) takes `share` of the most */

@@ -152,6 +152,7 @@ function lapRows(laps: readonly Lap[]): Row[] {
     row('wobbles', 'nose swings back', 'a bend', 1, (x) => x.wobbles, 'low');
     row('time', 'lap time', 'of the reference', 3, (x) => x.time, 'low');
     row('jerk', 'yaw jerk p99', 'rad/s3', 0, (x) => x.jerk, 'low');
+    row('fall', 'a spin takes from 4 degrees out of line, median', 's', 2, (x) => x.fall, 'high');
   };
   const some = (f: (l: Lap) => boolean) => laps.filter(f), shares = [...new Set(laps.map((l) => l.share))].sort();
   const byDevice = shares.flatMap((s) => DEVICES.map((d) => `${d} ${s}`));
