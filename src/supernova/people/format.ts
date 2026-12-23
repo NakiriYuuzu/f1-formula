@@ -3,7 +3,7 @@ export const PARTS = ['overalls', 'racer', 'gauntlets', 'gloves', 'helmet', 'hea
 /** Parts of draped cloth, see folds.ts. They stand first. */
 export const CLOTH = ['overalls', 'racer'] as const satisfies readonly PartName[];
 export type PartName = (typeof PARTS)[number];
-/** Triangles of a part close up, at middle distance and far away. A mechanic is overalls, gloves and helmet: 12 800, 3 000 and 600. */
+/** Triangles of a part close up, at middle distance and far away. A mechanic is overalls, gloves and helmet: 12 000, 3 000 and 600. */
 export const DETAIL: Record<PartName, readonly [number, number, number]> = {
   overalls: [6700, 1640, 330], gloves: [2300, 520, 84], gauntlets: [9000, 1500, 84], helmet: [3000, 840, 186],
   head: [2600, 560, 110], hands: [2000, 460, 84], tee: [7000, 1800, 380], jacket: [7000, 1800, 380], ladyHead: [2600, 560, 110], lady: [7000, 1800, 380],

@@ -1,9 +1,11 @@
-/** Turns a pose of 33 joints into the bones the body is bound to, each a unit dual quaternion: 8 floats, the turn and then the shift. */
+/** Turns a pose of 33 joints into the bones the body is bound to, each a unit dual quaternion: 8 floats, the turn and then the shift. After them, how far the joints are bent. */
 import { BONES } from './bones';
 import { JOINT_FLOATS, JOINTS, PARENT, type Figure, type Joint } from './skeleton';
 
 export const BONE_FLOATS = 8;
-export const PALETTE_FLOATS = BONES.length * BONE_FLOATS;
+/** Angles (rad) for the folds of the overalls: chest to pelvis and three free places, then for the left and for the right side how far the arm is raised, elbow, hip and knee. */
+const BENDS = BONES.length * BONE_FLOATS;
+export const PALETTE_FLOATS = BENDS + 12;
 type Quat = [number, number, number, number];
 type Triple = [number, number, number];
 const of = (name: Joint) => JOINTS.indexOf(name);
@@ -62,8 +64,17 @@ function carry(out: Triple, by: number, q: Quat, at: Triple, bone: number) {
 
 const SIDES = (['L', 'R'] as const).map((side, i) => ({ arm: [(i ? -1 : 1) * Math.SQRT1_2, -Math.SQRT1_2, 0], first: JOINTS.length + i * (BONES.length - JOINTS.length) / 2,
   clavicle: of(`clavicle${side}`), upper: of(`upperArm${side}`), fore: of(`foreArm${side}`), hand: of(`hand${side}`), thumb: of(`thumb${side}`), thumbTip: of(`thumbTip${side}`),
-  index: of(`index${side}`), indexTip: of(`indexTip${side}`), fingers: of(`fingers${side}`), fingersTip: of(`fingersTip${side}`), thigh: of(`thigh${side}`) }));
+  index: of(`index${side}`), indexTip: of(`indexTip${side}`), fingers: of(`fingers${side}`), fingersTip: of(`fingersTip${side}`), thigh: of(`thigh${side}`), shin: of(`shin${side}`) })), PELVIS = of('pelvis'), CHEST = of('chest');
 const DOWN = [0, -1, 0];
+/** Which way a joint now points that pointed along `axis` at rest. */
+function way(out: Triple, figure: Figure, joint: number, axis: readonly number[]) {
+  read(a, figure, joint);
+  const x = axis[0], y = axis[1], z = axis[2], ux = a[1] * z - a[2] * y + a[3] * x, uy = a[2] * x - a[0] * z + a[3] * y, uz = a[0] * y - a[1] * x + a[3] * z;
+  out[0] = x + 2 * (a[1] * uz - a[2] * uy); out[1] = y + 2 * (a[2] * ux - a[0] * uz); out[2] = z + 2 * (a[0] * uy - a[1] * ux);
+  return out;
+}
+const between = (p: Triple, q: Triple) => Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2])));
+const pelvis: Triple = [0, 0, 0], chest: Triple = [0, 0, 0];
 
 /** The first half of an upper arm or a thigh: turned with it, but less about its own length. */
 function swung(figure: Figure, out: Float32Array, at: number, parent: number, joint: number, axis: readonly number[], share: number, bone: number) {
@@ -82,6 +93,12 @@ function fingertip(figure: Figure, out: Float32Array, at: number, knuckle: numbe
 /** Writes PALETTE_FLOATS numbers from `at` on. Without `fingers` those stay as they are in the hand: for somebody so far away that the hand is a few pixels. */
 export function writePalette(figure: Figure, out: Float32Array, at = 0, fingers = true) {
   for (let j = 0; j < JOINTS.length; j++) store(out, at, j, read(a, figure, j), place(start, figure, j));
+  out[at + BENDS] = between(way(pelvis, figure, PELVIS, DOWN), way(chest, figure, CHEST, DOWN));
+  for (let i = 0; i < 2; i++) {
+    const { arm, upper, fore, thigh, shin } = SIDES[i], o = at + BENDS + 4 + 4 * i;
+    out[o] = between(chest, way(start, figure, upper, arm)); out[o + 1] = between(start, way(middle, figure, fore, arm));
+    out[o + 2] = between(pelvis, way(start, figure, thigh, DOWN)); out[o + 3] = between(start, way(middle, figure, shin, DOWN));
+  }
   for (const { arm, first, clavicle, upper, fore, hand, thumb, thumbTip, index, indexTip, fingers: others, fingersTip, thigh } of SIDES) {
     swung(figure, out, at, clavicle, upper, arm, SHARE.upperArm, first);
     part(twist(local(b, figure, fore, hand), arm), SHARE.foreArm);

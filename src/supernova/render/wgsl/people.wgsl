@@ -34,35 +34,27 @@ fn moved(r: vec4f, d: vec4f, v: vec3f) -> vec3f { return spun(r, v) + 2 * (r.w *
 // Metres down the arm from the shoulder.
 fn downArm(rest: vec3f) -> f32 { return (abs(rest.x) - .185) * .7071 + (1.425 - rest.y) * .7071; }
 // Which of the draped poses a joint is in that is bent so far, see people/folds.ts.
-fn between(a: vec3f, b: vec3f) -> f32 { return acos(clamp(dot(a, b), -1, 1)); }
 fn posed(angle: f32, at: vec3f) -> vec4f {
   let a = saturate((angle - at.x) / (at.y - at.x));
   let b = saturate((angle - at.y) / (at.z - at.y));
   return vec4f(1 - a, a - b, b, 0);
 }
 fn foldsAt(rest: vec3f, first: u32) -> vec4f {
-  const DOWN = vec3f(0, -1, 0);
-  let side = u32(rest.x < 0);
   let x = abs(rest.x);
-  let pelvis = spun(bones[first + 2 * B_PELVIS], DOWN);
-  let chest = spun(bones[first + 2 * B_CHEST], DOWN);
+  let lean = bones[first + BENDS].x;
+  // the arm raised, elbow, hip, knee: see people/palette.ts
+  let bend = bones[first + BENDS + 1 + u32(rest.x < 0)];
   if (rest.y < 1 && x < .28) {
-    let thigh = spun(bones[first + 2 * HINGES[side + 2].upper], DOWN);
-    let hip = mix(posed(between(pelvis, thigh), KNOT_HIP), posed(between(pelvis, chest), KNOT_LEAN), smoothstep(.92, 1., rest.y));
-    return mix(hip, posed(between(thigh, spun(bones[first + 2 * HINGES[side + 2].lower], DOWN)), KNOT_KNEE), smoothstep(.74, .6, rest.y));
+    return mix(mix(posed(bend.z, KNOT_HIP), posed(lean, KNOT_LEAN), smoothstep(.92, 1., rest.y)), posed(bend.w, KNOT_KNEE), smoothstep(.74, .6, rest.y));
   }
-  let arm = spun(bones[first + 2 * HINGES[side].upper], HINGES[side].along);
-  let up = between(chest, arm);
-  let c = saturate((up - KNOT_RAISE.z) / (KNOT_RAISE.w - KNOT_RAISE.z));
-  let raised = posed(up, KNOT_RAISE.xyz) * vec4f(1, 1, 1 - c, 1) + vec4f(0, 0, 0, c);
-  if (x > .164 + .5 * max(0., 1.27 - rest.y)) {
-    return mix(raised, posed(between(arm, spun(bones[first + 2 * HINGES[side].lower], HINGES[side].along)), KNOT_ELBOW), smoothstep(.06, .2, downArm(rest)));
-  }
-  return mix(posed(between(pelvis, chest), KNOT_LEAN), raised, smoothstep(.03, .15, x) * smoothstep(1.08, 1.3, rest.y));
+  let c = saturate((bend.x - KNOT_RAISE.z) / (KNOT_RAISE.w - KNOT_RAISE.z));
+  let raised = posed(bend.x, KNOT_RAISE.xyz) * vec4f(1, 1, 1 - c, 1) + vec4f(0, 0, 0, c);
+  if (x > .164 + .5 * max(0., 1.27 - rest.y)) { return mix(raised, posed(bend.y, KNOT_ELBOW), smoothstep(.06, .2, downArm(rest))); }
+  return mix(posed(lean, KNOT_LEAN), raised, smoothstep(.03, .15, x) * smoothstep(1.08, 1.3, rest.y));
 }
 fn folded(word: u32) -> vec3f { return (vec3f(f32(word & 1023u), f32((word >> 10u) & 1023u), f32((word >> 20u) & 1023u)) / 511.5 - 1) * FOLD; }
 // Elbows and knees: the bones before and after, where they meet at rest, and the way along the limb. HINGES comes from layers/people.ts.
-fn bent(id: u32, body: u32) -> Corner {
+fn bent(id: u32, body: u32, level: u32) -> Corner {
   let v = verts[id];
   let first = bodies[body].bones;
   var out: Corner;
@@ -87,6 +79,13 @@ fn bent(id: u32, body: u32) -> Corner {
   r *= l;
   d *= l;
   var shift = heavy;
+  if (out.material == M_SKIN && out.rest.y > 1.57 && out.rest.z > .05) {
+    // Some smile, some do not: the corners of the mouth and the cheeks over them.
+    let mood = fract(bodies[body].colours[2].w * 43.7) * 1.2 - select(.2, .05, u32(bodies[body].colours[4].w) == 4u);
+    let mouth = vec2f(abs(out.rest.x) - .025, out.rest.y - 1.606) / vec2f(.011, .009);
+    let cheek = vec2f(abs(out.rest.x) - .041, out.rest.y - 1.632) / vec2f(.015, .014);
+    shift += mood * exp(-dot(mouth, mouth)) * vec3f(.0025 * sign(out.rest.x), .0055, -.002) + max(mood, 0) * exp(-dot(cheek, cheek)) * vec3f(0, .0015, .0025);
+  }
   if (id < CLOTH_VERTICES && out.sheet == S_FOLD_STANDING) {
     out.folds = foldsAt(out.rest, first);
     let at = verts[VERTICES + id];
@@ -96,7 +95,7 @@ fn bent(id: u32, body: u32) -> Corner {
   out.p = moved(r, d, out.rest + shift);
   out.n = spun(r, octahedral(unpack2x16snorm(v.normal)));
   let crease = v.bones >> 24u;
-  if (crease > 0) {
+  if (crease > 0 && level < 2) {
     // The two halves of a bent limb meet in a plane through the joint. What would pass it lies down on it: flesh and cloth press flat.
     let hinge = HINGES[(crease - 1) & 3];
     let a = bones[first + 2 * hinge.upper];
@@ -123,10 +122,11 @@ fn bent(id: u32, body: u32) -> Corner {
 fn morphed(id: u32, who: u32) -> Corner {
   let body = who & 0xffffu;
   let slide = f32((who >> 16u) & 255u) / 255;
-  var at = bent(id, body);
+  let level = who >> 24u;
+  var at = bent(id, body, level);
   if (slide > 0) {
     let next = verts[id].next;
-    let to = bent(select(next & 0xffffu, next >> 16u, (who >> 24u) == 1u), body);
+    let to = bent(select(next & 0xffffu, next >> 16u, level == 1u), body, level);
     // Everything goes along: what is painted by place stays where it is.
     at.p = mix(at.p, to.p, slide);
     at.rest = mix(at.rest, to.rest, slide);
@@ -160,7 +160,7 @@ fn shapeOf(id: u32, instance: u32) -> Shape {
 }
 @vertex fn personShadow(@builtin(vertex_index) id: u32, @builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
   let who = who[instance];
-  return castShadow((bodies[who & 0xffffu].model * vec4f(bent(id, who & 0xffffu).p, 1)).xyz);
+  return castShadow((bodies[who & 0xffffu].model * vec4f(bent(id, who & 0xffffu, who >> 24u).p, 1)).xyz);
 }
 @vertex fn personMirrored(@builtin(vertex_index) id: u32, @builtin(instance_index) instance: u32) -> Shape {
   var out = shapeOf(id, instance);
@@ -188,7 +188,9 @@ fn stamped(n: vec3f, k: Slope, t: vec2f) -> vec3f {
   let l = sign(dot(k.px, a)) / sqrt(max(max(dot(u, u), dot(v, v)), 1e-20));
   return normalize(n + (u * t.x - v * t.y) * l);
 }
-fn line(x: f32, half: f32, soft: f32) -> f32 { return 1 - smoothstep(half - soft, half + soft, abs(x)); }
+// The edge of what is drawn on cloth, as wide as the pixel: 0 below nought, 1 above.
+fn ramp(x: f32, soft: f32) -> f32 { return saturate(x * .5 / soft + .5); }
+fn line(x: f32, half: f32, soft: f32) -> f32 { return ramp(half - abs(x), soft); }
 // What is sewn or printed on, 0 to 1. `at`: across and down the mark, 0 to 1 each. `part`: 0 the letters of the team, 1 the number of the car. Two times as wide as high.
 fn mark(at: vec2f, dx: vec2f, dy: vec2f, cell: f32, part: f32) -> f32 {
   if (cell < 1 || any(abs(at - .5) > vec2f(.5))) { return 0.; }
@@ -249,6 +251,7 @@ fn glasses(r: vec3f, seed: f32, sort: u32) -> bool {
   let e = q * q;
   return dot(e * e, vec2f(1)) < 1 || (abs(r.y - 1.689) < .003 && abs(r.x) < .07);
 }
+fn crinkle(r: vec3f) -> f32 { return .007 * noise(vec2f(r.x * 26 + r.z * 19, r.y * 21 - r.z * 13)) + .0028 * noise(vec2f(r.x * 71 - r.z * 53, r.y * 64 + r.z * 37)); }
 // Shoes: a light sole and a stripe.
 fn laced(r: vec3f, seed: f32, soft: f32, upper: vec3f, trim: vec3f, boots: bool) -> vec3f {
   let pale = step(select(.5, .3, boots), fract(seed * 5.1));
@@ -258,7 +261,7 @@ fn laced(r: vec3f, seed: f32, soft: f32, upper: vec3f, trim: vec3f, boots: bool)
   // The sole: foam above, rubber below.
   return mix(base, mix(vec3f(.03), mix(vec3f(.62), trim, .25 * step(.7, fract(seed * 3.3))), smoothstep(.006 - soft, .006 + soft, r.y)), smoothstep(.026 + soft, .026 - soft, r.y) * pale);
 }
-fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f) -> Surface {
+fn wearing(in: Shape, front: bool, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f) -> Surface {
   let body = &bodies[in.ids.x];
   let suit = (*body).colours[0].rgb;
   let second = (*body).colours[1].rgb;
@@ -305,6 +308,8 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f)
       s.rough = mix(.54, .4, face * max(smoothstep(.03, .01, side) * smoothstep(.09, .1, r.z), smoothstep(1.725, 1.74, r.y)));
       sheen = .12;
       soak = .15;
+      // Light goes through the lids and the wings of the nose: eye sockets are not as dark as folds of cloth.
+      open = mix(1., open, .6);
       if (r.y > 1.655 && side < .076) {
         // Short hair where the haircut begins, so that its edge is not cut out of paper.
         let above = max(r.y - 1.746, min(r.y - 1.668, (.079 - r.z) * .8));
@@ -319,6 +324,7 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f)
       let d = length(in.uv.xy - .5) * 2;
       let iris = mix(vec3f(.06, .035, .02), vec3f(.12, .16, .2), step(.8, seed));
       s.base = mix(mix(vec3f(.012), iris, smoothstep(.16, .2, d)), vec3f(.62, .58, .55), smoothstep(.44, .52, d));
+      if (glasses(r, seed, sort)) { s.base = vec3f(.012); }
       s.rough = .12;
       sheen = 0;
       soak = 0;
@@ -343,31 +349,42 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f)
         s.base = mix(s.base, trim * .7, line(shut - .006, .0008, soft) * f32(r.z > 0 && sort < 2u) * smoothstep(.003, .001, px));
       }
       if (in.ids.y == M_SUIT) {
-        let trunk = !arm && r.y > 1;
-        let belted = line(r.y - 1, .021, soft) * f32(!arm);
-        // Knitted: the cuffs, and what stretches under the arms and at the small of the back.
-        let ahead = r.z + .01 + .025 * smoothstep(1.3, 1.45, r.y);
-        let seam = abs(ahead);
-        let knit = max(select(smoothstep(.128 + soft, .128 - soft, r.y), smoothstep(.514 - soft, .514 + soft, down), arm),
-          f32(trunk) * max(line(seam, .034, soft) * line(r.y - 1.2075, .0775, soft), f32(r.z < -.04) * line(r.x, .135, soft) * line(r.y - 1.072, .04, soft)));
-        let strap = f32(!arm && r.y > 1.38) * smoothstep(-soft, soft, min(.021 - abs(r.z + .03), min(side - .088, .178 - side)));
-        let flap = line(r.x - .005, .019, soft) * f32(!arm && r.z > 0 && r.y > .87);
-        if (sort <= 1u) {
-          // Yoke and panels in the second colour with piping between them, stripes down the legs.
-          let yoke = mix(1.335, 1.36 + .02 * smoothstep(0., .15, side), smoothstep(.03, -.03, ahead));
-          let over = select(r.y - yoke, .07 - down, arm);
-          var other = smoothstep(-soft, soft, over) * step(1., r.y);
-          var edge = line(over, .003, soft) * step(1., r.y);
-          if (pattern < .5) { other = max(other, line(seam, .036, soft) * f32(trunk)); }
-          let stripe = line(abs(r.z + .005) - .012, .0065, soft) * f32(r.y < .97 && r.y > .15 && side > .1 && !arm);
-          s.base = mix(s.base, second, max(other, strap));
-          s.base = mix(s.base, trim, max(edge * (1 - strap), max(stripe, line(down - .2, .022, soft) * f32(arm) * step(.35, pattern))));
-          // Pads quilted in rows on the knees of those who kneel.
-          let pad = smoothstep(-.02, .02, 1 - length(vec2f((side - .098) / .066, (r.y - .495) / .094))) * f32(sort == 0u && r.z > 0 && r.y < .7 && !arm);
-          s.base = mix(s.base, vec3f(.03), pad);
+        var knit = 0.; // the cuffs, and what stretches under the arms and at the small of the back
+        var belted = 0.;
+        var other = 0.; // yoke and panels in the second colour
+        var edge = 0.; // piping between them, stripes
+        var pad = 0.;
+        let team = sort <= 1u;
+        if (arm) {
+          knit = ramp(down - .514, soft);
+          other = ramp(.07 - down, soft);
+          edge = max(line(.07 - down, .003, soft), line(down - .2, .022, soft) * step(.35, pattern));
+        } else if (r.y > .98) {
+          belted = line(r.y - 1, .021, soft);
+          let ahead = r.z + .01 + .025 * smoothstep(1.3, 1.45, r.y);
+          let seam = abs(ahead);
+          knit = max(line(seam, .034, soft) * line(r.y - 1.2075, .0775, soft), f32(r.z < -.04) * line(r.x, .135, soft) * line(r.y - 1.072, .04, soft));
+          if (team) {
+            let over = r.y - mix(1.335, 1.36 + .02 * smoothstep(0., .15, side), smoothstep(.03, -.03, ahead));
+            let strap = f32(r.y > 1.38) * ramp(min(.021 - abs(r.z + .03), min(side - .088, .178 - side)), soft);
+            other = max(ramp(over, soft), strap);
+            if (pattern < .5) { other = max(other, line(seam, .036, soft)); }
+            edge = line(over, .003, soft) * (1 - strap);
+          }
+        } else {
+          belted = line(r.y - 1, .021, soft);
+          knit = ramp(.128 - r.y, soft);
+          if (team) {
+            edge = line(abs(r.z + .005) - .012, .0065, soft) * f32(r.y < .97 && r.y > .15 && side > .1);
+            // Pads quilted in rows on the knees of those who kneel.
+            if (sort == 0u && r.z > 0 && r.y < .7) { pad = smoothstep(-.02, .02, 1 - length(vec2f((side - .098) / .066, (r.y - .495) / .094))); }
+          }
+        }
+        if (team) {
+          s.base = mix(mix(mix(s.base, second, other), trim, edge), vec3f(.03), pad);
           s.rough = mix(s.rough, .62, pad);
           s.base = mix(s.base, mix(s.base * .55, second, .3), knit);
-          s.base = mix(s.base, trim * .7, line(abs(r.x - .005) - .0185, .0011, soft) * flap * .6);
+          if (!arm && r.z > 0 && r.y > .87) { s.base = mix(s.base, trim * .7, line(abs(r.x - .005) - .0185, .0011, soft) * .6); }
         } else {
           // Bands of glass beads in the cloth: chest and belly, over the shoulders, sleeves and shins.
           var band = 0.;
@@ -437,14 +454,15 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f)
       s.base *= 1 + .22 * (grain - .5) * smoothstep(.0009, .0004, px);
       // Thick thread on the seams, a strap around the wrist, a hem at the cuff.
       let near = smoothstep(.0022, .0011, px);
-      let thread = line(across - .5, .045, wide) * smoothstep(.56, .575, down) + line(down - .5725, .0011, soft) * back;
+      let thread = line(across - .5, .045, wide) * smoothstep(.56 + .045 * racing, .575 + .045 * racing, down) + line(down - .5725, .0011, soft) * back * (1 - racing);
       s.base = mix(s.base, mix(vec3f(.58, .54, .43), trim, .35 * (1 - racing)), saturate(thread) * near * worn * mix(.45, 1., racing));
       let strap = line(down - .525, .006, soft);
       s.base = mix(s.base, vec3f(.045), strap * worn);
       let hem = select(.517, .4835, sort == 1u);
       s.base = mix(s.base, trim, line(down - hem, .0045, soft) * worn);
       open *= 1 - .35 * (line(abs(down - .525) - .007, .0009, soft) + line(down - hem - .006, .001, soft));
-      s.base = max(s.base, vec3f(.02));
+      // Inside the cuff it is dark.
+      s.base = select(vec3f(.006), max(s.base, vec3f(.02)), front);
       sheen = .4;
     }
     case M_BOOT: { s.base = laced(r, seed, soft, select(suit, vec3f(.02), sort == 2u), select(trim, vec3f(.1), sort == 2u), true); s.rough = select(.62, .8, r.y < .026); sheen = .2; soak = .2; }
@@ -492,8 +510,23 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f)
     case M_CAP: { s.base = shell; open *= 1 - .25 * line(fract(atan2(r.x, r.z + .012) * .9549 + .25) - .5, .02, .02); }
     case M_PLASTIC: { s.base = vec3f(.03); s.rough = .38; s.dielectric = .045; sheen = 0; soak = 0; }
     case M_METAL: { s.base = vec3f(.5); s.metal = .9; s.rough = .35; sheen = 0; soak = 0; }
-    case M_PONCHO: { s.base = suit; s.rough = .26; s.dielectric = .05; sheen = .1; soak = 0; }
-    case M_UMBRELLA: { s.base = mix(trim, second, step(.5, fract((atan2(r.y - .972, r.x + .602) / 6.2832 + .5) * 4)) * step(.6, pattern)); s.rough = .5; soak = .1; }
+    case M_PONCHO: {
+      // Thin plastic: creased all over, and where it lies on the shoulders and the arms the clothes show through.
+      let here = crinkle(r);
+      n = raised(n, k, (crinkle(r + dx) - here) * smoothstep(.02, .004, px), (crinkle(r + dy) - here) * smoothstep(.02, .004, px));
+      s.base = mix(suit, suit * .3 + second * .15, .62 * smoothstep(.15, .75, n.y));
+      s.rough = .26;
+      s.dielectric = .05;
+      sheen = .1;
+      soak = 0;
+    }
+    case M_UMBRELLA: {
+      // Eight panels, a seam and a rib under each edge.
+      let turn = atan2(r.y - .972, r.x + .602) / 6.2832 + .5;
+      s.base = mix(trim, second, step(.5, fract(turn * 4)) * step(.6, pattern)) * (1 - .5 * smoothstep(.455, .485, abs(fract(turn * 8) - .5)));
+      s.rough = .5;
+      soak = .1;
+    }
     case M_BAG: { s.base = second * .7 + .01; s.rough = .75; }
     case M_LEAD, M_FOAM: { s.base = vec3f(.02); s.rough = .75; sheen = .1; }
     default: { s.base = vec3f(.5, 0, .5); }
@@ -513,7 +546,7 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f, dx: vec3f, dy: vec3f)
   s.base *= mix(vec3f(.22), vec3f(1), pow(saturate(open), 1.15)) + s.base * .18 * (1 - open);
   return s;
 }
-fn dressed(in: Shape) -> Surface {
+fn dressed(in: Shape, front: bool) -> Surface {
   let k = Slope(dpdx(in.p), dpdy(in.p), dpdx(in.uv.xy), dpdy(in.uv.xy));
   let dx = dpdx(in.rest);
   let dy = dpdy(in.rest);
@@ -528,12 +561,17 @@ fn dressed(in: Shape) -> Surface {
   // The pieces of weave.ts lie the other way up in their pictures than the clothes and skins of MakeHuman.
   let at = vec2f(in.uv.x, select(in.uv.y, 1 - in.uv.y, cloth));
   let first = min(in.ids.z, S_LAST);
-  var texel = textureSample(sheets, linearSampler, at, first + one).rgb;
-  let other = textureSample(sheets, linearSampler, at, first + select(0u, two, cloth)).rgb;
+  let size = f32(textureDimensions(sheets).x);
+  let level = .5 * log2(max(max(dot(k.ux, k.ux), dot(k.uy, k.uy)) * size * size, 1e-9));
+  var texel = vec3f(.5);
+  if (in.ids.z != 15u) { texel = textureSampleLevel(sheets, linearSampler, at, first + one, level).rgb; }
   if (cloth) {
     let least = (1 - in.folds[one] - in.folds[two]) * .5;
     var share = max(vec2f(in.folds[one], in.folds[two]) - least, vec2f(0));
     share /= share.x + share.y;
+    if (share.y < .02) { share = vec2f(1, 0); }
+    var other = vec3f(.5);
+    if (share.y > 0) { other = textureSampleLevel(sheets, linearSampler, at, first + two, level).rgb; }
     // Two sets of folds laid over each other are flatter than either.
     let lift = min(1.35, 1 / length(share));
     texel = vec3f(((texel.xy * share.x + other.xy * share.y) * 255 - 128) / 127 * lift, texel.z * share.x + other.z * share.y);
@@ -544,17 +582,17 @@ fn dressed(in: Shape) -> Surface {
   let along = select(downArm(in.rest), in.rest.y, leg);
   let loose = select(smoothstep(-.05, .02, in.rest.z), smoothstep(.07, -.02, in.rest.z), leg);
   var ridge = 0.;
-  if (in.uv.w * loose > .004) { ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * loose * .0052; }
-  return wearing(in, k, texel, vec2f(dpdx(ridge), dpdy(ridge)), dx, dy);
+  if (!cloth && in.uv.w * loose > .004) { ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * loose * .0052; }
+  return wearing(in, front, k, texel, vec2f(dpdx(ridge), dpdy(ridge)), dx, dy);
 }
-@fragment fn people(in: Shape) -> @location(0) vec4f {
-  let light = lit(dressed(in));
+@fragment fn people(in: Shape, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let light = lit(dressed(in, front));
   // A driver goes along with his car: a negative alpha keeps him out of the blur of the shutter, as in car.wgsl.
   return vec4f(light.rgb, select(light.a, -.5 - light.a, bodies[in.ids.x].colours[4].w == 1));
 }
 @fragment fn mirroredPeople(in: Shape) -> @location(0) vec4f {
   if (in.above < .01) { discard; }
-  let s = dressed(in);
+  let s = dressed(in, true);
   return mirroredLight(in.p, s.n, s.base, vec3f(0), in.above);
 }
 
@@ -656,7 +694,7 @@ fn seated(vertex: u32, instance: u32) -> Fan {
   if (far < crowd.reach * (.82 + .18 * chance)) {
     let ahead = vec3f(sin(yaw), 0, cos(yaw));
     let q = corners[vertex];
-    out.p = seat.p + ahead * .275 + vec3f(ahead.z, 0, -ahead.x) * q.x * .245 + vec3f(0, .2 + .2 * q.y, 0);
+    out.p = seat.p + ahead * .305 + vec3f(ahead.z, 0, -ahead.x) * q.x * .245 + vec3f(0, .2 + .2 * q.y, 0);
     out.faded = -1;
     out.look = look;
     out.clip = select(vec4f(2, 2, 2, 1), projectWorld(out.p), dot(f.eye - out.p, ahead) > 0);

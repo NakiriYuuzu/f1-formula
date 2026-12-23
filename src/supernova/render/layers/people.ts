@@ -36,7 +36,7 @@ export interface PeopleSource {
   readonly teams?: readonly Kit[];
 }
 /** Smallest height on the picture (pixels, sole to crown, at `people` 1 in quality.ts) for which a body is drawn at the first and the second level, and for which somebody in a stand is a body at all. */
-const CLOSE = 440, MIDDLE = 160, SEATED = 78;
+const CLOSE = 600, MIDDLE = 200, SEATED = 78;
 /** A level slides into the next over so much of its last heights. */
 const SLIDE = .3;
 /** Most bodies in the stands at `people` 1; most people at work; so many moments of each pose of the crowd. */
@@ -72,7 +72,7 @@ const lively = CAST.flatMap(({ pose }, i) => pose === 'cheer' ? [i] : []);
 const CONSTANTS = `const GRID_HALF = ${GRID.half}; const GRID_MIDDLE = ${vec(GRID.middle)}; const GRID_HEAVY = ${GRID.heavy};
 ${MATERIALS.map((name, i) => `const M_${name.toUpperCase()} = ${i}u;`).join('\n')}
 ${SHEETS.map((name, i) => `const S_${name.replace(' ', '_').toUpperCase()} = ${i}u;`).join('\n')} const S_LAST = ${SHEETS.length - 1}u; const LETTERS = ${SHEETS.length}u; const CELLS = ${CELLS}u;
-const B_PELVIS = ${bone('pelvis')}u; const B_CHEST = ${bone('chest')}u; const FOLD = ${FOLD}; const SLEEVES = ${PIECES.sleeves}; const CLOTH_SIZE = vec2f(${PIECES.size.join(', ')});
+const BENDS = ${BONES.length * 2}u; const FOLD = ${FOLD}; const SLEEVES = ${PIECES.sleeves}; const CLOTH_SIZE = vec2f(${PIECES.size.join(', ')});
 ${Object.entries(KNOTS).map(([name, at]) => `const KNOT_${name.toUpperCase()} = vec${at.length}f(${at.map(x => x.toFixed(4)).join(', ')});`).join(' ')}
 struct Hinge { upper: u32, lower: u32, at: vec3f, along: vec3f }
 const HINGES = array<Hinge, 4>(${[hinge('upperArmL', 'foreArmL', [Math.SQRT1_2, -Math.SQRT1_2, 0]), hinge('upperArmR', 'foreArmR', [-Math.SQRT1_2, -Math.SQRT1_2, 0]), hinge('thighL', 'shinL', [0, -1, 0]), hinge('thighR', 'shinR', [0, -1, 0])].join(', ')});
@@ -126,7 +126,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     gpu.litPipelines('opaque', { ...shared, label: 'flags', vertex: 'flying', fragment: 'flown' }),
     device.createRenderPipelineAsync({ label: 'crowd pictures', layout: gpu.layout('crowd pictures', unlit.layout, ...groups), vertex: { module, entryPoint: 'posing' },
       fragment: { module, entryPoint: 'pictured', targets: [{ format: 'rgba8unorm' }, { format: 'rgba8unorm' }] },
-      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' } }),
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: 4 } }),
     gpu.compute({ label: 'shrink', module: gpu.module('shrink', shrinking.wgsl, shrinkSource), entry: 'shrink', groups: [shrinking.layout] }),
     ...SHEETS.map(async (name, layer) => {
       const flat = device.createTexture({ size: [sheetSize, sheetSize], mipLevelCount: levels, format: 'rgba8unorm', usage: usage | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
@@ -147,7 +147,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
   function record(at: number, look: Look, palette: number, scale = 1, picture = 0) {
     const o = at * BODY_WORDS;
     numbers.set(look.colours, o + 16);
-    whole[o + 40] = palette * BONES.length * 2; whole[o + 41] = picture; numbers[o + 42] = scale;
+    whole[o + 40] = palette * PALETTE_FLOATS / 4; whole[o + 41] = picture; numbers[o + 42] = scale;
     whole[o + 43] = look.parts.includes('umbrella') ? 2 : look.parts.includes('cap') ? 1 : 0;
     return o;
   }
@@ -190,17 +190,14 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     if (used > first) device.queue.writeBuffer(buffers.who, first * 4, who, first, used - first);
     return drawn;
   }
-  /** Where feet and knees touch the ground. */
-  function contacts(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, sees: Sees) {
-    const feet = bodies.filter(({ driver, pixels, record: at, ...sphere }) => !driver && pixels > 40 && at >= FIRST && sees(sphere, 1.35));
-    if (!feet.length || used + feet.length > whoMost) return;
-    feet.forEach((body, i) => { who[used + i] = body.record; });
-    device.queue.writeBuffer(buffers.who, used * 4, who, used, feet.length);
+  /** So many stand or kneel in sight: the first of `who`. */
+  const feet = { count: 0 };
+  function contacts(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline) {
+    if (!feet.count) return;
     pass.setPipeline(pipeline);
     pass.setBindGroup(2, group);
     pass.setBindGroup(3, lap.group);
-    pass.draw(24, feet.length, 0, used);
-    used += feet.length;
+    pass.draw(24, feet.count);
   }
   function draw(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, drawn: ReturnType<typeof list>, bind = group) {
     if (!drawn.length) return;
@@ -232,10 +229,12 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     });
     device.queue.writeBuffer(buffers.bodies, 0, words, 0, (LOOKS * 2 + PICTURES) * BODY_WORDS * 4);
     device.queue.writeBuffer(buffers.bones, 0, palettes, 0, CAST.length * PALETTE_FLOATS);
-    const depth = device.createTexture({ size: [pictures.width, pictures.height], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    // Four samples a texel: near a stand the pictures are enlarged, and an outline of whole texels shows its steps.
+    const drawn = (format: GPUTextureFormat) => device.createTexture({ size: [pictures.width, pictures.height], format, sampleCount: 4, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    const depth = drawn('depth32float'), fine = [drawn('rgba8unorm'), drawn('rgba8unorm')];
     const level = (layer: number, baseMipLevel: number) => pictures.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel, mipLevelCount: 1 });
     const encoder = device.createCommandEncoder();
-    const pass = gpu.screenPass(encoder, { label: 'crowd pictures', colorAttachments: [0, 1].map(layer => ({ view: level(layer, 0), loadOp: 'clear', storeOp: 'store' })),
+    const pass = gpu.screenPass(encoder, { label: 'crowd pictures', colorAttachments: fine.map((texture, layer) => ({ view: texture.createView(), resolveTarget: level(layer, 0), loadOp: 'clear', storeOp: 'discard' })),
       depthStencilAttachment: { view: depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
     pass.setBindGroup(1, unlit.bind({}));
     draw(pass, posing, list(bodies, () => true, 0), bound(nothing));
@@ -248,7 +247,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     }
     shrunk.end();
     device.queue.submit([encoder.finish()]);
-    depth.destroy();
+    for (const texture of [depth, ...fine]) texture.destroy();
   }
 
   // The seats, in blocks that are culled as one.
@@ -378,6 +377,9 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     device.queue.writeBuffer(buffers.crowd, 0, new Float32Array([source.seats.length ? reach : 0, wet]));
     if (count) device.queue.writeBuffer(buffers.bodies, FIRST * BODY_WORDS * 4, words, FIRST * BODY_WORDS * 4, count * BODY_WORDS * 4);
     device.queue.writeBuffer(buffers.bones, 0, palettes, 0, palette * PALETTE_FLOATS);
+    for (const { driver, pixels, record: at } of bodies) if (!driver && pixels > 40 && used < whoMost) who[used++] = at;
+    feet.count = used;
+    if (used) device.queue.writeBuffer(buffers.who, 0, who, 0, used);
   }
   function drawFans(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, sees: Sees) {
     const shown = blocks.filter(block => sees(block, block.radius));
@@ -408,8 +410,8 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
         pass.draw(FLAG_VERTICES, flags.length, 0, seats.length);
       },
       cutout(pass, view, sees) { drawFans(pass, fans[+view.floodlit], sees); },
-      transparent(pass, _, sees) { contacts(pass, touching, sees); },
-      occlusion(pass, _, sees) { if (hidden) contacts(pass, hidden, sees); },
+      transparent(pass) { contacts(pass, touching); },
+      occlusion(pass) { if (hidden) contacts(pass, hidden); },
     },
     dispose() {
       for (const buffer of Object.values(buffers)) buffer.destroy();

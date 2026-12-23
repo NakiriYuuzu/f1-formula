@@ -136,3 +136,22 @@ export function simplify({ p, n, w }: Pick<Piece, 'p' | 'n' | 'w'>, indices: Arr
   }
   return { idx, gone };
 }
+
+/** The same triangles in an order in which the next one mostly has corners the GPU has just moved (Tom Forsyth, "Linear-speed vertex cache optimisation", 2006): half the work for every vertex drawn. */
+export function ordered(list: ArrayLike<number>, held = 24) {
+  const fans = new Map<number, number[]>(), out: number[] = [], done = new Uint8Array(list.length / 3);
+  for (let i = 0; i < list.length; i++) { const fan = fans.get(list[i]); if (fan) fan.push(Math.floor(i / 3)); else fans.set(list[i], [Math.floor(i / 3)]); }
+  let recent: number[] = [], next = 0;
+  const worth = (v: number) => { const left = fans.get(v)!.length, at = recent.indexOf(v); return left ? (at < 0 ? 0 : at < 3 ? .75 : (1 - (at - 3) / (held - 3)) ** 1.5) + 2 / Math.sqrt(left) : 0; };
+  for (let n = 0; n < done.length; n++) {
+    let best = -1, most = -1;
+    const worths = new Map(recent.map(v => [v, worth(v)])), of = (v: number) => { let x = worths.get(v); if (x === undefined) worths.set(v, x = worth(v)); return x; };
+    for (const v of recent) for (const t of fans.get(v)!) { const sum = of(list[3 * t]) + of(list[3 * t + 1]) + of(list[3 * t + 2]); if (sum > most) { most = sum; best = t; } }
+    if (best < 0) { while (done[next]) next++; best = next; }
+    const corners = [list[3 * best], list[3 * best + 1], list[3 * best + 2]];
+    done[best] = 1; out.push(...corners);
+    for (const v of corners) fans.set(v, fans.get(v)!.filter(t => t !== best));
+    recent = [...corners, ...recent.filter(v => !corners.includes(v))].slice(0, held);
+  }
+  return out;
+}

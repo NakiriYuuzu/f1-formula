@@ -18,7 +18,7 @@ import { neckline } from './cloth';
 import { readAlpha, type V3 } from './makehuman';
 import { empty, garment, join, lead, loft, normals, outwards, person, relax, round, skin, smooth, tuck, type Model, type Piece } from './pieces';
 import { shade } from './shade';
-import { simplify } from './simplify';
+import { ordered, simplify } from './simplify';
 
 const rest = (name: Joint): V3 => [...REST[JOINTS.indexOf(name)]] as V3;
 /** Metres down the arm from the shoulder joint. */
@@ -214,7 +214,7 @@ function poncho(model: Model): Piece {
   const wide = (p: V3) => isArm(p) && p[1] < 1.36 ? .03 + .05 * smooth(.1, .42, down(p)) : .036 + .04 * smooth(1.25, .95, p[1]) + .008 * Math.sin(Math.atan2(p[0], p[2]) * 9) * smooth(1.3, .95, p[1]);
   const cape = relax(skin(model, undefined, p => p[1] < 1.52 && (isArm(p) ? down(p) < .42 : p[1] > .92) ? 'poncho' : undefined, wide), p => Math.max(loose(p), .8 * smooth(1.1, .95, p[1])));
   const skull: [number, number, number, number, number][] = [[1.44, .125, .13, .125, -.02], [1.5, .108, .112, .11, -.02], [1.56, .1, .102, .108, -.012], [1.64, .104, .092, .115, -.01], [1.72, .102, .094, .114, -.01], [1.785, .078, .075, .088, -.012], [1.815, .036, .035, .04, -.012]];
-  const cover = outwards(loft(model, skull.map(([y, w, f, b, z], i) => between(20, i ? 1.0 : .3, 2 * Math.PI - (i ? 1.0 : .3)).map(a => [w * Math.sin(a), y + .012 * Math.cos(a), z + (Math.cos(a) > 0 ? f : b) * Math.cos(a)] as V3)), 'poncho', p => p[1] > 1.55 ? [['head', 1]] : [['neck', .5], ['chest', .5]], { open: true }), p => [0, p[1], -.01]);
+  const cover = outwards(loft(model, skull.map(([y, w, f, b, z], i) => between(20, i ? .78 : .3, 2 * Math.PI - (i ? .78 : .3)).map(a => [w * Math.sin(a), y + .012 * Math.cos(a), z + (Math.cos(a) > 0 ? f : b) * Math.cos(a)] as V3)), 'poncho', p => p[1] > 1.55 ? [['head', 1]] : [['neck', .5], ['chest', .5]], { open: true }), p => [0, p[1], -.01]);
   return join(cape, cover);
 }
 /** Held in the right hand: at rest its stick runs through the palm towards the thumb. */
@@ -282,16 +282,38 @@ function assemble(root: string): Record<PartName, Piece> {
   const straight = (hand: Piece, from: number) => {
     // What is cut off lies in the edge and moves as one with it.
     const lengths = hand.mat.map((_, v) => down([hand.p[3 * v], hand.p[3 * v + 1], 0])), edge = [1, -1].map(side => { const sum = new Map<number, number>(); let n = 0; lengths.forEach((l, v) => { if (hand.p[3 * v] * side > 0 && l > from && l < from + .02) { n++; for (const [bone, w] of hand.w[v]) sum.set(bone, (sum.get(bone) ?? 0) + w); } }); return [...sum].map(([bone, w]): [number, number] => [bone, w / n]).sort((a, b) => b[1] - a[1]).slice(0, 4); });
+    // Further on, too, a ring around the arm moves as one, or the hem would run in a zigzag when the wrist bends.
+    const own = hand.w.slice(), ring = (v: number) => {
+      const sum = new Map<number, number>(), alone = smooth(from + .035, from + .06, lengths[v]);
+      let n = 0;
+      lengths.forEach((l, o) => { const near = Math.abs(l - lengths[v]) < .008 && hand.p[3 * o] * hand.p[3 * v] > 0 ? 1 - Math.abs(l - lengths[v]) / .008 : 0; if (near) { n += near; for (const [bone, w] of own[o]) sum.set(bone, (sum.get(bone) ?? 0) + near * w); } });
+      const all = new Map([...sum].map(([bone, w]) => [bone, w / n * (1 - alone)]));
+      for (const [bone, w] of own[v]) all.set(bone, (all.get(bone) ?? 0) + w * alone);
+      const most = [...all].sort((a, b) => b[1] - a[1]).slice(0, 4), whole = most.reduce((s, [, w]) => s + w, 0);
+      return most.map(([bone, w]): [number, number] => [bone, w / whole]);
+    };
     lengths.forEach((l, v) => {
       const short = from - l;
       if (short > -.008) hand.w[v] = edge[hand.p[3 * v] > 0 ? 0 : 1];
+      else if (short > -.06) hand.w[v] = ring(v);
       if (short > 0) { hand.p[3 * v] += Math.sign(hand.p[3 * v]) * Math.SQRT1_2 * short; hand.p[3 * v + 1] -= Math.SQRT1_2 * short; }
     });
+    // A cuff is a round tube, not the shape of the arm in it: an oval through its edge.
+    for (const side of [1, -1]) {
+      const out: V3 = [side * Math.SQRT1_2, Math.SQRT1_2, 0], own = lengths.map((_, v) => v).filter(v => hand.p[3 * v] * side > 0 && lengths[v] < from + .06), rim = own.filter(v => lengths[v] < from + .015);
+      const u = (v: number) => hand.p[3 * v] * out[0] + hand.p[3 * v + 1] * out[1], z = (v: number) => hand.p[3 * v + 2], ends = (f: (v: number) => number) => { const all = rim.map(f), low = Math.min(...all), high = Math.max(...all); return [(low + high) / 2, (high - low) / 2]; };
+      const [u0, wide] = ends(u), [z0, high] = ends(z);
+      for (const v of own) {
+        const a = u(v) - u0, b = z(v) - z0, r = Math.hypot(a / wide, b / high), round = 1 + (1 / Math.max(r, .5) - 1) * smooth(from + .055, from + .02, lengths[v]);
+        for (let k = 0; k < 2; k++) hand.p[3 * v + k] += out[k] * a * (round - 1);
+        hand.p[3 * v + 2] += b * (round - 1);
+      }
+    }
     return hand;
   };
   const glove = (from: number, cuff: number, wrist: number) => {
     const hand = round(skin(male, undefined, p => down(p) > from - .02 && isArm(p) ? 'glove' : undefined, p => .0024 + cuff * smooth(wrist + .022, wrist, down(p))));
-    relax(hand, p => .85 * smooth(.055, .02, Math.abs(down(p) - .56)), 40);
+    relax(hand, p => .85 * smooth(.055, .025, Math.abs(down(p) - .55)), 90);
     for (let v = 0; v < hand.mat.length; v++) { const s = Math.sign(hand.p[3 * v]); hand.uv[2 * v] = .5 - .5 * (s * hand.n[3 * v] + hand.n[3 * v + 1]) * Math.SQRT1_2; hand.uv[2 * v + 1] = (down([hand.p[3 * v], hand.p[3 * v + 1], 0]) - .45) / .35; }
     return straight(hand, from);
   };
@@ -320,7 +342,7 @@ function assemble(root: string): Record<PartName, Piece> {
     });
     return join(...both);
   };
-  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > (model === male ? 1.4 : 1.43 + .012 * smooth(.02, .06, p[2])) && Math.abs(p[0]) < .125 ? 'skin' : undefined), eyes(model));
+  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > (model === male ? 1.4 : 1.43 + .012 * smooth(.02, .06, p[2])) && Math.abs(p[0]) < (p[1] > 1.52 ? .125 : model === male ? .082 : .1) ? 'skin' : undefined), eyes(model));
   const tee = relax(garment(male, root, 'male_casualsuit06', 'tee', (_, [, v]) => v > .585 ? 'shirt' : 'trousers'), loose);
   const inner = (u: number, v: number) => (u > .57 && u < .71 && v > .69) || (u > .83 && v > .43 && v < .77) || (u < .17 && v > .78 && v < .92) || (u > .6 && u < .82 && v > .36 && v < .435);
   const coat = relax(garment(male, root, 'male_casualsuit05', 'jacket', (p, [u, v]) => p[1] < .84 || (u < .545 && v < .46) ? 'jeans' : inner(u, v) ? 'shirt' : 'jacket'), loose);
@@ -360,7 +382,7 @@ if (import.meta.main) {
     const { f } = piece, lying = f ? { ...piece, p: piece.p.map((x, i) => { const v = Math.floor(i / 3), k = i % 3; return x + .5 * (f[12 * v + k] + f[12 * v + 3 + k]); }) } : piece;
     const a = simplify(lying, piece.idx, pictures, close), b = simplify(lying, a.idx, pictures, middle), c = simplify(lying, b.idx, piece.mat, far);
     const open = shade(join(piece, ...(others[name] ?? []).map(o => parts[o])), n);
-    const used = [...new Set([...a.idx, ...b.idx, ...c.idx])].sort((x, y) => x - y), first = vertices.length / STRIDE, own = new Map(used.map((v, i) => [v, first + i]));
+    const order = [a, b, c].map(({ idx }) => ordered(idx)), used = [...new Set(order.flat())], first = vertices.length / STRIDE, own = new Map(used.map((v, i) => [v, first + i]));
     for (const v of used) {
       const p: V3 = [piece.p[3 * v], piece.p[3 * v + 1], piece.p[3 * v + 2]], w = [...piece.w[v]].sort((a, b) => b[1] - a[1]), q = p.map((x, k) => Math.round(clamp((x - GRID.middle[k]) / GRID.half) * 32767) & 0xffff);
       const [x, y, z] = [piece.n[3 * v], piece.n[3 * v + 1], piece.n[3 * v + 2]], l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1, fold = (s: number, t: number) => (1 - Math.abs(t)) * (s < 0 ? -1 : 1);
@@ -373,7 +395,7 @@ if (import.meta.main) {
         w.reduce((s, [b], i) => s | b << 6 * i, 0) | crease(p, w, piece.sheet[v] === FOLDED) << 24, shares.reduce((s, x, i) => s | x << 8 * i, 0), own.get(to)! | own.get(next)! << 16);
       if (f) folds.push(...[0, 1, 2, 3].map(k => [0, 1, 2].reduce((s, c) => s | Math.round((clamp(f[12 * v + 3 * k + c] / FOLD) * .5 + .5) * 1023) << 10 * c, 0)), 0, 0, 0, 0);
     }
-    lists[name] = [a, b, c].map(({ idx }) => Array.from(idx, i => own.get(i)!));
+    lists[name] = order.map(idx => idx.map(i => own.get(i)!));
     sizes[name] = [piece.idx.length / 3, ...lists[name].map(t => t.length / 3), used.length];
   }
   // Level by level, what is worn together beside each other: one draw for all of it.

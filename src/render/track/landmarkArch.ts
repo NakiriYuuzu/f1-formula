@@ -586,7 +586,11 @@ export function leafGrandstand(sc: Channels, fr: Frame, e: ArchEnv, depth: numbe
         st.flat(x0 + 0.05, x0 + L.run - 0.05, -length / 2 + j * bl + 0.03, -length / 2 + (j + 1) * bl - 0.03, top + 0.03);
         // Each sits on the front half of a step, the feet on the one below.
         const seat = (z: number) => fr.w(far ? x0 + L.run - 0.3 : x0 + 0.3, top - LEAF_ROW_RISE + 0.03, z);
-        if (e.sit && !aisle) e.sit(seat(-length / 2 + j * bl), seat(-length / 2 + (j + 1) * bl), fr.yaw + (far ? 1 : -1) * Math.PI / 2);
+        if (e.sit) {
+          const z0 = -length / 2 + j * bl, z1 = z0 + bl, stairs = (z0 + z1) / 2, yaw = fr.yaw + (far ? 1 : -1) * Math.PI / 2;
+          // The stairs are a good metre wide.
+          if (aisle) { e.sit(seat(z0), seat(stairs - 0.6), yaw); e.sit(seat(stairs + 0.6), seat(z1), yaw); } else e.sit(seat(z0), seat(z1), yaw);
+        }
       }
     }
     // front rail with abstract coloured panels and an LED line
