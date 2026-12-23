@@ -83,6 +83,9 @@ export function elevation([, y]: Vec3) {
   return e + (e > -.575 ? .017 / Math.tan((e + 10.3 / (e + 5.11)) * RAD) : -.00577 / Math.tan(e * RAD));
 }
 
+/** Does the sun set within the two hours that a race may last? A circuit whose own race sees that has floodlights: it races at night. */
+export const getsDark = (site: Site, hour = site[8]) => elevation(heavens(site, hour + 2).sun) < 0;
+
 const DUSK = 5, DARK = -14;
 /** The local hour a session starts: the real start where the light fits, otherwise the afternoon, a low sun, or full night. */
 export function startHour(site: Site, time: TimeOfDay): number {

@@ -14,7 +14,7 @@ import { layoutFeatures } from '../render/track/features';
 import { RacingLineOverlay } from '../render/track/racingLine';
 import { TrackFrame } from '../render/track/trackFrame';
 import { crewInstances, type Stack } from './crew';
-import { COVER, siteOf, skyAt, startHour } from './daylight';
+import { COVER, getsDark, siteOf, skyAt, startHour } from './daylight';
 import { poseAt } from '../track/project';
 import { Director, onboard } from './broadcast';
 import { buildCar, type Lod } from './car';
@@ -113,8 +113,8 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
   return cars;
 }
 
-function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[], teamColors?: string[]): Mesh {
-  const parts = buildWorld(track, 'race', groundOf(land.data), lamps, seats, teamColors).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
+function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[], teamColors: string[] | undefined, floodlit: boolean): Mesh {
+  const parts = buildWorld(track, 'race', groundOf(land.data), lamps, seats, teamColors, floodlit).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
   const home = poseAt(track, 0, 0);
   for (const light of startLights()) {
     light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
@@ -125,7 +125,8 @@ function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[]
   return mesh;
 }
 
-function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land) {
+/** `floodlit`: masts of floodlights stand along the lap. */
+function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land, floodlit: boolean) {
   const frame = new TrackFrame(track);
   const tunnels = layoutFeatures(track, sites[track.def.id]).filter(feature => feature.kind === 'tunnel');
   const ctx: SceneryContext = {
@@ -147,7 +148,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land) {
   const rig: RigContext = { track, frame, time: 0, tvSpots: [], tunnels, settings: opts.settings, dims, steady: true, mounts: onboard(axles) };
   const lamps: number[] = [], seats = land.town ? seatsOf(land.town) : [];
   const models: Models = {
-    layout: track, land, track: trackMesh(track, land, lamps, seats, opts.teamColors), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
+    layout: track, land, track: trackMesh(track, land, lamps, seats, opts.teamColors, floodlit), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
     race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
   };
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.
@@ -191,7 +192,9 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
-  const { models, rig, axles, lane, people, tools } = prepare(track, opts, await loadLand(track));
+  const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
+  // A circuit that races by day only has them where the player races in the dark: something has to light the road.
+  const { models, rig, axles, lane, people, tools } = prepare(track, opts, await loadLand(track), getsDark(site) || getsDark(site, start));
   let tier = renderTier(opts.settings);
   // Marshals who have left their posts.
   let running: Person[] = [];
@@ -208,7 +211,6 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let lastTime = NaN;
   let past: Past | undefined;
   const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays, models.furniture!.posts), jumps = new Jumps();
-  const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
   let building = false;

@@ -87,7 +87,7 @@ export class Floodlights {
       cells[j * width + i] = start * 256 + cells.length - start;
     }
     const HEAD = 4 + 8 * MOST;
-    const data = new Float32Array(HEAD + cells.length), words = new Uint32Array(data.buffer);
+    const data = new Float32Array(HEAD + Math.max(4, cells.length)), words = new Uint32Array(data.buffer);
     data.set([left, top]);
     words.set([width, depth], 2);
     lamps.forEach(({ x, y, z, aimX, aimZ }, i) => data.set([x, y, z, 0, aimX, aimZ], 4 + 8 * i));

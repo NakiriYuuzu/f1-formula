@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
-import { COVER, elevation, heavens, siteOf, skyAt, startHour, type Sky } from '../src/supernova/daylight';
+import { COVER, elevation, getsDark, heavens, siteOf, skyAt, startHour, type Sky } from '../src/supernova/daylight';
 import type { WeatherKind } from '../src/core/types';
+import { REAL_TRACK_DEFS } from '../src/data/tracks';
+import { useSeasonTracks } from './seasonFixture';
+
+useSeasonTracks();
 
 const at = (circuit: string, hour: number, weather: WeatherKind = 'clear', rain = 0, wet = 0) =>
   skyAt(siteOf(circuit), hour, { cover: COVER[weather], rain, wet });
@@ -37,6 +41,16 @@ test('a session starts in the light its setting asks for', () => {
     expect(height('night')).toBeLessThan(-11);
   }
   expect(startHour(siteOf('las-vegas'), 'night')).toBe(22);
+});
+
+test('the circuits with floodlights are those that race into the night, and any other where the player does', () => {
+  const real = REAL_TRACK_DEFS.map(({ id }) => id);
+  expect(real.filter(id => getsDark(siteOf(id))).sort()).toEqual(['bahrain', 'jeddah', 'las-vegas', 'lusail', 'singapore', 'yas-marina']);
+  for (const id of real) {
+    const site = siteOf(id), dark = (time: 'day' | 'dusk' | 'night') => getsDark(site, startHour(site, time));
+    expect({ id, dusk: dark('dusk'), night: dark('night') }).toEqual({ id, dusk: true, night: true });
+    if (!getsDark(site)) expect(dark('day')).toBe(false);
+  }
 });
 
 test('floodlights take over as the sun goes, without a jump in the light', () => {

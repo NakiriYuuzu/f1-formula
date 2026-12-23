@@ -158,6 +158,12 @@ test('no lighting mast on the lower road pierces the Suzuka bridge, and those ab
   expect(own).toBeGreaterThan(0);
 });
 
+test('a circuit without floodlights has no masts beside the lap', async () => {
+  const t = buildLayout('monza'), lamps: number[] = [], parts = buildWorld(t, 'race', await groundFor(t), lamps, [], [], false);
+  expect(parts.filter(p => p.assembly?.startsWith('Mast-'))).toEqual([]);
+  expect(lamps).toEqual([]);
+});
+
 test('the lighting masts of the pit lane stand on the garage roofs, and beside them on the ground', async () => {
   const t = buildLayout('monza');
   const masts = Map.groupBy(buildWorld(t, 'race', await groundFor(t)).filter(p => /^Mast-.*-pit$/.test(p.assembly ?? '')), p => p.assembly!);

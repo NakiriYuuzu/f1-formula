@@ -148,14 +148,16 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
   })];
 }
 
-function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], racing: boolean): Part[] {
+function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], racing: boolean, floodlit: boolean): Part[] {
   const { track: t, frame: f, biome } = ctx, height = ground.heightAt;
   const metal = new Batch('Steel', 0x35404c, .43, undefined, .48);
   const glass = new Batch('Glazing', 0x335c79, .19, 'glass', .38);
   const fascia = new Batch('Fascia', biome === 'desert' ? 0xa92744 : 0x036776);
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
-  const all = [metal, glass, fascia, white, light];
+  // Of a floodlight. Dark while it is off: wgsl/mesh.wgsl lights it at night.
+  const lens = new Batch('Lenses', 0x5d6266, .2, 'lamp');
+  const all = [metal, glass, fascia, white, light, lens];
   function finish(name: string) { for (const m of all) m.flush(name); }
   const home = poseAt(t, 0, 0);
   const p = frame(home.x, home.z, home.yaw);
@@ -213,13 +215,13 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
     metal.beam(top, bulb, .19);
     metal.box(...bulb, 1.9, .55, 4.5, yaw);
     bulb[1] -= .31;
-    light.box(...bulb, 1.65, .18, 4.16, yaw);
+    lens.box(...bulb, 1.65, .18, 4.16, yaw);
     lamps.push(...bulb);
     finish(name);
   }
   // The masts of the floodlights stand 21 samples apart, on both sides in turn. Where one has no room, or would stand too far off to
   // light the road, the next best place takes it, so that no part of the lap lies dark.
-  for (let slot = 0; slot < t.count; slot += 21) {
+  if (floodlit) for (let slot = 0; slot < t.count; slot += 21) {
     const places = [0, 3, -3, 6, -6, 9, -9, 12, -12].flatMap(d => [1, -1].map(turn => {
       const i = (slot + d + t.count) % t.count, side = slot % 2 ? -turn : turn;
       return { i, side, off: garages(i, side) ? 0 : mastAt(i, side) };
@@ -256,13 +258,16 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   return all.flatMap(m => m.parts);
 }
 
-/** `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit. */
-/** `seats` takes the places in the grandstands that are landmarks. The others belong to the town: city/stands.ts. */
-export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], seats: Seat[] = [], teamColors: string[] = []): Part[] {
+/**
+ * `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit.
+ * `seats` takes the places in the grandstands that are landmarks. The others belong to the town: city/stands.ts.
+ * `floodlit`: masts stand along the lap, and `lamps` takes the places of their lenses.
+ */
+export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], seats: Seat[] = [], teamColors: string[] = [], floodlit = true): Part[] {
   const luck = new Rng(Math.round(track.length) + 29);
   const { ctx, plan } = siteOf(track, teamColors, (from, to, yaw) => fillRow(seats, from, to, yaw, () => luck.next()));
   const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
   return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildQuays(ground),
-    ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing), ...(racing ? raceDetails(ctx) : [])];
+    ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing, floodlit), ...(racing ? raceDetails(ctx) : [])];
 }
