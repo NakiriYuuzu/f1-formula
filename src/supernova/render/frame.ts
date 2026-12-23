@@ -39,6 +39,7 @@ const FIELDS = {
   probe: 'vec3f', // where the car reflection probe stands
   mirrorLevel: 'f32', // height of the still water that the mirror shows while the road is dry, else NO_MIRROR. See mirrorHeight()
   land: 'vec4f', // centre of the surveyed land XZ, 1 / width of its near ring and of the horizon. 0: no land
+  shelter: 'vec4f', // the map of what keeps the rain off: middle XZ, 1 / edge (0: there is none), height of its top. See shadows.ts
 } as const;
 export type FrameField = keyof typeof FIELDS;
 

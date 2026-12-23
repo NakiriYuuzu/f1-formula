@@ -12,6 +12,7 @@ import type { axleGeometry } from '../physics/spec';
 import { brokenOff, frontSag, harmOf, PIECE, PUNCTURE } from './car/pieces';
 import { CORNERS, TYRES, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
+import type { Glass } from './effects/glass';
 import type { Recall } from './effects/recall';
 import type { Truck } from './effects/recovery';
 import { Floodlights } from './lamps';
@@ -40,6 +41,8 @@ export interface RaceView {
   rides: boolean;
   /** where on the target the picture comes from: the bar on its roll hoop, or its driver's eyes. That part is not in the picture */
   from?: 'camera' | 'head';
+  /** what it looks through, a broadcast lens by default */
+  glass?: Glass;
   rect: { x: number; y: number; w: number; h: number }; // place on the canvas
   scale?: number; // share of its width and height the scene is drawn at, 1 by default
   slot?: number; // which view of a split screen, 0 by default

@@ -162,35 +162,21 @@ fn gravel(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f) -> Bed {
   return Bed(grain.height, 0, 0);
 }
 
-// Rings of rain drops on standing water, as slopes.
-fn rings(xz: vec2f, footprint: f32) -> vec2f {
-  var sum = vec2f(0);
-  if (f.rain <= .02 || footprint > .012) { return sum; }
-  for (var i = 0; i < 2; i++) {
-    let q = xz * (6.1 + 3.7 * f32(i)) + f32(i) * 5.3;
-    let cell = floor(q);
-    let clock = f.time * (1.3 + .4 * hash(cell + 3.1)) + hash(cell) * 7;
-    let turn = floor(clock);
-    let off = fract(q) - .25 - .5 * vec2f(hash(cell + turn * 1.7), hash(cell - turn * 2.3));
-    let far = length(off);
-    let age = fract(clock);
-    let wave = sin(saturate(1 - abs(far - age * .5) * 11) * 3.1416);
-    sum += off / max(far, .01) * wave * (1 - age);
-  }
-  return sum * f.rain * (1 - smoothstep(.004, .012, footprint));
-}
-
 // Water on the ground: it soaks the pores, then stands between the stones, then over them.
-fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
+// `roof`: the share of the rain that circuit/shelter.ts found kept off, there is only what the cars carry in.
+fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   let level = (*s).face;
   if (f.wet <= .01) { return Film(0, .02, .2, level); }
-  // While it rains the tyres press out less than falls. After it their line is the first to dry.
+  let open = 1 - roof;
+  let wet = f.wet * mix(.42, 1, open);
+  let rain = f.rain * open;
+  // While it rains the tyres press out less than falls, and carry it in under a roof. After it their line is the first to dry.
   let clears = bed.dry * mix(.8, .22, smoothstep(.05, .4, f.rain));
-  let depth = .9 * pow(f.wet, .7) + (bed.low - .32) * 1.5 * smoothstep(0, .4, f.wet) - clears;
+  let depth = .9 * pow(wet, .7) + (bed.low - .32) * 1.5 * smoothstep(0, .4, wet) - clears;
   let damp = smoothstep(-.02, .28, depth + bed.height * -.12);
   // The water line against the height of the stones, in the same measure. Where stones are too small to see, their mean.
   // Falling drops keep the film closed, on high places too: there only the tips stand out.
-  let line = max((depth - .5 + .25 * f.rain) * 1.6, mix(-1, .4, smoothstep(.1, .6, f.rain)));
+  let line = max((depth - .5 + .25 * rain) * 1.6, mix(-1, .4, smoothstep(.1, .6, rain)));
   let soft = .07 + min(.5, g.footprint * 22);
   let film = smoothstep(-soft, soft, line - bed.height * (1 - min(1, soft)));
   let pool = smoothstep(.74, .94, depth);
@@ -198,7 +184,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
   // Under water a stone has nearly no mirror of its own: .0035 instead of .04.
   (*s).dielectric = mix((*s).dielectric, mix(.012, .0035, film), damp);
   (*s).n = normalize(mix((*s).n, level, pool));
-  var slope = rings((*s).p.xz, g.footprint) * (.05 + .13 * pool);
+  var slope = rings((*s).p.xz, g.footprint) * open * (.05 + .13 * pool);
   if (pool > 0 && g.footprint < .1) {
     let uv = (*s).p.xz;
     let wind = vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5;
@@ -207,7 +193,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
   // Between the stones the water climbs up to them. A pool is level.
   let n = normalize(mix(level, (*s).n, .42 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
   // Rings and stones too small to see still roughen the picture.
-  let rough = mix(mix(.55, .32, film), .07, pool) + .13 * f.rain * max(.7 * (1 - pool), smoothstep(.003, .012, g.footprint));
+  let rough = mix(mix(.55, .32, film), .07, pool) + .13 * rain * max(.7 * (1 - pool), smoothstep(.003, .012, g.footprint));
   // Ground that is only damp has no surface that mirrors.
   return Film(max(film * mix(.9, 1, pool), damp * .08), .02, rough, n);
 }
@@ -234,7 +220,7 @@ fn filmMirror(film: Film, v: vec3f) -> f32 {
   }
   // Seen flat the tips of the stones hide the dark between them.
   s.base *= 1 + .3 * pow(1 - saturate(dot(s.face, s.v)), 4);
-  let film = soak(&s, g, bed);
+  let film = soak(&s, g, bed, in.material.w);
   let fall = falling(s, film);
   let nv = saturate(dot(s.n, s.v));
   let matt = sky(mirrorRay(s), s.rough) * mirrored(vec3f(s.dielectric), s.rough, nv);

@@ -2,7 +2,7 @@
 fn aroundAt(height: f32, up: f32) -> vec3f { return textureSampleLevel(around, linearSampler, aroundCoord(height, up), 0).rgb; }
 
 // Light turned towards the eye per kilometre: sun, moon, the lit underside of a cloud deck, and the lamps on the ground.
-fn turned(m: Medium, height: f32, sun: f32, moon: f32, molecular: f32, droplet: f32) -> vec3f {
+fn turned(m: Medium, height: f32, sun: f32, moon: f32, molecular: f32, droplet: f32, up: f32) -> vec3f {
   let all = m.molecules + m.droplets;
   let day = lightThrough(height, sun) * (m.molecules * molecular + m.droplets * droplet) + aroundAt(height, sun) * all;
   let night = (lightThrough(height, moon) / (4 * PI) + aroundAt(height, moon)) * all;
@@ -20,7 +20,7 @@ fn advance(m: ptr<function, March>, ray: vec3f, end: f32, forward: f32) {
   let air = mediumAt(height);
   let r = floorRadius();
   let light = turned(air, height, (a.sun.y * r + t * cosine) / (r + height), a.moon.y,
-    molecularPhase(cosine), dropletPhase(cosine, forward));
+    molecularPhase(cosine), dropletPhase(cosine, forward), ray.y);
   let step = exp(-air.lost * length);
   (*m).light += (*m).passed * light * (1 - step) / air.lost;
   (*m).passed *= step;

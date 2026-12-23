@@ -11,6 +11,8 @@ import smearSource from './wgsl/smear.wgsl?raw';
 const FIRST_SHIFT = 2;
 /** How far each level leans to the wider one below it. */
 const SPREAD = .62;
+/** The level that shows what drops on the lens let through: a 64th of the view, each pixel one or two degrees. */
+const SOFT = 4;
 const VIEWS = 4;
 
 /** From the resolved scene to the canvas: glow, exposure, and one pass for everything else. */
@@ -19,7 +21,7 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
   const input = bindings(device, 1, 'bloom', { source: 'texture_2d<f32>' });
   const metering = bindings(device, 2, 'exposure', { smallest: 'texture_2d<f32>', exposure: 'read_write array<f32>' });
   const opened = bindings(device, 1, 'shutter', { scene: 'texture_2d<f32>', sceneDepth: gpu.depthType, halfDepth: 'unfilterable texture_2d<f32>' });
-  const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', smeared: 'texture_2d<f32>', bloom: 'texture_2d<f32>', lens: 'texture_2d<f32>', exposure: 'read array<f32>',
+  const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', smeared: 'texture_2d<f32>', bloom: 'texture_2d<f32>', soft: 'texture_2d<f32>', lens: 'texture_2d<f32>', exposure: 'read array<f32>',
     sceneDepth: gpu.depthType, halfDepth: 'unfilterable texture_2d<f32>', openness: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   const bloom = gpu.module('bloom', input.wgsl, bloomSource);
   const adapt = gpu.module('exposure', metering.wgsl, exposureSource);
@@ -57,7 +59,7 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
       metering: metering.bind({ smallest: views.at(-1)!, exposure: { buffer: exposure } }),
       output(lens = clearView) {
         let group = outputs.get(lens);
-        if (!group) outputs.set(lens, group = output.bind({ ...inputs, smeared, bloom: views[0], lens, exposure: { buffer: exposure }, nearest }));
+        if (!group) outputs.set(lens, group = output.bind({ ...inputs, smeared, bloom: views[0], soft: views[Math.min(SOFT, views.length - 1)], lens, exposure: { buffer: exposure }, nearest }));
         return group;
       },
       dispose() { half?.destroy(); for (const level of levels) level.destroy(); },

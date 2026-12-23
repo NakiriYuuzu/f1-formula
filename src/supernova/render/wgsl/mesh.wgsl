@@ -4,7 +4,7 @@ struct Vertex {
   @location(1) normal: vec3f,
   @location(2) color: vec3f,
   @location(3) material: vec4f, // roughness, metalness, finish, joint
-  @location(4) waterMM: f32,
+  @location(4) waterMM: f32, // of the road: the share of the rain a roof keeps off. Of a car: its piece. Of a start light: minus its number
   @builtin(instance_index) instance: u32,
 }
 struct Fragment {

@@ -59,8 +59,9 @@ export interface RenderTier {
   puffScale: number;
   /** share of the spray that the wet road mirrors, each puff the denser. 0: none */
   puffMirror: number;
-  /** drops in the air round the eye in the heaviest rain */
+  /** in the heaviest rain: drops in the air round the eye, and splashes on what they land on */
   rainDrops: number;
+  splashes: number;
   /** stretches of tyre mark that a race keeps, and the distance they are drawn at (m) */
   marks: number;
   markReach: number;
@@ -214,9 +215,15 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { puffMirror: 0 }, low: { puffMirror: .2 }, medium: { puffMirror: .25 }, high: { puffMirror: .4 }, ultra: { puffMirror: .6 } },
   },
   rain: {
-    group: 'effects', label: '雨', note: '空中雨滴的數量', cost: 'light',
+    group: 'effects', label: '雨', note: '空中雨滴與落地水花的數量', cost: 'light',
     presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
-    levels: { low: { rainDrops: 1200 }, medium: { rainDrops: 2500 }, high: { rainDrops: 4500 }, ultra: { rainDrops: 7000 }, extreme: { rainDrops: 10000 } },
+    levels: {
+      low: { rainDrops: 1200, splashes: 900 },
+      medium: { rainDrops: 2500, splashes: 3000 },
+      high: { rainDrops: 3600, splashes: 6000 },
+      ultra: { rainDrops: 7000, splashes: 8000 },
+      extreme: { rainDrops: 12000, splashes: 10000 },
+    },
   },
   marks: {
     group: 'effects', label: '胎痕', note: '整場保留多少胎痕，畫到多遠', cost: 'light',
@@ -238,7 +245,7 @@ export const WEBGPU_GRAPHICS = {
 
 /** Knobs that are read in every frame. A change of any other one builds a new renderer. */
 export const LIVE: ReadonlySet<string> = new Set<keyof RenderTier>(['maxPixels', 'pixelRatio', 'minScale', 'scale', 'frameRate', 'glow', 'sharpen', 'motionBlur', 'lensDrops', 'heatHaze',
-  'puffReach', 'rainDrops', 'markReach', 'debrisReach']);
+  'puffReach', 'rainDrops', 'splashes', 'markReach', 'debrisReach']);
 
 export const renderTier = (settings: Pick<Settings, 'quality' | 'graphics'>): RenderTier =>
   knobsOf<Made<RenderTier, typeof WEBGPU_GRAPHICS>>(WEBGPU_GRAPHICS, settings);

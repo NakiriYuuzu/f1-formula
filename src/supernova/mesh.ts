@@ -2,7 +2,7 @@ import { Color } from 'three';
 import type { BuiltTrack } from '../core/types';
 import type { Furniture } from './circuit/furniture';
 import type { Land } from './circuit/loadGround';
-import { WATER, type Part } from './contract';
+import type { Part } from './contract';
 
 // Interleaved GPU layout, shared by the circuit and all car instances.
 export const VERTEX_FLOATS = 14;
@@ -61,7 +61,6 @@ export function pack(parts: Part[], road = false): Mesh {
     const roadState = geometry.getAttribute('roadState');
     const tint = new Color(part.color);
     const finish = part.finish ? finishes[part.finish] : 0;
-    const water = part.finish === 'asphalt' || part.finish === 'kerb' ? WATER[part.finish] : 0;
     const bone = road ? 0 : 1 + joint(part);
     for (let i = 0; i < pos.count; i++) {
       vertices[offset++] = pos.getX(i);
@@ -84,7 +83,7 @@ export function pack(parts: Part[], road = false): Mesh {
       }
       vertices[offset++] = finish;
       vertices[offset++] = part.finish === 'crew' ? mask?.getX(i) ?? 1 : bone;
-      vertices[offset++] = part.startLight ? -part.startLight : part.piece ?? water * 1000;
+      vertices[offset++] = part.startLight ? -part.startLight : part.piece ?? 0;
     }
     const index = geometry.index;
     for (let i = 0; i < (index?.count ?? pos.count); i++) indices[element++] = base + (index ? index.getX(i) : i);

@@ -36,5 +36,7 @@ fn heavens(ray: vec3f, beams: Beams, beyond: vec3f) -> vec3f {
   let shown = c.a * smoothstep(112, 60, near);
   let air = airTo(ray, near * 1.04);
   let cloud = mix(lit * (1 - a.overcast), deck, a.overcast) * smoothstep(112, 60, near);
-  return sky * (1 - shown) + cloud * air.a + air.rgb * shown;
+  // Rain falls from the thick parts of the deck: the air below them is as dark as they are.
+  let folds = 1 + .75 * a.overcast * (c.b - .5) * smoothstep(.01, .16, ray.y);
+  return (sky * (1 - shown) + cloud * air.a + air.rgb * shown) * folds;
 }

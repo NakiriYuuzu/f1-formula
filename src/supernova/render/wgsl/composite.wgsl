@@ -30,7 +30,7 @@ fn film(c: vec3f) -> vec3f {
   let straight = (pos.xy - f.rect.xy) / f.rect.zw;
   // Drops on the lens and hot air, see lens.wgsl. The glow is a blurred picture of the scene.
   let bent = textureSampleLevel(lens, linearSampler, straight, 0);
-  let uv = straight + bent.xy;
+  let uv = straight + bent.xy * saturate(-50 * bent.w);
   let texel = 1 / f.size;
   let blurred = textureSampleLevel(bloom, linearSampler, uv, 0).rgb;
   let glow = blurred * f.glow;
@@ -42,6 +42,15 @@ fn film(c: vec3f) -> vec3f {
   var keep = 1 - f.glow;
   // Alpha is the share of the light that comes from all around, see lit().
   if (OCCLUSION) { keep *= 1 - around(here.a) * (1 - opennessAt(uv * f.size, depth)); }
+  let through = min(bent.z, 1.);
+  // Drops, and between them a thin veil, send light here from all over a wide piece of the scene.
+  var beyond = blurred;
+  if (through > .1) {
+    let off = select(vec2f(0), bent.xy / bent.z, bent.w >= 0);
+    beyond = mix(blurred, textureSampleLevel(soft, linearSampler, straight + off, 0).rgb, saturate(10 * through - 1));
+  }
+  let over = mix(glow, beyond, through);
+  keep *= 1 - through;
   var light = here.rgb;
   var open = 0.;
   if (BLUR_TAPS > 0) {
@@ -49,9 +58,9 @@ fn film(c: vec3f) -> vec3f {
     open = smoothstep(1, 3, max(length(blur.xy), blur.z)) * (1 - isCar(here.a));
   }
   if (open > 0) {
-    let soft = textureSampleLevel(smeared, linearSampler, uv, 0);
-    light = mix(light, soft.rgb / max(soft.a, .01), open * step(.01, soft.a));
-  } else if (f.sharpen > 0 && bent.z < .06) {
+    let moved = textureSampleLevel(smeared, linearSampler, uv, 0);
+    light = mix(light, moved.rgb / max(moved.a, .01), open * step(.01, moved.a));
+  } else if (f.sharpen > 0 && through < .9) {
     // Contrast-adaptive (AMD CAS): strong in flat detail, off at hard edges, so that nothing rings. In the square root of light,
     // which is near what the curve makes of it.
     let bright = .7 * gain * keep;
@@ -66,7 +75,7 @@ fn film(c: vec3f) -> vec3f {
     let sharp = max(vec3f(0), (c + weight * (n + s + e + w)) / (1 + 4 * weight));
     light = sharp * sharp / bright;
   }
-  let shown = film(gain * (keep * mix(light, blurred, bent.z) + glow) * (1 - bent.w));
+  let shown = film(gain * (keep * light + over) * (1 - max(bent.w, 0)));
   // Half a level of noise hides the steps in skies and night gradients.
   return vec4f(shown + (hash(pos.xy) - .5) / 255, 1);
 }

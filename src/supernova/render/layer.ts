@@ -64,6 +64,11 @@
  * instanced layer that culls on the GPU does it in before(), with reachesBox(centre, radius, box) in wgsl/common.wgsl and one
  * indirect draw per box; map.index is that box. Boxes grow by at least 4 times, so draw simpler models into the larger ones.
  *
+ * Under a closed sky the maps of the sun are free. While it rains one of them holds the highest thing at every place around each
+ * view: map.light 'rain'. It is kept until the eye has moved on, so draw only what stands still, with the ground. roofAt() in
+ * wgsl/shelter.wgsl (LIGHTING) reads it: no rain falls and nothing splashes under a roof. That the road is drier there does not end
+ * with the rain: circuit/shelter.ts wrote it into the mesh.
+ *
  * Mountains are too large for these maps. layers/terrain.ts keeps in gpu.horizon how steeply the sun must stand over the hills to
  * reach each place, and sets the frame field `land` to where that map lies. visibility() multiplies it in for every surface.
  *
@@ -128,9 +133,9 @@ export interface FrameView {
 
 /** One shadow map, as draw.shadow() gets it. */
 export interface ShadowMap {
-  /** the sun or the moon, or a floodlight seen from its lens */
-  readonly light: 'sun' | 'lamp';
-  /** which box of the sun, smallest first; which lamp */
+  /** the sun or the moon, a floodlight seen from its lens, or the rain, which falls from straight above on what stands still */
+  readonly light: 'sun' | 'lamp' | 'rain';
+  /** which box of the sun, smallest first; which lamp; which box of the sun the map of the rain takes the place of */
   readonly index: number;
   /** metres on the ground that one texel covers */
   readonly texel: number;

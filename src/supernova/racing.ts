@@ -1,5 +1,5 @@
 import { Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
-import type { BuiltTrack, RacingLineMode, RenderFrame, TeamDef, ViewSpec } from '../core/types';
+import type { BuiltTrack, CameraMode, RacingLineMode, RenderFrame, TeamDef, ViewSpec } from '../core/types';
 import { FILM_GRID } from '../data/filmGrid';
 import { axleGeometry } from '../physics/spec';
 import type { RaceView } from '../app/sceneCars';
@@ -27,6 +27,7 @@ import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
 import { livery } from './car/livery';
 import { furnish } from './circuit/furniture';
 import { startLights } from './circuit/propMeshes';
+import { shelterRoad } from './circuit/shelter';
 import { sites } from './circuit/sites';
 import { groundOf } from './circuit/ground';
 import { loadLand, type Land } from './circuit/loadGround';
@@ -34,6 +35,7 @@ import { buildWorld } from './circuit/world';
 import { CameraMotion } from './cameraMotion';
 import type { Part } from './contract';
 import { Shutter } from './shutter';
+import type { Glass } from './effects/glass';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
@@ -113,7 +115,9 @@ function trackMesh(track: BuiltTrack, land: Land, lamps: number[], teamColors?: 
     light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
     parts.push(light);
   }
-  return pack(parts, true);
+  const mesh = pack(parts, true);
+  shelterRoad(mesh);
+  return mesh;
 }
 
 function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land) {
@@ -153,6 +157,9 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
   const x = Math.round(v.x * width), y = Math.round(v.y * height);
   return { x, y, w: Math.round((v.x + v.w) * width) - x, h: Math.round((v.y + v.h) * height) - y };
 }
+
+/** Onboard cameras sit behind a cover, the driver's eyes behind a visor. */
+const GLASS: Partial<Record<CameraMode, Glass>> = { cockpit: 'visor', nose: 'nose', tcam: 'tcam' };
 
 type Past = (time: number) => RenderFrame | null;
 /** Seconds in which most of a change in the clouds has arrived. */
@@ -301,7 +308,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         } else if (opts.settings.cameraShake && !opts.settings.reduceMotion) (motions[index] ??= new CameraMotion()).apply(camera.camera, car, view.camera, frame.time);
         const onCar = view.lookBack ? undefined : view.camera, from = onCar === 'tcam' ? 'camera' : onCar === 'cockpit' ? 'head' : undefined, mounted = !!from || onCar === 'nose';
         draw(target, cars, {
-          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', from, rect,
+          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', from, glass: view.lookBack ? 'lens' : GLASS[view.camera], rect,
           exposure: shutter.expose(camera.camera, sky, car, { mounted, long: view.camera === 'tv', strength: opts.settings.reduceMotion ? 0 : 2 * tier.motionBlur }),
           slot: index, first: i === 0,
           scale: tier.scale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,

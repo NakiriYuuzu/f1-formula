@@ -14,6 +14,7 @@ import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { raceCars, viewportRect } from '../../src/supernova/racing';
 import { plainSky } from '../../src/supernova/daylight';
 import { RACE_CAPACITY, SAFETY_CAR, SceneData, type DrawCar, type RaceView } from '../../src/supernova/pose';
+import { FRAME } from '../../src/supernova/render/frame';
 import { JOINTS, VERTEX_FLOATS } from '../../src/supernova/mesh';
 import { FRAME } from '../../src/supernova/render/frame';
 import { smoothFrame } from '../../src/supernova/motion';

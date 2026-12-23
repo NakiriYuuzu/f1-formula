@@ -11,6 +11,7 @@ import cutout from '../wgsl/cutout.wgsl?raw';
 import mesh from '../wgsl/mesh.wgsl?raw';
 import mirror from '../wgsl/mirror.wgsl?raw';
 import probe from '../wgsl/probe.wgsl?raw';
+import ripples from '../wgsl/ripples.wgsl?raw';
 import road from '../wgsl/road.wgsl?raw';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
 import shadow from '../wgsl/shadow.wgsl?raw';
@@ -33,7 +34,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
   const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING, GROUND_TILES,
-    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, road, wet, car, cutout, contact);
+    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, ripples, road, wet, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
   const litPipelines = (stage: Stage, fragment: string) =>
@@ -95,8 +96,9 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         begin(pass, probedCars);
         cars.drawNear(pass, view);
       },
-      shadow(pass, view, sees, { texel }) {
+      shadow(pass, view, sees, { light, texel }) {
         begin(pass, shaded);
+        if (light === 'rain') { circuit.draw(pass, sees, 'solid', 'road', 'ground'); return; }
         circuit.draw(pass, sees, 'solid');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees, { texel });

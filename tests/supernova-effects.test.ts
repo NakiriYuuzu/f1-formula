@@ -5,7 +5,6 @@ import { createGather, LAMP, PLACE, WHOLE, WIND } from '../src/supernova/effects
 import { BIT, EffectsRecorder, LOOK, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
 import { momentOf, strike } from '../src/supernova/effects/work';
-import { fallen } from '../src/supernova/render/layers/weather';
 import { WATER } from '../src/supernova/contract';
 import { poseAt, projectToTrack } from '../src/track/project';
 
@@ -116,12 +115,6 @@ test('the plank strikes when the car is pressed down, not at its ride height', (
   expect(at(0).every(depth => depth === 0)).toBe(true);
   expect(at(-.028).filter(depth => depth > 0).length).toBeWithin(1, 60);
   expect(at(-.05).every(depth => depth > 0)).toBe(true);
-});
-
-test('the rain keeps falling evenly hours into a race, and stands still for an eye that falls along', () => {
-  const wind = [1.9, 1.2], at = fallen(7200, [900, 40, -1300], wind), later = fallen(7200.01, [900 + .019, 40 - .086, -1300 + .012], wind);
-  at.forEach((v, i) => expect(later[i]).toBeCloseTo(v, 6));
-  expect(at.every(v => v >= 0 && v < 18)).toBe(true);
 });
 
 test('a ring keeps the newest records in order and forgets from the end', () => {

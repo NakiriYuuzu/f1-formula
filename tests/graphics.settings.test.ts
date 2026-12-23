@@ -156,7 +156,7 @@ describe('automatic quality', () => {
   test('its step moves only what follows the preset', () => {
     const s: Settings = { ...defaultSettings(), quality: 'high', graphics: { rain: 'ultra' } };
     const lower: Settings = { ...s, quality: lowerQuality('high')! };
-    expect(renderTier(lower)).toEqual({ ...renderTier({ quality: 'medium', graphics: {} }), rainDrops: renderTier(s).rainDrops });
+    expect(renderTier(lower)).toEqual({ ...renderTier({ quality: 'medium', graphics: {} }), rainDrops: renderTier(s).rainDrops, splashes: renderTier(s).splashes });
   });
 
   test('WebGL draws extreme as ultra', () => {
