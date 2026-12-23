@@ -43,6 +43,7 @@ const FIELDS = {
   // for the display on the steering wheel of the followed car: charge of the battery 0..1 (-1: not known), seconds behind the best lap (99: there is
   // none), lap, seconds since its start; flap open, overtaking; degrees C of the treads FL, FR, RL, RR
   dash: 'vec4f', dashLit: 'vec2f', treads: 'vec4f',
+  behind: 'f32', // 1: `behind` shows what this view's driver sees in his mirrors, see behind.ts
   shelter: 'vec4f', // the map of what keeps the rain off: middle XZ, 1 / edge (0: there is none), height of its top. See shadows.ts
 } as const;
 export type FrameField = keyof typeof FIELDS;

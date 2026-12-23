@@ -6,6 +6,7 @@ import { REAL_TEAM_DESIGNS } from '../../src/render/car/designs';
 import { buildCar, buildNumbers, lodAt, TRIANGLES } from '../../src/supernova/car';
 import { buildHelmet } from '../../src/supernova/car/cockpit';
 import { DETAILS, plate } from '../../src/supernova/car/geometry';
+import { CONTROLS, print } from '../../src/supernova/car/wheelFace';
 import { CORNERS, FLAP_HINGE, STEERING, TYRES, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
 
 const grid = FILM_GRID.teams.map(team => ({ team, parts: buildCar(team) }));
@@ -411,4 +412,15 @@ test('the shader turns the DRS flap and the steering wheel about the points they
 test('a longer lens keeps the finer mesh further out', () => {
   expect([5, 60, 300].map(d => lodAt(d, 50))).toEqual(['full', 'mid', 'far']);
   expect([5, 60, 300].map(d => lodAt(d, 8))).toEqual(['full', 'full', 'mid']);
+});
+
+test('nothing on the face of the steering wheel lies on something else, and what is printed there stays on it and clear of it', () => {
+  const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]), { words } = print();
+  CONTROLS.forEach((a, i) => {
+    CONTROLS.slice(i + 1).forEach(b => expect(apart(a.at, b.at)).toBeGreaterThan(a.radius + b.radius));
+    // The display is 119 mm wide and reaches from 26 mm under the middle to the top.
+    expect(Math.abs(a.at[0]) - a.radius > .0595 || a.at[1] + a.radius < -.026).toBe(true);
+    for (const { at, high } of words) expect(apart(a.at, at)).toBeGreaterThan(a.radius + high / 2);
+  });
+  for (const { at: [x, y] } of words) { expect(Math.abs(x)).toBeLessThan(.105); expect(y).toBeGreaterThan(-.083); }
 });

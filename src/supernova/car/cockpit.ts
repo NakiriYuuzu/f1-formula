@@ -11,6 +11,8 @@ import { CONTROLS, stopAt } from './wheelFace';
 
 /** Dark glass until something is drawn on it. */
 const DISPLAY: Finish = { color: 0x06080b, roughness: 0.12, finish: 'display' };
+/** Glass of the left mirror (m): behind.ts looks from there. */
+export const MIRROR = { at: [0.573, 0.74, 0.649], size: [0.2, 0.05] } as const;
 /** Middle of the helmet: its back 95 mm ahead of plane C-C (12.5.2: 50 to 125), as three photographs from the side have it to 3 cm. */
 const HEAD: Point = [0, 0.737, 0.205];
 // height from the centre, half width, reach forward, reach back
@@ -176,7 +178,7 @@ export function cockpit(p: Paints, q: Detail): Part[] {
   ];
   if (q.far) return parts;
   parts.push(
-    ...pair('mirror-glass', box([0.573, 0.74, 0.649], [0.2, 0.05, 0.003]), mirrorGlass),
+    ...pair('mirror-glass', box([...MIRROR.at], [...MIRROR.size, 0.003]), mirrorGlass),
     ...pair('mirror-stalk', arm([0.27, 0.605, 0.66], [0.48, 0.708, 0.695], 0.05, 0.009, q.n(4, 2, 2), 0.046), matte),
     ...pair('mirror-brace', arm([0.585, 0.62, 0.52], [0.63, 0.71, 0.68], 0.046, 0.008, q.n(4, 2, 2), 0.042), matte),
   );

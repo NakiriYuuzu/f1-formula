@@ -13,7 +13,7 @@ const WHITE = 0xd5d5d2, RED = 0xc92420, GREEN = 0x2b9a45, BLUE = 0x1f6fcc, YELLO
 export const CONTROLS: readonly Control[] = [
   { kind: 'button', at: [-0.0715, 0.053], radius: 0.0068, color: RED, label: 'PIT' }, { kind: 'button', at: [0.0715, 0.053], radius: 0.0068, color: GREEN, label: 'N' },
   { kind: 'button', at: [-0.0915, 0.047], radius: 0.0048, color: YELLOW, label: '-10' }, { kind: 'button', at: [0.0915, 0.047], radius: 0.0048, color: YELLOW, label: '+10' },
-  { kind: 'roller', at: [-0.0715, 0.032], radius: 0.0088, color: BLACK, label: 'ENTRY' }, { kind: 'roller', at: [0.0715, 0.032], radius: 0.0088, color: BLACK, label: 'BBAL' },
+  { kind: 'roller', at: [-0.0715, 0.0308], radius: 0.0088, color: BLACK, label: 'ENTRY' }, { kind: 'roller', at: [0.0715, 0.0308], radius: 0.0088, color: BLACK, label: 'BBAL' },
   { kind: 'button', at: [-0.09, 0.027], radius: 0.0044, color: BLUE, label: '-1' }, { kind: 'button', at: [0.09, 0.027], radius: 0.0044, color: BLUE, label: '+1' },
   { kind: 'button', at: [-0.0725, 0.0105], radius: 0.006, color: BLUE, label: 'RADIO' }, { kind: 'button', at: [0.0725, 0.0105], radius: 0.006, color: WHITE, label: 'DRS' },
   { kind: 'button', at: [-0.0735, -0.0105], radius: 0.0052, color: ORANGE, label: 'OVT' }, { kind: 'button', at: [0.0735, -0.0105], radius: 0.0052, color: BLACK, label: 'DRINK' },

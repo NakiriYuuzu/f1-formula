@@ -1,3 +1,4 @@
+import { MIRROR } from '../../car/cockpit';
 import { POSE_FLOATS } from '../../pose';
 import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
@@ -25,6 +26,8 @@ import { createCircuit } from './circuit';
 /** Scenery farther than this from the followed car is not in its reflections (m). */
 const PROBE_REACH = 100;
 
+/** Middle and size of the glass of a mirror, for car.wgsl. */
+const GLASS = `const MIRROR = vec4f(${[...MIRROR.at.slice(0, 2), ...MIRROR.size]});`;
 /** What is written on a car, for car.wgsl. The size of its tyres, front and rear: width and height in millimetres, inches of the rim. Then the display. */
 const PHRASES = Object.entries({ FRONT_SIZE: '305/720-18', REAR_SIZE: '405/720-18', KMH: 'KM/H', DELTA: 'DELTA', LAP: 'LAP', DRS: 'DRS' }).map(([name, text]) => `const ${name} = ${phrase(text)};`).join('\n');
 
@@ -33,23 +36,25 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
   const { device } = gpu;
   const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), signs = signTexture(device);
   const materials = bindings(device, 2, 'materials', {
-    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', signs: 'texture_2d<f32>',
+    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', signs: 'texture_2d<f32>', behind: 'texture_2d_array<f32>',
   });
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
   const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING, GROUND_TILES,
-    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, ripples, road, wet, SIGNS_WGSL, PHRASES, car, cutout, contact);
+    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, ripples, road, wet, SIGNS_WGSL, PHRASES, GLASS, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
   const litPipelines = (stage: Stage, fragment: string, water = false) =>
     gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups, water, constants: { ON_ROAD: +water } });
   /** The stage that darkens the road under the cars. Without shadows of the sun its light has to go too. */
   const under = gpu.tier.occlusionSlices && gpu.tier.shadowSize ? 'occlusion' : 'transparent';
-  const [probed, probedCars, shaded, mirrored, solid, tarred, grounded, bodies, fenced, ghost, contactShade] = await Promise.all([
+  const [probed, probedCars, shaded, mirrored, mirroredCar, mirroredRoad, solid, tarred, grounded, bodies, fenced, ghost, contactShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('probe', 'probeCar', 'probeLight'),
     pipeline('shadow', 'shadow'),
     pipeline('mirror', 'mirrorScene', 'reflected'),
+    pipeline('mirror', 'mirrorScene', 'reflectedCar'),
+    pipeline('mirror', 'mirrorScene', 'reflectedRoad'),
     litPipelines('opaque', 'opaque'),
     litPipelines('road', 'tarred', true),
     litPipelines('road', 'grounded', true),
@@ -59,10 +64,12 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView(), signs: signs.createView() });
-  function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
+  const bound = (behind: GPUTexture) => materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView(), signs: signs.createView(), behind: behind.createView() });
+  // A pass cannot read the picture it draws: any other stands in for it there.
+  const group = bound(gpu.behind), unseen = bound(gpu.surroundings);
+  function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline, materials = group) {
     pass.setPipeline(pipe);
-    pass.setBindGroup(2, group);
+    pass.setBindGroup(2, materials);
     pass.setBindGroup(3, lap.group);
   }
 
@@ -92,6 +99,16 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       if (!first || !crew) return;
       crewCount = crew.update();
       if (crewCount) device.queue.writeBuffer(gpu.poses, data.poses.byteLength, crew.poses, 0, crewCount * POSE_FLOATS);
+    },
+    behind(pass, view, sees) {
+      begin(pass, mirroredCar, unseen);
+      // Metres of a texel, as for a shadow map: the driver's own car is not worth its finest mesh here.
+      cars.draw(pass, view, sees, { texel: .03 });
+      begin(pass, mirrored, unseen);
+      circuit.draw(pass, sees, 'solid', 'ground');
+      drawCrew(pass, sees);
+      begin(pass, mirroredRoad, unseen);
+      circuit.draw(pass, sees, 'road');
     },
     draw: {
       probe(pass, view) {

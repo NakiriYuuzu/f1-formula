@@ -5,7 +5,7 @@ import { STREET_LIGHT } from '../../city/streets';
 import { bindings } from '../bindings';
 import { uploadImage } from '../images';
 import { setFrame } from '../frame';
-import type { FrameView, LayerFactory, Sees, Stage } from '../layer';
+import type { FrameView, LayerFactory, Sees } from '../layer';
 import { GROUND_TILES, LIGHTING } from '../shaders';
 import { uniformStruct } from '../uniform';
 import heightsSource from '../wgsl/heights.wgsl?raw';
@@ -125,7 +125,7 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
   const triangles = new Uint16Array(cells.flatMap(a => [a, a + row, a + row + 1, a, a + row + 1, a + 1]));
   const index = device.createBuffer({ label: 'land', size: triangles.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(index, 0, triangles);
-  const stages: Stage[] = ['mirror', 'road'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const stages = ['mirror', 'behind', 'road'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   held.push(uniform, sweep, index, pieces);
   const list = new Float32Array(MOST * 4);
 
@@ -156,13 +156,13 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
     for (const nodes of chosen) for (let i = 0; i < nodes.length && count < MOST; i += 4) list.set(nodes.slice(i, i + 4), 4 * count++);
     return count;
   }
-  function draw(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, stage: Stage, pipe: GPURenderPipeline) {
+  function draw(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, stage: string, pipe: GPURenderPipeline) {
     const count = choose(view, sees), offset = stages.indexOf(stage) * MOST * 16;
     if (!count) return;
     device.queue.writeBuffer(pieces, offset, list, 0, 4 * count);
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);
-    if (stage === 'mirror') pass.setBindGroup(3, lap.group);
+    if (stage !== 'road') pass.setBindGroup(3, lap.group);
     pass.setVertexBuffer(0, pieces, offset);
     pass.setIndexBuffer(index, 'uint16');
     pass.drawIndexed(triangles.length, count);
@@ -173,6 +173,7 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
       mirror: (pass, view, sees) => draw(pass, view, sees, 'mirror', mirrored),
       road: (pass, view, sees) => draw(pass, view, sees, 'road', solid[+view.floodlit]),
     },
+    behind: (pass, view, sees) => draw(pass, view, sees, 'behind', mirrored),
     dispose() { for (const resource of held) resource.destroy(); },
   };
 };

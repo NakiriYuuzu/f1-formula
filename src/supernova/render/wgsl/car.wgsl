@@ -567,7 +567,9 @@ fn beads(o: ptr<function, Finish>, in: Fragment, slant: Slant, footprint: f32) {
   (*o).film.rough = mix((*o).film.rough, min((*o).film.rough, .11), wet * .6);
   // Laid out over the ground, and up what stands on it, whichever way it leans: else drops drew out into scratches where the two undid each other.
   let faces = cross(slant.lx, slant.ly);
-  let rise = select(vec2f(.73), vec2f(-.73), faces.xz * faces.y > vec2f(0));
+  var rise = select(vec2f(.73), vec2f(-.73), faces.xz * faces.y > vec2f(0));
+  // What faces the driver is a plane of its own.
+  if (abs(faces.z) > .8 * length(faces) && (in.kind != PAINT || abs(l.x) > .46)) { rise = vec2f(0, sign(rise.y)); }
   let q = l.xz + l.y * rise;
   let fast = smoothstep(8, 40, abs(in.car.w));
   var drop = vec3f(0);
@@ -815,6 +817,20 @@ fn finishOf(in: Fragment, slant: Slant, footprint: f32, parts: u32) -> Finish {
   return o;
 }
 
+// What the glass of a mirror shows its driver, see behind.ts: alpha is 1 / distance. What his own wheels throw up stands close behind him.
+fn seenBehind(in: Fragment, relief: vec3f) -> vec3f {
+  let right = in.local.x < 0;
+  let at = vec2f(.5, .5) - (in.local.xy - vec2f(select(MIRROR.x, -MIRROR.x, right), MIRROR.y)) / MIRROR.zw;
+  let place = at + relief.xy * vec2f(.05, .2);
+  let step = .7 / vec2f(textureDimensions(behind));
+  let layer = 2 * u32(f.slot) + u32(right);
+  let light = .25 * (textureSampleLevel(behind, linearSampler, place + step * vec2f(1, .4), layer, 0) + textureSampleLevel(behind, linearSampler, place + step * vec2f(-.4, 1), layer, 0)
+    + textureSampleLevel(behind, linearSampler, place - step * vec2f(1, .4), layer, 0) + textureSampleLevel(behind, linearSampler, place - step * vec2f(-.4, 1), layer, 0));
+  let spray = f.wet * smoothstep(12, 60, abs(in.car.w)) * smoothstep(3., 45., 1 / max(light.a, .005));
+  let grey = skylight.horizon.rgb * .8 + .12 * f.night;
+  // Glass as behind the visor: it takes a little of the light.
+  return mix(light.rgb, grey, .94 * spray) * .82;
+}
 fn carLight(in: Fragment, parts: u32) -> vec4f {
   let slant = Slant(dpdx(in.p), dpdy(in.p), dpdx(in.local), dpdy(in.local));
   let footprint = max(length(slant.px), length(slant.py));
@@ -868,7 +884,8 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
     // The display dims itself at night.
     if (FINE && in.kind == DISPLAY && footprint < .004) { glow = display(in, footprint) * f.candela * mix(8., .14, f.night); }
   }
-  let all = (fall.around + under) * (1 - clear) + fall.light + over + glow;
+  var all = (fall.around + under) * (1 - clear) + fall.light + over + glow;
+  if ((parts & OTHER) > 0 && f.behind > 0 && in.kind == 0 && in.vehicle == 1 && in.material.y > .99 && abs(in.local.x) > .46 && distance(in.p, f.eye) < 1.1) { all = seenBehind(in, o.relief); }
   var leaves = leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
   // Half the picture's pixels are too few to see how dark a slot of the front wing is. ownCar() knows, so none of it is taken away again
   // from bare carbon. By degrees: dust wears down what it mirrors, and with a limit pixels would jump as the race goes on.
