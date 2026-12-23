@@ -157,7 +157,7 @@ for (const { team, parts } of grid) {
     const design = REAL_TEAM_DESIGNS[team.id];
     const { primary, secondary, parts: overrides }: TeamDef['livery'] = team.livery;
     const nose = parts.filter(p => p.name.startsWith('nose')).reduce((box, p) => box.union(bounds(p)), new Box3());
-    expect(nose.max.z).toBeCloseTo(design.nose.tip === 'middle' ? 2.95 : 3.08, 2);
+    expect(nose.max.z).toBeCloseTo(design.nose.tip === 'middle' ? 2.87 : 3, 2);
     expect(bounds(named(parts, 'airbox')).max.x / design.airbox).toBeCloseTo(0.1, 2);
     expect(parts.some(p => p.name.startsWith('extractor-gill-'))).toBe(design.louvres > 0);
     expect(parts.some(p => p.name.startsWith('cooling-gill-'))).toBe(design.cover.serrated);

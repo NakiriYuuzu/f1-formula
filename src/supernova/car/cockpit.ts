@@ -6,10 +6,12 @@ import {
   type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { enamel, type Paints } from './livery';
+import { PIECE } from './pieces';
 
 /** Dark glass until something is drawn on it. */
 const DISPLAY: Finish = { color: 0x06080b, roughness: 0.12, finish: 'display' };
-const HEAD: Point = [0, 0.712, 0.095];
+/** Middle of the helmet: its back 95 mm ahead of plane C-C (12.5.2: 50 to 125), as three photographs from the side have it to 3 cm. */
+const HEAD: Point = [0, 0.737, 0.205];
 // height from the centre, half width, reach forward, reach back
 const SHELL = [
   [-0.132, 0.08, 0.078, 0.07], [-0.112, 0.103, 0.123, 0.095], [-0.062, 0.118, 0.152, 0.126], [-0.01, 0.127, 0.15, 0.146],
@@ -31,8 +33,10 @@ function helmetShell(q: Detail): BufferGeometry {
   }), { ring: true, caps: true });
 }
 
+const head = (part: Part): Part => ({ ...part, piece: PIECE.head });
 /** One driver's shell. 'stripe' is a centre stripe with dots beside it; anything else a crown, a flash and a chin. */
-export function buildHelmet(art: Livery, q: Detail): Part[] {
+export const buildHelmet = (art: Livery, q: Detail) => helmet(art, q).map(head);
+function helmet(art: Livery, q: Detail): Part[] {
   const [primary, secondary, accent] = [art.primary, art.secondary, art.accent].map(c => enamel(c, 0.2));
   const local = (f: (x: number, y: number, z: number) => number) => (x: number, y: number, z: number) => f(Math.abs(x), y - HEAD[1], z - HEAD[2]);
   const stripe = art.pattern === 'stripe';
@@ -63,20 +67,20 @@ function driver(p: Paints, q: Detail): Part[] {
       onHelmet((j / around - 0.5) * 2 * 1.36, -0.042 + 0.092 * i / rows, lift))), { facing: ([x, , z]) => [x, 0, z - HEAD[2]] });
   };
   const parts = [
-    part('visor', visorShell(0.0035), visor),
+    head(part('visor', visorShell(0.0035), visor)),
     part('driver-suit', loft([
-      { z: -0.1, poly: [[0, 0.6], [0.12, 0.59], [0.185, 0.5], [0.16, 0.42], [0, 0.42]] },
-      { z: 0.08, poly: [[0, 0.585], [0.13, 0.575], [0.2, 0.5], [0.17, 0.4], [0, 0.4]] },
-      { z: 0.24, poly: [[0, 0.5], [0.12, 0.5], [0.17, 0.44], [0.15, 0.36], [0, 0.36]] },
+      { z: 0.01, poly: [[0, 0.625], [0.12, 0.615], [0.185, 0.52], [0.16, 0.42], [0, 0.42]] },
+      { z: 0.19, poly: [[0, 0.61], [0.13, 0.6], [0.2, 0.52], [0.17, 0.4], [0, 0.4]] },
+      { z: 0.35, poly: [[0, 0.52], [0.12, 0.52], [0.17, 0.46], [0.15, 0.36], [0, 0.36]] },
     ], { along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true }), p.suit),
   ];
   if (q.far) return parts;
   parts.push(
-    ...pair('driver-arm', tube([[0.165, 0.545, 0.06], [0.187, 0.515, 0.23], [0.168, 0.548, 0.39], [0.142, 0.587, 0.46]], 0.036, { steps: q.n(4, 1, 1), sides: q.n(10, 5, 4) }), p.suit),
-    ...pair('neck-brace', arm([0.045, 0.6, -0.02], [0.11, 0.592, 0.03], 0.09, 0.03, q.n(4, 3, 2)), matte),
+    ...pair('driver-arm', tube([[0.165, 0.57, 0.17], [0.187, 0.54, 0.34], [0.168, 0.573, 0.5], [0.142, 0.612, 0.57]], 0.036, { steps: q.n(4, 1, 1), sides: q.n(10, 5, 4) }), p.suit),
+    ...pair('neck-brace', arm([0.045, 0.625, 0.09], [0.11, 0.617, 0.14], 0.09, 0.03, q.n(4, 3, 2)), matte).map(head),
   );
-  if (q.full) parts.push(part('visor-strip', grid([0.034, 0.047].map(y => Array.from({ length: 17 }, (_, j) => onHelmet((j / 16 - 0.5) * 2.5, y, 0.0048))),
-    { facing: ([x, , z]) => [x, 0, z - HEAD[2]] }), p.accent));
+  if (q.full) parts.push(head(part('visor-strip', grid([0.034, 0.047].map(y => Array.from({ length: 17 }, (_, j) => onHelmet((j / 16 - 0.5) * 2.5, y, 0.0048))),
+    { facing: ([x, , z]) => [x, 0, z - HEAD[2]] }), p.accent)));
   return parts;
 }
 
@@ -130,14 +134,15 @@ function steeringWheel(p: Paints, q: Detail): Part[] {
 }
 
 export function cockpit(p: Paints, q: Detail): Part[] {
-  const hoop: Point[] = [[0.262, 0.625, -0.33], [0.268, 0.715, -0.262], [0.282, 0.818, -0.142], [0.289, 0.874, 0.03], [0.27, 0.894, 0.23],
-    [0.212, 0.899, 0.415], [0.112, 0.897, 0.535], [0, 0.896, 0.572]];
+  // Highest at the pillar, whose foot stands on the front axis 0.975 m ahead of plane C-C, and falling to the sides of the cockpit (12.4.2).
+  const hoop: Point[] = [[0.262, 0.655, -0.02], [0.27, 0.715, 0.06], [0.279, 0.762, 0.17], [0.28, 0.8, 0.31], [0.262, 0.832, 0.46],
+    [0.205, 0.862, 0.585], [0.11, 0.88, 0.655], [0, 0.885, 0.68]];
   const parts = [
     ...driver(p, q), ...(q.far ? [] : steeringWheel(p, q)),
     part('halo', tube([...hoop, ...hoop.slice(0, -1).reverse().map(([x, y, z]): Point => [-x, y, z])], [0.03, 0.0235], { steps: q.n(5, 2, 1), sides: q.n(12, 6, 4) }), p.halo),
     part('halo-pillar', foil([
-      { le: [0, 0.902, 0.602], te: [0, 0.888, 0.545], t: 0.03 }, { le: [0, 0.868, 0.7], te: [0, 0.842, 0.618], t: 0.026 },
-      { le: [0, 0.793, 0.82], te: [0, 0.762, 0.714], t: 0.026 }, { le: [0, 0.7, 0.93], te: [0, 0.68, 0.79], t: 0.03 }, { le: [0, 0.6, 1.03], te: [0, 0.612, 0.83], t: 0.04 },
+      { le: [0, 0.903, 0.7], te: [0, 0.876, 0.655], t: 0.03 }, { le: [0, 0.868, 0.8], te: [0, 0.842, 0.725], t: 0.026 },
+      { le: [0, 0.79, 0.895], te: [0, 0.765, 0.79], t: 0.026 }, { le: [0, 0.715, 0.985], te: [0, 0.69, 0.835], t: 0.03 }, { le: [0, 0.63, 1.07], te: [0, 0.63, 0.86], t: 0.04 },
     ], { steps: q.n(3, 1, 1), chord: q.n(7, 4, 2), up: [1, 0, 0] }), p.halo),
     // a box out to x 0.68 and from y 0.70 to 0.78 (14.2), its glass 1.15 m behind the front axle
     ...pair('mirror-housing', loft([
@@ -156,9 +161,9 @@ export function cockpit(p: Paints, q: Detail): Part[] {
   if (!q.full) return parts;
   parts.push(
     ...pair('halo-vane', foil([
-      { le: [0.02, 0.921, 0.6], te: [0.02, 0.93, 0.55], t: 0.004 }, { le: [0.12, 0.918, 0.565], te: [0.12, 0.928, 0.505], t: 0.004 }, { le: [0.2, 0.92, 0.48], te: [0.195, 0.929, 0.43], t: 0.004 },
+      { le: [0.02, 0.91, 0.708], te: [0.02, 0.919, 0.658], t: 0.004 }, { le: [0.12, 0.903, 0.67], te: [0.12, 0.913, 0.61], t: 0.004 }, { le: [0.2, 0.888, 0.6], te: [0.195, 0.895, 0.55], t: 0.004 },
     ], { steps: 2, chord: 4 }), carbon),
-    part('fire-switch', rod([0.13, 0.63, 0.68], [0.13, 0.649, 0.68], 0.008, 0.008, 8), { color: 0xd8261c, roughness: 0.5 }),
+    part('fire-switch', rod([0.13, 0.67, 0.8], [0.13, 0.694, 0.8], 0.008, 0.008, 8), { color: 0xd8261c, roughness: 0.5 }),
   );
   return parts;
 }
