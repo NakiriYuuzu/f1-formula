@@ -21,7 +21,9 @@ import { openDevice } from './dawn';
 import { meter, type PassSample } from './meter';
 
 const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
-const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
+const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet', drying: 'inter' } as const;
+/** A job in the weather `drying`: it has rained, the sky is clear again, and this share of the water is left. */
+const DRYING = .4;
 const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'close', 'aerial'];
 const SKYWARD = /^sky(\d+)$/;
 /** From here to there: metres into the lap, metres right of the middle of the road, metres above it. */
@@ -49,11 +51,11 @@ const BASELINE = ['spa', 'monaco', 'monza', 'silverstone', 'las-vegas:night', 'y
 installSeasonTracks();
 const { teams } = FILM_GRID, racers = FILM_GRID.drivers.filter(d => d.teamId !== '');
 
-function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number, safetyCar: 'off' | 'normal'): SessionConfig {
+function session(layoutId: string, timeOfDay: TimeOfDay, weather: keyof typeof START_TYRES, count: number, safetyCar: 'off' | 'normal'): SessionConfig {
   const field = racers.filter(d => d.id !== flags.follow).slice(0, count - 1);
   field.splice(FOLLOWED, 0, racers.find(d => d.id === flags.follow)!); // the end of a shorter grid
   return {
-    mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather, dynamicWeather: false, timeOfDay,
+    mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather: weather === 'drying' ? 'lightRain' : weather, dynamicWeather: false, timeOfDay,
     aiDifficulty: 85, players: [], teams, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar },
     grid: field.map(d => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: START_TYRES[weather] })),
     seed: 20251, ghost: null, objective: null,
@@ -62,10 +64,10 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, strip: { type: 'string', default: '0' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
-const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), strip = Number(flags.strip), frames = Math.max(Number(flags.frames), strip);
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
@@ -85,7 +87,7 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   assert(/^(\d+(\.\d+)?[sm](\+\w+(@[\d.]+)?)?|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
   const [, stunt] = moment.split(/[+@]/);
   assert(!stunt || STUNTS[stunt], `${name}: after a + comes one of ${Object.keys(STUNTS)}`);
-  return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
+  return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as keyof typeof START_TYRES, camera, moment };
 });
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
 mkdirSync(dir, { recursive: true });
@@ -228,6 +230,7 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     step();
     const frame = structuredClone(buildRenderFrame(world, track));
     if (flags.guests) invite(frame, track, target);
+    if (weather === 'drying') Object.assign(frame.weather, { kind: 'clear' satisfies WeatherKind, rain: 0, wetness: DRYING });
     // The rain has stopped, and this much of the water is left.
     if (flags.wetness) Object.assign(frame.weather, { kind: 'overcast', rain: 0, wetness: Number(flags.wetness) });
     if (flags.control !== '{}') frame.raceControl = { ...frame.raceControl!, ...JSON.parse(flags.control) };
@@ -272,6 +275,7 @@ async function measure(job: typeof jobs[number]) {
   }));
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
+  const film: PNG[] = [];
   const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
   if (from) scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
@@ -283,6 +287,7 @@ async function measure(job: typeof jobs[number]) {
     const sample = await gpu.end();
     if (n === race.warm - 1) image = await display.read();
     if (n < race.warm) continue;
+    if (film.length < strip) film.push(await display.read());
     cpu.push(after - before);
     samples.push(sample);
   }
@@ -292,7 +297,7 @@ async function measure(job: typeof jobs[number]) {
   const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
     sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
   return {
-    image: PNG.sync.write(image), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
+    image: PNG.sync.write(image), film: film.map(frame => PNG.sync.write(frame)), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
     gpuMs: new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
       ...labels.map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]),
     passes: Object.fromEntries(labels.map(label => {
@@ -308,15 +313,16 @@ const report = {
   gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
-const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);
+const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image' | 'film'>[]);
 let failed = false;
 // Every run repeats the whole list, so that a busy minute on the machine is spread over the jobs and shows as spread.
 for (let run = 0; run < runs; run++) {
   for (const [i, job] of jobs.entries()) {
-    const { image, ...result } = await measure(job);
+    const { image, film, ...result } = await measure(job);
     const name = job.name.replaceAll(':', '-');
     results[i].push(result);
     const changed = result.digest !== results[i][0].digest;
+    if (run === 0) film.forEach((frame, n) => writeFileSync(join(dir, `${name}.next${String(n + 1).padStart(2, '0')}.png`), frame));
     if (run === 0 || changed) writeFileSync(join(dir, `${name}${changed ? `.run${run + 1}` : ''}.png`), image);
     const notes = [changed && `picture differs from run 1, see ${name}.run${run + 1}.png`, result.leakedMB && `${result.leakedMB} MB not freed`,
       ...new Set(errors.splice(0))].filter(Boolean);
