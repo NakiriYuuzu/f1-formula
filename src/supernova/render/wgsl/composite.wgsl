@@ -33,21 +33,22 @@ fn film(c: vec3f) -> vec3f {
   // Alpha is the share of the light that comes from all around, see lit().
   if (OCCLUSION) { keep *= 1 - here.a * (1 - opennessAt(uv * f.size)); }
   let through = min(bent.z, 1.);
-  var light = keep * here.rgb + glow;
-  // Between the drops there is only a veil.
-  if (through > 0) {
-    let off = bent.xy / bent.z;
-    var beyond = blurred;
-    if (bent.w >= 0 && any(abs(off) > texel)) { beyond = textureSampleLevel(bloom, linearSampler, straight + off, 0).rgb; }
-    light = mix(light, beyond, through);
+  // Drops, and between them a thin veil, send light here from all over a wide piece of the scene.
+  var beyond = blurred;
+  if (through > .1) {
+    let off = select(vec2f(0), bent.xy / bent.z, bent.w >= 0);
+    beyond = mix(blurred, textureSampleLevel(soft, linearSampler, straight + off, 0).rgb, saturate(10 * through - 1));
   }
-  let c = film(gain * light * (1 - max(bent.w, 0)));
+  let over = mix(glow, beyond, through);
+  keep *= 1 - through;
+  let bright = gain * (1 - max(bent.w, 0));
+  let c = film(bright * (keep * here.rgb + over));
   var sharp = c;
-  if (f.sharpen > 0 && through < .1) {
-    let n = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0).rgb + glow));
-    let s = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(0, texel.y), 0).rgb + glow));
-    let e = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0).rgb + glow));
-    let w = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(texel.x, 0), 0).rgb + glow));
+  if (f.sharpen > 0 && through < .9) {
+    let n = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0).rgb + over));
+    let s = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(0, texel.y), 0).rgb + over));
+    let e = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0).rgb + over));
+    let w = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(texel.x, 0), 0).rgb + over));
     // Contrast-adaptive (AMD CAS): strong in flat detail, off at hard edges, so that nothing rings.
     let low = min(c, min(min(n, s), min(e, w)));
     let high = max(c, max(max(n, s), max(e, w)));

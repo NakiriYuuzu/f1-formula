@@ -3,7 +3,7 @@ import { PlaneGeometry, Vector4 } from 'three';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { buildCar } from '../src/supernova/car';
 import { carTop, TOP } from '../src/supernova/effects/carTop';
-import { DROPS, DROP_FLOATS, PANES, WetGlass } from '../src/supernova/effects/glass';
+import { DROPS, DROP_FLOATS, openingOf, PANES, VIEW, WetGlass, type Glass } from '../src/supernova/effects/glass';
 import type { Part } from '../src/supernova/contract';
 import { shelterRoad } from '../src/supernova/circuit/shelter';
 import { finishes, pack, VERTEX_FLOATS } from '../src/supernova/mesh';
@@ -47,7 +47,7 @@ test('rain lands on the upper side of a car: wings, halo and tyres, and nowhere 
   expect(Math.max(...tops)).toBeLessThan(1.3);
 });
 
-const weather = { rain: .8, speed: 0, aspect: 16 / 9 };
+const weather = { rain: .8, speed: 0, yaw: 0, aspect: 16 / 9 };
 /** The drops on a glass that has been driven through the rain for some seconds at 60 frames a second. */
 function driven(glass: WetGlass, from: number, to: number, speed: number) {
   for (let i = Math.round(from * 60); i <= to * 60; i++) glass.update({ ...weather, speed, time: i / 60 }, false);
@@ -69,7 +69,7 @@ test('the same race puts the same drops on the glass, whatever the frame rate, a
 test('drops sit on the glass of a standing car and stream off a fast one', () => {
   const still = driven(new WetGlass('tcam', 0), 50, 62, 0), fast = driven(new WetGlass('tcam', 0), 50, 62, 75);
   expect(still.filter(({ vx, vy }) => !vx && !vy).length).toBeGreaterThan(.8 * still.length);
-  const { half } = PANES.tcam, away = fast.filter(({ r, x, y }) => r > .6 && Math.hypot(x, y) > .5 * half);
+  const half = VIEW * PANES.tcam.distance, away = fast.filter(({ r, x, y }) => r > .6 && Math.hypot(x, y) > .5 * half);
   // Outwards, all of them.
   expect(away.length).toBeGreaterThan(0);
   expect(away.every(({ x, y, vx, vy, age }) => !age || x * vx + y * vy > 0)).toBe(true);
@@ -81,6 +81,75 @@ test('a tear-off clears the visor', () => {
   const before = driven(visor, 3 * wiped - 6, 3 * wiped - .05, 20).length, after = driven(visor, 3 * wiped, 3 * wiped + .3, 20).length;
   expect(before).toBeGreaterThan(25);
   expect(after).toBeLessThan(.4 * before);
+});
+
+/** The share of the middle ninth of a picture 16:9 that drops hide, three times a second. As in wgsl/lens.wgsl, a point of the glass is a disc as wide as the opening. */
+function hidden(glass: Glass, speed: number, turning: number, seconds = 30) {
+  const { distance } = PANES[glass], half = distance * Math.tan(35 * Math.PI / 180), opening = openingOf(glass, 1 / Math.tan(34 * Math.PI / 180)) / 2;
+  const list = new Float32Array(DROPS * DROP_FLOATS), pane = new WetGlass(glass, 1), shares: number[] = [];
+  for (let i = 0; i < seconds * 60; i++) {
+    pane.update({ ...weather, speed, yaw: turning * i / 60, time: 60 + i / 60 }, i === 0);
+    if (i % 20) continue;
+    const count = pane.write(list, 60 + i / 60);
+    let sum = 0;
+    for (let k = 0; k < 256; k++) {
+      const x = ((k % 16 + .5) / 8 - 1) * half * 16 / 27, y = ((Math.floor(k / 16) + .5) / 8 - 1) * half / 3;
+      let clear = 1;
+      for (let j = 0; j < count * DROP_FLOATS; j += DROP_FLOATS) {
+        const r = list[j + 2], far = Math.sqrt((x - list[j]) ** 2 + (y - list[j + 1]) ** 2);
+        if (far >= r + opening) continue;
+        const t = Math.max(0, far - Math.abs(r - opening)) / (2 * Math.min(r, opening));
+        clear *= 1 - Math.min(1, (r / opening) ** 2) * (1 - t * t * (3 - 2 * t)) * list[j + 3];
+      }
+      sum += 1 - clear;
+    }
+    shares.push(sum / 256);
+  }
+  return { mean: shares.reduce((a, b) => a + b) / shares.length, most: Math.max(...shares) };
+}
+test('the driver sees where he goes: drops hide 2 % of the middle ninth of the view on average, 1 % at speed, and never 6 %', () => {
+  for (const [speed, turning, mean] of [[0, 0, .02], [15, 0, .02], [30, .6, .02], [50, 0, .01], [80, 0, .01]]) {
+    const share = hidden('visor', speed, turning);
+    expect(share.mean).toBeWithin(.0005, mean);
+    expect(share.most).toBeLessThan(.06);
+  }
+});
+
+test('drops come, merge and go over several pictures, they never pop', () => {
+  const pane = new WetGlass('visor', 2), known = new Map<number, { x: number; y: number; r: number }>(), smallest = .2 * PANES.visor.opening;
+  let seen = 0;
+  for (let i = 0; i < 90 * 60; i++) {
+    // Standing, pulling away and through corners, past three tear-offs.
+    pane.update({ ...weather, speed: Math.max(0, 70 * Math.sin(i / 700)), yaw: Math.sin(i / 200), time: 20 + (i + .5) / 60 }, i === 0);
+    const now = new Map(pane.drops.filter(drop => !drop.bead).map(({ id, x, y, r }) => [id, { x, y, r }]));
+    if (i) for (const [id, { x, y, r }] of known) {
+      const drop = now.get(id), half = VIEW * PANES.visor.distance;
+      // Those that are gone were very small by then, or have left the glass.
+      if (!drop) { expect(r < smallest || Math.abs(y) > half - 2 || Math.abs(x) > half * 16 / 9 - 2).toBe(true); continue; }
+      expect(drop.r).toBeGreaterThan(.6 * r);
+      expect(drop.r).toBeLessThan(1.3 * r);
+      expect(Math.hypot(drop.x - x, drop.y - y)).toBeLessThan(3.5);
+      seen++;
+    }
+    known.clear();
+    now.forEach((drop, id) => known.set(id, drop));
+  }
+  expect(seen).toBeGreaterThan(10_000);
+});
+
+test('a corner throws the drops outwards', () => {
+  const sideways = (turning: number) => {
+    const pane = new WetGlass('visor', 0);
+    let sum = 0;
+    for (let i = 0; i < 20 * 60; i++) {
+      pane.update({ ...weather, speed: 45, yaw: turning * i / 60, time: 62 + i / 60 }, i === 0);
+      if (i > 60) sum += pane.drops.reduce((all, { vx }) => all + vx, 0);
+    }
+    return sum;
+  };
+  const straight = sideways(0);
+  expect(sideways(.7)).toBeGreaterThan(straight);
+  expect(sideways(-.7)).toBeLessThan(straight);
 });
 
 test('a dry glass dries, a jump in the race starts with drops that have been there for a while', () => {

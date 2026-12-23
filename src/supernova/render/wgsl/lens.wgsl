@@ -33,7 +33,10 @@ struct Shimmer {
 }
 
 // Drops on the glass, see effects/glass.ts. The camera is focused far away: each point of the glass spreads into a disc as wide as the
-// opening of the lens, and what a drop covers of that disc is the share of the light that comes through it.
+// opening of the lens, and what a drop covers of that disc is the share of the light that comes through it. The rays of the disc meet
+// the drop in many places, and each place bends them another way: they come from a wide piece of the scene and leave no picture of it,
+// only its light. composite.wgsl reads it from a very blurred picture. Beside rays traced through drops of .5 to 1.5 mm at a visor the
+// mean error is 1 to 8 grey levels.
 struct Drop { at: vec2f, radius: f32, landed: f32, way: vec2f, spare: vec2f }
 struct Bead {
   @builtin(position) clip: vec4f,
@@ -59,11 +62,12 @@ struct Bead {
   let away = r * size;
   let share = min(1, size * size / (opening * opening)) * (1 - smoothstep(abs(size - opening), size + opening, away)) * in.landed;
   if (share <= 0) { discard; }
-  // The middle of what the disc sees of the drop. A drop bends light by up to 40 degrees at its edge, towards its middle: it shows a
-  // wide piece of the scene, upside down.
-  let seen = q * min(1, 1 / max(r, 1e-4)) * size * size / (size * size + .5 * opening * opening);
-  // One that is small against the opening of the lens shows no picture at all, it only blurs what is there.
-  let bend = -seen * (.22 + .4 * dot(seen, seen)) * smoothstep(.7, 1.1, size / opening);
+  // The middle of what the disc sees of the drop, fitted to those rays. A drop bends light by up to 40 degrees at its edge, towards its
+  // middle: its light comes from upside down.
+  let inside = size * size / (size * size + 2 * opening * opening);
+  let far = r * inside;
+  let seen = q * inside / sqrt(sqrt(1 + far * far * far * far));
+  let bend = -seen * (.22 + .4 * dot(seen, seen));
   let uv = vec2f(in.look.x * bend.x + in.look.y * bend.y, in.look.y * bend.x - in.look.x * bend.y) * vec2f(f.size.y / f.size.x, -1);
   // At its rim light goes astray.
   let rim = smoothstep(.72, 1.05, r) * smoothstep(1.6, .4, opening / size);

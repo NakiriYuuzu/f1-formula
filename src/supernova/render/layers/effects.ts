@@ -4,7 +4,7 @@ import { inRangeS } from '../../../track/loop';
 import { projectToTrack } from '../../../track/project';
 import { sites } from '../../circuit/sites';
 import { WIND } from '../../effects/gather';
-import { PANES } from '../../effects/glass';
+import { openingOf, PANES } from '../../effects/glass';
 import { Past } from '../../effects/recall';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
 import { Signals } from '../../effects/signals';
@@ -93,11 +93,11 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     const { rain, glass = 'lens' } = 'rain' in view.view ? view.view : { rain: 0 }, falling = rain && !roofed(at) ? rain : 0;
     // The glass of a camera that rides on the car takes the spray too.
     shower = { rain: falling, soaked: Math.min(1, .85 * falling + (glass === 'lens' ? 0 : spray)), glass, speed: focus.speed };
-    const { half, opening } = PANES[glass], slope = data.frame[clip + 1] ** 2 + data.frame[clip + 5] ** 2 + data.frame[clip + 9] ** 2, zoom = Math.sqrt(slope);
+    const slope = data.frame[clip + 1] ** 2 + data.frame[clip + 5] ** 2 + data.frame[clip + 9] ** 2, zoom = Math.sqrt(slope), opening = openingOf(glass, zoom);
     FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
       soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
-      ...fallen(time, at, WIND), fineness: rainfall(rain).fineness, middle: Math.max(6, 3.2 * zoom), focus: [Math.max(4, reach), glass === 'lens' ? .008 * zoom : opening / 1000],
-      lens: lensSize(view), glass: [half, opening], nearby: nearestCars(view.cars, at) });
+      ...fallen(time, at, WIND), fineness: rainfall(rain).fineness, middle: Math.max(6, 3.2 * zoom), focus: [Math.max(4, reach), opening / 1000],
+      lens: lensSize(view), glass: [PANES[glass].distance / zoom, opening], nearby: nearestCars(view.cars, at) });
     device.queue.writeBuffer(uniform, 0, values);
   }
 

@@ -116,7 +116,7 @@ export async function createWeather(gpu: SceneGpu, fx: EffectsUniform, { race }:
       const count = hotAir(view, eye), { slot, cut, focus, width, height, view: { time } } = view;
       const seed = slot + 4 * ('carId' in focus ? focus.carId : 0), known = panes[slot]?.glass === glass && panes[slot].seed === seed;
       const pane = known ? panes[slot]! : panes[slot] = new WetGlass(glass, seed);
-      pane.update({ time, rain: soaked, speed, aspect: width / height }, cut || !known);
+      pane.update({ time, rain: soaked, speed, yaw: focus.yaw, aspect: width / height }, cut || !known);
       const wet = pane.write(beads, time);
       if (!count && !wet && soaked < .01) return;
       device.queue.writeBuffer(plumes, 0, list, 0, count * PLUME_FLOATS);
