@@ -62,16 +62,17 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, film: { type: 'string', default: '0' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
-const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames), film = Number(flags.film);
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
 assert(racers.some(d => d.id === flags.follow), `--follow is one of ${racers.map(d => d.id)}`);
 assert([1, 2, 4].includes(views) && cars >= views, '--views is 1, 2 or 4, with at least as many cars');
 assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
+assert(film >= 0 && film <= frames, '--film is at most --frames');
 
 const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
   const [id, time, weather = 'clear', camera = 'chase', moment = '28s'] = name.split(':');
@@ -272,6 +273,7 @@ async function measure(job: typeof jobs[number]) {
   }));
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
+  const strip: Buffer[] = [];
   const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
   if (from) scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
@@ -283,6 +285,7 @@ async function measure(job: typeof jobs[number]) {
     const sample = await gpu.end();
     if (n === race.warm - 1) image = await display.read();
     if (n < race.warm) continue;
+    if (strip.length < film) strip.push(PNG.sync.write(await display.read()));
     cpu.push(after - before);
     samples.push(sample);
   }
@@ -292,7 +295,7 @@ async function measure(job: typeof jobs[number]) {
   const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
     sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
   return {
-    image: PNG.sync.write(image), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
+    image: PNG.sync.write(image), strip, pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
     gpuMs: new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
       ...labels.map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]),
     passes: Object.fromEntries(labels.map(label => {
@@ -308,16 +311,17 @@ const report = {
   gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
-const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);
+const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image' | 'strip'>[]);
 let failed = false;
 // Every run repeats the whole list, so that a busy minute on the machine is spread over the jobs and shows as spread.
 for (let run = 0; run < runs; run++) {
   for (const [i, job] of jobs.entries()) {
-    const { image, ...result } = await measure(job);
+    const { image, strip, ...result } = await measure(job);
     const name = job.name.replaceAll(':', '-');
     results[i].push(result);
     const changed = result.digest !== results[i][0].digest;
     if (run === 0 || changed) writeFileSync(join(dir, `${name}${changed ? `.run${run + 1}` : ''}.png`), image);
+    if (run === 0) strip.forEach((frame, i) => writeFileSync(join(dir, `${name}.f${String(i + 1).padStart(2, '0')}.png`), frame));
     const notes = [changed && `picture differs from run 1, see ${name}.run${run + 1}.png`, result.leakedMB && `${result.leakedMB} MB not freed`,
       ...new Set(errors.splice(0))].filter(Boolean);
     if (notes.length) failed = true;
