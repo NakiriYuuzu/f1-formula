@@ -40,7 +40,8 @@ export interface Surroundings {
   airflow: number;
 }
 
-const temp = (v: number, lo: number, hi: number, fallback: number): number => (Number.isFinite(v) ? clamp(v, lo, hi) : fallback);
+/** (in single precision, as an online guest gets it: suspension.ts GRAIN) */
+const temp = (v: number, lo: number, hi: number, fallback: number): number => Math.fround(Number.isFinite(v) ? clamp(v, lo, hi) : fallback);
 
 /** Advance tread, carcass and disc temperatures by `h`; without `work` the car only rolls or stands (pit lane, parking). */
 export function stepHeat(car: CarPhysicsState, spec: CarSpec, around: Surroundings, h: number, work: WheelWork = IDLE): void {

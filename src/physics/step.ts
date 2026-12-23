@@ -9,6 +9,7 @@ import { PIT_SPEED } from '../core/defaults';
 import { WATER, type Four } from '../supernova/contract';
 import { moveCar, pressOfAir, sprayOf, SUBSTEPS, type Hold, type Motion } from './body';
 import { PEAK_SLIP_RATIO } from './carcass';
+import { refreshDerived } from './collision';
 import { contactShare, filmLift, filmUnder } from './film';
 import { discBite, stepHeat, tyrePressure, type Surroundings } from './heat';
 import {
@@ -244,9 +245,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   it.spin = damp(it.spin, work.spinning, 10, h);
   it.odometer += Math.abs(motion.u) * h;
   it.icePowerW = drive.iceW;
-  car.speed = Math.hypot(car.vx, car.vz);
-  car.vLong = motion.u;
-  car.vLat = motion.v;
+  refreshDerived(car);
   car.gLong = it.accelLong / G;
   car.gLat = it.accelLat / G;
   car.rpm = damp(car.rpm, drive.rpm, 30, h);

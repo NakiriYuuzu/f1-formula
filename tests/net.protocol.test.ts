@@ -251,7 +251,8 @@ describe('snapshots', () => {
     // 14 bytes to spare in the frame: each car's motion (6 bytes) is paid for by its wheel spin in one byte and its impact
     // in two, not four each; the safety car's motion is a car's (6)
     expect(snap.byteLength).toBe(1136);
-    expect(own.byteLength).toBe(559);
+    // (12 bytes to spare: each wheel's tyre took 6 more, paid for by the speeds the guest works out itself)
+    expect(own.byteLength).toBe(558);
     expect(snap.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     expect(own.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     // both at 30 Hz: well under 50 KB/s (the JSON-and-float32 format took about 110 KB/s)
@@ -289,7 +290,7 @@ describe('snapshots', () => {
     const a = g.internal.suspension!;
     const b = w.internal.suspension!;
     for (const k of ['heave', 'heaveRate', 'pitchRate', 'rollRate'] as const) expect(a[k]).toBe(Math.fround(b[k]));
-    const steps = { omega: 1e-5, height: 1e-7, spin: 1e-5, compression: 5.1e-5, slip: 5.1e-4, load: 0.51, water: 5.1e-6, spray: 0.002 };
+    const steps = { omega: 1e-5, height: 1e-7, spin: 1e-5, compression: 5.1e-5, slip: 0, load: 0, taken: 0, bendX: 0, bendY: 0, rate: 0, water: 5.1e-6, spray: 0.002 };
     expect(a.wheels).toHaveLength(4);
     b.wheels.forEach((wheel, i) => {
       expect(Object.keys(a.wheels[i]!).sort()).toEqual(Object.keys(wheel).sort());

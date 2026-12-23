@@ -30,13 +30,14 @@ import type {
 } from '../core/types';
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
 import { TAU, wrapAngle } from '../core/math';
+import { refreshDerived } from '../physics/collision';
 import { newWreck } from '../physics/wreck';
 import { axleGeometry } from '../physics/spec';
 import type { Wheel } from '../supernova/contract';
 import { cornerHeight, GRAIN } from '../physics/suspension';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 
@@ -430,10 +431,11 @@ export interface OwnState {
  * float32, to stay under the upload limit (SUSPENSION_BYTES): readouts no step builds on, small whole numbers (exact),
  * and the lists of the tyres and discs, whose heat moves by less than that error in a step. A leaf not listed here, or
  * holding another kind of value, goes as JSON behind them, so the state always arrives whole (a test lists the leaves
- * of real states: add new ones).
+ * of real states: add new ones). The speeds along the car's axes are not sent: the other end works them out as every
+ * step does (OWN_DERIVED).
  */
 const OWN_NUMBERS: readonly string[] = [
-  'x', 'y', 'z', 'yaw', 'pitch', 'roll', 'vx', 'vz', 'yawRate', 'speed', 'vLong', 'vLat', 'steerAngle', 'throttle', 'brake',
+  'x', 'y', 'z', 'yaw', 'pitch', 'roll', 'vx', 'vz', 'yawRate', 'steerAngle', 'throttle', 'brake',
   'rpm', 'wheelSpin', 'slipAngleRear', 'lockup', 'tire.wear', 'fuelKg', 'ers.charge', 'ers.deployedLap', 'ers.harvestedLap',
   'damage.frontWing', 'damage.rearWing', 'damage.floor', 'damage.suspension', 'impact', 's', 'lateral',
   'internal.shiftTimer', 'internal.shiftCooldown', 'internal.brakeHoldTime', 'internal.accelLong', 'internal.accelLat',
@@ -458,6 +460,7 @@ const OWN_LEAVES: readonly [string, LeafKind][] = [
   ...OWN_FLAGS.map((p) => [p, 'boolean'] as [string, LeafKind]),
   ...OWN_TEXTS.map((p) => [p, 'string'] as [string, LeafKind]),
 ];
+const OWN_DERIVED = ['speed', 'vLong', 'vLat'] as const;
 /** one bit per OWN_LEAVES entry: present in binary */
 const OWN_MASK_BYTES = Math.ceil(OWN_LEAVES.length / 8);
 const OWN_FLAG_BYTES = Math.ceil(OWN_FLAGS.length / 8);
@@ -470,14 +473,14 @@ const OWN_FLAG_WRECK = 4;
 /**
  * The suspension (physics/types Suspension), small enough for the upload to a full 22-car grid's guest to stay under
  * 50 KB/s. What the next step starts from goes as float32: the body, and each wheel's omega, height and spin (as its
- * difference from the car's wheelSpin: both grow all race long). Its load and its speed up and down the simulation keeps
- * in whole steps (GRAIN), so they lose nothing on the way. What every step works out anew, and only the picture shows, goes
+ * difference from the car's wheelSpin: both grow all race long). Its load, what of it the tyre has taken up, its slip,
+ * the bend of its tyre and its speed up and down the simulation keeps in whole steps (GRAIN), so they lose nothing on the way. What every step works out anew, and only the picture shows, goes
  * in WHEEL_STEPS. A wheel in the air (load 0) sends its travel in place of its slip; the travel of one on the road
  * follows from how the body stands.
  */
 const BODY_FIELDS = ['heave', 'heaveRate', 'pitchRate', 'rollRate'] as const;
-const WHEEL_STEPS = { ...GRAIN, slip: 1e-3, water: 1e-5, spray: 1 / 255 };
-const WHEEL_BYTES = 3 * 4 + 2 + 2 + 2 + 1 + 1;
+const WHEEL_STEPS = { ...GRAIN, water: 1e-5, spray: 1 / 255 };
+const WHEEL_BYTES = 3 * 4 + 6 * 2 + 1 + 1;
 const SUSPENSION_BYTES = BODY_FIELDS.length * 4 + 4 * WHEEL_BYTES;
 
 function putWheel(v: DataView, o: number, w: Wheel, turned: number): void {
@@ -487,8 +490,11 @@ function putWheel(v: DataView, o: number, w: Wheel, turned: number): void {
   v.setInt16(o + 12, clampInt((w.rate ?? 0) / WHEEL_STEPS.rate, -0x7fff, 0x7fff));
   v.setInt16(o + 14, clampInt(w.load > 0 ? w.slip / WHEEL_STEPS.slip : w.compression / WHEEL_STEPS.compression, -0x7fff, 0x7fff));
   v.setUint16(o + 16, clampInt(w.load / WHEEL_STEPS.load, 0, 0xffff));
-  v.setUint8(o + 18, clampInt(w.water / WHEEL_STEPS.water, 0, 0xff));
-  v.setUint8(o + 19, clampInt(w.spray / WHEEL_STEPS.spray, 0, 0xff));
+  v.setInt16(o + 18, clampInt((w.taken ?? 0) / WHEEL_STEPS.load, -0x7fff, 0x7fff));
+  v.setInt16(o + 20, clampInt((w.bendX ?? 0) / WHEEL_STEPS.bend, -0x7fff, 0x7fff));
+  v.setInt16(o + 22, clampInt((w.bendY ?? 0) / WHEEL_STEPS.bend, -0x7fff, 0x7fff));
+  v.setUint8(o + 24, clampInt(w.water / WHEEL_STEPS.water, 0, 0xff));
+  v.setUint8(o + 25, clampInt(w.spray / WHEEL_STEPS.spray, 0, 0xff));
 }
 
 /** `corner`: how far (m) the body has risen at this wheel. */
@@ -502,8 +508,11 @@ function getWheel(v: DataView, o: number, turned: number, corner: number): Wheel
     compression: load > 0 ? height - corner : shared * WHEEL_STEPS.compression,
     slip: load > 0 ? shared * WHEEL_STEPS.slip : 0,
     load,
-    water: v.getUint8(o + 18) * WHEEL_STEPS.water,
-    spray: v.getUint8(o + 19) * WHEEL_STEPS.spray,
+    taken: v.getInt16(o + 18) * WHEEL_STEPS.load,
+    bendX: v.getInt16(o + 20) * WHEEL_STEPS.bend,
+    bendY: v.getInt16(o + 22) * WHEEL_STEPS.bend,
+    water: v.getUint8(o + 24) * WHEEL_STEPS.water,
+    spray: v.getUint8(o + 25) * WHEEL_STEPS.spray,
   };
 }
 
@@ -515,6 +524,9 @@ function ownLeaves(phys: CarPhysicsState) {
     for (const name of BODY_FIELDS) leaves.delete(`internal.suspension.${name}`);
   }
   for (const path of leaves.keys()) if (path.startsWith('internal.wreck')) leaves.delete(path);
+  const derived = { ...phys };
+  refreshDerived(derived);
+  for (const name of OWN_DERIVED) if (leaves.get(name) === derived[name]) leaves.delete(name);
   return leaves;
 }
 /** numbers without which it is no car state */
@@ -692,6 +704,7 @@ export function decodeOwnState(data: unknown): OwnState | null {
     setPath(phys, 'internal.suspension', { ...suspension, wheels });
   }
   setPath(phys, 'internal.wreck', flags & OWN_FLAG_WRECK ? newWreck('barrier') : null);
+  refreshDerived(phys as unknown as CarPhysicsState);
   if (o + 2 > end) return null;
   const extraLength = v.getUint16(o);
   o += 2;

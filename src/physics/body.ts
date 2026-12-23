@@ -215,8 +215,9 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
     const turned = clamp(w + (h * moment) / inertia, -6, 6);
     const u1 = u + (h * (ahead - slope * r.road.grade)) / mass, v1 = v + (h * (aside - slope * r.road.crossGrade)) / mass;
     const c = motion.turn, cosC = 1 - (c * c) / 2, sinC = c - (c * c * c) / 6;
-    motion.ahead += h * (u1 * cosC - v1 * sinC);
-    motion.aside += h * (u1 * sinC + v1 * cosC);
+    const midU = (u + u1) / 2, midV = (v + v1) / 2;
+    motion.ahead += h * (midU * cosC - midV * sinC);
+    motion.aside += h * (midU * sinC + midV * cosC);
     const e = h * turned, cosE = 1 - (e * e) / 2, sinE = e - (e * e * e) / 6;
     motion.pull = (u1 - u) / h;
     motion.u = u1 * cosE + v1 * sinE;

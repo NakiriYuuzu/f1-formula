@@ -5,7 +5,7 @@
  * the skids of its plank and the forces at the road, which act its centre of mass's height below that centre.
  */
 import type { CarPhysicsState, CarSpec } from '../core/types';
-import { G } from '../core/math';
+import { G, clamp } from '../core/math';
 import type { Four, Wheel } from '../supernova/contract';
 import { PLANK_DEPTH } from './aero';
 import { PITCH_INERTIA, ROLL_INERTIA } from './collision';
@@ -38,8 +38,10 @@ const PLANK = { stiffness: 1.2e6, damping: 8e3 } as const;
 /** Friction of the plank and its skids on the road. */
 export const PLANK_FRICTION = 0.3;
 
-/** Speed (m/s) and load (N) of a wheel, and the travel (m) of one in the air, are kept in such steps: online they go in whole numbers of them, so that a guest's prediction starts from the very state the host has. */
-export const GRAIN = { rate: 2e-4, load: 1, compression: 1e-5 } as const;
+/** Speed (m/s), load (N) and slip of a wheel, the bend (m) of its tyre, and the travel (m) of one in the air, are kept in such steps, the rest of the motion on the springs in single precision: online they go as they are, so that a guest's prediction starts from the very state the host has. */
+export const GRAIN = { rate: 2e-4, load: 1, slip: 2e-4, bend: 2e-6, compression: 1e-5 } as const;
+/** Most slip told of a wheel (one spinning on the spot has no end of it). */
+const MOST_SLIP = 6;
 const grained = (value: number, step: number): number => Math.round(value / step) * step;
 
 /** Spring that gives, in series with the tread, the rate `at` the road. */
@@ -154,14 +156,24 @@ export function ride(r: Ride, spec: CarSpec, front: number, rear: number, forwar
 /** The ride's end written into the car's state after `dt` seconds. */
 export function settle(r: Ride, spec: CarSpec, dt: number): void {
   const { car, state, road, hub, weight } = r;
+  state.heave = Math.fround(state.heave);
+  state.heaveRate = Math.fround(state.heaveRate);
+  state.pitchRate = Math.fround(state.pitchRate);
+  state.rollRate = Math.fround(state.rollRate);
   for (let i = 0; i < 4; i++) {
     const w = state.wheels[i];
+    w.omega = Math.fround(w.omega);
     w.load = grained(Math.max(0, weight[i] + TREAD * (r.ground[i] - hub[i])), GRAIN.load);
     w.taken = grained(w.taken ?? 0, GRAIN.load);
+    // (a car that is only shown has none)
+    if (w.bendX !== undefined) w.bendX = grained(w.bendX, GRAIN.bend);
+    if (w.bendY !== undefined) w.bendY = grained(w.bendY, GRAIN.bend);
     w.rate = grained(r.rate[i], GRAIN.rate);
-    w.height = r.ground[i];
+    w.height = Math.fround(r.ground[i]);
     w.water = road.patches[i].water;
     const corner = cornerHeight(car, state, spec, i);
+    // (in the air there is nothing to slip on)
+    w.slip = w.load > 0 ? grained(clamp(w.slip, -MOST_SLIP, MOST_SLIP), GRAIN.slip) : 0;
     w.compression = w.load > 0 ? w.height - corner : grained(hub[i] - weight[i] / TREAD - corner, GRAIN.compression);
   }
   state.skid = [r.skid[0] / dt, r.skid[1] / dt];

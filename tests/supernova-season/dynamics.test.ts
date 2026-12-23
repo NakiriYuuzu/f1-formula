@@ -74,8 +74,9 @@ test('race launch uses one displacement, the shared gears, ERS, fuel and wear, w
   // (over half a second: at any one moment a bump loads a wheel more or less)
   const load = { front: 0, rear: 0 };
   for (let i = 0; i < 6 / SIM_DT; i++) {
+    const before = p.speed;
     stepWorld(world, track, [gas], SIM_DT);
-    distance += p.speed * SIM_DT;
+    distance += ((before + p.speed) / 2) * SIM_DT;
     if (i < 5.5 / SIM_DT) continue;
     load.front += p.internal.suspension!.wheels[0].load;
     load.rear += p.internal.suspension!.wheels[2].load;
@@ -182,15 +183,13 @@ test('rewind and own-state prediction resume the same wheel motion; missing stat
   stepWorld(w, track, [gas], SIM_DT);
   pred.weather = structuredClone(w.weather);
   predictHumanStep(pred, track, pred.cars[0], gas, SIM_DT);
-  // the wheels travel rounded (net/protocol SUSPENSION_BYTES): the predicted step is the host's to a millionth (of a
-  // kilonewton for the two tyre forces)
+  // what the step starts from arrives as it is (physics/suspension GRAIN): the predicted step is the host's, bit for bit
   const leaves = (phys: CarPhysicsState) => stateLeaves({ ...phys, wheels: { ...phys.internal.suspension!.wheels } });
   const guest = leaves(pred.cars[0].phys);
   for (const [path, value] of leaves(w.cars[0].phys)) {
     if (path === 'internal.suspension.wheels') continue;
-    const near = (got: unknown, want: number) => expect(Math.abs((got as number) - want)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(want)));
-    if (typeof value === 'number') near(guest.get(path), value);
-    else if (Array.isArray(value)) value.forEach((x: number, i: number) => near((guest.get(path) as number[])[i], x)); // tyre and disc heat, per wheel
+    // (but for how far its wheels have turned: that the picture shows, and nothing builds on it)
+    if (/^(wheelSpin|wheels\.\d\.spin)$/.test(path)) expect(guest.get(path) as number).toBeCloseTo(value as number, 5);
     else expect(guest.get(path)).toEqual(value);
   }
   const restored = buffer.rewind(w.time)!;
