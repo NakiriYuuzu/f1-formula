@@ -3,6 +3,7 @@ import { smoothstep } from '../../src/core/math';
 import type { BuiltTrack } from '../../src/core/types';
 import { getLayout, LAYOUTS } from '../../src/data/tracks';
 import { layoutFeatures } from '../../src/render/track/features';
+import { TrackFrame } from '../../src/render/track/trackFrame';
 import { sites } from '../../src/supernova/circuit/sites';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { Floodlights, FLOODLIGHTS_WGSL, type Floodlight } from '../../src/supernova/lamps';
@@ -39,18 +40,21 @@ function lit(track: BuiltTrack) {
 
 // In reverse the masts stand in other places. Those of the races that start in the dark are looked at too.
 for (const { id, reverse } of LAYOUTS) if (!reverse || getLayout(id).def.timeOfDay !== 'day') {
-  test(`${id}: the table of floodlights leaves no light out, and no part of the lap lies dark`, () => {
-    const track = getLayout(id), { all, listed } = lit(track);
+  test(`${id}: the table of floodlights leaves no light out, and no part of the lap and its pit lane lies dark`, () => {
+    const track = getLayout(id), { all, listed } = lit(track), { inPit, pitLane } = new TrackFrame(track);
     const tunnels = layoutFeatures(track, sites[track.def.id]).filter(({ kind }) => kind === 'tunnel');
-    let left = 0, darkest = Infinity;
-    for (let i = 0; i < track.count; i++) for (const side of [-2, -.9, 0, .9, 2]) {
+    let left = 0, darkest = Infinity, darkestPit = Infinity;
+    for (let i = 0; i < track.count; i++) for (const side of [-2, -.9, 0, .9, 2, pitLane[i] / track.halfWidth[i]]) {
       const off = side * track.halfWidth[i], x = track.px[i] + off * track.rx[i], z = track.pz[i] + off * track.rz[i];
       // The road, and what lies lower or stands beside it.
       for (const y of [track.py[i], track.py[i] - 5, track.py[i] + 3]) left = Math.max(left, Math.abs(all(x, y, z) - listed(x, y, z)));
-      if (!side && !tunnels.some(({ s0, s1 }) => inRangeS(track, track.s[i], s0 - 20, s1 + 20))) darkest = Math.min(darkest, all(x, track.py[i], z));
+      if (tunnels.some(({ s0, s1 }) => inRangeS(track, track.s[i], s0 - 20, s1 + 20))) continue;
+      if (!side) darkest = Math.min(darkest, all(x, track.py[i], z));
+      if (inPit[i] && off === pitLane[i]) darkestPit = Math.min(darkestPit, all(x, track.py[i], z));
     }
     expect(left).toBeLessThan(1e-9);
     expect(darkest).toBeGreaterThan(.5);
+    expect(darkestPit).toBeGreaterThan(.3);
   });
 }
 

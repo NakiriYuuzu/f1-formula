@@ -3,6 +3,7 @@ import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { REAL_TRACK_DEFS } from '../../src/data/tracks';
 import { TrackFrame } from '../../src/render/track/trackFrame';
 import { signedDeltaS } from '../../src/track/loop';
+import { PIT_BOX_ROW_HALF } from '../../src/track/pit';
 import { poseAt, projectToTrack } from '../../src/track/project';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { contact } from '../../src/supernova/circuit/route';
@@ -98,6 +99,20 @@ test('no lighting mast on the lower road pierces the Suzuka bridge, and those ab
     if (above) { own++; expect(Math.max(...parts.map(({ geometry }) => { geometry.computeBoundingBox(); return geometry.boundingBox!.max.y; })) - over).toBeGreaterThan(12); }
   }
   expect(own).toBeGreaterThan(0);
+});
+
+test('the lighting masts of the pit lane stand on the garage roofs, and beside them on the ground', () => {
+  const t = buildLayout('monza');
+  const masts = Map.groupBy(buildWorld(t, 'race').filter(p => /^Mast-.*-pit$/.test(p.assembly ?? '')), p => p.assembly!);
+  let onRoof = 0;
+  for (const parts of masts.values()) {
+    let [x, foot, z] = [0, Infinity, 0];
+    for (const { geometry: { attributes: { position: pos } } } of parts) for (let i = 0; i < pos.count; i++) if (pos.getY(i) < foot) [x, foot, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const { s, height } = projectToTrack(t, x, z), roofed = Math.abs(signedDeltaS(t, t.pit.box, s)) < PIT_BOX_ROW_HALF;
+    if (roofed) { onRoof++; expect(foot - height).toBeCloseTo(8, 0); } else expect(foot).toBeLessThan(height + .1);
+  }
+  expect(onRoof).toBeGreaterThan(0);
+  expect(masts.size).toBeGreaterThan(onRoof);
 });
 
 test('Suzuka contact stays on the correct level on both sides of the crossover', () => {

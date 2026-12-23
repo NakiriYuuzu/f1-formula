@@ -190,36 +190,44 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
     for (const side of [-1, 1]) white.beam(q(side * 1.4, y + .015, 0), q(side * 1.4, y + .015, -.85), .1, .015);
     finish(`Grid-${i + 1}`);
   }
-  const garages = (i: number, side: number) => racing && side === f.pitSign && Math.abs(signedDeltaS(t, t.pit.box, t.s[i])) < PIT_BOX_ROW_HALF + 6;
+  const garages = (i: number, side: number, room = 6) => racing && side === f.pitSign && Math.abs(signedDeltaS(t, t.pit.box, t.s[i])) < PIT_BOX_ROW_HALF + room;
   const decks = [...t.deck.keys()].filter(i => t.deck[i]);
   /** Where a mast can stand beside sample i: its distance from the middle of the road, 0 if nowhere. */
   function mastAt(i: number, side: number) {
     const off = (side === 1 ? f.barrierR[i] : f.barrierL[i]) + (t.deck[i] ? .15 : .5), x = t.px[i] + side * off * t.rx[i], z = t.pz[i] + side * off * t.rz[i];
-    if (garages(i, side) || ctx.tunnels.some(r => inRangeS(t, t.s[i], r.s0, r.s1))) return 0;
+    if (ctx.tunnels.some(r => inRangeS(t, t.s[i], r.s0, r.s1))) return 0;
     // Close to a bridge above it, its head would hang beside the upper road.
     if (decks.some(j => t.py[j] - t.py[i] > 3 && Math.hypot(t.px[j] - x, t.pz[j] - z) < t.halfWidth[j] + 12)) return 0;
     return f.isClearOfOther(x, z, .5, i, 60) ? off : 0;
+  }
+  function mast(name: string, i: number, side: number, off: number) {
+    const y = t.py[i], yaw = Math.atan2(t.tx[i], t.tz[i]);
+    const at = frame(t.px[i], t.pz[i], yaw);
+    const base = at(-side * off, y, 0), top = at(-side * off, y + 13, 0), bulb = at(-side * (off - 2.5), y + 12.4, 0);
+    // It stands on the roof of the garages, and on a bridge it is bolted to the barrier.
+    metal.beam([base[0], garages(i, side, 0) ? y + 8 : t.deck[i] ? y - .5 : Math.min(y, height(base[0], base[2])), base[2]], top, .24);
+    metal.beam(top, bulb, .19);
+    metal.box(...bulb, 1.9, .55, 4.5, yaw);
+    bulb[1] -= .31;
+    light.box(...bulb, 1.65, .18, 4.16, yaw);
+    lamps.push(...bulb);
+    finish(name);
   }
   // The masts of the floodlights stand 21 samples apart, on both sides in turn. Where one has no room, or would stand too far off to
   // light the road, the next best place takes it, so that no part of the lap lies dark.
   for (let slot = 0; slot < t.count; slot += 21) {
     const places = [0, 3, -3, 6, -6, 9, -9, 12, -12].flatMap(d => [1, -1].map(turn => {
       const i = (slot + d + t.count) % t.count, side = slot % 2 ? -turn : turn;
-      return { i, side, off: mastAt(i, side) };
+      return { i, side, off: garages(i, side) ? 0 : mastAt(i, side) };
     })).filter(({ off }) => off);
     const place = places.find(({ off }) => off < 26) ?? places[0];
     if (!place) continue;
-    const { i, side, off } = place, y = t.py[i], yaw = Math.atan2(t.tx[i], t.tz[i]);
-    const at = frame(t.px[i], t.pz[i], yaw);
-    const base = at(-side * off, y, 0), top = at(-side * off, y + 13, 0), bulb = at(-side * (off - 2.5), y + 12.4, 0);
-    // On a bridge it is bolted to the barrier.
-    metal.beam([base[0], t.deck[i] ? y - .5 : Math.min(y, height(base[0], base[2])), base[2]], top, .24);
-    metal.beam(top, bulb, .19);
-    metal.box(...bulb, 1.9, .55, 4.5, yaw);
-    bulb[1] -= .31;
-    light.box(...bulb, 1.65, .18, 4.16, yaw);
-    lamps.push(...bulb);
-    finish(`Mast-${slot / 21 + 1}`);
+    const { i, side, off } = place, name = `Mast-${slot / 21 + 1}`;
+    mast(name, i, side, off);
+    // From the far side of a wide road it does not reach the pit lane. Every second one has a partner there.
+    if (!racing || slot % 2 || side === f.pitSign || !f.inPit[i] || off + Math.abs(f.pitLane[i]) < 26.5) continue;
+    const beyond = mastAt(i, f.pitSign);
+    if (beyond) mast(`${name}-pit`, i, f.pitSign, beyond);
   }
   for (let i = 0; i < t.count; i += 3) {
     if (t.deck[i] || ctx.tunnels.some(r => inRangeS(t, t.s[i], r.s0, r.s1))) continue;
