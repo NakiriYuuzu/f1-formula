@@ -138,7 +138,7 @@ export interface Sky {
   /** mean brightness of a well exposed picture: what the chase camera sees at this hour, so that it needs no correction */
   key: number;
   /** what the operator multiplies red, green and blue with: set on white in the afternoon sun and left there, so that evenings turn golden;
-   * nothing under a grey sky and under floodlights, which are made for the cameras */
+   * on the grey light of a closed sky, which is bluer; nothing under floodlights, which are made for the cameras */
   balance: Vec3;
 }
 
@@ -154,7 +154,7 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
   const day = below / (below + FLOODLIGHT);
   const seen = BRIGHT / metered ** (1 - overcast) * day ** .75 * (1 - .4 * rain);
   const dark = smooth(.45, .03, day);
-  const lit = city * (1 + .7 * overcast), sunny = (1 - dark) * (1 - overcast);
+  const lit = city * (1 + .7 * overcast), sunny = (1 - dark) * (1 - overcast), grey = (1 - dark) * overcast * (1 - rain);
   // Faint beside a track under floodlights: photographs of wet streets, exposed far longer than a race, have the sky at sRGB 13 to 29.
   const haze = dark * (.3 + .2 * overcast);
   // The moon takes over when the sun has left even the clouds, and shines up from nothing: at the change neither lights anything.
@@ -168,7 +168,7 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,
     mist: 2.5 * rain ** 1.7 + .05 * wet,
     key: (.145 + (.12 - .145) * dark) * (1 + .3 * overcast - .55 * rain),
-    balance: [1 - .055 * sunny, 1, 1 + .07 * sunny],
+    balance: [1 - .055 * sunny + .04 * grey, 1, 1 + .07 * sunny - .04 * grey],
   };
 }
 function normalized([x, y, z]: Vec3): Vec3 {

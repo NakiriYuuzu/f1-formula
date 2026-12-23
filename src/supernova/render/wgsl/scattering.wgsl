@@ -6,7 +6,9 @@ fn turned(m: Medium, height: f32, sun: f32, moon: f32, molecular: f32, droplet: 
   let all = m.molecules + m.droplets;
   let day = lightThrough(height, sun) * (m.molecules * molecular + m.droplets * droplet) + aroundAt(height, sun) * all;
   let night = (lightThrough(height, moon) / (4 * PI) + aroundAt(height, moon)) * all;
-  return (a.solar * day + a.lunar * night) * (1 - a.overcast) + all * (.72 * a.deck + a.glow * exp(-height / 3));
+  // Half the light under a deck comes from above and none from the ground. In rain it goes from drop to drop until it comes from everywhere.
+  let below = a.deck * mix(.5, .72, saturate(a.mist));
+  return (a.solar * day + a.lunar * night) * (1 - a.overcast) + all * (below + a.glow * exp(-height / 3));
 }
 struct March { light: vec3f, passed: vec3f, at: f32 }
 fn advance(m: ptr<function, March>, ray: vec3f, end: f32, forward: f32) {
