@@ -68,7 +68,7 @@ export function createGather(recorder: EffectsRecorder) {
       const drag = data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag, adrift = age - thrown;
       const x = data[o] + data[o + 4] * thrown + WIND[0] * adrift - eye[0], y = data[o + 1] + data[o + 5] * thrown + data[o + 15] * adrift - eye[1];
       const z = data[o + 2] + data[o + 6] * thrown + WIND[1] * adrift - eye[2];
-      const distance = Math.hypot(x, y, z);
+      const distance = Math.sqrt(x * x + y * y + z * z);
       if (distance < NEAR && data[o + 21] === LOOK.mist && data[o + 22] !== own) near += (1 - distance / NEAR) * (1 - age / data[o + 7]) * data[o + 11];
       if (subject && distance < far + LARGEST) veil += before(o, age, x, y, z, subject, far);
       if (data[o + 23] * 91.7 % 1 <= Math.max(FEWEST, reach / distance)) take(i % capacity, x, y, z, Math.min(LARGEST, 1 + 1.6 * radiusOf(o, age) * data[o + 18]));
