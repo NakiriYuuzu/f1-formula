@@ -1,0 +1,64 @@
+// Sorts the plants of the squares in view into lists to draw: whole plants, simpler ones, pictures of them, and what throws
+// shadows or shows in mirrors. One workgroup takes up to 64 plants that stand together.
+// jobs: first plant, and in the top 6 bits how many more. trees: see Woods in flora/planting.ts. lists: first place and size of
+// each. counts: the arguments of the indirect draws, five words each, the second is how many. drawn: the lists.
+
+const BENDS = .08; // the share of a distance over which one level gives way to the next
+
+fn put(list: u32, tree: vec4u) {
+  let at = atomicAdd(&counts[list * 5 + 1], 1);
+  if (at < lists[list].y) { drawn[lists[list].x + at] = tree; } else { atomicSub(&counts[list * 5 + 1], 1); }
+}
+// How far a plant has given way, 0 to 1, in 7 bits. `later`: it is the one that takes over.
+fn giving(tree: vec4u, t: f32, later: bool) -> vec4u {
+  return vec4u(tree.xy, (tree.z & 0x1C00FFFF) | (u32(round(saturate(t) * 127)) << 16) | select(0u, 1u << 23, later), tree.w);
+}
+fn seen(centre: vec3f, radius: f32) -> bool {
+  for (var i = 0; i < 4; i++) { if (dot(cull.planes[i], vec4f(centre, 1)) < -radius) { return false; } }
+  return true;
+}
+// Does it stand between the sun and what the shadow map covers?
+fn shades(centre: vec3f, radius: f32) -> bool {
+  let p = f.lightClip * vec4f(centre, 1);
+  let across = radius * length(vec3f(f.lightClip[0].x, f.lightClip[1].x, f.lightClip[2].x));
+  return all(abs(p.xy) < vec2f(1 + across)) && p.z < 1.05 && p.z > -.05;
+}
+
+@compute @workgroup_size(64) fn sort(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+  let job = jobs[group.x];
+  if (i > job >> 26) { return; }
+  let tree = trees[(job & 0x3FFFFFF) + i];
+  let plant = (tree.w >> 19) & 31;
+  let looks = cull.plants[plant]; // half its width for each metre of height, 1 for a bush
+  let height = f32(tree.w & 255) * HEIGHT_STEP;
+  let radius = height * looks.x;
+  let foot = vec3f(bitcast<f32>(tree.x), cull.ground.x + cull.ground.y * f32(tree.z & 0xFFFF), bitcast<f32>(tree.y));
+  let centre = foot + vec3f(0, height * .5, 0);
+  let away = distance(centre, f.eye);
+  let dice = f32(tree.w >> 24) / 256;
+  let bush = looks.y > 0;
+  let bound = length(vec2f(radius, height * .5));
+
+  if (seen(centre, bound)) {
+    // What counts is how large it looks. Single trees vanish at different distances, the last at the end of the reach.
+    let size = away * cull.levels.w / clamp(height / 16, .3, 1.7);
+    let end = select(cull.levels.z * (.42 + .58 * dice), cull.levels.z * .24, bush);
+    let first = (size / cull.levels.x - 1 + BENDS) / BENDS;
+    let second = (size / cull.levels.y - 1 + BENDS) / BENDS;
+    let gone = (away * cull.levels.w / end - .9) / .1;
+    if (first < 1) { put(plant, giving(tree, first, false)); }
+    if (first > 0 && second < 1) { put(PLANTS + plant, giving(tree, select(first, second, second > 0), second <= 0)); }
+    if (second > 0 && gone < 1) { put(PICTURES, giving(tree, select(second, gone, gone > 0), gone <= 0)); }
+    if (away * cull.levels.w < ROOTED && !bush) { put(ROOTS, tree); }
+  }
+  // A shadow is seen where the tree may not be.
+  if (away < CASTS && height > 3 && f.sun.y > 0 && ((tree.z >> 26) & 7) < 6 && seen(foot, bound + height / max(f.sun.y, .14))) {
+    put(SHADES, vec4u(tree.xy, tree.z, tree.w));
+  }
+  if (cull.focus.w > 0 && distance(foot.xz, cull.focus.xz) < cull.focus.w && height > 3) { put(AROUND, giving(tree, 0, false)); }
+  if (CASTING && (!bush || away < 60) && shades(centre, bound)) { put(CASTERS + plant, tree); }
+  if (f.wet > 0 && away < MIRRORED) {
+    let image = centre - f.roadPlane.xyz * (2 * dot(f.roadPlane, vec4f(centre, 1)));
+    if (seen(image, bound) && dot(f.roadPlane, vec4f(foot, 1)) > -4) { put(IMAGES, giving(tree, 0, false)); }
+  }
+}

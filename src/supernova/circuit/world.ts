@@ -10,7 +10,7 @@ import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
 import { buildCity } from './city';
 import { Batch, frame, type Point } from './geometry';
-import { CANOPY_FROM, type Ground } from './ground';
+import type { Ground } from './ground';
 import { CLIMATES, TILES } from './landMaps';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
@@ -129,16 +129,7 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
   const detail = new Rng(seed + 17);
   const crowd = [0xc33526, 0x233245, 0xef9128, 0xd6d6ce, 0x345885].map(c => new Batch('Spectators', c, .9, 'spectator'));
-  const leaf = new Batch('Canopy', biome === 'autumn' ? 0xa85d28 : 0x405d2c, .96, 'leaves');
-  const all = [metal, glass, fascia, white, light, leaf, ...crowd];
-  function oak(x: number, y: number, z: number, size: number) {
-    const angle = detail.range(0, Math.PI);
-    for (let i = 0; i < 3; i++) {
-      const a = angle + i * Math.PI / 3;
-      const dx = size * .48 * Math.cos(a), dz = size * .48 * Math.sin(a);
-      leaf.quad([x - dx, y, z - dz], [x + dx, y, z + dz], [x + dx, y + size, z + dz], [x - dx, y + size, z - dz]);
-    }
-  }
+  const all = [metal, glass, fascia, white, light, ...crowd];
   function finish(name: string) { for (const m of all) m.flush(name); }
   const home = poseAt(t, 0, 0);
   const p = frame(home.x, home.z, home.yaw);
@@ -232,14 +223,6 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
     for (const dy of [1.45, 1.98]) metal.box(...at(-side * (dist - 4.67), y + dy, 0), .06, .064, w, yaw);
     finish(`Stand-${i}`);
   }
-  // The first rows of the woods. Behind them the ground itself is drawn as high as the trees.
-  const spacing = 12, reach = CANOPY_FROM[1];
-  for (let z = t.bounds.minZ - reach; z < t.bounds.maxZ + reach; z += spacing) for (let x = t.bounds.minX - reach; x < t.bounds.maxX + reach; x += spacing) {
-    const u = x + detail.range(-.5, .5) * spacing, v = z + detail.range(-.5, .5) * spacing, tall = ground.canopyAt(u, v);
-    if (tall < 3 || !f.nearestWithin(u, v, reach + 20) || !f.isClear(u, v, 5) || ctx.exclusions.some(e => Math.hypot(u - e.x, v - e.z) < e.r)) continue;
-    oak(u, height(u, v) - .5, v, Math.max(5, tall * detail.range(.9, 1.3)));
-  }
-  leaf.flush('Woodland');
   return all.flatMap(m => m.parts);
 }
 

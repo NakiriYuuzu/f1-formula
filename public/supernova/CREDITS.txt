@@ -20,4 +20,9 @@ Red/green: Aerial Asphalt 01 normal map, https://polyhaven.com/a/aerial_asphalt_
 Blue: Concrete Wall 007 luminance, https://polyhaven.com/a/concrete_wall_007
 Poly Haven CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 
-Oak (oak.webp) generated locally by tools/supernova/vegetation.py.
+Leaves and bark (foliage.webp, foliage-relief.webp), made by tools/supernova/foliage.py
+Leaf Set 002, 010, 013, 014, 016, 019, 022 and 024, Bark 006, 009, 012 and 014, ambientCG https://ambientcg.com/view?id=LeafSet024
+Island Tree 01, Fir Tree 01, Fern 02 and Jacaranda Tree, Poly Haven https://polyhaven.com/a/island_tree_01 /fir_tree_01 /fern_02
+/jacaranda_tree
+All CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Single leaves and twigs put together to sprays. The trees themselves are built by src/supernova/flora/shapes.ts.

@@ -20,26 +20,25 @@ const PROBE_REACH = 100;
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
   const { device } = gpu;
-  const tarmac = imageTexture(device, 1024, 11), oak = imageTexture(device, 512, 10), surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
-  const textures = { tarmac, oak, surfaceDetail };
+  const tarmac = imageTexture(device, 1024, 11), surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
+  const textures = { tarmac, surfaceDetail };
   const materials = bindings(device, 2, 'materials', {
-    tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
+    tarmac: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
   });
   const module = gpu.module('meshes', gpu.lighting.wgsl, materials.wgsl, FINISHES, LIGHTING, GROUND_TILES, mesh, shadow, mirror, probe, surface, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups: [materials.layout], ...options });
-  const [probed, shaded, shadedLeaves, mirrored, solid, holed, ghost, contactShade] = await Promise.all([
+  const [probed, shaded, mirrored, solid, holed, ghost, contactShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('shadow', 'shadow'),
-    pipeline('shadow', 'shadow', 'shadowLeaves'),
     pipeline('mirror', 'mirrorScene', 'reflected'),
     pipeline('opaque', 'scene', 'opaque'),
     pipeline('cutout', 'scene', 'cutout'),
     pipeline('cutout', 'scene', 'ghost'),
     pipeline('transparent', 'chassisShadow', 'contactShade', { buffers: [] }),
-    uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, oak, 'oak.webp'), uploadImage(device, surfaceDetail, 'surface.webp'),
+    uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ tarmac: tarmac.createView(), oak: oak.createView(), surfaceDetail: surfaceDetail.createView(),
+  const group = materials.bind({ tarmac: tarmac.createView(), surfaceDetail: surfaceDetail.createView(),
     tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);
@@ -71,19 +70,17 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
     draw: {
       probe(pass, { focus }) {
         begin(pass, probed);
-        circuit.draw(pass, ({ x, z }, radius) => (x - focus.x) ** 2 + (z - focus.z) ** 2 <= (radius + PROBE_REACH) ** 2, 'solid', 'leaves', 'crowd');
+        circuit.draw(pass, ({ x, z }, radius) => (x - focus.x) ** 2 + (z - focus.z) ** 2 <= (radius + PROBE_REACH) ** 2, 'solid', 'crowd');
       },
       shadow(pass, view, sees) {
         begin(pass, shaded);
         circuit.draw(pass, sees, 'solid');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees, false);
-        begin(pass, shadedLeaves);
-        circuit.draw(pass, sees, 'leaves');
       },
       mirror(pass, view, sees) {
         begin(pass, mirrored);
-        circuit.draw(pass, sees, 'solid', 'leaves', 'crowd');
+        circuit.draw(pass, sees, 'solid', 'crowd');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees);
       },
@@ -96,7 +93,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
       },
       cutout(pass, view, sees) {
         begin(pass, holed);
-        circuit.draw(pass, sees, 'leaves', 'fence', 'crowd');
+        circuit.draw(pass, sees, 'fence', 'crowd');
         cars.drawGhost(pass, view, sees, () => begin(pass, ghost));
       },
       transparent(pass, view, sees) {

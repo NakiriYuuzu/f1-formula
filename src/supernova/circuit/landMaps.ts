@@ -5,7 +5,7 @@
 import { smoothstep } from '../../core/math';
 import type { Biome } from '../../core/types';
 import { COVER, SIZE } from '../../geo';
-import { CANOPY_FROM, rough, SHOULDER, STEPS, TUBE_SINK, type Field, type GroundData } from './ground';
+import { CANOPY_FROM, CANOPY_RAISED, rough, SHOULDER, STEPS, TUBE_SINK, type Field, type GroundData } from './ground';
 
 /** Tiles of public/supernova/ground.webp from top to bottom, as tools/supernova/ground-textures.py stacks them. */
 export const TILES = { turf: 0, meadow: 1, floor: 2, soil: 3, dirt: 4, sand: 5, rock: 6, paved: 7, gravel: 8, canopy: 9 } as const;
@@ -168,13 +168,12 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
   // Where the ground beside the lap lies in the near ring.
   const i0 = Math.round((corridor.x0 - near.x0) / near.step), j0 = Math.round((corridor.z0 - near.z0) / near.step);
 
-  // Woods beyond the first rows are one closed canopy.
   const [open, closed] = CANOPY_FROM, trees = ground.canopy, forest = COVER.forest;
-  const crowns = blurred(Float32Array.from(trees, (high, k) => ground.cover[0][k] === forest ? high : 0), SIZE, SIZE, 1), crown = (k: number) => crowns[k];
+  const crowns = blurred(Float32Array.from(trees, (high, k) => ground.cover[0][k] === forest ? high * CANOPY_RAISED : 0), SIZE, SIZE, 1), crown = (k: number) => crowns[k];
   const nearDrawn = Float32Array.from(near.heights), fineDrawn = Float32Array.from(corridor.heights);
   for (let k = 0; k < count; k++) {
     const i = k % SIZE, j = Math.floor(k / SIZE), high = crown(k);
-    if (high > 2) nearDrawn[k] += high * (.86 + .14 * rough(i * .83, j * .83)) * smoothstep(0, 32, Math.min(i, j, SIZE - 1 - i, SIZE - 1 - j));
+    if (high > 1) nearDrawn[k] += high * (.86 + .14 * rough(i * .83, j * .83)) * smoothstep(0, 32, Math.min(i, j, SIZE - 1 - i, SIZE - 1 - j));
   }
   for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
     const k = j * width + i, d = aside[k];
@@ -183,7 +182,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     const u = i / 4 + i0, v = j / 4 + j0, a = Math.min(SIZE - 2, Math.floor(u)), b = Math.min(SIZE - 2, Math.floor(v)), p = u - a, q = v - b, n = b * SIZE + a;
     const mean = (at: (k: number) => number) => (at(n) * (1 - p) + at(n + 1) * p) * (1 - q) + (at(n + SIZE) * (1 - p) + at(n + SIZE + 1) * p) * q;
     const high = mean(crown);
-    if (high > 1) fineDrawn[k] += high * (.86 + .14 * rough(u * .83, v * .83) + .07 * rough(u * 1.9 + 7, v * 1.9)) * smoothstep(open, closed, d);
+    if (high > .5) fineDrawn[k] += high * (.86 + .14 * rough(u * .83, v * .83) + .07 * rough(u * 1.9 + 7, v * 1.9)) * smoothstep(open, closed, d);
     // At its rim, exactly the coarser ground that goes on from there.
     const inner = Math.min(i, j, width - 1 - i, depth - 1 - j) / 8;
     if (inner < 1) fineDrawn[k] = fineDrawn[k] * inner + mean(m => nearDrawn[m]) * (1 - inner);
