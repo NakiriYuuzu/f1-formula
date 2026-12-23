@@ -122,7 +122,7 @@
   s.base *= 1 - .35 * f.wet;
   s.rough = mix(s.rough, .35, f.wet * .6);
   // Seen from below, a roof is lit by asphalt and concrete rather than by the grass of the horizon.
-  if (n.y < -.3) { s.base *= vec3f(1.12, .92, 1.25); }
+  if (n.y < -.3) { s.base *= mix(vec3f(1.12, .92, 1.25), vec3f(1), f.night); }
   // Roofs of a town at night lie in its glow.
   s.glow += s.base * f.night * vec3f(.045, .034, .024);
   return vec4f(shade(s), 1);

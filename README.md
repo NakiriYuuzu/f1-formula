@@ -36,7 +36,7 @@ Supernova 的 40 個真實場地都立在實測地形上：賽道旁 2.5 公尺�
 
 資料放在 `public/geo/`，由 `uv run tools/supernova/bake-geo.py <賽道>` 產生，地理座標來自 `bun tools/supernova/anchors.ts`，`uv run tools/supernova/registration.py` 檢查中心線與實際道路的距離。`uv run tools/supernova/check-geo.py` 以獨立資料檢查全部場地，並輸出對照表與預覽圖；通過時結束碼為 0，參考資料本身有誤的場地連同理由列在該檔的 `ACCEPTED`。40 個真實場地合計約 49 MB。其中 22 個採用各國的地面高程測量，18 個由 30 公尺的 GLO-30 表面模型濾除建築與樹木而得。圖資沒有高度的建築以衛星模型或鄰近建築估算，並在檔案中標明。格式見 `src/geo/codec.ts`，來源與授權見 [CREDITS](public/geo/CREDITS.txt)，建築、水域與道路以 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
 
-與道路、維修區或地標衝突的建築會省略。窗戶、陽台和屋頂設備是依比例生成的外觀，不代表實際立面。看台、樹木與建築仍是模擬模型，並非實地掃描。圖資也不是賽事當天的紀錄。地面材質為 CC0 照片，由 `tools/supernova/ground-textures.py` 製作，詳見[材質來源與授權](public/supernova/CREDITS.txt)。
+建築取自圖資的輪廓與高度，屋頂、立面、陽台和店面依用途、高度與地區產生，不代表實際立面，也沒有商標或可讀的招牌；與賽道、維修區或地標衝突的建築會省略。圖資有看台輪廓的場地依輪廓建立看台，其餘由程式安排。天黑後窗戶、路燈與橋樑亮起。看台、樹木與建築仍是模擬模型，並非實地掃描。圖資也不是賽事當天的紀錄。地面材質為 CC0 照片，由 `tools/supernova/ground-textures.py` 製作，詳見[材質來源與授權](public/supernova/CREDITS.txt)。
 
 ### 獨立試車場
 

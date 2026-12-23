@@ -4,7 +4,7 @@ import type { Ring } from './outline';
 
 export type P3 = readonly [number, number, number];
 /** What a face is made of. wgsl/town.wgsl knows them by name (CLAY, SLATE...). */
-export const MATERIALS = ['plain', 'clay', 'slate', 'shingle', 'sheet', 'roofing', 'concrete', 'pane', 'steel', 'neon', 'led', 'flame', 'cladding', 'seats', 'lattice', 'canvas', 'lamp', 'masonry'] as const;
+export const MATERIALS = ['plain', 'clay', 'slate', 'shingle', 'sheet', 'roofing', 'concrete', 'pane', 'steel', 'neon', 'led', 'flame', 'cladding', 'seats', 'canvas', 'lamp', 'masonry'] as const;
 export type Material = typeof MATERIALS[number];
 /** Colour in the red, green and blue bytes, as square roots of linear light, and the material in the fourth. */
 export type Paint = number;
