@@ -509,10 +509,12 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   const paceMode = wanted === 'push' && !pushOk ? 'standard' : wanted;
   const modeF = PACE_MODE_FACTOR[paceMode] ?? 1;
   const latF = Math.min(1, ai.latFactor * push * modeF * ai.rhythm) * wetF * damageFactor * offPenalty * (ai.mistakeTimer > 0 ? 1.02 : 1);
-  // attacking: brake a little later (late-braking move) — not when dropping back for a switchback
-  const lateBrake = ai.mode === 'attack' && ai.attackPhase !== 'switchback' ? 1.05 : 1;
+  // attacking: brake later (late-braking move), with all the braking the car has — not when dropping back for a
+  // switchback. (Monza / Koyo, 5 laps, 16 seeds each: 1.05 and never over 0.97 of the braking, 19.3 / 12.3 passes a race
+  // and 4.0 / 0.5 car contacts; this, 23.1 / 14.1 and 5.1 / 0.8.)
+  const lateBrake = ai.mode === 'attack' && ai.attackPhase !== 'switchback' ? 1.08 : 1;
   const wetBrake = wetBrakeFactor(wetness, ai.wetSkill);
-  const brkF = Math.min(0.97, ai.brakeFactor * push * modeF * ai.rhythm * wetF * wetBrake * ai.brakeNoise * lateBrake);
+  const brkF = Math.min(lateBrake > 1 ? 1 : 0.97, ai.brakeFactor * push * modeF * ai.rhythm * wetF * wetBrake * ai.brakeNoise * lateBrake);
   const grip = carGripScale(car, wetness, weather.rubber, ai.performance);
   // trail braking needs the car on its intended path (line + tactical offset): it fades out over TRAIL_OFF_LINE m
   // off it (a big correction under braking already loads the tyres sideways) and while the rear slides
