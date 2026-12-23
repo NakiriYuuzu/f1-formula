@@ -511,7 +511,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   const latF = Math.min(1, ai.latFactor * push * modeF * ai.rhythm) * wetF * damageFactor * offPenalty * (ai.mistakeTimer > 0 ? 1.02 : 1);
   // attacking: brake later (late-braking move), with all the braking the car has — not when dropping back for a
   // switchback. (Monza / Koyo, 5 laps, 16 seeds each: 1.05 and never over 0.97 of the braking, 19.3 / 12.3 passes a race
-  // and 4.0 / 0.5 car contacts; this, 23.1 / 14.1 and 5.1 / 0.8.)
+  // and 4.4 / 0.8 car contacts; this, 23.1 / 14.1 and 5.1 / 0.8.)
   const lateBrake = ai.mode === 'attack' && ai.attackPhase !== 'switchback' ? 1.08 : 1;
   const wetBrake = wetBrakeFactor(wetness, ai.wetSkill);
   const brkF = Math.min(lateBrake > 1 ? 1 : 0.97, ai.brakeFactor * push * modeF * ai.rhythm * wetF * wetBrake * ai.brakeNoise * lateBrake);
