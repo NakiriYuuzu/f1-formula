@@ -7,7 +7,7 @@
  */
 import type { AIState, BuiltTrack, CarEntry, ControlInput, WorldState } from '../core/types';
 import type { AIMistake } from './types';
-import { AIR_DENSITY, angleDiff, clamp, clamp01, moveToward, nextRandom, worldToLocal } from '../core/math';
+import { angleDiff, clamp, clamp01, moveToward, nextRandom, worldToLocal } from '../core/math';
 import { MID_STOP, brakeBite, dampGrip, filmUnder, isCarHeld, demandFor, rubberGrip, tyrePressure } from '../physics/index';
 import { forwardDistance, inRangeS, pitLaneOffsetAt, pitRampLength, pitZoneLength, poseAt, sampleAt } from '../track/track';
 import { PACE_MODE_FACTOR, difficulty01, highSpeedMargin, limitShare, wetBrakeFactor, wetMistakeFactor, wetPaceFactor, wetTechnique } from './pace';
@@ -651,9 +651,8 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   const err = target - v;
   if (err < -0.25) {
     const mass = spec.mass + Math.max(0, fin(p.fuelKg));
-    const drag = (0.5 * AIR_DENSITY * spec.dragArea * v * v) / mass;
     const decel = brakingDecel(cap, v, lineCurvatureAt(track, p.s, kerbUse), bend);
-    const ff = clamp(((decel - drag) * mass) / Math.max(1, spec.maxBrakeForce * brakeBite(p.discs, spec.brakeBias)), 0, 1);
+    const ff = clamp(((decel * (1 + 4 * cap.wheel) - cap.drag * v * v - cap.roll) * mass) / Math.max(1, spec.maxBrakeForce * brakeBite(p.discs, spec.brakeBias)), 0, 1);
     // never brake much harder than the friction circle allows on this (curved) sample: a hard stab mid-corner
     // unloads the rear and spins the car
     input.brake = clamp((queuing ? 0 : ff) + (-err - 0.25) * 0.3, queuing ? 0 : 0.05, Math.min(1, ff * 1.35 + 0.08));

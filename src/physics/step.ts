@@ -49,20 +49,19 @@ function sanitizeInput(input: ControlInput): SafeInput {
   };
 }
 
-/** Braking assist: env.assistTargetSpeed = max speed allowed NOW (runtime computes it from the braking curve). */
+/** Pedal of the braking assist per m/s over the speed it was given, and the most it presses. */
+export const ASSIST_PEDAL = { high: { gain: 1 / 4, most: 1 }, low: { gain: 1 / 8, most: 0.6 } } as const;
+
+/** Braking assist: env.assistTargetSpeed = the speed to come down to now (race/env.ts takes it from the braking curve). */
 function applyBrakingAssist(env: PhysicsEnv, u: number, inp: SafeInput): void {
   const target = env.assistTargetSpeed;
   if (env.assists.braking === 'off' || target === null || !Number.isFinite(target) || u < 5) return;
   const excess = u - Math.max(0, target);
   if (excess <= 0) return;
-  if (env.assists.braking === 'high') {
-    inp.brake = Math.max(inp.brake, clamp(excess / 4, 0, 1));
-    // (no throttle against the brake: the car would come into the bend too fast)
-    inp.throttle *= clamp(1 - 2 * excess, 0, 1);
-  } else {
-    inp.brake = Math.max(inp.brake, clamp(excess / 8, 0, 0.6));
-    inp.throttle *= clamp(1 - excess / 4, 0, 1);
-  }
+  const { gain, most } = ASSIST_PEDAL[env.assists.braking];
+  inp.brake = Math.max(inp.brake, Math.min(most, excess * gain));
+  // (no throttle against the brake: the car would come into the bend too fast)
+  inp.throttle *= clamp(1 - 2 * excess, 0, 1);
 }
 
 function updateDrs(car: CarPhysicsState, input: ControlInput, env: PhysicsEnv, brake: number): void {

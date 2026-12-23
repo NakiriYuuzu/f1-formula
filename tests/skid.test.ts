@@ -8,6 +8,7 @@ import { DEFAULT_RULES, SIM_DT } from '../src/core/defaults';
 import type { RenderFrame } from '../src/core/types';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { getLayout } from '../src/data/tracks/index';
+import { NOSE } from '../src/physics/hull';
 import { climbed } from '../src/race/wreck';
 import { buildRenderFrame, createWorld, stepWorld } from '../src/race/index';
 import { skids } from '../tools/bench/net/pose';
@@ -64,7 +65,8 @@ test('a car thrown on its roof scrapes only while it slides, by no more than it 
     expect(car.skid).toBeUndefined();
     for (const { x, z, power, metal } of car.rubs) {
       work += power * SIM_DT;
-      expect(Math.hypot(x, z)).toBeLessThan(3.5);
+      // (a corner of the wing, from where the car stood within the step)
+      expect(Math.hypot(x, z)).toBeLessThan(Math.hypot(1, NOSE) + 0.05 + me.phys.speed * SIM_DT);
       expect(metal).toBeWithin(0, 1.01);
     }
   }

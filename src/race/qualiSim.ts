@@ -31,15 +31,14 @@ import { kerbData, lineData, scaleAero } from '../ai/profile';
 import { WATER } from '../supernova/contract';
 
 /**
- * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (best of 2 solo laps). Over all 90
- * layouts × 4 drivers of the film grid × difficulty 0 / 30 / 60 / 90 / 110 in the dry, and 24 circuits × 2 drivers in
- * light and heavy rain (2088 runs), it is within 0.39 % rms, −1.9 / +1.2 % at the extremes. (With tyre heat per wheel and
- * aquaplaning, on 12 circuits at 90: 0.47 % rms in the dry, 0.37 % in light and 0.42 % in heavy rain.)
+ * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (best of 2 solo laps) of 12 layouts × 2
+ * drivers of the film grid: within 0.33 / 0.26 / 0.22 % rms at difficulty 30 / 90 / 110 in the dry (−0.6 / +0.7 % at the extremes)
+ * and 0.57 % in heavy rain, the mean of each within 0.1 %.
  * Above difficulty 90 an AI car in clean air gives up part of its high-speed margin (pace.ts limitShare), which the
  * point-mass lap does not model: LIMIT_CAL × limitShare off.
  */
 export function qualiCalibration(difficulty: number): number {
-  return (0.9945 + 0.02 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
+  return (0.985 + 0.025 * difficulty01(difficulty)) * (1 - LIMIT_CAL * limitShare(difficulty));
 }
 const LIMIT_CAL = 0.009;
 /** Seeded per-driver noise amplitude (fraction of the lap time). */
@@ -49,8 +48,8 @@ const NOISE = 0.0015;
  * 0.67–0.81 on the straights.
  */
 const ERS_SHARE = 0.7;
-/** Share of the peak ICE + ERS wheel power a flying lap averages on full throttle (power curve, shift cuts; fitted). */
-const POWER_SHARE = 0.9;
+/** Share of the peak ICE + ERS wheel power a flying lap averages on full throttle (shift cuts, wheel slip; fitted). */
+const POWER_SHARE = 0.95;
 const QUALI_RUBBER = 0.45;
 const WETNESS: Record<WeatherKind, number> = { clear: 0, overcast: 0, lightRain: 0.45, heavyRain: 0.9 };
 

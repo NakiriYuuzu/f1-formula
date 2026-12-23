@@ -15,6 +15,8 @@ export const ANTI_ROLL = { front: 0.4, rear: 0.08 } as const;
  */
 export const SKIDS = [1.28, -0.98] as const;/** Share of the lateral load transfer the front axle takes with those bars. */
 export const FRONT_ROLL_SHARE = (0.5 + ANTI_ROLL.front) / (1 + ANTI_ROLL.front + ANTI_ROLL.rear);
+/** Inertia (kg m²) of a wheel with its tyre, hub and disc. */
+export const WHEEL_INERTIA = 1.65;
 /** Nominal fuel load (kg) used for capability estimates. */
 export const NOMINAL_FUEL_KG = 50;
 /** Racing-pace fuel use of a 640 kW power unit (kg/km); scales with ICE power. */

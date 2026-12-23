@@ -11,14 +11,12 @@ import { attitudeShare, floorGain, floorLag } from './aero';
 import { CARCASS, LONG_GRIP, PEAK_SLIP_RATIO, carcassDamping, loadGrip, renewal } from './carcass';
 import { contactShare } from './film';
 import { ABS, CONTROL_FLOOR, REACTION, TRACTION, allowedSlip, type SlipHold } from './slipControl';
-import { NOMINAL_FUEL_KG, SKIDS, lockStiffness } from './spec';
+import { NOMINAL_FUEL_KG, SKIDS, WHEEL_INERTIA, lockStiffness } from './spec';
 import { PLANK_FRICTION, press, ride, type Ride } from './suspension';
 import type { Suspension } from './types';
 
 /** Steps of the body in one of the simulation. */
 export const SUBSTEPS = 4;
-/** Mass (kg) a wheel turns with, at its tread: 1.65 kg m² of inertia over the radius squared. */
-const WHEEL_INERTIA = 1.65;
 /** Rounds in which a wheel's speed and the bend of its tyre are brought together. */
 const ROUNDS = 3;
 /** Speed (m/s) at which a force that only slows the car down has half of its strength: at rest it has none. */
@@ -97,6 +95,7 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
   const { cgToFront: a, cgToRear: b, wheelRadius } = spec;
   const half = spec.trackWidth / 2;
   const inertia = spec.yawInertia * (mass / (spec.mass + NOMINAL_FUEL_KG));
+  // the mass (kg) a wheel turns with, at its tread, per second
   const heavy = WHEEL_INERTIA / (wheelRadius * wheelRadius) / h;
   const slope = mass * G;
   const work: Work = { rubbed: [0, 0, 0, 0], braked: [0, 0, 0, 0], locked: 0, spinning: 0 };

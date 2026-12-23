@@ -161,13 +161,17 @@ describe('one set of limits', () => {
       const { spec, car } = carAt(wing, 340);
       const e = env({ abs: true });
       for (const kmh of [260, 200, 150, 100, 60]) {
+        let decel = 0;
         while (car.speed * 3.6 > kmh) {
+          const before = car.speed;
           stepCarPhysics(car, spec, input({ brake: 1 }), e, SIM_DT);
+          decel = (before - car.speed) / SIM_DT;
           warmTyres(car.tire, TEMP);
         }
-        const ratio = (-car.gLong * G) / maxBrakeDecel(spec, car.speed, 1, FUEL);
-        expect(ratio, `wing ${wing} at ${kmh}`).toBeGreaterThan(0.97);
-        expect(ratio, `wing ${wing} at ${kmh}`).toBeLessThan(1.05);
+        // (what the last step took: gLong follows it a few steps behind)
+        const ratio = decel / maxBrakeDecel(spec, car.speed, 1, FUEL);
+        expect(ratio, `wing ${wing} at ${kmh}`).toBeGreaterThan(0.98);
+        expect(ratio, `wing ${wing} at ${kmh}`).toBeLessThan(1.02);
       }
     }
   });

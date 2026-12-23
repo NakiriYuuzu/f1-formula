@@ -15,6 +15,7 @@ import { attitudeOf, matrixOf, turned, uprightness, type Matrix3 } from '../core
 import type { Four } from '../supernova/contract';
 import { PITCH_INERTIA, carInertia, carMass, refreshDerived } from './collision';
 import { hullOf, tyreHalf, wheelX, wheelZ } from './hull';
+import { WHEEL_INERTIA } from './spec';
 
 /** What threw the car: another car's wheel, a kerb taken sideways, a barrier. */
 export type WreckCause = 'wheel' | 'kerb' | 'barrier';
@@ -80,11 +81,10 @@ const WHEEL_DAMPING = 8000;
 const BUMP = 0.07;
 const DROOP = 0.01;
 /** Spin-down (rad/s²) of a wheel that runs free, and with the brakes locked: the car is broken or on its roof, or has
- * not come back onto its wheels in HOP seconds. Inertia (kg m²) of a wheel. */
+ * not come back onto its wheels in HOP seconds. */
 const WHEEL_DRAG = 15;
 const WHEEL_LOCK = 2000;
 const HOP = 1.5;
-const WHEEL_INERTIA = 1.65;
 /** Restitution of bodywork on the road and on a wall. */
 const BOUNCE = { ground: 0.18, wall: 0.12 } as const;
 /** Depth (m) over which a barrier and the car's structure give way, the force (N) per point there, and what stays in. */
