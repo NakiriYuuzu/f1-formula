@@ -9,6 +9,7 @@ const COMMANDS: Record<string, { entry: string; paths: number }> = {
   race: { entry: 'race-view.ts', paths: 1 },
   compare: { entry: 'compare.ts', paths: 3 },
   check: { entry: '../perf/supernova-gpu.ts', paths: 1 },
+  furnace: { entry: 'furnace.ts', paths: 1 },
 };
 const HERE = import.meta.dir;
 const ROOT = process.env.BENCH_ROOT ? resolve(process.env.BENCH_ROOT) : resolve(HERE, '../../..');
@@ -16,7 +17,7 @@ const ROOT = process.env.BENCH_ROOT ? resolve(process.env.BENCH_ROOT) : resolve(
 const [name, ...args] = process.argv.slice(2);
 const command = COMMANDS[name];
 if (!command || !args.length) {
-  console.error('Usage: bun run tools/bench/render/run.ts race <outDir> <job>... | compare <a> <b> [outDir] | check <outDir>');
+  console.error('Usage: bun run tools/bench/render/run.ts race <outDir> <job>... | compare <a> <b> [outDir] | check <outDir> | furnace <outDir>');
   process.exit(2);
 }
 

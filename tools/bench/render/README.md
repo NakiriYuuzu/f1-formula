@@ -6,6 +6,7 @@ The WebGPU renderer runs in Node on Dawn, Chrome's WebGPU implementation, on the
 bun run tools/bench/render/run.ts race /tmp/shots spa:day:heavyRain:chase monaco     # the real race view
 bun run tools/bench/render/run.ts compare /tmp/before /tmp/after /tmp/diff           # two result directories
 bun run tools/bench/render/run.ts check /tmp/check                                   # assertions on the car showroom
+bun run tools/bench/render/run.ts furnace /tmp/furnace                               # no surface returns more light than it gets
 ```
 
 ## race: pictures and timings of the race view
@@ -35,6 +36,7 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--wetness` | a drying road: no rain falls, and this share (0 to 1) of the water is left on it | |
 | `--control` | race control for every frame, as JSON over what the race has: `'{"mode":"vsc"}'`, `'{"blue":[4]}'`, `'{"chequered":24}'` (the flag fell at second 24) | `{}` |
 | `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
+| `--strip` | also writes so many of the frames after the picture, `<job>.01.png` on, 1/60 s apart: for looking at motion and flicker | `0` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
 
@@ -69,6 +71,10 @@ BENCH_ROOT=../before bun run tools/bench/render/run.ts race /tmp/before spa:day:
 ## check: the car showroom
 
 `tools/bench/perf/supernova-gpu.ts`. It submits the showroom's meshes, pose buffers and WGSL to a 1280 x 720 texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled and enabled, a frozen wet scene with and without the spray of the last moments, and the exposure after a camera cut, a seek and a change of light. A pixel counts as different if its sum of absolute RGB differences exceeds 15. It is not a timing benchmark or an approval of the liveries.
+
+## furnace: the energy of the lighting functions
+
+It runs the pure functions of `light.wgsl` in a compute shader, in light of brightness 1 from everywhere, for white versions of the finishes in the game and for plain metals and matt surfaces of every roughness, seen from 0 to 85 degrees off the normal. It prints what `throughFilm()` returns of light from single directions and what `mirroredUnder()` with diffuse light returns of the surroundings, and fails if either is over 1.02: the fit behind `mirroredUnder()` is good to 2%.
 
 ## What it does not show
 
