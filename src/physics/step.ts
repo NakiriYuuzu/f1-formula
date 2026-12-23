@@ -8,7 +8,7 @@ import { G, clamp, clamp01, damp, forwardX, forwardZ, rightX, rightZ, wrapAngle 
 import { PIT_SPEED } from '../core/defaults';
 import { WATER, type Four } from '../supernova/contract';
 import { moveCar, pressOfAir, sprayOf, SUBSTEPS, type Hold, type Motion } from './body';
-import { PEAK_SLIP_RATIO } from './carcass';
+import { loadGrip, PEAK_SLIP_RATIO } from './carcass';
 import { contactShare, filmLift, filmUnder } from './film';
 import { discBite, stepHeat, tyrePressure, type Surroundings } from './heat';
 import {
@@ -277,15 +277,22 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   if (!isStateFinite(car)) restoreSafe(car, saved);
 }
 
+/** How fast (1/s) the push sideways on a car that somebody else drives follows the turn it is told. */
+const PATH_RATE = 10;
+
 /**
  * The up and down alone of a car that somebody else drives (online: every other one), from its place, speed and motion: how its
  * body, wheels and plank meet the road here. `accel` (m/s²) along its way, `turn` (rad/s) of its course to the left.
  */
 export function rideAlong(car: CarPhysicsState, spec: CarSpec, { wheelRoad, wake }: Pick<PhysicsEnv, 'wheelRoad' | 'wake'>, accel: number, turn: number, dt: number): void {
   const { speed, internal } = car;
-  internal.accelLat = -speed * turn;
   const rode = startRide(car, spec, wheelRoad, speed, dt);
   const { mass } = rode;
+  // Its tyres push it sideways, so by no more than the load on them lets them: a car on two wheels comes down again. (The host
+  // tells the turn of the car itself, which twitches on the bumps of the road: its path does not.)
+  const grip = rode.state.wheels.reduce((sum, w, i) => sum + loadGrip(w.load) * SURFACE_GRIP[wheelRoad.patches[i].surface], 0);
+  const hold = (spec.baseMu * spec.tyreGripScale * wearGrip(car.tire.wear) * grip) / mass;
+  internal.accelLat = clamp(damp(internal.accelLat, -speed * turn, PATH_RATE, dt), -hold, hold);
   const areas = axleAreas(car, spec, wake);
   const h = dt / SUBSTEPS;
   for (let n = 0; n < SUBSTEPS; n++) {
