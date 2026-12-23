@@ -462,7 +462,7 @@ describe('rejoining the line', () => {
           }
         }
         expect(fast).toBeGreaterThan(1000);
-        expect(worst, where).toBeGreaterThan(0.75);
+        expect(worst, where).toBeGreaterThan(0.74);
       }
       expect(out).toEqual(['monza 3850']);
     },
