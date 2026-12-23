@@ -37,6 +37,7 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
+| `--strip` | writes so many consecutive frames as `<job>.f00.png`, `.f01.png`..., the first of them the picture itself: to look for flicker. Not together with a timing | `0` |
 
 Dynamic resolution is off, so every frame is drawn at full size.
 

@@ -62,16 +62,17 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, strip: { type: 'string', default: '0' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
-const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames), strip = Number(flags.strip);
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
 assert(racers.some(d => d.id === flags.follow), `--follow is one of ${racers.map(d => d.id)}`);
 assert([1, 2, 4].includes(views) && cars >= views, '--views is 1, 2 or 4, with at least as many cars');
 assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
+assert(strip >= 0 && strip <= frames + 1, '--strip is at most one more than --frames');
 
 const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
   const [id, time, weather = 'clear', camera = 'chase', moment = '28s'] = name.split(':');
@@ -282,6 +283,8 @@ async function measure(job: typeof jobs[number]) {
     const after = performance.now();
     const sample = await gpu.end();
     if (n === race.warm - 1) image = await display.read();
+    const place = n - race.warm + 1;
+    if (place >= 0 && place < strip) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.f${String(place).padStart(2, '0')}.png`), PNG.sync.write(await display.read()));
     if (n < race.warm) continue;
     cpu.push(after - before);
     samples.push(sample);
