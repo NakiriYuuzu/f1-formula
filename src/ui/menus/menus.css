@@ -1810,6 +1810,13 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   color: var(--nv-text-2);
 }
 
+/* a pit plan: its stops may take two lines */
+.nvm-pick--plan .nvm-pick__name {
+  font-size: var(--nv-fs-small);
+  line-height: 1.5;
+  white-space: normal;
+}
+
 .nvm-pick:focus .nvm-pick__tag {
   color: var(--nv-focus-sub);
 }
@@ -2030,6 +2037,11 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
 .nvm-calendar__name small {
   font-size: var(--nv-fs-small);
   color: var(--nv-text-3);
+}
+
+.nvm-calendar__name small.nvm-calendar__news {
+  display: block;
+  color: var(--nv-text-2);
 }
 
 .nvm-calendar__tag {
@@ -2755,6 +2767,43 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   line-height: 1.9;
 }
 
+/* ───────────────────────── rules ───────────────────────── */
+
+.nvm-rules__groups {
+  columns: 28em 3;
+  column-gap: var(--nv-gap);
+}
+
+.nvm-rules__groups .nvm-panel {
+  break-inside: avoid;
+  margin-bottom: var(--nv-gap);
+}
+
+.nvm-rule {
+  padding: 0.55em 0;
+  border-top: 1px solid var(--nv-line);
+}
+
+.nvm-rule__source {
+  margin-left: 0.6em;
+  padding: 0.1em 0.55em;
+  border-radius: var(--nv-radius);
+  background: var(--nv-panel-hi);
+  font-size: var(--nv-fs-small);
+  color: var(--nv-text-2);
+}
+
+.nvm-rule__source[data-source='film'] {
+  background: var(--nv-c-yellow);
+  color: var(--nv-ink);
+}
+
+.nvm-rule__text {
+  margin: 0.25em 0 0;
+  line-height: 1.7;
+  color: var(--nv-text-2);
+}
+
 /* ───────────────────────── results ───────────────────────── */
 
 .nvm-results__col {
@@ -2813,6 +2862,11 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
 .nvm-results__fastest {
   margin: 0;
   color: var(--nv-time-overall);
+}
+
+.nvm-results__control {
+  margin: 0;
+  font-size: var(--nv-fs-small);
 }
 
 /* ───────────────────────── onboarding ───────────────────────── */

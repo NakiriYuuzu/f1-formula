@@ -117,8 +117,10 @@ export class InputCore {
   /** menu-navigation presses from any pad (D-pad / A / B) and the previous held set per pad */
   private menuQueue: PadMenuInput[] = [];
   private menuPrev = new Map<number, Set<PadMenuInput>>();
-  /** D-pad left/right presses per player (tyre compound in the MFD) and the previous held set per pad */
-  private stepQueue: { playerIndex: 0 | 1; step: -1 | 1 }[] = [];
+  /** D-pad presses per player for an open MFD (left / right -1 / 1, down 0) and the previous left / right held set per pad */
+  private stepQueue: { playerIndex: 0 | 1; step: -1 | 0 | 1 }[] = [];
+  /** players whose D-pad down goes to the MFD instead of the pit limiter */
+  private readonly padRows: [boolean, boolean] = [false, false];
   private stepPrev = new Map<number, Set<-1 | 1>>();
   /** triggers and stick directions past ANALOG_HELD per pad index, for the input mode's rising edges */
   private analogPrev = new Map<number, Set<KeyAction>>();
@@ -251,8 +253,13 @@ export class InputCore {
     return out;
   }
 
-  /** D-pad left/right presses (-1 / +1) per player since the last call; the player's pad only. */
-  consumePadSteps(): { playerIndex: 0 | 1; step: -1 | 1 }[] {
+  /** An open MFD takes the player's D-pad down (step 0 of consumePadSteps); otherwise it is the pit limiter. */
+  setPadRows(playerIndex: 0 | 1, on: boolean): void {
+    this.padRows[playerIndex] = on;
+  }
+
+  /** D-pad left/right presses (-1 / +1), and down (0) while setPadRows is on, per player since the last call; the player's pad only. */
+  consumePadSteps(): { playerIndex: 0 | 1; step: -1 | 0 | 1 }[] {
     const out = this.stepQueue;
     this.stepQueue = [];
     return out;
@@ -361,7 +368,8 @@ export class InputCore {
           this.inputMode = 'gamepad';
           if (!pressed.has(action)) {
             pressed.add(action);
-            this.press(action, playerIndex);
+            if (action !== 'limiter' || !this.padRows[playerIndex]) this.press(action, playerIndex);
+            else if (this.stepQueue.length < MAX_QUEUED_ACTIONS) this.stepQueue.push({ playerIndex, step: 0 });
           }
         }
         nextPrev.set(key, held);

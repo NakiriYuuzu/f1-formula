@@ -9,7 +9,8 @@
 import type { BuiltTrack, CarEntry, ControlInput, TireCompound, WorldState } from '../core/types';
 import { COMPOUNDS } from '../core/defaults';
 import { clamp, forwardX, forwardZ } from '../core/math';
-import { computeAIInput, decidePitStop, safetyCarCap } from '../ai/index';
+import { RULEBOOK } from '../data/rulebook';
+import { computeAIInput, decidePitStop, reviewPlayer, safetyCarCap } from '../ai/index';
 import { isCarHeld, setCarHeld, stepCarPhysics, stepHeat } from '../physics/index';
 import { indexAtS, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { updateClassification } from './classification';
@@ -19,7 +20,8 @@ import { buildEnv } from './env';
 import { applyProjection, emit, inGarage, isHuman } from './events';
 import { updateTrackLimits } from './limits';
 import { engagePit, estimatePitLoss, gearForSpeed, pitLossFactor, shouldEngagePit, stepManualPit, stepPitLane } from './pitlane';
-import { radioTeamHold, radioTeamYield, stepRadio } from './radio';
+import { stepPitWall, wallOrders } from './pitWall';
+import { radioRivalBoxing, radioTeamHold, radioTeamYield, stepRadio } from './radio';
 import { checkSessionEnd, mandatoryStopOpen, stepSessionClock } from './session';
 import { stepRaceControl } from './control';
 import { stepDamageRules } from './damageRules';
@@ -48,8 +50,6 @@ const STUCK_PROGRESS = 15;
 const STUCK_RESET = 7;
 /** Seconds continuously below 1 m/s after which an AI car is reset regardless of creeping progress. */
 const SLOW_RESET = 6;
-/** Speed (m/s) below which a finished (cool-down) AI car counts as stuck. */
-const STUCK_SPEED = 2;
 /** Safety-car limiter: throttle per m/s below the cap (as the pit limiter); brake per m/s above it and its maximum (as the
  * 'low' braking assist, so a car without ABS does not lock up). */
 const SC_LIMITER_GAIN = 0.8;
@@ -97,7 +97,6 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   r.prevZ = p.z;
   r.prevYaw = p.yaw;
   if (r.collisionCooldown > 0) r.collisionCooldown = Math.max(0, r.collisionCooldown - dt);
-  if (world.race.sporting && world.session.control.mode === 'red' && car.pit.phase !== 'none') return;
   if (p.internal.wreck) {
     stepWrecked(world, track, car, dt);
     return;
@@ -168,7 +167,7 @@ function resetCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
     !world.cars.some(
       (o) =>
         o !== car &&
-        o.status !== 'retired' &&
+        (o.status !== 'retired' || o.race.hazard) &&
         o.pit.phase === 'none' &&
         Math.abs(signedDeltaS(track, s, o.phys.s)) < 12 &&
         Math.abs(o.phys.lateral - lat) < 3.2,
@@ -225,18 +224,23 @@ function resetCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
 function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number): void {
   const r = car.race;
   const ph = world.session.phase;
+  const red = world.session.control.mode === 'red';
   const watch =
-    !isHuman(car) &&
+    // (red flag: an idle player's car is driven back)
+    (!isHuman(car) || (red && r.formationAuto)) &&
     !car.ai.failing &&
     car.ai.crashTimer <= 0 &&
     (car.status === 'running' || car.status === 'finished') &&
     car.pit.phase === 'none' &&
     (ph === 'running' || ph === 'chequered' || ph === 'finished') &&
+    // red flag: back to the pit lane without help, so only a car held up on the road is freed
+    (!red || Math.abs(car.phys.lateral) < sampleAt(track, track.halfWidth, car.phys.s)) &&
     !isCarHeld(car.phys) &&
     !car.phys.internal.wreck;
-  const progress = car.timing.progress;
-  // finished cars no longer accumulate progress: judge them by speed
-  const moving = car.status === 'finished' ? car.phys.speed > STUCK_SPEED : progress > r.stuckProgress + STUCK_PROGRESS;
+  // finished cars, and any under a red flag, no longer accumulate progress: judge them by where they are on the lap
+  const onLap = car.status === 'finished' || red;
+  const progress = onLap ? car.phys.s : car.timing.progress;
+  const moving = (onLap ? signedDeltaS(track, r.stuckProgress, progress) : progress - r.stuckProgress) > STUCK_PROGRESS;
   r.slowTime = watch && car.phys.speed < 1 ? r.slowTime + dt : 0;
   if (!watch || moving) {
     r.stuckTime = 0;
@@ -246,7 +250,7 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
   }
   if (r.stuckTime > STUCK_RESET || r.slowTime > SLOW_RESET) {
     resetCar(world, track, car);
-    r.stuckProgress = car.timing.progress;
+    r.stuckProgress = onLap ? car.phys.s : car.timing.progress;
     r.slowTime = 0;
   }
 }
@@ -270,7 +274,10 @@ export function queuePit(world: WorldState, car: CarEntry, compound: TireCompoun
   car.pit.nextCompound = compound;
   if (fuel !== undefined && Number.isFinite(fuel) && world.session.endurance) car.pit.fuelTarget = Math.max(0, fuel);
   else delete car.pit.fuelTarget;
-  if (car.pit.phase === 'none') car.pit.requested = true;
+  if (car.pit.phase === 'none') {
+    if (!car.pit.requested && isHuman(car)) radioRivalBoxing(world, car, RULEBOOK.plans.bluff.value.reach);
+    car.pit.requested = true;
+  }
   emit(world, { type: 'pitRequested', carId: car.id, compound });
 }
 
@@ -279,12 +286,17 @@ export function queuePit(world: WorldState, car: CarEntry, compound: TireCompoun
  * (cheaper under a safety car / VSC), and the team-order radio when an order is given.
  */
 function runStrategies(world: WorldState, track: BuiltTrack, dt: number): void {
-  if (world.session.phase !== 'running') return;
+  if (world.session.phase !== 'running' || world.session.control.mode === 'red') return;
   const pitLoss = estimatePitLoss(track);
   const lossFactor = pitLossFactor(world.session.control.mode);
   const mandatoryFor = (o: CarEntry): boolean => mandatoryStopOpen(world, o);
   for (const car of world.cars) {
-    if (car.playerIndex !== -1) continue;
+    if (car.playerIndex !== -1) {
+      if (reviewPlayer(world, car, track, { usedCompounds: car.race.usedCompounds, mandatoryOpen: mandatoryStopOpen(world, car), pitLoss, mandatoryFor })) {
+        wallOrders(world, car, pitLoss);
+      }
+      continue;
+    }
     const ai = car.ai;
     const yieldBefore = ai.yieldFor;
     const holdBefore = ai.holdFor;
@@ -299,7 +311,12 @@ function runStrategies(world: WorldState, track: BuiltTrack, dt: number): void {
       ai.plannedCompound = compound;
       queuePit(world, car, compound, ai.fuelTarget >= 0 ? ai.fuelTarget : undefined);
     }
-    if (ai.yieldFor >= 0 && ai.yieldFor !== yieldBefore) radioTeamYield(world, car, world.cars[ai.yieldFor]);
+    if (ai.yieldFor >= 0 && ai.yieldFor !== yieldBefore) {
+      const mate = world.cars[ai.yieldFor];
+      // a place a player gets is one the wall may ask back (pitWall.ts)
+      if (isHuman(mate)) car.race.teamOrder = { kind: 'letBy', mate: mate.id, from: 'wall', until: car.timing.lap + 1 };
+      radioTeamYield(world, car, mate);
+    }
     if (ai.holdFor >= 0 && ai.holdFor !== holdBefore) radioTeamHold(world, car, world.cars[ai.holdFor]);
   }
 }
@@ -324,5 +341,6 @@ export function advanceWorld(world: WorldState, track: BuiltTrack, inputs: reado
   updateDrs(world, track, t0);
   checkSessionEnd(world);
   runStrategies(world, track, h);
+  stepPitWall(world, estimatePitLoss(track));
   stepRadio(world, h, (car) => mandatoryStopOpen(world, car));
 }

@@ -1,10 +1,10 @@
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { turnBetween, uprightness } from '../src/core/attitude';
 import type { CarRenderState, RenderFrame } from '../src/core/types';
 import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { SEASON_CIRCUITS } from '../src/data/filmSeason';
-import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../src/data/tracks';
+import { getLayout } from '../src/data/tracks';
 import { layoutFeatures } from '../src/render/track/features';
 import { BONE } from '../src/render/track/pitCrewPose';
 import { TrackFrame } from '../src/render/track/trackFrame';
@@ -22,14 +22,12 @@ import { along, tumble, type Ground, type Shape, type Thrown } from '../src/supe
 import type { Moment } from '../src/supernova/effects/work';
 import { STAY, Wreckage } from '../src/supernova/effects/wreckage';
 import { pack } from '../src/supernova/mesh';
-import { installSeasonTracks } from '../src/supernova/seasonTracks';
 import { inRangeS } from '../src/track/loop';
 import { isInPitZone } from '../src/track/pit';
 import { barrierLimits, poseAt, projectToTrack } from '../src/track/project';
+import { useSeasonTracks } from './seasonFixture';
 
-const before = [...REAL_TRACK_DEFS];
-installSeasonTracks();
-afterAll(() => setRealTrackDefs(before));
+useSeasonTracks();
 const track = getLayout('monza');
 const place = (id: string) => {
   const t = getLayout(id), tunnels = layoutFeatures(t, sites[id]).filter(f => f.kind === 'tunnel');

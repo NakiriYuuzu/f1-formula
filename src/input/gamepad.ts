@@ -1,7 +1,8 @@
 /**
  * Gamepad mapping (pure, DOM-free). Works on any object shaped like the W3C Gamepad ("standard" mapping):
  * RT throttle, LT brake, left stick X steer, A DRS, X ERS cycle, B flashback, Y camera, LB/RB shift down/up,
- * Start pause, Back MFD, D-pad up Box, R3 look back. Extras: L3 overtake (held), D-pad down pit limiter.
+ * Start pause, Back MFD, D-pad up Box, R3 look back. Extras: L3 overtake (held), D-pad down pit limiter
+ * (the next row while the MFD is open: core.ts setPadRows).
  * Menu navigation (reported separately, e.g. for the pause menu): D-pad, A confirm, B back, LB/RB previous/next tab.
  */
 import { clamp, clamp01 } from '../core/math';
@@ -48,7 +49,7 @@ export const PAD_MENU_BUTTONS: readonly (readonly [number, PadMenuInput])[] = [
   [5, 'tabNext'],
 ];
 
-/** D-pad left/right (unused while driving): step the tyre compound in an open MFD, per player. */
+/** D-pad left/right (unused while driving): work the picked row of an open MFD, per player. */
 export const PAD_COMPOUND_BUTTONS: readonly (readonly [number, -1 | 1])[] = [
   [14, -1],
   [15, 1],

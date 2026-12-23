@@ -1,24 +1,27 @@
 /**
  * DRS and ERS overtake-mode eligibility (runs after timing recorded this step's crossings):
- * - race: DRS after one lap; a car is eligible for a zone if another car crossed the
+ * - race: DRS two laps after the start and after a restart (a sprint: one, drsDelay); a car is eligible for a zone if another car crossed the
  *   zone's detection point less than 1.0 s before it; available inside the activation zone.
  * - practice / qualifying / time trial: zones always available.
  * - overtake mode: always available to a car on track, except while the race is neutralised.
  * - everything disabled while track wetness > 0.4. Events (drsAvailable / drsOpen) are emitted for human cars only.
  */
-import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
+import type { BuiltTrack, CarEntry, SessionConfig, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { isCarHeld } from '../physics/index';
 import { inRangeS } from '../track/track';
 import { emit, isHuman } from './events';
 import { radioDrsEnabled } from './radio';
 import { sectorOf } from './legality';
 
-/** Detection gap (s) for DRS eligibility. */
-export const DRS_GAP = 1.0;
-/** Leader's lap from which DRS is enabled in a race. */
-const DRS_FIRST_LAP = 2;
-/** Wetness above which DRS is disabled. */
-export const DRS_WET_LIMIT = 0.4;
+/** Detection gap (s) for DRS eligibility, wetness above which DRS is disabled. */
+export const { gap: DRS_GAP, wetness: DRS_WET_LIMIT } = RULEBOOK.flags.drs.value;
+
+/** Laps after a start or restart before DRS is enabled. */
+export function drsDelay(config: Pick<SessionConfig, 'sprint'>): number {
+  const { laps, sprintLaps } = RULEBOOK.flags.drs.value;
+  return config.sprint ? sprintLaps : laps;
+}
 
 const canUseDrs = (car: CarEntry): boolean => car.status === 'running' && car.pit.phase === 'none' && !isCarHeld(car.phys);
 
@@ -39,7 +42,7 @@ export function updateDrs(world: WorldState, track: BuiltTrack, t0: number): voi
   const dry = world.weather.wetness <= DRS_WET_LIMIT;
   let enabled: boolean;
   if (!live) enabled = false;
-  else if (race) enabled = dry && s.leaderLap >= DRS_FIRST_LAP && s.control.mode === 'green' && s.leaderLap >= s.control.drsLockUntilLap;
+  else if (race) enabled = dry && s.leaderLap > drsDelay(world.config) && s.control.mode === 'green' && s.leaderLap >= s.control.drsLockUntilLap;
   else enabled = dry;
   // race control: no DRS / overtake mode while neutralised
   const neutral = race && s.control.mode !== 'green';

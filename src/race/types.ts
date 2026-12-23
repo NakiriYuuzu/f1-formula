@@ -2,7 +2,19 @@
  * Race-runtime-owned internal types (owner: race/AI agent). Plain data only (lives inside WorldState).
  * Other modules must treat these as opaque.
  */
-import type { AeroWake, PitWork, RaceClock, TireCompound } from '../core/types';
+import type { AeroWake, PitFault, PitWork, PlanId, RaceClock, TeamOrderKind, TireCompound } from '../core/types';
+import type { StopPlan } from '../ai/plans';
+import type { TyreSet } from './tyreSets';
+
+/** An order this car has been given (pitWall.ts): a human may ignore it. */
+export interface TeamOrder {
+  kind: TeamOrderKind;
+  /** the team-mate it is for (car id) */
+  mate: number;
+  from: 'wall' | 'player';
+  /** the last lap it stands */
+  until: number;
+}
 
 export interface CarRaceInternal {
   /** s (m) of the latest projection, used for progress / crossing detection */
@@ -40,7 +52,8 @@ export interface CarRaceInternal {
   /** this visit queued beside the fast lane (pitlane.ts QUEUE_LATERAL): crosses back to the box from there */
   pitQueued: boolean;
   pitStopTotal: number;
-  pitJobs: { kind: PitWork['kind']; seconds: number }[];
+  /** `fault`: what goes wrong with the tyre change (drawn as the car stops) */
+  pitJobs: { kind: PitWork['kind']; seconds: number; fault?: PitFault }[];
   /**
    * seconds of the current stop the car stands before its tyres are changed: an unserved time penalty, then repairs,
    * then the part of a fill longer than the tyre change
@@ -60,8 +73,22 @@ export interface CarRaceInternal {
   /** dry compounds used (mandatory-stop rule) and whether a wet-weather tyre was used */
   usedCompounds: TireCompound[];
   usedWetTyre: boolean;
-  restartSets: number;
-  setFirstLap: number;
+  /** tyre sets in the garage (tyreSets.ts); null: not counted, outside races */
+  sets: TyreSet[] | null;
+  /** race: the pit plans A, B and C as they stand (ai/plans.ts; empty: none, the weather decides) and the one it runs */
+  plans: StopPlan[];
+  plan: PlanId;
+  /** the window (or safety car) the radio last reminded of, so each is said once */
+  planTold: string;
+  /** a dummy box call, until this race distance (m, the pit entry it is for), and the last rival it took in (-1); how many so far */
+  bluff: { until: number; fell: number } | null;
+  bluffs: number;
+  teamOrder: TeamOrder | null;
+  /** the team-mate this car has let by: car id, on which lap, and the position it got */
+  lent: { to: number; lap: number; position: number } | null;
+  /** the lap the pit wall last asked this driver something (-99 never), and has it asked to hold the pack up yet */
+  askedLap: number;
+  askedHold: boolean;
   mandatoryPenaltyApplied: boolean;
   /** AI stuck watchdog: seconds without progress and the progress at the start of that window */
   stuckTime: number;
@@ -106,15 +133,27 @@ export interface CarRaceInternal {
   parkStartD: number;
   parkStartLat: number;
   formationAuto: boolean;
+  /** formation lap: passed while in trouble, it no longer has a place to be given back */
+  placeLost: boolean;
+  /** red flag, or a start from the pit lane: in the queue at the pit exit, until it is let out */
+  laneQueue: boolean;
+  /** it fell too far behind on the formation lap and starts from the pit lane, until it is let out behind the field */
+  pitStart: boolean;
+  /** formation lap: held up by a car that was sent to the pit lane, and not back with the field yet */
+  heldUp: boolean;
   formationIdle: number;
   /** seconds below walking pace while racing (natural incident detection) */
   stopTime: number;
   /** largest contact impulse (N·s) since the last race-control step (heavy-impact detection) */
   impactPeak: number;
+  /** the other car of that contact (null: a barrier) */
+  impactCar: number | null;
   /** world time of the last car-vs-car contact above the collision-event impulse (was another car involved in a crash) */
   carContactAt: number | null;
   /** a front wing broke off in a hit with another car: when, and what it took (N·s). What hits next is the same hit. */
   wingHit: { at: number; impulse: number } | null;
+  /** the car that ran into the other in that contact (id) */
+  contactBlame: number;
   /** retired but still visible on / beside the track until the marshals recover it */
   hazard: boolean;
   /** world time the suspension broke (terminal damage, null = intact) and seconds stopped since (damageRules.ts) */
@@ -130,6 +169,9 @@ export interface CarRaceInternal {
   /** blue flag: id of the car lapping us (-1 none) and seconds since it was last close */
   blueFor: number;
   blueTimer: number;
+  /** marshal sector the car is in, and whether it entered it in this step */
+  post: number;
+  atPost: boolean;
   /** safety car: seconds the race leader has been ahead of it after it picked the leader up (0 = behind) */
   scAheadTime: number;
   /** aero wake the car ran in at its last physics step (HUD) */
@@ -173,6 +215,10 @@ export interface Incident {
   impact: number;
   /** human crash: another car was involved in the hit that started it (just before it, or the hit itself) */
   otherCar: boolean;
+  /** the car whose contact with another car, a barrier or a marker started it (id, -1: nobody's) */
+  blame: number;
+  /** debris: chances of a (virtual) safety car, when they do not follow from the impact */
+  odds?: { vsc: number; sc: number };
 }
 
 export interface WorldRaceInternal {
@@ -201,10 +247,12 @@ export interface WorldRaceInternal {
   // ── race control ──
   /** formation lap already driven (or not required) */
   formationDone: boolean;
-  /** the next lights-out is a red-flag restart (lap counters are kept) */
-  restart: boolean;
   incidents: Incident[];
   incidentSeq: number;
+  /** neutralisations debris has caused (RULEBOOK.incidents.cap) */
+  debrisNeutral: number;
+  /** the car at fault (id) of every safety car or red flag a contact brought out */
+  blamed: number[];
   /** leader lap of the latest random-incident draw and the world time a drawn incident happens (null = none) */
   incidentDrawLap: number;
   incidentDueAt: number | null;
@@ -221,8 +269,8 @@ export interface WorldRaceInternal {
   scPickedUp: boolean;
   /** world time the safety car was due in but the leader had not closed up (null = n/a) */
   scDueSince: number | null;
-  /** red flag: world time the field is regrouped on the grid (null = n/a) */
-  redRegroupAt: number | null;
+  /** red flag: world time the last player's car came to rest in the pit lane (null = one is still out) */
+  redPlayersIn: number | null;
   /** world time a neutralisation ended / each sector flag cleared (green flag display) */
   greenAt: number;
   sectorClearedAt: number[];

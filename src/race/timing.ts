@@ -10,12 +10,13 @@
  */
 import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
 import { angleDiff, clamp01 } from '../core/math';
+import { setLapLimit } from '../data/rulebook';
 import { forwardDistance } from '../track/track';
 import { crossingTime, emit, isHuman, mod } from './events';
 import { radioFinalLap, radioLap } from './radio';
 import { chequer, disqualify, finishCar } from './session';
-import { qatarSetDue } from '../data/filmSeason';
 import { clockLeft } from './raceClock';
+import { setLapsLeft } from './tyreSets';
 
 /** Ghost sample interval (s). */
 export const GHOST_DT = 0.05;
@@ -116,7 +117,7 @@ function noteCleanLap(car: CarEntry, lapTime: number, clean: boolean): void {
 }
 
 /** Complete the current lap at `time`; returns true when the car finished (no new lap started). */
-function completeLap(world: WorldState, car: CarEntry, time: number): boolean {
+function completeLap(world: WorldState, track: BuiltTrack, car: CarEntry, time: number): boolean {
   const t = car.timing;
   const r = car.race;
   const s = world.session;
@@ -143,7 +144,8 @@ function completeLap(world: WorldState, car: CarEntry, time: number): boolean {
   if (s.kind === 'race') noteCleanLap(car, lapTime, valid && !r.pitLap && !r.neutralLap);
   t.lapsCompleted += 1;
   if (!r.pitLap) r.timedLaps += 1;
-  car.phys.tire.laps += 1;
+  // (a set fitted in the box before the line has not run this lap)
+  if (t.progress - car.ai.stintStartProgress > track.length / 2) car.phys.tire.laps += 1;
   car.phys.ers.deployedLap = 0;
   car.phys.ers.harvestedLap = 0;
   radioLap(world, car, lapTime, valid, overallBest);
@@ -164,8 +166,8 @@ function completeLap(world: WorldState, car: CarEntry, time: number): boolean {
       return true;
     }
     // A box past the timing line must still be allowed to service an on-time arrival.
-    if (qatarSetDue(world, car) && car.pit.phase === 'none') {
-      disqualify(world, car, '卡達站單套輪胎超過 25 圈');
+    if (car.pit.phase === 'none' && setLapsLeft(world.config, car.phys.tire.laps) <= 0) {
+      disqualify(world, car, `單套輪胎超過 ${setLapLimit(world.config.layoutId)} 圈`);
       return true;
     }
     // (an endurance race calls its final lap when the time is up: endurance.ts)
@@ -196,7 +198,7 @@ export function updateCarTiming(world: WorldState, track: BuiltTrack, car: CarEn
   r.lastS = Number.isFinite(p.s) ? p.s : prevS;
   if (car.status === 'retired' || car.status === 'finished' || s.phase === 'finished') return;
   if (s.kind === 'race' && (s.phase === 'pre' || s.phase === 'formation' || s.phase === 'lights')) return;
-  if (world.race.sporting && s.control.mode === 'red') return;
+  if (s.kind === 'race' && s.control.mode === 'red') return;
 
   const prev = t.progress;
   const next = prev + ds;
@@ -230,7 +232,7 @@ export function updateCarTiming(world: WorldState, track: BuiltTrack, car: CarEn
   if (prev < lapEnd && next >= lapEnd) {
     const tc = crossingTime(t0, dt, prev, next, lapEnd);
     recordGhost(world, car, t0, dt, tc);
-    if (completeLap(world, car, tc)) return;
+    if (completeLap(world, track, car, tc)) return;
   }
   recordGhost(world, car, t0, dt, t1);
   t.currentLapTime = Math.max(0, world.time - t.lapStart);

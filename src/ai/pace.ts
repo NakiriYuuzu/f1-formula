@@ -261,8 +261,8 @@ export function kerbSkill(difficulty: number, driverPace: number, consistency: n
   return clamp01((KERB_BASE + KERB_TECH * technique(driverPace, consistency)) * techniqueScale(difficulty));
 }
 
-/** Pace mode multipliers on the corner / braking factors: push +1.2 %, conserve −1.5 %. */
-export const PACE_MODE_FACTOR: Readonly<Record<AIPaceMode, number>> = { push: 1.012, standard: 1, conserve: 0.985 };
+/** Pace mode multipliers on the corner / braking factors: push +1.2 %, conserve −1.5 %, holding the pack up −10 %. */
+export const PACE_MODE_FACTOR: Readonly<Record<AIPaceMode, number>> = { push: 1.012, standard: 1, conserve: 0.985, hold: 0.9 };
 
 /** Overall 0..1 skill blend used for display and small behaviour tweaks. */
 export function skillBlend(driver: DriverDef): number {

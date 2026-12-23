@@ -5,6 +5,7 @@
  */
 import type { KeyAction, Settings } from '../../core/types';
 import { STORAGE_PREFIX } from '../../core/defaults';
+import { RULE_GROUPS, SOURCE_LABEL, rulesOf } from '../../data/rulebook';
 import { PAD_BUTTON_ACTIONS, PAD_BUTTON_BRAKE, PAD_BUTTON_THROTTLE } from '../../input/gamepad';
 import { KEY_ACTION_LABEL, keyLabel } from '../menus/labels';
 
@@ -21,6 +22,8 @@ export interface HelpRow {
   label: string;
   /** readable key / button labels; empty = not bound */
   keys: string[];
+  /** a rule: its text instead of keys */
+  text?: string;
 }
 
 export interface HelpSection {
@@ -29,7 +32,7 @@ export interface HelpSection {
 }
 
 export interface HelpPage {
-  id: 'kb0' | 'kb1' | 'pad' | 'touch';
+  id: 'kb0' | 'kb1' | 'pad' | 'touch' | 'rules';
   title: string;
   sections: HelpSection[];
   note: string;
@@ -122,6 +125,9 @@ function keyboardSections(settings: BindingSettings, playerIndex: 0 | 1, split: 
       { label: 'MFD：換胎配方', keys: [p2Pad ? '數字鍵盤 5' : '5'] },
       { label: 'MFD：Box／取消', keys: [p2Pad ? '數字鍵盤 6' : '6'] },
       { label: 'MFD：加油（耐力賽）', keys: [p2Pad ? '數字鍵盤 7' : '7'] },
+      { label: 'MFD：換進站計畫', keys: [p2Pad ? '數字鍵盤 8' : '8'] },
+      { label: 'MFD：假進站', keys: [p2Pad ? '數字鍵盤 9' : '9'] },
+      { label: 'MFD：請求隊友', keys: [p2Pad ? '數字鍵盤 0' : '0'] },
       { label: '選單：選擇／調整', keys: ['↑ ↓', '← →'] },
       { label: '選單：確認', keys: ['Enter'] },
     ],
@@ -140,7 +146,7 @@ function padSections(): HelpSection[] {
       })
       .filter((row) => row.keys.length > 0),
   }));
-  sections.find((s) => s.title === '動力與策略')?.rows.push({ label: 'MFD：換胎配方', keys: ['十字鍵 ←→'] });
+  sections.find((s) => s.title === '動力與策略')?.rows.push({ label: 'MFD：換胎配方', keys: ['十字鍵 ←→'] }, { label: 'MFD：選計畫、假進站、隊友', keys: ['十字鍵 ↓', '十字鍵 ←→'] });
   sections.push({
     title: '暫停選單',
     rows: [
@@ -150,6 +156,19 @@ function padSections(): HelpSection[] {
     ],
   });
   return sections;
+}
+
+/** The rulebook as a page of the 操作說明 panel (the menus have a screen of it). */
+export function rulesPage(): HelpPage {
+  return {
+    id: 'rules',
+    title: '比賽規則',
+    sections: RULE_GROUPS.map((group) => ({
+      title: group.title,
+      rows: rulesOf(group.id).map((rule) => ({ label: `${rule.title}（${SOURCE_LABEL[rule.source]}）`, keys: [], text: rule.text })),
+    })),
+    note: '出處：電影《F1》、2023 年的運動規則，或本作自己的決定。',
+  };
 }
 
 /** Pages of the 操作說明 panel: keyboard (P1, + P2 in split-screen) and gamepad. */

@@ -1,5 +1,5 @@
 /** The film's season: its nine rounds, and the 2023 world calendar they are taken from. */
-import type { CarEntry, WorldState } from '../core/types';
+import type { WeatherChange, WeatherKind } from '../core/types';
 
 export interface GrandPrix {
   id: string;
@@ -38,13 +38,39 @@ export const CALENDAR_2023: readonly GrandPrix[] = [
   gp('yas-marina', '11-26', 58),
 ];
 
-/** The championship: the nine races APXGP has left, in the film's order (not the real one). Full weekends, no sprints. */
-export const FILM_ROUNDS: readonly GrandPrix[] = [
-  'silverstone', 'hungaroring', 'monza', 'zandvoort', 'suzuka', 'mexico-city', 'spa', 'las-vegas', 'yas-marina',
-].map((id) => CALENDAR_2023.find((event) => event.id === id)!);
+/** A championship round: that circuit's race of 2023, with its local start and the weather it ran in. */
+export interface FilmRound extends GrandPrix {
+  start: string;
+  /** at the start, all weekend */
+  weather: WeatherKind;
+  /** in the race, by share of its distance */
+  changes: readonly WeatherChange[];
+}
+
+const round = (id: string, start: string, weather: WeatherKind, ...changes: [at: number, kind: WeatherKind][]): FilmRound => ({
+  ...CALENDAR_2023.find((event) => event.id === id)!, start, weather, changes: changes.map(([at, kind]) => ({ at, kind })),
+});
+
+/**
+ * The championship: the nine races APXGP has left, in the film's order (not the real one). Full weekends, no sprints.
+ * Zandvoort had rain on the first lap and a downpour ten laps from the end, Spa a light shower on laps 17 to 20.
+ */
+export const FILM_ROUNDS: readonly FilmRound[] = [
+  round('silverstone', '15:00', 'overcast'),
+  round('hungaroring', '15:00', 'clear'),
+  round('monza', '15:00', 'clear'),
+  round('zandvoort', '15:00', 'overcast', [0.03, 'lightRain'], [0.1, 'overcast'], [0.84, 'heavyRain'], [0.9, 'lightRain']),
+  round('suzuka', '14:00', 'clear'),
+  round('mexico-city', '14:00', 'clear'),
+  round('spa', '15:00', 'overcast', [0.38, 'lightRain'], [0.44, 'overcast']),
+  round('las-vegas', '22:00', 'clear'),
+  round('yas-marina', '17:00', 'clear'),
+];
 
 /** Circuits in the order the menus list them: the film's rounds, then the rest of the year. */
-export const SEASON_CIRCUITS: readonly GrandPrix[] = [...new Set([...FILM_ROUNDS, ...CALENDAR_2023])];
+export const SEASON_CIRCUITS: readonly GrandPrix[] = [
+  ...FILM_ROUNDS, ...CALENDAR_2023.filter((event) => !FILM_ROUNDS.some((film) => film.id === event.id)),
+];
 
 /** What a team needs from the nine races. `win`: one race win by either car. `title`: the player is drivers' champion. */
 export interface SeasonObjective {
@@ -66,18 +92,3 @@ export const TITLE_OBJECTIVE: SeasonObjective = {
   met: '你是本季車手冠軍',
   failed: '本季沒有拿下車手冠軍',
 };
-
-export function tyreSetsUsed(car: CarEntry): number {
-  return 1 + car.pit.stops + car.race.restartSets;
-}
-
-/** Qatar Race Director’s Event Notes v3 §29. Laps behind SC and VSC also use the set. */
-export function qatarSetDue(world: WorldState, car: CarEntry): boolean {
-  const cfg = world.config;
-  return cfg.layoutId === 'lusail' && cfg.kind === 'race' && !cfg.raceFormat &&
-    car.timing.lap - car.race.setFirstLap + 1 >= 25 && car.timing.lap < world.session.totalLaps;
-}
-
-export function monacoTyreRule(config: { layoutId: string }) {
-  return config.layoutId === 'monaco';
-}

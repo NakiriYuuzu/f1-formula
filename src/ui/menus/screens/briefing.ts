@@ -4,11 +4,18 @@
  */
 import type { SessionConfig } from '../../../core/types';
 import { COMPOUND_INFO } from '../../../core/defaults';
-import { monacoTyreRule } from '../../../data/filmSeason';
+import { planText } from '../../../ai/index';
+import { FILM_ROUNDS } from '../../../data/filmSeason';
+import { setLapLimit } from '../../../data/rulebook';
+import { getLayout } from '../../../data/tracks/index';
+import { createWorld } from '../../../race/index';
+import { raceSets } from '../../../race/tyreSets';
 import { formatLapTime } from '../../../core/math';
+import { championshipSession, loadChampionship, roundNews } from '../../../meta/championship';
 import type { SessionContext } from '../../../meta/context';
 import { detectAssistPreset, findLayout, type WeekendStep } from '../../../meta/options';
-import { buildSessionConfig, sprintQualifyingTyre, validateSessionConfig, type SessionRequest } from '../../../meta/sessionBuilder';
+import { buildSessionConfig, sprintQualifyingTyre, validateSessionConfig, weekendRequest, type PlayerChoice, type SessionRequest } from '../../../meta/sessionBuilder';
+import { goalText, seatButtons } from '../components/paddock';
 import { h } from '../dom';
 import {
   difficultyLabel,
@@ -19,6 +26,7 @@ import {
   minutesLabel,
   MODE_LABEL,
   PRESET_LABEL,
+  raceWeatherLabel,
   SAFETY_CAR_LABEL,
   STEP_LABEL,
   timeLabel,
@@ -29,11 +37,58 @@ import { Screen, type Host } from '../screen';
 import { button, heading, infoLine, panel } from '../widgets';
 import { CarSetupScreen } from './carSetup';
 
+/** Dry sets for the race from this grid position, e.g. 硬胎 2・中性胎 2・軟胎 1 新 2 舊. */
+function setsLabel(config: SessionConfig, gridPosition: number): string {
+  const sets = raceSets(config, gridPosition);
+  return (['hard', 'medium', 'soft'] as const)
+    .map((c) => {
+      const own = sets.filter((set) => set.compound === c);
+      const used = own.filter((set) => set.laps > 0).length;
+      const fresh = own.length - used;
+      return `${COMPOUND_INFO[c].label} ${used === 0 ? fresh : fresh === 0 ? `${used} 舊` : `${fresh} 新 ${used} 舊`}`;
+    })
+    .join('・');
+}
+
+/** The three pit plans each of the players can start the race on, a button each (none on rain tyres: the weather decides). */
+export function planButtons(config: SessionConfig, choices: readonly PlayerChoice[]): HTMLElement[] {
+  if (config.kind !== 'race') return [];
+  // the grid as the race will build it: the same cars, tyres and plans
+  const { cars } = createWorld(config, getLayout(config.layoutId));
+  return choices.flatMap((choice) => {
+    const plans = cars.find((c) => c.playerIndex === choice.playerIndex)?.race.plans ?? [];
+    const buttons = plans.map((plan) => {
+      const el = h(
+        'button',
+        {
+          class: `nvm-pick nvm-pick--plan${plan.id === (choice.plan ?? 'A') ? ' is-selected' : ''}`,
+          attrs: { type: 'button', 'data-sound': 'confirm' },
+          on: {
+            click: () => {
+              choice.plan = plan.id;
+              for (const b of buttons) b.classList.toggle('is-selected', b === el);
+            },
+          },
+        },
+        h('span', { class: 'nvm-pick__num', text: plan.id }),
+        h('span', { class: 'nvm-pick__name', text: planText(plan) }),
+        h('span', { class: 'nvm-pick__tag', text: plan.id === 'A' ? '最快' : plan.loss < 0.5 ? '差不多' : `慢 ${Math.round(plan.loss)} 秒` }),
+      );
+      return el;
+    });
+    return choices.length > 1 && buttons.length > 0 ? [h('p', { class: 'nvm-note', text: `P${choice.playerIndex + 1}` }), ...buttons] : buttons;
+  });
+}
+
 export class BriefingScreen extends Screen {
   readonly title: string;
   private readonly request: SessionRequest;
   private readonly infoEl: HTMLElement;
   private readonly startBtn: HTMLButtonElement;
+  /** the local players (online: the host only) and their pit plans */
+  private readonly editable: readonly PlayerChoice[];
+  private readonly plansEl = h('div', { class: 'nvm-stack' });
+  private readonly plansPanel = panel('進站計畫', this.plansEl, h('p', { class: 'nvm-note', text: '比賽中可以在 MFD 換計畫。' }));
 
   constructor(
     host: Host,
@@ -53,6 +108,7 @@ export class BriefingScreen extends Screen {
     // online: the host sets up its own car only (the guests' setups come from their own computers)
     const online = ctx.returnTo === 'online';
     const editable = online ? this.request.players.filter((p) => p.playerIndex === 0) : this.request.players;
+    this.editable = editable;
     const setupButtons = editable.map((p) =>
       button({
         label: editable.length > 1 ? `賽車設定（P${p.playerIndex + 1}）` : '賽車設定',
@@ -62,6 +118,8 @@ export class BriefingScreen extends Screen {
         },
       }),
     );
+    const save = ctx.returnTo === 'championship' ? loadChampionship() : null;
+    const seats = save && request.kind === 'race' ? seatButtons(host, save, () => this.newSeats()) : [];
     const sessions: WeekendStep[] = [ctx.step ?? (request.sprint && request.kind === 'race' ? 'sprint' : request.kind), ...ctx.weekendQueue];
     this.el.append(
       h(
@@ -75,6 +133,7 @@ export class BriefingScreen extends Screen {
             'div',
             { class: 'nvm-stack' },
             panel(null, h('div', { class: 'nvm-briefing__map' }, minimapCanvas(request.layoutId, 420, 260, { lineWidth: 4 }))),
+            this.plansPanel,
             sessions.length > 1
               ? panel(
                   '週末流程',
@@ -90,6 +149,7 @@ export class BriefingScreen extends Screen {
             'div',
             { class: 'nvm-stack' },
             panel(sessionLabel, this.infoEl),
+            save ? panel('賽季', h('p', { class: 'nvm-note', text: goalText(save) }), roundNews(save.results.length, save.results).map((text) => h('p', { class: 'nvm-note', text })), seats) : null,
             panel(null, h('div', { class: 'nvm-actions nvm-actions--column' }, this.startBtn, setupButtons, button({ label: '返回', back: true, onClick: () => this.leave() }))),
           ),
         ),
@@ -109,6 +169,14 @@ export class BriefingScreen extends Screen {
     if (!this.fromResults) return false;
     this.leave();
     return true;
+  }
+
+  /** An APXGP seat was handed over: the same page for the new line-up, with the setup chosen so far. */
+  private newSeats(): void {
+    const ctx = championshipSession(loadChampionship());
+    const request = weekendRequest(ctx.plan, ctx.step);
+    request.players[0].setup = this.request.players[0].setup;
+    this.host.replace(new BriefingScreen(this.host, request, ctx, this.fromResults));
   }
 
   private leave(): void {
@@ -132,12 +200,17 @@ export class BriefingScreen extends Screen {
     if (!config) {
       this.infoEl.replaceChildren(h('p', { class: 'nvm-empty', text: '賽道資料尚未載入，無法開始節次。' }));
       this.startBtn.disabled = true;
+      this.plansPanel.hidden = true;
       return;
     }
     this.startBtn.disabled = false;
+    const plans = planButtons(config, this.editable);
+    this.plansEl.replaceChildren(...plans);
+    this.plansPanel.hidden = plans.length === 0;
     const lines: HTMLElement[] = [];
-    lines.push(infoLine('天氣', this.request.weather === 'dynamic' ? `動態天氣（起始：${weatherLabel(config.weather)}）` : weatherLabel(config.weather)));
-    lines.push(infoLine('時段', timeLabel(config.timeOfDay)));
+    lines.push(infoLine('天氣', this.request.weather === 'dynamic' ? `動態天氣（起始：${weatherLabel(config.weather)}）` : raceWeatherLabel(config.weather, config.forecast)));
+    const start = this.ctx.returnTo === 'championship' && config.kind === 'race' ? FILM_ROUNDS[this.ctx.round ?? 0].start : null;
+    lines.push(infoLine('時段', start ? `${timeLabel(config.timeOfDay)}・當地 ${start} 起跑` : timeLabel(config.timeOfDay)));
     if (config.raceFormat?.kind === 'elimination') lines.push(infoLine('比賽形式', `${eliminationLabel(config.raceFormat.interval)}（安全車期間倒數暫停）`));
     else if (config.raceFormat?.kind === 'endurance') lines.push(infoLine('比賽形式', `${enduranceLabel(config.raceFormat.duration / 60)}（時間到後領先者跑完該圈即結束・進站加油）`));
     else if (config.kind === 'race') lines.push(infoLine('比賽長度', config.sprint ? `${config.laps} 圈（衝刺賽，無強制進站）` : `${config.laps} 圈`));
@@ -149,16 +222,17 @@ export class BriefingScreen extends Screen {
       lines.push(infoLine('AI 難度', `${config.aiDifficulty}（${difficultyLabel(config.aiDifficulty)}）`));
     }
     if (config.kind === 'race') lines.push(infoLine('參賽車輛', `${config.grid.length} 台`));
-    if (config.rules.mandatoryPitStop) lines.push(infoLine('用胎規定', monacoTyreRule(config)
-      ? '至少三套輪胎，乾地至少兩種配方' : '未用過半雨胎或全雨胎時，至少兩種乾地配方'));
+    if (config.rules.mandatoryPitStop) lines.push(infoLine('用胎規定', '未用過半雨胎或全雨胎時，至少兩種乾地配方'));
+    if (config.kind === 'race' && !config.raceFormat && Number.isFinite(setLapLimit(config.layoutId))) lines.push(infoLine('單套圈數', `每套胎最多 ${setLapLimit(config.layoutId)} 圈`));
     for (const p of config.players) {
       const slot = config.grid.findIndex((g) => g.driverId === p.driverId);
       const entry = config.grid[slot];
       const who = config.players.length > 1 ? `P${p.playerIndex + 1} ` : '';
       const driver = config.drivers.find((d) => d.id === p.driverId);
       lines.push(infoLine(`${who}車手`, driver ? `${driver.firstName} ${driver.lastName}・#${driver.number}` : p.driverId));
-      if (config.kind === 'race' && slot >= 0) lines.push(infoLine(`${who}發車位置`, `P${slot + 1}`));
+      if (config.kind === 'race' && slot >= 0) lines.push(infoLine(`${who}發車位置`, entry?.qualified ? `P${slot + 1}（排位第 ${entry.qualified}）` : `P${slot + 1}`));
       if (entry) lines.push(infoLine(`${who}${sprintQualifyingTyre(this.request) ? '指定起步輪胎' : '起步輪胎'}`, COMPOUND_INFO[entry.startCompound].label));
+      if (config.kind === 'race' && slot >= 0) lines.push(infoLine(`${who}輪胎套數`, setsLabel(config, slot + 1)));
       lines.push(infoLine(`${who}駕駛輔助`, PRESET_LABEL[detectAssistPreset(p.assists)]));
     }
     if (config.kind === 'timeTrial') lines.push(infoLine('幽靈車', config.ghost ? `個人最佳 ${formatLapTime(config.ghost.lapTime)}` : '無'));

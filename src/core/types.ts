@@ -132,6 +132,8 @@ export interface TeamDef {
   rating: { aero: number; power: number; chassis: number; reliability: number };
   /** how much of the field's normal downforce loss the car takes in another car's wake; 1 when missing, above 1 loses more */
   dirtyAir?: number;
+  /** drag of the bodywork against the ratings' own; 1 when missing */
+  drag?: number;
   driverIds: [string, string];
 }
 
@@ -630,8 +632,13 @@ export type CarStatus = 'grid' | 'running' | 'pitting' | 'finished' | 'retired';
 
 export type PitPhase = 'none' | 'entry' | 'lane' | 'stopped' | 'exit';
 
+/** A slip of the pit crew at a tyre change: a wheel gun jams, a jack fails. */
+export type PitFault = 'gun' | 'jack';
+
 export interface PitWork {
   kind: 'penalty' | keyof DamageState | 'fuel' | 'tyres';
+  /** the tyre change has gone wrong (absent until it shows) */
+  fault?: PitFault;
   activeSeconds: number;
   progress: number;
   left: number;
@@ -734,6 +741,8 @@ export interface CarFlagState {
   /** black-and-orange flag (dangerous damage, must pit for repairs): control-line crossings left before the black
    * flag; null = not shown. Optional: absent in older worlds = not shown */
   blackOrange?: { crossingsLeft: number } | null;
+  /** marshal posts passed under the blue flag with the lapping car right behind (RULEBOOK.flags.blue) */
+  bluePosts?: number;
   /** race with the mandatory-stop rule: this car has not used two dry compounds yet (HUD reminder) */
   mandatoryStop?: boolean;
 }
@@ -742,12 +751,20 @@ export interface CarFlagState {
 /** Human player index: 0 / 1 on one computer (split-screen), up to 3 in an online session. */
 export type PlayerIndex = 0 | 1 | 2 | 3;
 
+/** Pit plans of a car (ai/plans.ts). */
+export type PlanId = 'A' | 'B' | 'C';
+
+/** What a driver is asked to do for the team-mate (race/pitWall.ts): let it by, hold the pack up behind it, give a place back. */
+export type TeamOrderKind = 'letBy' | 'holdUp' | 'swapBack';
+
 export interface PlayerSlot {
   playerIndex: PlayerIndex;
   driverId: string;
   teamId: string;
   setup: CarSetup;
   assists: Assists;
+  /** race: the pit plan picked before the start (absent = A) */
+  plan?: PlanId;
 }
 
 export interface GridEntry {
@@ -755,6 +772,14 @@ export interface GridEntry {
   teamId: string;
   playerIndex: -1 | PlayerIndex;
   startCompound: TireCompound;
+  /** 1-based qualifying position where the car starts from another one (tyre sets follow it) */
+  qualified?: number;
+}
+
+/** The weather turns to `kind` from this share of the session (0..1) on. */
+export interface WeatherChange {
+  at: number;
+  kind: WeatherKind;
 }
 
 export interface SessionRules {
@@ -811,6 +836,8 @@ export interface SessionConfig {
   qualifyingLaps: number;
   weather: WeatherKind;
   dynamicWeather: boolean;
+  /** race kind only: the changes to come, instead of a random forecast */
+  forecast?: WeatherChange[];
   timeOfDay: TimeOfDay;
   /** 0..110 */
   aiDifficulty: number;
@@ -910,6 +937,34 @@ export interface RaceControlState {
   /** neutralisations so far this session */
   counts: { sc: number; vsc: number; red: number };
   safetyCar: SafetyCarState;
+  /** the race is stopped, from the red flag to the restart (null / undefined = it is not) */
+  red?: RedFlagState | null;
+  /** contacts the stewards look at (src/race/stewards.ts) */
+  stewards?: StewardCase[];
+  /** foam markers that cars have run through (indices of src/race/markers.ts) */
+  brokenMarkers?: number[];
+}
+
+/**
+ * Red flag: 'return' the cars drive back to the pit lane, 'work' ten minutes on the clock there, 'lap' behind the safety
+ * car to the restart, 'over' too few laps are left and the race ends here.
+ */
+export interface RedFlagState {
+  stage: 'return' | 'work' | 'lap' | 'over';
+  /** world time the stage ends at the latest */
+  until: number;
+  /** wet: the race goes on at the line, without the grid */
+  rolling: boolean;
+}
+
+/** A contact between two cars. The outcome follows from `off`: nobody → a racing incident, else those cars are noted. */
+export interface StewardCase {
+  at: number;
+  lap: number;
+  cars: [number, number];
+  /** cars with no tyre left on the track at the contact */
+  off: number[];
+  published: boolean;
 }
 
 export interface SessionState {
@@ -999,7 +1054,9 @@ export type GameEvent =
   /** carId is being lapped by forCarId: let it through */
   | { type: 'blueFlag'; carId: number; forCarId: number }
   /** warning to a car (give a position back, too fast under VSC, ...) */
-  | { type: 'controlWarning'; carId: number; reason: string };
+  | { type: 'controlWarning'; carId: number; reason: string }
+  /** the stewards look at a contact / publish the outcome (StewardCase) */
+  | { type: 'stewards'; cars: [number, number]; off: number[]; stage: 'open' | 'closed' };
 
 export interface WorldState {
   /** simulation time (s) */
@@ -1107,6 +1164,8 @@ export interface RenderFrame {
     blue?: number[];
     /** race time at which the chequered flag came out */
     chequered?: number;
+    /** foam markers that lie in pieces (src/race/markers.ts) */
+    brokenMarkers?: readonly number[];
   };
 }
 
@@ -1178,4 +1237,14 @@ export interface SessionResult {
   objectiveMet: boolean | null;
   /** sprint race (points per SPRINT_POINTS) */
   sprint?: boolean;
+  /** what race control did: neutralisations, whether the race ended behind the safety car, contacts the stewards looked at */
+  control?: {
+    sc: number;
+    vsc: number;
+    red: number;
+    finish: 'green' | 'safetyCar' | 'redFlag';
+    stewards: StewardCase[];
+    /** safety cars and red flags a contact brought out, by the team at fault (absent = none) */
+    blame?: Record<string, number>;
+  };
 }

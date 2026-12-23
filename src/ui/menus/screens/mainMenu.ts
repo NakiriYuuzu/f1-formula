@@ -16,6 +16,7 @@ import { Screen, type Host, type StageRequest } from '../screen';
 import { tabs, tile, type TileOptions } from '../widgets';
 import { AchievementsScreen } from './achievements';
 import { CreditsScreen } from './credits';
+import { RulesScreen } from './rules';
 import { SettingsScreen } from './settings';
 
 /** The tiles' pictures: line drawings in the tile's ink, cropped by the tile edge (viewBox 0 0 100 100). */
@@ -74,6 +75,7 @@ export class MainMenuScreen extends Screen {
     const me = make([
       { label: '成就', sub: '', onClick: () => this.host.push(new AchievementsScreen(this.host)), color: 'var(--nv-c-orange)', size: 'wide', art: art('trophy') },
       { label: '設定', sub: '畫面、音效、操控與按鍵', onClick: () => this.host.push(new SettingsScreen(this.host, null)), color: 'var(--nv-c-slate)', size: 'wide', art: art('gear') },
+      { label: '比賽規則', sub: '每條規則與它的出處', onClick: () => this.host.push(new RulesScreen(this.host)), color: 'var(--nv-c-cyan)', size: 'wide', art: art('flag') },
       { label: '製作名單', sub: '關於本作', onClick: () => this.host.push(new CreditsScreen(this.host)), color: 'var(--nv-c-purple)', size: 'wide', art: art('film') },
     ]);
     this.trophyTile = me[0] as HTMLButtonElement;

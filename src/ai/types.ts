@@ -8,8 +8,8 @@ import type { TireCompound } from '../core/types';
 /** Tactical mode of the AI driver. */
 export type AIMode = 'race' | 'attack' | 'defend' | 'recover';
 
-/** Pace mode (set by the strategy): push harder, standard, or conserve the tyres / fuel. */
-export type AIPaceMode = 'push' | 'standard' | 'conserve';
+/** Pace mode (set by the strategy): push harder, standard, conserve the tyres / fuel, or hold the pack up for the team-mate. */
+export type AIPaceMode = 'push' | 'standard' | 'conserve' | 'hold';
 
 /** Natural driving mistake planned / in progress: braking too late (runs wide), or on the throttle too early. */
 export type AIMistake = 'none' | 'lateBrake' | 'earlyThrottle';
@@ -23,9 +23,9 @@ export type AIAttackPhase = 'none' | 'stalk' | 'feint' | 'commit' | 'switchback'
 /**
  * Why the strategy called the latest stop: the race-time model's plan, the wear backstop, the mandatory-stop backstop,
  * an undercut, covering a car behind that stopped, a cheaper stop under the (virtual) safety car, the weather
- * crossover, the forecast (a lap early), front-wing repair, the fuel backstop (endurance race).
+ * crossover, the forecast (a lap early), front-wing repair, the fuel backstop (endurance race), a rival's dummy box call.
  */
-export type AIPitCall = 'none' | 'plan' | 'wear' | 'mandatory' | 'undercut' | 'cover' | 'neutral' | 'weather' | 'forecast' | 'damage' | 'fuel';
+export type AIPitCall = 'none' | 'bluff' | 'plan' | 'wear' | 'mandatory' | 'undercut' | 'cover' | 'neutral' | 'weather' | 'forecast' | 'damage' | 'fuel';
 
 export interface AIState {
   /** 0..1 driver skill blend used by the controller */
@@ -147,7 +147,7 @@ export interface AIState {
   followTimer: number;
   /** expected flying-lap time (s) of this car + driver, for judging pace advantage (0 = unknown) */
   paceTime: number;
-  /** pace mode: push = +1.2 % corner / braking use and eager ERS, conserve = −1.5 % and gentler traction */
+  /** pace mode: push = +1.2 % corner / braking use and eager ERS, conserve = −1.5 % and gentler traction, hold = −10 % */
   paceMode: AIPaceMode;
   /** defend: offset (m) held for defendTimer seconds; cooldown before the next move */
   defendOffset: number;

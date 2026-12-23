@@ -29,6 +29,7 @@ import type { AudioEngine } from '../audio/index';
 import type { InputAction, InputManager, PadMenuInput } from '../input/index';
 import type { SessionContext } from '../meta/context';
 import {
+  bluffPit,
   buildRenderFrame,
   buildSessionResult,
   cancelPit,
@@ -38,11 +39,13 @@ import {
   endSession,
   getPlayerCarId,
   isSessionOver,
+  orderMate,
   playerCarIds,
   requestPit,
   retireCar,
   RETIRE_BY_CHOICE,
   setErsMode,
+  setPlan,
   stepWorld,
 } from '../race/index';
 import { computeAIInput } from '../ai/index';
@@ -510,6 +513,9 @@ export class SessionRuntime {
       requestPit: (carId, compound, fuel) => (this.client ? this.client.requestPit(compound, fuel) : requestPit(this.world, carId, compound, fuel)),
       cancelPit: (carId) => (this.client ? this.client.cancelPit() : cancelPit(this.world, carId)),
       setErsMode: (carId, mode) => (this.client ? this.client.setErsMode(mode) : setErsMode(this.world, carId, mode)),
+      setPlan: (carId, id) => (this.client ? this.client.setPlan(id) : setPlan(this.world, carId, id)),
+      bluffPit: (carId) => (this.client ? this.client.bluffPit() : bluffPit(this.world, this.track, carId)),
+      orderMate: (carId, kind) => (this.client ? this.client.orderMate(kind) : orderMate(this.world, this.track, carId, kind)),
       setRacingLine: (mode) => {
         this.racingLine = mode;
         this.scene.setRacingLine(mode);
@@ -557,12 +563,14 @@ export class SessionRuntime {
   /** Current controls of every human player, indexed by playerIndex (null = no such player). */
   private readControls(): (ControlInput | null)[] {
     const out: (ControlInput | null)[] = [null, null];
-    // D-pad left/right on a pad steps the tyre compound of that player's open MFD (spectating: switches car)
+    // the D-pad works that player's open MFD: down the next row, left/right its value (spectating: switches car)
     for (const s of this.deps.input.consumePadSteps()) {
       const spectator = this.spectators[this.viewIndexOf(s.playerIndex)];
-      if (spectator?.isOut(this.world)) spectator.step(s.step);
-      else this.hud.stepMfdCompound(s.playerIndex, s.step);
+      if (spectator?.isOut(this.world)) {
+        if (s.step !== 0) spectator.step(s.step);
+      } else this.hud.stepMfd(s.playerIndex, s.step);
     }
+    for (const pi of [0, 1] as const) this.deps.input.setPadRows(pi, this.hud.mfdTakesRows(pi));
     for (const v of this.hudViews) {
       if (!this.humans.includes(v.carId)) continue;
       const pi = v.playerIndex;

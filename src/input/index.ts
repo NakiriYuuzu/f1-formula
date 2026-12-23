@@ -305,8 +305,13 @@ export class InputManager {
     return this.core.consumeMenuInputs();
   }
 
-  /** D-pad left/right presses per player (tyre compound in an open MFD) since the last call. */
-  consumePadSteps(): { playerIndex: 0 | 1; step: -1 | 1 }[] {
+  /** An open MFD takes the player's D-pad down; otherwise it is the pit limiter. */
+  setPadRows(playerIndex: 0 | 1, on: boolean): void {
+    this.core.setPadRows(playerIndex, on);
+  }
+
+  /** D-pad presses per player for an open MFD (left / right -1 / 1, down 0) since the last call. */
+  consumePadSteps(): { playerIndex: 0 | 1; step: -1 | 0 | 1 }[] {
     return this.core.consumePadSteps();
   }
 

@@ -61,6 +61,14 @@ bun run tools/bench/wrecks/races.ts <races> <laps> [firstSeed] [full|reduced] [d
 
 Whole races of the film grid with random incidents on, one after another on the nine circuits. One line a race, one a car that left its wheels, and the rates over all of them. A `hop` lands on its wheels and drives on; a `wreck` is broken or on its roof. `terminal` counts every car with a broken corner, so it also reads revisions from before the wrecks. A 10-lap race takes 80 s to four minutes.
 
+## Season: how often APXGP wins a race
+
+```sh
+bun run tools/bench/season/objective.ts [difficulties=50,80,95,110] [seeds=1,2,3] [share=0.25] [rounds=1-9]
+```
+
+Whole championships with a strong AI driver (level 95, `DRIVER` changes it; at 110 the AI runs off the road by itself, at Yas Marina's turn 5 into the barrier) in Hayes' car, on the default setup (`SETUP=guide`: the guide's all-round one), and the field at the given difficulty: qualifying is simulated, the races are run on that share of the distance with the car, weather and sanctions of each round. One line per season (grid>finish by round) and one per difficulty: seasons that met the objective, wins by round, mean finish. `OUT=file.jsonl` keeps a line per race with its safety cars and who caused them, `STOCK=1` leaves the season's upgrades off, `FIRST=1` ends a season at its first win. One race at a quarter of the distance takes about 45 s.
+
 ## Pit: loss, handover, lane traffic
 
 ```sh
@@ -73,7 +81,7 @@ bun run tools/bench/pit/race.ts                                    # what lane t
 
 - `handover.ts`, per layout a manual visit at the limit with the limiter, one at 30 m/s without it, and one with the assist: where the autopilot took over (`laneDriven` = metres of lane the driver drove past the speed-limit line), the largest one-step speed change while the autopilot drives and the deceleration it implies, the largest one-step yaw change within 30 m of the box.
 - `field.ts [5,10,20] [layouts]`: the first n cars of the grid are called in on lap 2. `lane` counts steps with two pit cars closer than 2.2 m, `track` a pit car and a car on track; `done` is stops made of stops called.
-- `loss.ts [layouts]` (`SEEDS=11,12,13`): one car's time lost by a stop when it reaches 1000 m past the pit exit, against the same car not stopping, with the stationary time put at its 2.75 s mean; split into before the entry, the pit zone, and after the exit.
+- `loss.ts [layouts]` (`SEEDS=11,12,13`): one car's time lost by a stop when it reaches 1000 m past the pit exit, against the same car not stopping, with the stationary time put at the 2.4 s of a clean stop; split into before the entry, the pit zone, and after the exit.
 - `race.ts [layouts]` (`SEEDS=42`, `LAPS=12`): a 20-car race with the mandatory stop, every car stopping when its strategy says. Per stop the time from the entry to the exit less the stationary time, against the race's fastest such visit: `traffic extra` is what the other cars in the lane cost it.
 
 ## Perf: what does not need a GPU

@@ -7,10 +7,10 @@ import { TrackFrame } from '../../src/render/track/trackFrame';
 import { sites } from '../../src/supernova/circuit/sites';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { Floodlights, FLOODLIGHTS_WGSL, type Floodlight } from '../../src/supernova/lamps';
-import { installSeasonTracks } from '../../src/supernova/seasonTracks';
 import { inRangeS } from '../../src/track/loop';
+import { useSeasonTracks } from '../seasonFixture';
 
-installSeasonTracks();
+useSeasonTracks();
 const constant = (name: string) => +new RegExp(`${name} = f32\\((.+?)\\)`).exec(FLOODLIGHTS_WGSL)![1];
 const [ALONG, BEHIND, ACROSS, CELL, FAR] = ['BEAM_ALONG', 'BEAM_BEHIND', 'BEAM_ACROSS', 'LAMP_CELL', 'LAMP_FAR'].map(constant);
 const LAMPS = +/lamps: array<Floodlight, (\d+)>/.exec(FLOODLIGHTS_WGSL)![1];

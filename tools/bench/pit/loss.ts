@@ -8,8 +8,8 @@ const { getLayout } = await import(`${R}/data/tracks/index`);
 const RACERS = DRIVERS.filter((d: any) => d.teamId !== '');
 const DRIVER = 'varga';
 const team = (id: string) => RACERS.find((d: any) => d.id === id)?.teamId ?? '';
-/** Mean of the seeded stationary time (randRange 2.0–3.5 s). */
-const STOP_MEAN = 2.75;
+/** Mean stationary time of a clean stop (2.1–2.7 s). */
+const STOP_MEAN = 2.4;
 
 function config(layoutId: string, seed: number): any {
   return {

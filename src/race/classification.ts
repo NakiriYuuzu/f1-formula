@@ -101,13 +101,15 @@ function raceOrder(world: WorldState, track: BuiltTrack): void {
     if (c.status !== 'finished' && c.status !== 'retired' && !racing.includes(c.id)) racing.push(c.id);
   }
   const live = s.phase === 'running' || s.phase === 'chequered';
+  // (a car waiting for its start from the pit lane stands past the line, but behind everyone)
+  const at = (c: CarEntry): number => (c.race.pitStart ? -Infinity : c.timing.progress);
   const swaps: [number, number][] = [];
   for (let pass = 0; pass < racing.length; pass++) {
     let changed = false;
     for (let i = 0; i + 1 < racing.length; i++) {
       const a = cars[racing[i]];
       const b = cars[racing[i + 1]];
-      if (b.timing.progress > a.timing.progress + POSITION_HYSTERESIS) {
+      if (at(b) > at(a) + POSITION_HYSTERESIS) {
         racing[i] = b.id;
         racing[i + 1] = a.id;
         swaps.push([b.id, a.id]);

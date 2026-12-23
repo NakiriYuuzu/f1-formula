@@ -4,7 +4,7 @@
  * against the limit (warned over it), and a missed entry is called out; a stop reads as held (an unserved penalty,
  * repairs), then refuelling (an endurance race) and the tyre change, which end together when the fill is the longer.
  */
-import type { PitPhase, PitWork, SpeedUnit, TireCompound } from '../../core/types';
+import type { PitFault, PitPhase, PitWork, SpeedUnit, TireCompound } from '../../core/types';
 import { COMPOUND_INFO } from '../../core/defaults';
 import { displaySpeed, fin, unitLabel } from './labels';
 
@@ -64,8 +64,8 @@ export type PitGuide =
   | { kind: 'hold'; left: number; repair: boolean; task?: string }
   /** refuelling: seconds left of the fill */
   | { kind: 'fuel'; left: number }
-  /** the tyre change: seconds left */
-  | { kind: 'service'; left: number }
+  /** the tyre change: seconds left, and what has gone wrong with it */
+  | { kind: 'service'; left: number; fault?: PitFault }
   | { kind: 'exit' };
 
 /** Would braking now only just meet the limit by `toLine` metres (after the reaction time)? */
@@ -86,8 +86,8 @@ export function pitGuide(g: PitGuideInput): PitGuide {
     }
     case 'stopped': {
       if (g.work) {
-        const { kind, left, corner } = g.work;
-        if (kind === 'tyres') return { kind: 'service', left };
+        const { kind, left, corner, fault } = g.work;
+        if (kind === 'tyres') return { kind: 'service', left, ...(fault ? { fault } : {}) };
         if (kind === 'fuel') return { kind: 'fuel', left };
         const task = { penalty: '執行罰時・車組待命', frontWing: '更換前翼', rearWing: '維修尾翼', floor: '維修底板',
           suspension: `校正${['左前', '右前', '左後', '右後'][corner]}懸吊` }[kind];
@@ -147,6 +147,7 @@ export function pitGuideLabel(g: PitGuide, units: SpeedUnit): { text: string; st
     case 'fuel':
       return { text: `加油中 ${g.left.toFixed(1)} 秒`, state: 'stop' };
     case 'service':
+      if (g.fault) return { text: `${g.fault === 'gun' ? '輪槍卡住' : '千斤頂失靈'} ${g.left.toFixed(1)} 秒`, state: 'warn' };
       return { text: `換胎中 ${g.left.toFixed(1)} 秒`, state: 'stop' };
     case 'exit':
       return { text: '駛出維修道', state: 'lane' };

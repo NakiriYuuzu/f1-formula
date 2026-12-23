@@ -48,7 +48,9 @@ export function createWeather(config: SessionConfig, track: BuiltTrack, rng: Rng
   const kind: WeatherKind = config.kind === 'timeTrial' ? 'clear' : config.weather;
   const dynamic = config.dynamicWeather && config.kind !== 'timeTrial';
   const forecast: { time: number; kind: WeatherKind }[] = [];
-  if (dynamic) {
+  if (config.kind === 'race' && config.forecast) {
+    for (const change of config.forecast) forecast.push({ time: Math.round(fin(duration, 600) * change.at), kind: change.kind });
+  } else if (dynamic) {
     const span = Math.max(120, fin(duration, 600));
     const changes = 1 + (nextRandom(rng) < 0.5 ? 1 : 0);
     const times: number[] = [];

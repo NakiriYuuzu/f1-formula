@@ -69,7 +69,7 @@ export function axleGeometry() {
  * (meta/development.ts, each gain 0..5); no / zero gains leave the spec exactly as the ratings + setup produce it.
  * `trim` = what the circuit asks for (trim.ts circuitTrim).
  */
-export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir'>, setup: CarSetup, parts: CarPartGains = {}, trim: CircuitTrim = MEDIUM_TRIM): CarSpec {
+export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir' | 'drag'>, setup: CarSetup, parts: CarPartGains = {}, trim: CircuitTrim = MEDIUM_TRIM): CarSpec {
   const rate = (r: number): number => clamp(finiteOr(r, 0.9), 0.5, 1.05);
   const aero = rate(team.rating.aero);
   const power = rate(team.rating.power);
@@ -132,7 +132,7 @@ export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir'>, setup:
     icePower: BASE.icePower * powerScale * (1 + 0.012 * g('powerUnit')),
     ersPower: BASE.ersPower * (0.97 + 0.03 * power) * (1 + 0.03 * g('ers')),
     batteryCapacity: BASE.batteryCapacity,
-    dragArea,
+    dragArea: dragArea * clamp(finiteOr(team.drag ?? 1, 1), 0.8, 1.2),
     downforceArea,
     aeroBalance: clamp(frontDf / wingDf, 0.3, 0.6),
     fuelCapacity: BASE.fuelCapacity,

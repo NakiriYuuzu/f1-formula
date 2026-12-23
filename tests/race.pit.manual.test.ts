@@ -9,6 +9,7 @@ import { computeAIInput, steerToward } from '../src/ai/index';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
+import { seasonTracks } from './seasonFixture';
 import { forwardDistance, pitLaneOffsetAt, pitRampLength, pitZoneLength } from '../src/track/track';
 import type { BuiltTrack, ControlInput, GameEvent, PitPhase, SessionConfig, SessionKind, WorldState } from '../src/core/types';
 
@@ -265,6 +266,31 @@ describe('pit autopilot (pit assist on, AI)', () => {
     },
     60_000,
   );
+
+  test('the exit road is driven no faster than the first corner after it allows: Yas Marina, Las Vegas', () => {
+    const restore = seasonTracks();
+    try {
+      for (const id of ['yas-marina', 'las-vegas']) {
+        const track = getLayout(id);
+        const world = createWorld(config(id, { human: false }), track);
+        const car = world.cars[0];
+        const hits: GameEvent[] = [];
+        let out = 0;
+        while (world.time < 400 && !(out > 0 && world.time > out + 8)) {
+          if (world.session.phase === 'running' && car.pit.stops === 0 && car.phys.s > track.length / 2) car.pit.requested = true;
+          stepWorld(world, track, [], SIM_DT);
+          for (const e of world.events) {
+            if (e.type === 'pitExit') out = world.time;
+            else if (e.type === 'collision') hits.push(e);
+          }
+          world.events.length = 0;
+        }
+        expect(out).toBeGreaterThan(0);
+        expect(hits).toEqual([]);
+        expect(car.phys.speed).toBeGreaterThan(20);
+      }
+    } finally { restore(); }
+  }, 60_000);
 
   test(
     'AI keeps speed on the entry road and reaches the limit at the line',

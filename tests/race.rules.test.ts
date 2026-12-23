@@ -215,8 +215,8 @@ describe('pit stops', () => {
           .map((e) => e.type);
         expect(order).toEqual(['pitRequested', 'pitEntry', 'pitStop', 'pitExit']);
         const pitStop = ofType(stop.events, 'pitStop')[0];
-        expect(pitStop.duration).toBeGreaterThanOrEqual(2);
-        expect(pitStop.duration).toBeLessThanOrEqual(3.5);
+        expect(pitStop.duration).toBeGreaterThanOrEqual(2.1);
+        expect(pitStop.duration).toBeLessThanOrEqual(2.7);
         const t0 = clean.world.cars[0].timing.finishTime ?? NaN;
         const t1 = car.timing.finishTime ?? NaN;
         const loss = t1 - t0;
@@ -248,7 +248,7 @@ describe('pit stops', () => {
       expect(car.pit.stops).toBe(1);
       expect(car.phys.damage).toEqual({ frontWing: 0, rearWing: 0, floor: 0, suspension: 0 });
       expect(car.race.reportedDamage).toEqual([0, 0, 0, 0]);
-      // rear wing 8 s (≥ 30 %) + floor 10 s × 0.15 / 0.3 = 13 s on top of the 2.0–3.5 s service
+      // rear wing 8 s (≥ 30 %) + floor 10 s × 0.15 / 0.3 = 13 s on top of the 2.1–2.7 s service
       const stop = ofType(events, 'pitStop')[0];
       expect(stop.duration).toBeGreaterThanOrEqual(15 - 1e-6);
       expect(stop.duration).toBeLessThanOrEqual(16.5 + 1e-6);
@@ -275,7 +275,7 @@ describe('pit stops', () => {
         },
         until: (w) => w.cars[0].pit.stops > 0,
       });
-      // 5 s held, then the 2.0–3.5 s service running up to 1 as the stop ends
+      // 5 s held, then the 2.1–2.7 s service running up to 1 as the stop ends
       expect(seen.filter((x) => x < 0).length * SIM_DT).toBeCloseTo(5, 1);
       const work = seen.filter((x) => x >= 0);
       expect(work.length * SIM_DT).toBeGreaterThan(2 - 2 * SIM_DT);
@@ -444,16 +444,16 @@ describe('track limits', () => {
 
 describe('DRS rules', () => {
   test(
-    'race: closed before the leader starts lap 2, then only within 1.0 s of the car ahead at detection',
+    'race: closed before the leader starts lap 3, then only within 1.0 s of the car ahead at detection',
     () => {
       const track = getLayout('mirage-sands');
-      const world = createWorld(config('mirage-sands', { laps: 3 }), track);
+      const world = createWorld(config('mirage-sands', { laps: 4 }), track);
       let availableSteps = 0;
       let enabledEvents = 0;
       run(world, track, 600, {
         each: (w) => {
           for (const e of w.events) if (e.type === 'drsEnabled') enabledEvents++;
-          if (w.session.leaderLap < 2) {
+          if (w.session.leaderLap < 3) {
             expect(w.session.drsEnabled).toBe(false);
             expect(w.cars.every((c) => !c.phys.drs.available)).toBe(true);
             return;

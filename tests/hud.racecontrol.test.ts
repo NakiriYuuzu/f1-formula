@@ -200,6 +200,20 @@ describe('FlagStack', () => {
     expect(queue.children[0].textContent).toBe('安全車限速中 — 禁止超車');
   });
 
+  test('a car that starts from the pit lane is told what it waits for, a guest from where it stands', () => {
+    const root = new FakeEl('div');
+    const stack = new FlagStack(root as unknown as Element);
+    const queue = pills(root)[4];
+    const at = (phase: string): WorldState => ({ cars: [], session: { kind: 'race', phase, control: { mode: 'formation' } } }) as unknown as WorldState;
+    stack.update({ ...car(), race: { pitStart: true } } as unknown as CarEntry, at('formation'));
+    expect(queue.hidden).toBe(false);
+    expect(queue.children[0].textContent).toBe('維修道起跑 — 全場通過後放行');
+    stack.update({ ...car(), race: { pitStart: false }, pit: { phase: 'lane' } } as unknown as CarEntry, at('lights'));
+    expect(queue.hidden).toBe(false);
+    stack.update({ ...car(), race: { pitStart: false }, pit: { phase: 'none' } } as unknown as CarEntry, at('lights'));
+    expect(queue.hidden).toBe(true);
+  });
+
   test('pit duties: black-and-orange flag (on top), unserved penalty and the open mandatory stop', () => {
     const root = new FakeEl('div');
     const stack = new FlagStack(root as unknown as Element);
@@ -210,6 +224,7 @@ describe('FlagStack', () => {
     const world = { cars: [], config, session: { kind: 'race', control: { mode: 'green' } } } as unknown as WorldState;
     const flagged = {
       ...car({ blackOrange: { crossingsLeft: 1 }, mandatoryStop: true }),
+      phys: { tire: { laps: 4 } },
       penalties: { timeSec: 10, servedSec: 5 },
     } as unknown as CarEntry;
     stack.update(flagged, world);

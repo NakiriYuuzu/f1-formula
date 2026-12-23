@@ -4,6 +4,7 @@
  * and the red flag, caution in yellow sectors, yielding to blue flags and easing off to give a place back.
  */
 import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { clamp } from '../core/math';
 import { forwardDistance, sampleAt } from '../track/track';
 import { sectorOf } from '../race/legality';
@@ -42,16 +43,19 @@ const RESTART_RUN = 600;
 /** Catch-up pace: fraction of the reference profile. */
 const CATCH_UP_FACTOR = 0.85;
 /** VSC: delta the AI aims for and the speed gain per second of delta. */
-const VSC_DELTA_TARGET = 0.4;
-const VSC_DELTA_GAIN = 0.3;
+const VSC_DELTA_TARGET = 0.8;
+const VSC_DELTA_GAIN = 0.35;
 /**
  * VSC: a car within this distance (m) ahead caps the delta catch-up (it closes to SC_QUEUE_GAP, no closer). Without it
  * a car that had lifted to give a place back sped up to 1.15 × the VSC pace to recover its delta and drove past the
  * car it had just let by (side by side on another line: no overtaking move to stop) — a second illegal pass.
  */
 const VSC_FOLLOW_RANGE = 60;
-const YELLOW_SCALE = 0.9;
+const YELLOW_SCALE = RULEBOOK.flags.yellow.value.slower;
+/** Blue flag: a lift; after a post passed with the lapping car still behind, slower than that car by this share a post. */
 const BLUE_SCALE = 0.95;
+const BLUE_LIFT = 0.07;
+const BLUE_MIN_SPEED = 15;
 const GIVE_BACK_SCALE = 0.85;
 
 /** A car in trouble (pulling over, spinning, stopped off the road) is passed, not queued behind. */
@@ -99,7 +103,7 @@ function queuePlan(world: WorldState, track: BuiltTrack, car: CarEntry, formatio
   // on the road the safety car heads the queue once it has the race leader; until then only the leader follows it and the
   // cars before it are waved past
   const scLeads = world.race.scExitDist < 0 && (world.race.scPickedUp || isRaceLeader(world, car));
-  if (!formation && sc.onTrack && !scInPits && scLeads) {
+  if ((!formation || (c.red && sc.lightsOn)) && sc.onTrack && !scInPits && scLeads) {
     const scGap = forwardDistance(track, s, sc.s);
     if (scGap < QUEUE_RANGE && (!target || scGap < target.gap)) target = { gap: scGap, speed: sc.speed };
   }
@@ -108,7 +112,8 @@ function queuePlan(world: WorldState, track: BuiltTrack, car: CarEntry, formatio
     const desired = target.speed + FOLLOW_GAIN * (target.gap - gapWanted);
     const ceiling = target.gap > CATCH_UP_GAP ? catchUp : Math.max(pace * 1.3, target.speed + 8);
     cap = clamp(desired, 0, ceiling);
-  } else if (formation) cap = pace;
+    // (a rolling restart: the leader gets its run at the line, as after a safety car)
+  } else if (formation) cap = c.red?.rolling && (!sc.onTrack || scInPits) && forwardDistance(track, s, 0) < RESTART_RUN ? Infinity : pace;
   else if ((sc.onTrack && !scInPits) || world.race.scHeld) cap = catchUp;
   else cap = forwardDistance(track, s, 0) < RESTART_RUN ? Infinity : pace;
   return giveBackPlan(car, { cap, scale: 1, noOvertake: true, yieldSide: 0 });
@@ -126,8 +131,9 @@ function giveBackPlan(car: CarEntry, plan: NeutralPlan): NeutralPlan {
 /** Safety-car limiter assist for a human car: the queue speed cap while the safety car is out, else Infinity. */
 export function safetyCarCap(world: WorldState, track: BuiltTrack, car: CarEntry): number {
   const mode = world.session.control.mode;
-  if (world.config.kind !== 'race' || world.session.phase === 'formation' || (mode !== 'sc' && mode !== 'scEnding')) return Infinity;
-  return queuePlan(world, track, car, false).cap;
+  if (world.config.kind !== 'race') return Infinity;
+  if (world.session.phase === 'formation') return world.session.control.red ? queuePlan(world, track, car, true).cap : Infinity;
+  return mode === 'sc' || mode === 'scEnding' ? queuePlan(world, track, car, false).cap : Infinity;
 }
 
 /** Side away from the racing line (the lapping car takes the line). */
@@ -146,7 +152,7 @@ export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry)
     const ref = pacedSpeedAhead(track, car.phys.s, VSC_SPEED_FACTOR, VSC_MAX_SPEED);
     const delta = car.flags.delta;
     // no delta catch-up while giving a place back (it would undo the lift)
-    const f = delta === null || car.flags.giveBack ? 1 : clamp(1 + VSC_DELTA_GAIN * (delta - VSC_DELTA_TARGET), 0.8, 1.15);
+    const f = delta === null || car.flags.giveBack ? 1 : clamp(1 + VSC_DELTA_GAIN * (delta - VSC_DELTA_TARGET), 0.65, 1.15);
     const ahead = carAhead(world, track, car, VSC_FOLLOW_RANGE, false);
     const follow = ahead ? Math.max(0, ahead.speed + FOLLOW_GAIN * (ahead.gap - SC_QUEUE_GAP)) : Infinity;
     return giveBackPlan(car, { cap: Math.min(ref * f, follow), scale: 1, noOvertake: true, yieldSide: 0 });
@@ -157,6 +163,9 @@ export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry)
   }
   if (car.flags.shown === 'blue') {
     plan.scale = Math.min(plan.scale, BLUE_SCALE);
+    const posts = car.flags.bluePosts ?? 0;
+    const lapper = world.cars[car.race.blueFor];
+    if (posts > 0 && lapper) plan.cap = Math.max(BLUE_MIN_SPEED, lapper.phys.speed * (1 - BLUE_LIFT * posts));
     plan.noOvertake = true;
     plan.yieldSide = yieldSide(track, car);
   }

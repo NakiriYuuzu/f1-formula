@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { getLayout, LAYOUTS } from '../../src/data/tracks';
 import { crossing, RoadMap } from '../../src/supernova/render/roadMap';
-import { installSeasonTracks } from '../../src/supernova/seasonTracks';
 import { poseAt } from '../../src/track/project';
+import { useSeasonTracks } from '../seasonFixture';
 
-installSeasonTracks();
+useSeasonTracks();
 // In reverse the lap has the same heights. Only where it crosses over itself does a car take the roads in another order.
 for (const { id, reverse } of LAYOUTS) if (!reverse || crossing(getLayout(id))) {
   test(`${id}: from every place on the lap the wet road mirrors at its own height, on bridges and below them`, () => {

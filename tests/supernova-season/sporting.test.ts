@@ -3,13 +3,13 @@ import { SIM_DT } from '../../src/core/defaults';
 import type { WorldState } from '../../src/core/types';
 import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../../src/data/tracks';
 import { buildQuickStart } from '../../src/meta/sessionBuilder';
-import { buildRenderFrame, buildSessionResult, createWorld, forceIncident, snapshotWorld, stepWorld } from '../../src/race';
+import { buildRenderFrame, buildSessionResult, createWorld, forceIncident, requestPit, snapshotWorld, stepWorld } from '../../src/race';
 import { ReplayRecorder, sampleClip } from '../../src/app/replay';
 import { stepRaceControl } from '../../src/race/control';
 import { overtakingBanned, sectorOf } from '../../src/race/legality';
 import { updateDrs } from '../../src/race/drs';
 import { engagePit, stepPitLane } from '../../src/race/pitlane';
-import { finishCar, mandatoryStopsDue, stepSessionClock } from '../../src/race/session';
+import { finishCar, mandatoryStopOpen, stepSessionClock } from '../../src/race/session';
 import { updateCarTiming } from '../../src/race/timing';
 import { applyMirrorToWorld, mirrorView } from '../../src/net/mirror';
 import { circuits } from '../../src/supernova/circuit/catalog';
@@ -50,16 +50,16 @@ test('34.7: Monaco has a 60 km/h override; Zandvoort and Monza stay at 80', () =
   }
 });
 
-test('Qatar note 29: the 25th lap is legal, the 26th requires a new set even under SC', () => {
+test('Lusail 2023: the 18th lap on a set is legal, the 19th requires another set even under SC', () => {
   const w = race('lusail'), track = getLayout('lusail');
   const c = w.cars[0];
   w.session.control.mode = 'sc';
-  for (let i = 0; i < 24; i++) cross(w);
+  for (let i = c.phys.tire.laps; i < 17; i++) cross(w);
   stepRaceControl(w, track, SIM_DT);
   expect(c.flags.mandatoryStop).toBe(true);
   expect(c.penalties.disqualified).not.toBe(true);
   const finish = snapshotWorld(w);
-  finish.session.totalLaps = 25;
+  finish.session.totalLaps = c.timing.lapsCompleted + 1;
   cross(finish);
   expect(finish.cars[0].status).toBe('finished');
   expect(finish.cars[0].penalties.disqualified).not.toBe(true);
@@ -86,7 +86,7 @@ test('55.17: last-lap safety car stays neutralised through the flag for the whol
   expect(w.events.filter(e => e.type === 'raceControl' && e.mode === 'green')).toHaveLength(0);
 });
 
-test('22.1: a driver must complete a lap after the SC and cannot open DRS under yellow', () => {
+test('22.1: a driver must complete two laps after the SC and cannot open DRS under yellow', () => {
   const w = race(), track = getLayout('monza');
   const [leader, follower] = w.cars;
   leader.timing.lapsCompleted = 4;
@@ -96,14 +96,14 @@ test('22.1: a driver must complete a lap after the SC and cannot open DRS under 
   w.race.scGoneLaps = 3;
   stepRaceControl(w, track, SIM_DT);
   expect(w.session.control.mode).toBe('green');
-  w.session.leaderLap++;
+  w.session.leaderLap += 2;
   follower.phys.s = track.drsZones[0].activation + 1;
   leader.race.drsDetTimes[0] = 105;
   follower.race.drsDetTimes[0] = 105.8;
-  follower.timing.lapsCompleted = 4;
+  follower.timing.lapsCompleted = 5;
   updateDrs(w, track, 105.799);
   expect(follower.phys.drs.available).toBe(false);
-  follower.timing.lapsCompleted = 5;
+  follower.timing.lapsCompleted = 6;
   updateDrs(w, track, 105.799);
   expect(follower.phys.drs.available).toBe(true);
   follower.phys.drs.open = true;
@@ -127,6 +127,57 @@ test('55.17: crossing the finish before giving back an illegal place does not er
   expect(c.flags.giveBack).toBeNull();
 });
 
+test('blue flags: three marshal posts with the lapping car right behind cost five seconds, and letting it by clears the count', () => {
+  const w = race(), track = getLayout('monza');
+  const [lead, slow] = w.cars;
+  const drive = (from: number, to: number, gap: number): void => {
+    for (let s = from; s < to; s += 20) {
+      slow.phys.s = s;
+      lead.phys.s = s - gap;
+      lead.phys.speed = 60;
+      lead.timing.progress = 5 * track.length + s - gap;
+      slow.timing.progress = 4 * track.length + s;
+      stepRaceControl(w, track, .3);
+    }
+  };
+  drive(100, 1200, 40);
+  expect(slow.flags.shown).toBe('blue');
+  expect(slow.flags.bluePosts).toBe(2);
+  expect(slow.penalties.timeSec).toBe(0);
+  drive(1200, 1400, -40);
+  expect(slow.flags.bluePosts).toBe(0);
+  // too far behind to count: more than a second at 60 m/s
+  w.time += 60;
+  drive(1400, 3400, 75);
+  expect(slow.penalties.timeSec).toBe(0);
+  // no passing in a yellow sector, so no blue flag to obey there
+  expect(forceIncident(w, track, 'yellow')).toBe(true);
+  const start = track.sectorStarts[sectorOf(track, w.race.incidents[0].s)] + 50;
+  drive(start, start + 1700, 40);
+  expect(slow.penalties.timeSec).toBe(0);
+  w.race.incidents = [];
+  drive(100, 1700, 40);
+  expect(slow.penalties.timeSec).toBe(5);
+  expect(slow.penalties.log.at(-1)).toContain('藍旗');
+});
+
+test('VSC: the delta is judged where a marshal sector ends, for an AI car as well', () => {
+  const w = race(), track = getLayout('monza');
+  const car = w.cars.find(c => c.playerIndex === -1)!;
+  expect(forceIncident(w, track, 'vsc')).toBe(true);
+  const at = (s: number, delta: number): number => {
+    car.phys.s = s;
+    car.race.ctlS = s;
+    car.flags.delta = delta;
+    stepRaceControl(w, track, SIM_DT);
+    return car.penalties.timeSec;
+  };
+  at(600, 1);
+  expect(at(700, -.5)).toBe(0);
+  expect(at(1100, -.5)).toBe(5);
+  expect(at(1700, -.5)).toBe(5);
+});
+
 test('56.5: a negative delta at green is a violation even below the running grace threshold', () => {
   const w = race(), track = getLayout('monza');
   const c = w.cars.find(car => car.playerIndex === 0)!;
@@ -140,7 +191,7 @@ test('56.5: a negative delta at green is a violation even below the running grac
   expect(c.flags.delta).toBeNull();
 });
 
-test('an interrupted 5 second hold does not claim credit or renew the pit-service animation after the red flag', () => {
+test('a stop under way when the red flag comes out is finished: its 5 seconds count once, and nothing of it is left at the restart', () => {
   const w = race(), track = getLayout('monza');
   const c = w.cars.find(car => car.playerIndex === 0)!;
   c.penalties.timeSec = 5;
@@ -148,11 +199,13 @@ test('an interrupted 5 second hold does not claim credit or renew the pit-servic
   c.phys.speed = 0;
   engagePit(w, track, c);
   c.pit.phase = 'lane';
+  c.race.pitAuto = true;
   stepPitLane(w, track, c, SIM_DT);
   expect(forceIncident(w, track, 'red')).toBe(true);
-  for (let n = 0; n < 2400 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
-  expect(c.pit.stops).toBe(0);
-  expect(c.penalties.servedSec ?? 0).toBe(0);
+  for (let n = 0; n < 48_000 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
+  expect(w.session.phase).toBe('formation');
+  expect(c.pit.stops).toBe(1);
+  expect(c.penalties.servedSec).toBe(5);
   expect(buildRenderFrame(w, track).cars[c.id].pitWork).toBeUndefined();
 });
 
@@ -183,18 +236,19 @@ test('56.7: VSC ending has a seeded 10 to 15 second warning, reproducible from a
   expect(durations.size).toBeGreaterThan(1);
 });
 
-test('30.5(m): a fresh set at a red flag counts at Monaco but does not invent a pit stop', () => {
+test('a rain tyre fitted at a red flag waives the two dry compounds and does not invent a pit stop', () => {
   const w = race('monaco'), track = getLayout('monaco');
   const c = w.cars.find(car => car.playerIndex === 0)!;
   w.config.rules.mandatoryPitStop = true;
-  c.pit.nextCompound = 'inter';
+  expect(mandatoryStopOpen(w, c)).toBe(true);
   expect(forceIncident(w, track, 'red')).toBe(true);
-  for (let n = 0; n < 2400 && w.session.control.mode === 'red'; n++) stepWorld(w, track, [], SIM_DT);
+  for (let n = 0; n < 48_000 && w.session.control.mode === 'red'; n++) {
+    stepWorld(w, track, [], SIM_DT);
+    if (w.session.control.red?.stage === 'work' && c.pit.nextCompound !== 'inter') requestPit(w, c.id, 'inter');
+  }
   expect(c.phys.tire.compound).toBe('inter');
   expect(c.pit.stops).toBe(0);
-  expect(mandatoryStopsDue(w, c)).toBe(1);
-  c.pit.stops++;
-  expect(mandatoryStopsDue(w, c)).toBe(0);
+  expect(mandatoryStopOpen(w, c)).toBe(false);
 });
 
 test('the work order follows actual damage and replays without rewinding the pit crew clock', () => {

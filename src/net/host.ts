@@ -38,7 +38,7 @@ import { SIM_DT } from '../core/defaults';
 import { angleDiff, damp, forwardX, forwardZ, rightX, rightZ } from '../core/math';
 import { computeAIInput } from '../ai/index';
 import { isCarHeld } from '../physics/index';
-import { COAST_INPUT, RETIRE_BY_CHOICE, buildRenderFrame, cancelPit, getPlayerCarId, predictHumanStep, requestPit, retireCar, setErsMode } from '../race/index';
+import { COAST_INPUT, RETIRE_BY_CHOICE, bluffPit, buildRenderFrame, cancelPit, getPlayerCarId, orderMate, predictHumanStep, requestPit, retireCar, setErsMode, setPlan } from '../race/index';
 import { assignDeep, diffMirror, mirrorView } from './mirror';
 import {
   ONE_SHOTS,
@@ -116,6 +116,7 @@ interface SavedCar {
   prevYaw: number;
   collisionCooldown: number;
   impactPeak: number;
+  impactCar: number | null;
   reportedDamage: number[];
   wake: CarEntry['race']['wake'];
 }
@@ -704,6 +705,15 @@ export class HostSession {
       case 'ers':
         setErsMode(this.world, carId, c.mode);
         break;
+      case 'plan':
+        setPlan(this.world, carId, c.id);
+        break;
+      case 'bluff':
+        bluffPit(this.world, this.track, carId);
+        break;
+      case 'order':
+        orderMate(this.world, this.track, carId, c.kind);
+        break;
       case 'retire': {
         const car = this.world.cars[carId];
         if (car && car.status !== 'finished' && car.status !== 'retired') retireCar(this.world, carId, RETIRE_BY_CHOICE);
@@ -886,6 +896,7 @@ function saveCar(car: CarEntry): SavedCar {
     prevYaw: r.prevYaw,
     collisionCooldown: r.collisionCooldown,
     impactPeak: r.impactPeak,
+    impactCar: r.impactCar,
     reportedDamage: r.reportedDamage.slice(),
     wake: r.wake,
   };
@@ -900,6 +911,7 @@ function restoreCar(car: CarEntry, s: SavedCar): void {
   r.prevYaw = s.prevYaw;
   r.collisionCooldown = s.collisionCooldown;
   r.impactPeak = s.impactPeak;
+  r.impactCar = s.impactCar;
   r.reportedDamage = s.reportedDamage.slice();
   r.wake = s.wake;
 }

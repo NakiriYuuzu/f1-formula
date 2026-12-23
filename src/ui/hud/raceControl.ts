@@ -5,10 +5,11 @@
  * reads world.session.control / car.flags defensively:
  * a world without them (old tests, fake worlds) behaves like 'green' with no flags.
  */
-import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, WorldState } from '../../core/types';
+import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, RedFlagState, WorldState } from '../../core/types';
 import { AttrSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
 import { fin, formatSeconds } from './labels';
-import { monacoTyreRule, qatarSetDue, tyreSetsUsed } from '../../data/filmSeason';
+import { RULEBOOK, setLapLimit } from '../../data/rulebook';
+import { setLapsDue } from '../../race/tyreSets';
 
 /** How long the green flag stays up after a neutralisation ends (s). */
 export const GREEN_FLAG_SECONDS = 3;
@@ -73,9 +74,13 @@ export const penaltyPillText = (sec: number): string => `待執行罰時 ${sec} 
 export const PENALTY_PILL_EXTRA = '下次進站時執行，不進站則加到總時間';
 export const MANDATORY_STOP_TEXT = '強制進站：尚未使用第二種乾地配方';
 
-/** Strip content for a mode; null = no strip (green). `reason` is control.reason (zh-TW, '' = none). */
-export function stripSpec(mode: RaceControlMode, reason: string): StripSpec | null {
+/**
+ * Strip content for a mode; null = no strip (green). `reason` is control.reason (zh-TW, '' = none), `red` the stage of
+ * a stopped race and `time` the world time its clock is read at.
+ */
+export function stripSpec(mode: RaceControlMode, reason: string, red: RedFlagState | null = null, time = 0): StripSpec | null {
   const sub = typeof reason === 'string' ? reason : '';
+  const left = red ? Math.max(0, red.until - time) : 0;
   switch (mode) {
     case 'sc':
       return { tone: 'yellow', title: '安全車', sub };
@@ -86,12 +91,22 @@ export function stripSpec(mode: RaceControlMode, reason: string): StripSpec | nu
     case 'vscEnding':
       return { tone: 'yellow', title: '虛擬安全車即將結束', sub };
     case 'red':
+      if (red?.stage === 'over') return { tone: 'red', title: '紅旗 — 比賽結束', sub: '剩餘圈數不足，以目前順位結束' };
+      if (red?.stage === 'work') return { tone: 'red', title: `紅旗 — 重新起跑倒數 ${clockText(left * RULEBOOK.redFlag.clock.value.rate)}`, sub: '維修道內修車、換胎：請選好輪胎' };
+      if (red) return { tone: 'red', title: '紅旗 — 比賽中止', sub: `減速開回維修道，不得超車　期限 ${clockText(left)}` };
       return { tone: 'red', title: '紅旗 — 比賽中止', sub };
     case 'formation':
+      if (red) return { tone: 'formation', title: '重新起跑前的暖胎圈', sub };
       return { tone: 'formation', title: '暖胎圈', sub: '保持隊形，接近發車格時自動停車' };
     default:
       return null;
   }
+}
+
+/** m:ss, rounded up. */
+function clockText(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds - 1e-6));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 export const GREEN_FLAG_SPEC: StripSpec = { tone: 'green', title: '綠旗', sub: '' };
@@ -140,6 +155,9 @@ export const BLUE_FLAG_TEXT = '藍旗 — 讓後方領先車通過';
 export const QUEUE_TEXT = '跟隨安全車 — 禁止超車';
 /** Queue pill while the safety-car limiter assist caps the throttle. */
 export const QUEUE_LIMITED_TEXT = '安全車限速中 — 禁止超車';
+
+/** Queue pill of a car that lost its grid slot on the formation lap. */
+export const PIT_START_TEXT = '維修道起跑 — 全場通過後放行';
 
 /** Gap to the car ahead for the queue pill ('' when there is none to show). */
 export function queueGapText(position: number, interval: number): string {
@@ -201,7 +219,7 @@ export class RaceControlStrip {
       this.greenLeft = mode === 'green' && isNeutralMode(this.prev) ? GREEN_FLAG_SECONDS : 0;
     }
     this.prev = mode;
-    let spec = stripSpec(mode, control?.reason ?? '');
+    let spec = stripSpec(mode, control?.reason ?? '', control?.red ?? null, world.time);
     if (!spec && this.greenLeft > 0) {
       this.greenLeft -= Math.max(0, fin(dt));
       if (this.greenLeft > 0) spec = GREEN_FLAG_SPEC;
@@ -277,7 +295,11 @@ export class FlagStack {
 
     const blue = active && flags.shown === 'blue';
     this.blue.show.set(blue);
-    if (blue) this.blue.text.set(BLUE_FLAG_TEXT);
+    if (blue) {
+      this.blue.text.set(BLUE_FLAG_TEXT);
+      const { posts, seconds } = RULEBOOK.flags.blue.value;
+      this.blue.extra.set(flags.bluePosts ? `已忽視 ${flags.bluePosts} / ${posts}，滿 ${posts} 次罰 ${seconds} 秒` : '');
+    }
 
     const d = active ? flags.delta : null;
     this.delta.show.set(d !== null);
@@ -291,8 +313,13 @@ export class FlagStack {
     if (gb) this.giveBack.text.set(giveBackText(world.cars[gb.carId]?.abbr ?? `#${gb.carId}`, gb.timeLeft));
 
     const q = active && flags.queuing && (mode === 'sc' || mode === 'scEnding');
-    this.queue.show.set(q);
-    if (q) {
+    // (online, a guest knows it from where its car stands at the start)
+    const pitStart = active && (car.race?.pitStart === true || (car.pit?.phase === 'lane' && world.session.phase === 'lights'));
+    this.queue.show.set(q || pitStart);
+    if (pitStart) {
+      this.queue.text.set(PIT_START_TEXT);
+      this.queue.extra.set('');
+    } else if (q) {
       this.queue.text.set(car.assists?.scLimiter === true ? QUEUE_LIMITED_TEXT : QUEUE_TEXT);
       this.queue.extra.set(queueGapText(fin(car.timing?.position, 1), fin(car.timing?.interval, -1)));
     }
@@ -307,9 +334,7 @@ export class FlagStack {
     const mandatory = active && flags.mandatoryStop === true;
     this.mandatory.show.set(mandatory);
     if (mandatory) {
-      if (qatarSetDue(world, car)) this.mandatory.text.set('卡達站：本套胎第 25 圈，本圈必須進站');
-      else if (monacoTyreRule(world.config) && tyreSetsUsed(car) < 3) this.mandatory.text.set(`摩納哥站：已使用 ${tyreSetsUsed(car)} / 3 套輪胎`);
-      else this.mandatory.text.set(MANDATORY_STOP_TEXT);
+      this.mandatory.text.set(setLapsDue(world, car) ? `本套胎第 ${setLapLimit(world.config.layoutId)} 圈，本圈必須進站` : MANDATORY_STOP_TEXT);
     }
   }
 }

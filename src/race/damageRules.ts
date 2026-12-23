@@ -12,6 +12,7 @@
  * the control line without a pit visit (every pit stop repairs the wings). Not shown on the final lap.
  */
 import type { BuiltTrack, CarEntry, TireCompound, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { isBroken } from '../physics/index';
 import { REST } from '../physics/wreck';
 import { chooseDryCompound, weatherCompound } from '../ai/index';
@@ -26,11 +27,10 @@ const BROKEN_STOP_SPEED = 2;
 const BROKEN_STOP_SEC = 1;
 /** A broken car still rolling is withdrawn where it is after this long (s). */
 const BROKEN_RETIRE_SEC = 8;
-/** Wing damage that gets the black-and-orange flag. */
-const BLACK_ORANGE_FRONT_WING = 0.6;
-const BLACK_ORANGE_REAR_WING = 0.5;
-/** Control-line crossings without a pit visit after the flag before the black flag (as for a drive-through, B1.9.6 c). */
-export const BLACK_ORANGE_CROSSINGS = 2;
+/** Wing damage that gets the black-and-orange flag, and control-line crossings without a pit visit after it before the
+ * black flag (as for a drive-through). */
+const { frontWing: BLACK_ORANGE_FRONT_WING, rearWing: BLACK_ORANGE_REAR_WING, crossings } = RULEBOOK.flags.blackOrange.value;
+export const BLACK_ORANGE_CROSSINGS = crossings;
 
 /** The broken car has come to rest (or rolled on for too long): time to withdraw it. */
 export function brokenSettled(world: WorldState, car: CarEntry): boolean {

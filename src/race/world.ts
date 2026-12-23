@@ -19,18 +19,20 @@ import type {
   PlayerIndex,
 } from '../core/types';
 import { AI_ASSISTS, COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_SETUP } from '../core/defaults';
-import { clamp, forwardX, forwardZ, randRange } from '../core/math';
+import { clamp, forwardX, forwardZ, nextRandom, randRange } from '../core/math';
 import { DRIVERS, TEAMS } from '../data/teams';
 import { COMPOUND_PARAMS, createCarPhysics, createCarSpec, circuitTrim, fuelPerKm, warmTyres } from '../physics/index';
 import { poseAt, sampleAt, wrapS } from '../track/track';
-import { aiCarTeam, applyQualifyingForm, applyRaceForm, createAIState, isDry } from '../ai/index';
+import { aiCarTeam, aiPlan, applyQualifyingForm, applyRaceForm, createAIState, isDry, updatePlans } from '../ai/index';
 import { emit, mod } from './events';
 import type { CarRaceInternal } from './types';
-import { gearForSpeed } from './pitlane';
-import { PRE_LIGHTS } from './session';
+import { estimatePitLoss, gearForSpeed } from './pitlane';
+import { PRE_LIGHTS, mandatoryStopOpen } from './session';
 import { predictLapTime, qualiCalibration, qualifyingBenchmark } from './qualiSim';
+import { issueSets } from './tyreSets';
 import { createWeather } from './weather';
 import { createCarFlags, createControlState } from './control';
+import { DRS_WET_LIMIT } from './drs';
 import { gridSlot } from './gridPark';
 import { eliminationOf, newElimination, plannedLaps } from './elimination';
 import { BURN_FACTOR, enduranceOf, fuelFor, fuelTank, newEndurance, plannedLaps as enduranceLaps } from './endurance';
@@ -159,8 +161,16 @@ function newRaceInternal(
     pitSpeeding: false,
     usedCompounds: isDry(compound) ? [compound] : [],
     usedWetTyre: !isDry(compound),
-    restartSets: 0,
-    setFirstLap: 1,
+    sets: null,
+    plans: [],
+    plan: 'A',
+    planTold: '',
+    bluff: null,
+    bluffs: 0,
+    teamOrder: null,
+    lent: null,
+    askedLap: -99,
+    askedHold: false,
     mandatoryPenaltyApplied: false,
     stuckTime: 0,
     stuckProgress: -1e9,
@@ -191,11 +201,17 @@ function newRaceInternal(
     parkStartD: 0,
     parkStartLat: 0,
     formationAuto: false,
+    placeLost: false,
+    laneQueue: false,
+    pitStart: false,
+    heldUp: false,
     formationIdle: 0,
     stopTime: 0,
     impactPeak: 0,
+    impactCar: null,
     carContactAt: null,
     wingHit: null,
+    contactBlame: -1,
     hazard: false,
     brokenAt: null,
     brokenStill: 0,
@@ -205,6 +221,8 @@ function newRaceInternal(
     warnCooldown: 0,
     blueFor: -1,
     blueTimer: 0,
+    post: -1,
+    atPost: false,
     scAheadTime: 0,
     wake: { drag: 1, frontDownforce: 1, rearDownforce: 1 },
   };
@@ -359,7 +377,12 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       race: newRaceInternal(s, pose, boxS, compound, zones, cpCount, Math.floor(progress / cpSpacing)),
       flags: createCarFlags(),
     });
-    if (race) cars[cars.length - 1].race.gridLat = lateral;
+    if (race) {
+      const car = cars[cars.length - 1];
+      car.race.gridLat = lateral;
+      issueSets(car, config, cars.length);
+      ai.stintWear = phys.tire.wear;
+    }
   }
 
   const session: SessionState = {
@@ -370,7 +393,7 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
     totalLaps,
     timeRemaining: kind === 'practice' || kind === 'qualifying' ? Math.max(1, config.timeLimit ?? 600) : null,
     leaderLap: 0,
-    drsEnabled: !race && weather.wetness <= 0.4,
+    drsEnabled: !race && weather.wetness <= DRS_WET_LIMIT,
     chequeredAt: null,
     finishOrder: [],
     fastestLap: null,
@@ -405,9 +428,10 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       forecastWarned: -1,
       endRequested: false,
       formationDone: !(race && config.rules.formationLap === true),
-      restart: false,
       incidents: [],
       incidentSeq: 0,
+      debrisNeutral: 0,
+      blamed: [],
       incidentDrawLap: 0,
       incidentDueAt: null,
       scDeployLaps: -1,
@@ -417,11 +441,20 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       scExitDist: -1,
       scPickedUp: false,
       scDueSince: null,
-      redRegroupAt: null,
+      redPlayersIn: null,
       greenAt: -1e9,
       sectorClearedAt: [-1e9, -1e9, -1e9],
     },
   };
-  if (!race) emit(world, { type: 'sessionStart' });
+  if (race) {
+    const pitLoss = estimatePitLoss(track);
+    for (const car of cars) {
+      const r = car.race;
+      updatePlans(world, car, track, { usedCompounds: r.usedCompounds, mandatoryOpen: mandatoryStopOpen(world, car), pitLoss });
+      if (car.playerIndex !== -1) r.plan = config.players.find((p) => p.playerIndex === car.playerIndex)?.plan ?? 'A';
+      // (a draw of its own: the seeded streams of the race stay as they were)
+      else r.plan = aiPlan(r.plans, nextRandom({ s: (seed * 131 + car.id * 7919) >>> 0 }), car.ai.aggression, car.id / Math.max(1, cars.length - 1));
+    }
+  } else emit(world, { type: 'sessionStart' });
   return world;
 }

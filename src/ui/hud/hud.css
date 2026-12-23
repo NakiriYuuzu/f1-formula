@@ -1824,6 +1824,51 @@
   color: #1a1400;
   background: var(--nv-ers);
 }
+/* the pit wall's own calls: beside the one primary action, not competing with it */
+.nvh-btn-2 {
+  color: var(--nv-text);
+  background: var(--nv-panel-hi);
+}
+.nvh-mfd-order {
+  padding: 0.35em 0.6em;
+  border-radius: var(--nv-radius);
+  font-weight: 600;
+  color: var(--nv-ink);
+  background: var(--nvh-tag-bg);
+}
+.nvh-mfd-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  padding: 0.3em 0;
+}
+.nvh-mfd-plan {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.25em 0.6em;
+  border-radius: var(--nv-radius);
+  font-size: var(--nvh-xs);
+  text-align: start;
+  color: var(--nv-text-2);
+  background: var(--nv-panel-hi);
+  transition: background var(--nv-fast), color var(--nv-fast);
+}
+.nvh-mfd-plan:hover {
+  background: var(--nv-focus-bg);
+  color: var(--nv-focus-ink);
+}
+.nvh-mfd-plan[data-active] {
+  color: var(--nv-accent-ink);
+  background: var(--nv-accent);
+}
+/* the row the gamepad works */
+.nvh-mfd [data-picked] {
+  border-radius: var(--nv-radius);
+  outline: 0.15em solid var(--nv-text-2);
+  outline-offset: 0.1em;
+}
 .nvh-mfd-info {
   display: flex;
   flex-direction: column;
@@ -2128,6 +2173,18 @@
   gap: 0.8em;
   padding: 0.3em 0;
   border-top: 1px solid var(--nv-line);
+}
+.nvh-help-row[data-text] {
+  display: block;
+}
+.nvh-help-row[data-text] .nvh-help-label {
+  font-weight: 700;
+  color: var(--nv-text);
+}
+.nvh-help-text {
+  display: block;
+  line-height: 1.6;
+  color: var(--nv-text-2);
 }
 .nvh-help-label {
   color: var(--nv-text-2);
@@ -2600,6 +2657,7 @@ html[data-device='phone'] .nvh-root[data-touch] .nvh-ers-btns {
     .nvh-help-tab,
     .nvh-help-close,
     .nvh-mfd-close,
+    .nvh-mfd-plan,
     .nvh-arrow,
     .nvh-btn,
     .nvh-ers-btn,

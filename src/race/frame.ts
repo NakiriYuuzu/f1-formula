@@ -145,10 +145,11 @@ function safetyCarState(world: WorldState, track: BuiltTrack): SafetyCarRenderSt
 }
 
 /** What the marshals show beside the cautions: blue flags and the finish. Online guests take it from their mirror world. */
-export function marshalFlags(world: WorldState): Pick<NonNullable<RenderFrame['raceControl']>, 'blue' | 'chequered'> {
+export function marshalFlags(world: WorldState): Pick<NonNullable<RenderFrame['raceControl']>, 'blue' | 'chequered' | 'brokenMarkers'> {
   const blue = world.cars.filter((c) => c.flags.shown === 'blue').map((c) => c.id);
   const at = world.session.chequeredAt;
-  return { ...(blue.length > 0 && { blue }), ...(at !== null && { chequered: at }) };
+  const { brokenMarkers } = world.session.control;
+  return { ...(blue.length > 0 && { blue }), ...(at !== null && { chequered: at }), ...(brokenMarkers && { brokenMarkers: brokenMarkers.slice() }) };
 }
 
 export function renderFrame(world: WorldState, track: BuiltTrack): RenderFrame {

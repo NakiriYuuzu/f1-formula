@@ -9,6 +9,7 @@ import type {
   Settings,
   TireCompound,
 } from './types';
+import { RULEBOOK } from '../data/rulebook';
 
 export const GAME_TITLE = 'FORMULA NOVA 25';
 export const GAME_TITLE_ZH = '新星方程式 25';
@@ -20,11 +21,11 @@ export const SIM_DT = 1 / 120;
 export const PIT_SPEED = 80 / 3.6;
 
 /** Race points: top 10. */
-export const POINTS_TABLE: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+export const POINTS_TABLE: readonly number[] = RULEBOOK.points.race.value;
 /** 2023: one more for the fastest lap of a race, if its driver is classified in the top 10. */
-export const FASTEST_LAP_POINT = 1;
+export const FASTEST_LAP_POINT = RULEBOOK.points.fastestLap.value;
 /** Sprint race points: top 8. */
-export const SPRINT_POINTS: readonly number[] = [8, 7, 6, 5, 4, 3, 2, 1];
+export const SPRINT_POINTS: readonly number[] = RULEBOOK.points.sprint.value;
 
 export const COMPOUNDS: readonly TireCompound[] = ['soft', 'medium', 'hard', 'inter', 'wet'];
 export const DRY_COMPOUNDS: readonly TireCompound[] = ['soft', 'medium', 'hard'];

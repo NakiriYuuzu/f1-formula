@@ -14,6 +14,7 @@ import { forwardDistance, inRangeS, indexAtS, poseAt, sampleAt, wrapS } from '..
 import { forwardX, forwardZ } from '../src/core/math';
 import { DEFAULT_RULES, SIM_DT } from '../src/core/defaults';
 import { DRIVERS, TEAMS } from '../src/data/teams';
+import { RULEBOOK } from '../src/data/rulebook';
 import { getLayout } from '../src/data/tracks/index';
 import type { BuiltTrack, CarEntry, SessionConfig, TireCompound, WorldState } from '../src/core/types';
 
@@ -535,7 +536,7 @@ describe('B1 / B4 headless races', () => {
       }
       const leaderLaps = Math.max(...world.cars.map((c) => c.timing.lapsCompleted));
       for (const e of world.events) {
-        if (e.type === 'overtake' && leaderLaps >= 1) log.overtakes++;
+        if (e.type === 'overtake' && leaderLaps >= RULEBOOK.flags.drs.value.laps) log.overtakes++;
         if (e.type === 'collision' && e.otherCarId !== null && e.impulse > 5000) log.heavy++;
       }
       world.events.length = 0;
@@ -552,11 +553,12 @@ describe('B1 / B4 headless races', () => {
   test(
     'Monza / Koyo: feints and switchbacks happen (and pay off), defensive moves follow the rules, lively and clean',
     () => {
-      // [layout, seed, overtakes after the opening lap at least: the phase-2 baseline of this grid before §B]
+      // [layout, seed, overtakes in the four laps with DRS at least: the phase-2 baseline of this grid before §B, when DRS
+      // opened after one lap of five]
       const races = ([
         ['monza', 1, 17],
         ['koyo-hills', 42, 15],
-      ] as const).map(([id, seed, minOvertakes]) => ({ log: runRace(raceConfig(id, seed)), minOvertakes }));
+      ] as const).map(([id, seed, minOvertakes]) => ({ log: runRace({ ...raceConfig(id, seed), laps: RULEBOOK.flags.drs.value.laps + 4 }), minOvertakes }));
       for (const { log, minOvertakes } of races) {
         expect(total(log, 'feints')).toBeGreaterThanOrEqual(1);
         expect(total(log, 'switchbacks')).toBeGreaterThanOrEqual(1);

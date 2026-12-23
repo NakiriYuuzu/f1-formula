@@ -5,13 +5,12 @@
  * so is taking back a place from a car that still owes it.
  */
 import type { BuiltTrack, CarEntry, RaceControlMode, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
 import { fin, emit } from './events';
 import { radioPenalty } from './radio';
 
-/** Seconds to give an illegally gained position back. */
-export const GIVE_BACK_SEC = 10;
-/** Time penalty (s) for not giving it back. */
-export const ILLEGAL_PASS_PENALTY = 5;
+/** Seconds to give an illegally gained position back, and the time penalty (s) for not doing it. */
+export const { giveBackSec: GIVE_BACK_SEC, seconds: ILLEGAL_PASS_PENALTY } = RULEBOOK.penalties.illegalPass.value;
 
 const NO_PASS_MODES: readonly RaceControlMode[] = ['formation', 'sc', 'scEnding', 'vsc', 'vscEnding', 'red'];
 
@@ -35,16 +34,17 @@ export function applyTimePenalty(world: WorldState, car: CarEntry, seconds: numb
 }
 
 /** Called for every classification swap (passer moved ahead of passed). */
+/** Much slower than the car behind, pulling over with a failure or spinning: it may be passed. */
+const inTrouble = (behind: CarEntry, car: CarEntry): boolean =>
+  fin(car.phys.speed) < Math.max(0, fin(behind.phys.speed)) * 0.5 || car.ai.failing || car.ai.crashTimer > 0;
+
 export function notePass(world: WorldState, track: BuiltTrack, passer: CarEntry, passed: CarEntry): void {
   if (world.config.kind !== 'race' || passer.flags.giveBack) return;
   // taking back a place the other car owes us (it passed illegally) restores the order
   if (passed.flags.giveBack?.carId === passer.id) return;
   if (!overtakingBanned(world, track, passer)) return;
   if (passed.pit.phase !== 'none' || passed.status === 'retired' || passed.status === 'finished') return;
-  const vA = Math.max(0, fin(passer.phys.speed));
-  if (fin(passed.phys.speed) < vA * 0.5) return;
-  // a car pulling over with a failure or spinning may be passed
-  if (passed.ai.failing || passed.ai.crashTimer > 0) return;
+  if (inTrouble(passer, passed)) return;
   passer.flags.giveBack = { carId: passed.id, timeLeft: GIVE_BACK_SEC };
   emit(world, { type: 'controlWarning', carId: passer.id, reason: `請讓回位置給 ${passed.abbr}` });
 }
@@ -78,15 +78,16 @@ export function stepGiveBack(world: WorldState, dt: number): void {
 
 /**
  * Formation lap: progress is frozen, so compare the distance driven with the car ahead on the grid. A car that got
- * ahead must drop back before the give-back time runs out (parking into the grid slot also resolves it).
+ * ahead must drop back before the give-back time runs out (parking into the grid slot also resolves it). A car passed
+ * while in trouble has lost its place.
  */
-export function checkFormationOrder(world: WorldState, dt: number): void {
-  const byGrid = world.cars
-    .filter((c) => c.status !== 'retired')
-    .sort((a, b) => a.timing.gridPosition - b.timing.gridPosition);
+export function checkFormationOrder(world: WorldState, byGrid: readonly CarEntry[], dt: number): void {
   for (let i = 1; i < byGrid.length; i++) {
     const car = byGrid[i];
-    const ahead = byGrid[i - 1];
+    let k = i - 1;
+    while (k > 0 && byGrid[k].race.placeLost) k--;
+    const ahead = byGrid[k];
+    if (ahead.race.placeLost) continue;
     const gb = car.flags.giveBack;
     if (car.race.parking || car.race.parked) {
       car.flags.giveBack = null;
@@ -103,6 +104,10 @@ export function checkFormationOrder(world: WorldState, dt: number): void {
         applyTimePenalty(world, car, ILLEGAL_PASS_PENALTY, '暖胎圈超車');
       }
     } else if (car.race.formationDist > ahead.race.formationDist + 6 && !ahead.race.parked && !ahead.race.parking) {
+      if (inTrouble(car, ahead)) {
+        ahead.race.placeLost = true;
+        continue;
+      }
       car.flags.giveBack = { carId: ahead.id, timeLeft: GIVE_BACK_SEC };
       emit(world, { type: 'controlWarning', carId: car.id, reason: `暖胎圈不得超車：請讓回位置給 ${ahead.abbr}` });
     }

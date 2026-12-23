@@ -1,6 +1,6 @@
 /**
  * 操作說明 panel (opened from the pause menu): one page per input device (keyboard P1 / P2, gamepad) listing the
- * current bindings. ←/→ (D-pad) switch pages, ↑/↓ scroll, Enter / A / 返回 close; the back keys (Esc / B) arrive
+ * current bindings, and the rulebook. ←/→ (D-pad) switch pages, ↑/↓ scroll, Enter / A / 返回 close; the back keys (Esc / B) arrive
  * through HudLayer.handleBack(). Mouse: tabs and 返回 are clickable, the body scrolls with the wheel.
  */
 import { AttrSlot, TextSlot, clickable, el, setModeText } from './dom';
@@ -54,17 +54,16 @@ export class ControlsHelp {
     return this.visible;
   }
 
-  open(pages: HelpPage[]): void {
+  open(pages: HelpPage[], first = 0): void {
     this.pages = pages;
     this.visible = true;
-    this.page = 0;
     this.tabs.replaceChildren();
     this.tabSlots = pages.map((p, i) => {
       const tab = clickable('nvh-help-tab', this.tabs, p.title, () => this.showPage(i));
       tab.setAttribute('role', 'tab');
       return new AttrSlot(tab, 'data-active');
     });
-    this.showPage(0);
+    this.showPage(first);
     this.el.classList.remove('nvh-hidden');
   }
 
@@ -117,6 +116,11 @@ export class ControlsHelp {
       for (const row of section.rows) {
         const line = el('div', 'nvh-help-row', box);
         el('span', 'nvh-help-label', line, row.label);
+        if (row.text) {
+          line.setAttribute('data-text', '');
+          el('span', 'nvh-help-text', line, row.text);
+          continue;
+        }
         const keys = el('span', 'nvh-help-keys', line);
         if (row.keys.length === 0) el('span', 'nvh-help-none', keys, '未設定');
         for (const k of row.keys) {

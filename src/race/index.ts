@@ -19,17 +19,21 @@ import type {
   TireCompound,
   WorldState,
   PlayerIndex,
+  PlanId,
+  TeamOrderKind,
 } from '../core/types';
 import { concludeRace as conclude } from './conclude';
 import { ghostOf, renderFrame } from './frame';
 import { simulateQualifying } from './qualiSim';
 import { sessionResult, standings } from './results';
+import { estimatePitLoss } from './pitlane';
 import { requestEnd, retire, sessionOver } from './session';
 import { advanceWorld, queuePit } from './step';
 import { forceIncident as forceRaceIncident } from './control';
+import { askMate, callBluff, mateOrder as mateOrderOf, setPlan as setCarPlan } from './pitWall';
 import { buildWorld } from './world';
 
-export type { CarRaceInternal, WorldRaceInternal } from './types';
+export type { CarRaceInternal, TeamOrder, WorldRaceInternal } from './types';
 export { formatRaceTime, evaluateObjective } from './results';
 export { predictLapTime, pointMassLap, qualifyingCompound, qualiCalibration } from './qualiSim';
 export { GHOST_DT } from './timing';
@@ -80,6 +84,30 @@ export function cancelPit(world: WorldState, carId: number): void {
     car.pit.requested = false;
     delete car.pit.fuelTarget;
   }
+}
+
+/** Change a player's car to another of its pit plans (CarRaceInternal.plans). */
+export function setPlan(world: WorldState, carId: number, id: PlanId): void {
+  const car = carById(world, carId);
+  if (car) setCarPlan(world, car, id);
+}
+
+/** A dummy box call by a player: the crew goes out, the car stays out (again: called off). */
+export function bluffPit(world: WorldState, track: BuiltTrack, carId: number): void {
+  const car = carById(world, carId);
+  if (car) callBluff(world, track, car);
+}
+
+/** What a player may ask its team-mate for as the two run now (null: nothing). */
+export function mateOrder(world: WorldState, track: BuiltTrack, carId: number): TeamOrderKind | null {
+  const car = carById(world, carId);
+  return car && mateOrderOf(world, car, estimatePitLoss(track));
+}
+
+/** A player asks its team-mate (again while the order is on: takes it back). An AI team-mate does as asked. */
+export function orderMate(world: WorldState, track: BuiltTrack, carId: number, kind: TeamOrderKind): void {
+  const car = carById(world, carId);
+  if (car) askMate(world, car, kind, estimatePitLoss(track));
 }
 
 /** Select an ERS mode (physics overrides it every step while the car's ersAssist is on). */

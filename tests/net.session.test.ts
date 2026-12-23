@@ -54,6 +54,7 @@ describe('online session (loopback)', () => {
       const [h1, c1] = net.pair();
       const [h2, c2] = net.pair();
       const world = createWorld(cfg, track);
+      world.session.control.brokenMarkers = [2];
       const left: number[] = [];
       const host = new HostSession(world, track, 1, [
         { playerIndex: 1, name: 'Ann', transport: h1 },
@@ -172,6 +173,8 @@ describe('online session (loopback)', () => {
       // the mirror: positions, timing and the session state follow the host
       expect(a.world.session.phase).toBe(world.session.phase);
       for (const c of world.cars) expect(a.world.cars[c.id]!.timing.position).toBe(c.timing.position);
+      // the snapshot leaves the broken markers out, the mirror has them
+      expect(a.renderFrame(0).raceControl?.brokenMarkers).toEqual(world.session.control.brokenMarkers);
       // one timeline: the own car (predicted) and the other cars (extrapolated) both where the host had them at the
       // frame's time; own-car prediction close to the host
       const mean = (xs: number[]): number => xs.reduce((x, y) => x + y, 0) / xs.length;

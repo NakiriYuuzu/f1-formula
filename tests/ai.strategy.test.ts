@@ -2,7 +2,7 @@
  * AI race strategy (docs/plans/phase2-ai.md §C): the shared pit-loss estimate and its SC / VSC shares (C0), the
  * race-time model — no / one / two stops, the mandatory different-compound stop, never into the tyre cliff (C1) —,
  * undercut / overcut / cover (C2), stops under a safety car / VSC and not double-stacking team-mates (C3), the weather
- * forecast (C4), team orders — AI → AI, AI → human, never asking the human, hold position (C5) — and the strategy side
+ * forecast (C4), team orders — AI → AI, AI → human, hold position (C5; what a human is asked: race.pitwall.test.ts) — and the strategy side
  * of the pace modes (A3). Constructed scenarios on decidePitStop / planRace / planTraffic, plus short races at Monaco
  * for the team orders.
  */
@@ -85,7 +85,11 @@ function frozenRace(layoutId: string, laps: number, grid: Entry[], o: { mandator
   const world = createWorld(config(layoutId, laps, grid, o), track);
   world.session.phase = 'running';
   world.session.startTime = 0;
-  for (const c of world.cars) c.status = 'running';
+  for (const c of world.cars) {
+    c.status = 'running';
+    // new sets of every compound: what a limited number does is tested in race.tyresets.test.ts
+    c.race.sets = null;
+  }
   return { world, track };
 }
 
@@ -123,6 +127,9 @@ function setup(world: WorldState, track: BuiltTrack, car: CarEntry, o: CarSetup)
   car.ai.stintStartProgress = t.progress - laps * track.length;
   car.ai.stintWear = o.wear - o.rate * laps;
   car.ai.strategyLap = -1;
+  // the plans made on the grid do not know this state: reviewed from scratch at the next call
+  car.race.plans = [];
+  car.race.plan = 'A';
   world.race.order = [...world.cars].sort((a, b) => a.timing.position - b.timing.position).map((c) => c.id);
 }
 
@@ -451,13 +458,13 @@ describe('C3 safety car / VSC', () => {
       const { world, track } = frozenRace('silverstone', 14, [{ driver: 'varga' }, { driver: 'morioka' }, { driver: 'marchand' }]);
       const [car, mate] = world.cars;
       expect(mate.teamId).toBe(car.teamId);
-      setup(world, track, car, { lap: 10, wear, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
+      setup(world, track, car, { lap: 8, wear, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
       world.session.control.mode = 'sc';
       mate.pit.requested = mateBoxing;
       return decide(world, track, car);
     };
-    expect(run(0.35, false)).not.toBeNull();
-    expect(run(0.35, true)).toBeNull();
+    expect(run(0.45, false)).not.toBeNull();
+    expect(run(0.45, true)).toBeNull();
     expect(run(0.62, true)).not.toBeNull();
   });
 });
@@ -520,7 +527,8 @@ describe('A3 pace mode (strategy side)', () => {
     setup(world, track, car, { lap: 11, wear: 0.58, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
     decide(world, track, car);
     expect(car.ai.paceMode).toBe('conserve');
-    setup(world, track, car, { lap: 11, wear: 0.2, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
+    // (at 0.2 it would try to stretch it to the finish)
+    setup(world, track, car, { lap: 11, wear: 0.3, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
     decide(world, track, car);
     expect(car.ai.paceMode).toBe('standard');
     // the last laps (a fifth of the race, at most three) with tyres to spare
@@ -592,7 +600,7 @@ describe('C5 team orders', () => {
     expect(far.front.ai.yieldFor).toBe(-1);
   });
 
-  test('AI → human: the AI lets a quicker human team-mate by (and tells it); a human is never asked', () => {
+  test('AI → human: the AI lets a quicker human team-mate by (and tells it); the strategy decides nothing for a human ahead', () => {
     const behind = teamWorld({ humanBehind: true });
     const ref = behind.track.referenceLapTime;
     // the human's measured clean laps are clearly quicker than the AI ahead
@@ -823,7 +831,7 @@ describe('C5 team orders', () => {
   }
 
   test(
-    'in a race: the AI lets its quicker team-mate by on a straight (AI or human); a human ahead is never asked',
+    'in a race: the AI lets its quicker team-mate by on a straight (AI or human); a human ahead is asked, and may ignore it',
     () => {
       const ai = monaco('none');
       expect(ai.radio.some((e) => e.carId === 0 && e.text.includes('讓隊友'))).toBe(true);
@@ -834,7 +842,10 @@ describe('C5 team orders', () => {
       expect(toHuman.passed).toBe(true);
 
       const humanAhead = monaco('front');
-      expect(humanAhead.radio.filter((e) => e.carId === 0 && e.text.includes('車隊指令'))).toHaveLength(0);
+      expect(humanAhead.radio.filter((e) => e.carId === 0 && e.text.includes('讓他過'))).toHaveLength(1);
+      expect(humanAhead.passed).toBe(false);
+      expect(humanAhead.world.cars[0].penalties).toMatchObject({ timeSec: 0, log: [] });
+      expect(humanAhead.world.cars[0].race.teamOrder).toBeNull();
       expect(humanAhead.world.cars[1].ai.yieldFor).toBe(-1);
       expect(humanAhead.world.cars[1].ai.holdFor).toBe(-1);
     },

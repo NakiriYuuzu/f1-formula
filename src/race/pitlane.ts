@@ -5,8 +5,8 @@
  *
  * Autopilot (AI, and humans with the pit assist): moves the car kinematically along the lane: entry (blend from the
  * current lateral onto the lane, hold speed and brake to reach the limit at the line) → lane (limiter, drive to the
- * box, queue behind a team-mate) → stopped (held, 2.0–3.5 s seeded + repair of every damaged part; a bent suspension is
- * only straightened back to SUSPENSION_PIT_RESIDUAL) → lane → exit ramp
+ * box, queue behind a team-mate) → stopped (held for the tyre change, tyreChange, + repair of every damaged part; a bent
+ * suspension is only straightened back to SUSPENSION_PIT_RESIDUAL) → lane → exit ramp
  * (accelerate from the line, merge at the road edge) → control handed back at pit.exit.
  * Its speed changes at bounded rates (nextSpeed: a stop or a slower point ahead is met at one constant deceleration)
  * and its path turns at a bounded yaw rate (followPath), whatever state it takes the car over in.
@@ -20,11 +20,13 @@
  *
  * Every step leaves a consistent CarPhysicsState (pose, velocity, gear, rpm, limiter).
  */
-import type { BuiltTrack, CarEntry, CarSpec, DamageState, RaceControlMode, WorldState } from '../core/types';
-import { G, clamp, damp, forwardX, forwardZ, lerp, moveToward, randRange, smoothstep, wrapAngle } from '../core/math';
-import { fitTyres, isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
+import type { BuiltTrack, CarEntry, CarSpec, DamageState, PitFault, RaceControlMode, WorldState } from '../core/types';
+import { RULEBOOK } from '../data/rulebook';
+import { G, clamp, clamp01, damp, forwardX, forwardZ, lerp, moveToward, nextRandom, smoothstep, wrapAngle } from '../core/math';
+import { isBroken, rpmForSpeed, setCarHeld, speedForRpm } from '../physics/index';
 import {
   forwardDistance,
+  indexAtS,
   isInPitZone,
   pitLaneOffsetAt,
   pitRampLength,
@@ -34,13 +36,16 @@ import {
   sampleAt,
   wrapS,
 } from '../track/track';
-import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance } from '../ai/index';
+import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance, planStopMade } from '../ai/index';
 import { linePath, pathSpeeds, pathTime, referenceCar } from '../track/speedProfile';
-import { applyProjection, emit, fin, inGarage, isHuman } from './events';
+import { applyProjection, emit, fin, inGarage, isHuman, isRacing } from './events';
 import type { CarRaceInternal } from './types';
 import { applyTimePenalty } from './legality';
-import { radioPitExit, radioPitSpeeding } from './radio';
+import { SLIP_SHOWS } from './pitWork';
+import { radioPitExit, radioPitFault, radioPitSpeeding } from './radio';
 import { FULL_FILL, fuelTank, stopFill } from './endurance';
+import { RACE_PACE, pacedSpeedAhead } from './neutralPace';
+import { changeSet } from './tyreSets';
 
 /** Kinematic decelerations / accelerations (m/s²). */
 const ENTRY_DECEL = 24;
@@ -49,12 +54,23 @@ const ENTRY_DECEL_MAX = 45;
 const BOX_DECEL = 7;
 const LANE_ACCEL = 7;
 const EXIT_ACCEL = 11;
+/** Share of the dry pace a fully wet road costs the car driving out of the pits. */
+const WET_EXIT = 0.4;
+/** Braking (m/s²) the exit speed leaves the driver for a corner right after a dry exit, on tyres that are still cold. */
+const COLD_DECEL = 15;
 /** Lateral distance (m) of the box (working lane) from the lane centre, toward the garages. */
 const BOX_LATERAL = 4;
 /** Lane traffic: cars closer than LANE_SHARE (m) across share a lane; a car keeps CAR_GAP (m, centre to centre: a car
  * length and a little) behind the one ahead. */
 const LANE_SHARE = 2.4;
 const CAR_GAP = 7;
+/** Red flag: the first car of the queue stands this far (m) before the end of the speed limit; the safety car this far (m)
+ * ahead of it. */
+const QUEUE_FRONT = 3;
+export const QUEUE_SC_GAP = 12;
+/** Leaving the pits behind the safety car, a car lets the one ahead get this far (m) away: the gap it keeps on the lap. */
+const QUEUE_LEAVE_GAP = 20;
+const QUEUE_FOLLOW_RANGE = 80;
 /** Extra stationary time (s) to repair each part, in full from REPAIR_FULL damage (less for lighter damage). */
 const REPAIR_TIME: Record<Exclude<keyof DamageState, 'suspension'>, number> = { frontWing: 6, rearWing: 8, floor: 10 };
 const REPAIR_FULL = 0.3;
@@ -96,15 +112,13 @@ const PATH_YAW_RATE = 2;
 /** Speed (m/s) above the pit limit that counts as speeding (0.05 km/h). */
 const PIT_SPEED_TOLERANCE = 0.05 / 3.6;
 /** Race time penalty (s) for speeding in the pit lane. */
-export const PIT_SPEEDING_PENALTY = 5;
+export const PIT_SPEEDING_PENALTY = RULEBOOK.penalties.speeding.value;
 
-/** Mean stationary time (s) of a stop without repairs (startStop: 2.0–3.5 s). */
-const STOP_TIME = 2.75;
-/**
- * A racing car's lap against the reference speed profile (the fastest car, soft tyres, light fuel): on race fuel and
- * medium tyres the median AI car (difficulty 90, 20 of them) laps 1.045–1.113 × referenceLapTime on 14 layouts.
- */
-const RACE_PACE = 1.065;
+const { clean: CLEAN_STOP, slips: SLIPS, crew: CREW } = RULEBOOK.pitStop;
+/** Mean stationary time (s) of a clean stop without repairs (tyreChange). */
+const STOP_TIME = (CLEAN_STOP.value[0] + CLEAN_STOP.value[1]) / 2;
+/** Ratings of the back-marker's and the front-runner's car (TeamDef.rating): their crews are the worst and the best. */
+const CREW_RATING: readonly [number, number] = [0.86, 1];
 /** Lateral rate (m/s) the AI moves across to line up for the entry (ai/traffic.ts: a plan with no car around). */
 const LINE_UP_RATE = 2.2;
 /** Distance (m) past the pit exit over which the car gets back up to racing speed (counted in the loss). */
@@ -112,20 +126,15 @@ const RECOVERY = 1000;
 /** Pit loss (s) assumed when the track has no usable pit lane data. */
 export const PIT_LOSS_FALLBACK = 22;
 /**
- * Pit loss under a neutralisation, as a share of the green-flag loss. The lane costs the same, but the field covers the
- * entry → exit stretch at the neutralised pace (VSC reference 0.6 / safety car 0.7 of the reference speed, capped at
- * 50 / 60 m/s) instead of racing speed: 7–9 s of racing become 10–16 s, which leaves 0.74–0.76 of the loss on every
- * layout (VSC: the delta keeps the gaps, so that is the loss). Behind the safety car the field is also queued nose to
- * tail and a car that rejoins behind its queue catches up again at 0.85 of the reference speed, so only the places to
- * the cars that drive by during the stop are lost — measured as 0–7 s of race time against 17–28 s under green (a stop
- * requested under the SC against the same race without it, 12 cars, 4 layouts × 3 cars: mean 0.19, median 0.13 of the
- * estimate, measured at the earlier 0.58 / 52 m/s safety-car pace; 0.3 keeps a margin for the places lost in the queue).
- * In the lap the safety car comes in ('scEnding') the
- * field is released at the line while the car is still in the lane: mean 0.70, median 0.77 of the estimate (same runs).
+ * Pit loss under a neutralisation, as a share of the green-flag loss: about half behind the safety car, as in the film.
+ * Measured as the race time a car has lost two laps after the green flag, a stop requested in the first lap of the
+ * neutralisation against the same race without it (4 layouts × 3 cars): 22.5 s under green, 10.5 s (0.47) under the safety
+ * car, 14.6 s (0.65) under the VSC. In the lap the safety car comes in ('scEnding') the field is released at the line
+ * while the car is still in the lane: mean 0.70, median 0.77 of the estimate.
  */
-export const SC_PIT_LOSS_FACTOR = 0.3;
+export const SC_PIT_LOSS_FACTOR = RULEBOOK.safetyCar.stopShare.value;
 export const SC_ENDING_PIT_LOSS_FACTOR = 0.75;
-export const VSC_PIT_LOSS_FACTOR = 0.75;
+export const VSC_PIT_LOSS_FACTOR = 0.65;
 
 const pitLossCache = new WeakMap<BuiltTrack, number>();
 
@@ -188,8 +197,8 @@ function computePitLoss(track: BuiltTrack): number {
   const brake = (vIn * vIn - limit * limit) / (2 * ENTRY_DECEL);
   const entryRoad = brake <= ramp ? (ramp - brake) / vIn + (vIn - limit) / ENTRY_DECEL : (2 * ramp) / (vIn + limit);
   const lane = (zone - 2 * ramp) / limit + limit / (2 * BOX_DECEL) + limit / (2 * LANE_ACCEL);
-  const vOut = Math.sqrt(limit * limit + 2 * EXIT_ACCEL * ramp);
-  const exitRoad = (vOut - limit) / EXIT_ACCEL;
+  const vOut = Math.min(Math.sqrt(limit * limit + 2 * EXIT_ACCEL * ramp), exitSpeed(track, pit.exit, 0));
+  const exitRoad = (vOut - limit) / EXIT_ACCEL + (ramp - (vOut * vOut - limit * limit) / (2 * EXIT_ACCEL)) / vOut;
   const inZone = racing(index(pit.entry), Math.round(zone / track.spacing) + 1);
 
   // after the exit: from vOut back up to racing speed on the line
@@ -238,7 +247,7 @@ export function shouldEngagePit(world: WorldState, track: BuiltTrack, car: CarEn
   if (car.pit.phase !== 'none' || car.status !== 'running' || world.config.kind === 'timeTrial') return false;
   if (isBroken(car.phys)) return false;
   const ph = world.session.phase;
-  if (ph !== 'running' && ph !== 'chequered') return false;
+  if (ph !== 'running' && ph !== 'chequered' && !car.race.pitStart) return false;
   const p = car.phys;
   const ds = forwardDistance(track, prevS, p.s);
   if (ds > 50) return false;
@@ -268,6 +277,7 @@ export function engagePit(world: WorldState, track: BuiltTrack, car: CarEntry): 
   r.pitManual = drivesOwnPitVisit(car);
   r.pitAuto = false;
   r.pitSpeeding = false;
+  r.laneQueue = false;
   p.drs.open = false;
   p.drs.available = false;
   p.drs.eligible = false;
@@ -349,6 +359,65 @@ function queueGap(track: BuiltTrack, boxD: number): number {
   return boxD - QUEUE_GAP - BOX_SWING_START >= pitRampLength(track) ? QUEUE_GAP : QUEUE_GAP_LANE;
 }
 
+/** Distance from the pit entry to the head of the red-flag queue. */
+const queueFront = (track: BuiltTrack): number => pitZoneLength(track) - pitRampLength(track) - QUEUE_FRONT;
+
+/** Red flag: the car stands at place `index` of the queue at the pit exit. */
+export function placeInQueue(track: BuiltTrack, car: CarEntry, index: number): void {
+  const p = car.phys;
+  const r = car.race;
+  const s = wrapS(track, track.pit.entry + queueFront(track) - index * CAR_GAP);
+  car.pit.phase = 'lane';
+  car.pit.timer = 0;
+  car.status = 'pitting';
+  r.laneQueue = true;
+  r.pitJobs = [];
+  r.pitStopTotal = 0;
+  r.pitLat = pitLaneOffsetAt(track, s) ?? track.pit.laneOffset;
+  r.pitSlope = 0;
+  p.trackIndex = indexAtS(track, s);
+  p.internal.wreck = null;
+  setCarHeld(p, false);
+  if (p.gear < 1) p.gear = 1;
+  moveAlong(track, car, s, r.pitLat, 0, 0, 0, 0);
+}
+
+/**
+ * Red flag, or a start from the pit lane: the car drives up the fast lane to the head of the queue, or stops behind the
+ * car ahead. At the restart the queue follows the safety car out at the speed limit.
+ */
+function stepLaneQueue(world: WorldState, track: BuiltTrack, car: CarEntry, d: number, dt: number): void {
+  const p = car.phys;
+  const r = car.race;
+  const c = world.session.control;
+  const v = Math.max(0, r.pitSpeed);
+  const laneLat = (dd: number): number => pitLaneOffsetAt(track, wrapS(track, track.pit.entry + dd)) ?? r.pitLat;
+  const holds: SpeedHold[] = [];
+  let cap = track.pit.speedLimit;
+  if (c.mode === 'red' || r.pitStart) {
+    const ahead = carAhead(world, track, car, d, laneLat);
+    if (ahead) holds.push(ahead);
+    holds.push({ x: queueFront(track) - d, u: 0, decel: BOX_DECEL });
+  } else {
+    // out onto the circuit: the gap to the car ahead, there already or not, opens to the one kept on the lap
+    for (const o of world.cars) {
+      const gap = forwardDistance(track, p.s, o.phys.s);
+      if (o === car || !isRacing(o) || gap > QUEUE_FOLLOW_RANGE) continue;
+      const u = Math.max(0, o.phys.speed);
+      holds.push({ x: gap - CAR_GAP, u, decel: BOX_DECEL });
+      cap = Math.min(cap, Math.max(0, u + (gap - QUEUE_LEAVE_GAP) * 0.5));
+    }
+    if (c.safetyCar.onTrack) holds.push({ x: forwardDistance(track, p.s, c.safetyCar.s) - QUEUE_SC_GAP, u: c.safetyCar.speed, decel: BOX_DECEL });
+  }
+  p.limiter = true;
+  // out of its box only when nothing is about to drive past
+  const boxed = v < 0.5 && Math.abs(p.lateral - laneLat(d)) > LANE_SHARE && laneTrafficBehind(world, track, car, d, laneLat);
+  const nv = boxed ? 0 : nextSpeed(v, dt, LANE_ACCEL, cap, holds);
+  const step = nv * dt;
+  const lat = step > 0 ? followPath(r, laneLat, d, step, Math.max(v, nv)) : r.pitLat;
+  moveAlong(track, car, wrapS(track, p.s + step), lat, nv, (nv - v) / dt, dt, r.pitSlope);
+}
+
 /** One kinematic autopilot step. Call instead of input + physics while car.pit.phase !== 'none'. */
 export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number): void {
   const p = car.phys;
@@ -365,6 +434,17 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
 
   if (d >= zone - 0.01 || !isInPitZone(track, p.s)) {
     releaseCar(world, track, car);
+    return;
+  }
+
+  // red flag: no more stops, everyone in the lane queues at its end (a car too close to it to stop drives on, a lap more);
+  // a car that starts from the pit lane waits there too
+  if ((world.session.control.red?.stage === 'return' || r.pitStart) && pit.phase === 'lane' && !r.laneQueue && queueFront(track) - d >= (v * v) / (2 * BOX_DECEL)) {
+    r.laneQueue = true;
+    r.pitStopTotal = 0;
+  }
+  if (r.laneQueue) {
+    stepLaneQueue(world, track, car, d, dt);
     return;
   }
 
@@ -443,12 +523,18 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
         const elapsed = r.pitStopTotal - pit.timer;
         if (elapsed >= first.seconds - 1e-9 && elapsed - dt < first.seconds - 1e-9) creditPenalty(world, car, first.seconds);
       }
+      const work = r.pitJobs[r.pitJobs.length - 1];
+      if (work?.fault) {
+        const shown = work.seconds - SLIP_SHOWS;
+        if (pit.timer <= shown && pit.timer + dt > shown) radioPitFault(world, car, work.fault);
+      }
       if (pit.timer <= 0) serviceDone(world, track, car);
       break;
     }
     case 'exit': {
       p.limiter = false;
-      nv = nextSpeed(v, dt, EXIT_ACCEL, Infinity, traffic);
+      // no faster than the first corner after it allows
+      nv = nextSpeed(v, dt, EXIT_ACCEL, exitSpeed(track, p.s, world.weather.wetness), traffic);
       break;
     }
     default:
@@ -457,6 +543,12 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
   if (step < 0) step = nv * dt;
   const lat = step > 0 ? followPath(r, plan, d, step, Math.max(v, nv)) : r.pitLat;
   moveAlong(track, car, wrapS(track, p.s + step), lat, nv, (nv - v) / dt, dt, r.pitSlope);
+}
+
+/** How fast the exit road is driven at s: up to the speed from which the corners after it can still be taken. */
+function exitSpeed(track: BuiltTrack, s: number, wetness: number): number {
+  const v = wetness > 0.15 ? pacedSpeedAhead(track, s, 1 - WET_EXIT * wetness, Infinity) : pacedSpeedAhead(track, s, 1, Infinity, COLD_DECEL);
+  return Math.max(track.pit.speedLimit, v);
 }
 
 /** A point ahead the autopilot has to pass at `u` m/s at most: `x` m on, normally braked for at `decel` m/s². */
@@ -554,16 +646,28 @@ export function stepManualPit(world: WorldState, track: BuiltTrack, car: CarEntr
     else radioPitSpeeding(world, car);
   }
 
+  // red flag: the crew takes the car over at the limit line, and an idle driver's anywhere in the lane
+  if (world.session.control.red?.stage === 'return' && (pit.phase === 'lane' || r.formationAuto)) {
+    takeOver(track, car);
+    return;
+  }
+
   if (pit.phase === 'lane' && pit.requested && r.pitStopTotal <= 0) {
     const boxD = forwardDistance(track, tp.entry, pit.boxS);
     const stopD = boxOccupied(world, track, car, d) ? boxD - queueGap(track, boxD) : boxD;
     if (stopD - d <= Math.max(BOX_SWING_START, (p.speed * p.speed) / (2 * BOX_TAKEOVER_DECEL))) {
-      r.pitAuto = true;
-      r.pitLat = p.lateral;
-      r.pitSlope = headingSlope(track, car);
-      r.pitSpeed = Math.max(0, p.speed);
+      takeOver(track, car);
     }
   }
+}
+
+/** The autopilot takes a manual visit over where it is. */
+function takeOver(track: BuiltTrack, car: CarEntry): void {
+  const r = car.race;
+  r.pitAuto = true;
+  r.pitLat = car.phys.lateral;
+  r.pitSlope = headingSlope(track, car);
+  r.pitSpeed = Math.max(0, car.phys.speed);
 }
 
 /** The driver stayed on track after a pit request: no visit this lap, the request stays armed for the next one. */
@@ -595,6 +699,24 @@ function creditPenalty(world: WorldState, car: CarEntry, seconds: number): void 
   emit(world, { type: 'penaltyServed', carId: car.id, seconds });
 }
 
+/**
+ * The tyre change: its length and whether something goes wrong, both from one draw as the car stops, so nothing that
+ * happens later can change them. Strong teams slip less often (RULEBOOK.pitStop.crew).
+ */
+function tyreChange(world: WorldState, car: CarEntry): { seconds: number; fault?: PitFault } {
+  const rating = world.config.teams.find((t) => t.id === car.teamId)?.rating;
+  const level = rating ? (rating.aero + rating.power + rating.chassis) / 3 : CREW_RATING[1];
+  const share = clamp01((fin(level, 1) - CREW_RATING[0]) / (CREW_RATING[1] - CREW_RATING[0]));
+  const often = lerp(CREW.value.worst, CREW.value.best, share);
+  let u = nextRandom(world.rng);
+  for (const fault of ['jack', 'gun'] as const) {
+    const chance = SLIPS.value[fault].chance * often;
+    if (u < chance) return { seconds: lerp(...SLIPS.value[fault].seconds, u / chance), fault };
+    u = (u - chance) / (1 - chance);
+  }
+  return { seconds: lerp(...CLEAN_STOP.value, u) };
+}
+
 function startStop(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   const r = car.race;
   const pit = car.pit;
@@ -612,10 +734,11 @@ function startStop(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   const serve = world.config.kind === 'race' ? Math.max(0, fin(pen.timeSec) - fin(pen.servedSec)) : 0;
   if (serve > 0) jobs.unshift({ kind: 'penalty', seconds: serve });
   // an endurance race refuels: the stop lasts the longer of the tyre change and the fill, which end together
-  const tyres = randRange(world.rng, 2.0, 3.5);
+  const change = tyreChange(world, car);
+  const tyres = change.seconds;
   const fuel = stopFill(world, track, car);
   if (fuel > 0) jobs.push({ kind: 'fuel', seconds: fuel });
-  jobs.push({ kind: 'tyres', seconds: tyres });
+  jobs.push({ kind: 'tyres', ...change });
   const duration = serve + Math.max(tyres, fuel) + repair;
   pit.timer = duration;
   r.pitStopTotal = duration;
@@ -636,7 +759,7 @@ function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void 
   const r = car.race;
   const pit = car.pit;
   const compound = pit.nextCompound;
-  fitTyres(p, compound, r.pitRepair);
+  changeSet(car, compound, r.pitRepair);
   let fuel = 0;
   if (r.pitFuel > 0) {
     const tank = fuelTank(car.spec, track);
@@ -653,14 +776,14 @@ function serviceDone(world: WorldState, track: BuiltTrack, car: CarEntry): void 
     r.reportedDamage[3] = Math.min(r.reportedDamage[3] ?? 0, p.damage.suspension);
   }
   recordTyres(car);
-  r.setFirstLap = Math.round(car.timing.progress / track.length) + 1;
+  r.plans = isDry(compound) ? planStopMade(r.plans) : [];
   r.pitJobs = [];
   pit.stops += 1;
   pit.requested = false;
   pit.phase = 'lane';
   setCarHeld(p, false);
   if (p.gear < 1) p.gear = 1;
-  car.ai.stintWear = 0;
+  car.ai.stintWear = p.tire.wear;
   car.ai.stintStartProgress = car.timing.progress;
   r.radioWearWarned = false;
   r.radioDamageWarned = p.damage.frontWing > 0.3;
@@ -721,13 +844,15 @@ export function moveAlong(track: BuiltTrack, car: CarEntry, s: number, lat: numb
 function releaseCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   const p = car.phys;
   const r = car.race;
-  const v = Math.max(r.pitSpeed, track.pit.speedLimit);
+  // (out of the red-flag queue: at the speed of the car it follows)
+  const v = Math.max(r.pitSpeed, r.laneQueue ? 3 : track.pit.speedLimit);
   car.pit.phase = 'none';
   car.pit.requested = false;
   car.pit.timer = 0;
   if (car.status === 'pitting') car.status = 'running';
   r.pitManual = false;
   r.pitAuto = false;
+  r.laneQueue = false;
   p.limiter = false;
   if (p.internal.held) setCarHeld(p, false);
   const g = gearForSpeed(car.spec, v);
@@ -745,5 +870,6 @@ function releaseCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   car.ai.integral = 0;
   car.ai.stuckTimer = 0;
   emit(world, { type: 'pitExit', carId: car.id });
-  radioPitExit(world, car);
+  // (out of the red-flag queue: nobody comes from behind)
+  if (world.session.phase !== 'formation') radioPitExit(world, car);
 }

@@ -14,6 +14,7 @@ import type {
   WeatherKind,
 } from '../core/types';
 import { ASSIST_PRESETS } from '../core/defaults';
+import { RULEBOOK } from '../data/rulebook';
 import { LAYOUTS, TRACK_DEFS } from '../data/tracks';
 import { eliminationFormat, enduranceFormat } from '../race/index';
 
@@ -79,7 +80,7 @@ export type WeekendFormat = 'raceOnly' | 'qualiRace' | 'full' | 'sprint';
 export const WEEKEND_FORMATS: readonly WeekendFormat[] = ['raceOnly', 'qualiRace', 'full', 'sprint'];
 
 /** Minutes of each knockout segment. */
-export const QUALIFYING_SEGMENTS = { q1: 18, q2: 15, q3: 12, sq1: 12, sq2: 10, sq3: 8 };
+export const QUALIFYING_SEGMENTS = RULEBOOK.qualifying.segments.value;
 export type QualifyingSegment = keyof typeof QUALIFYING_SEGMENTS;
 export type WeekendStep = SessionKind | 'sprint' | 'fp1' | 'fp2' | 'fp3' | 'sprintQualifying' | QualifyingSegment;
 
@@ -89,8 +90,9 @@ export function isSegment(step: WeekendStep | undefined): step is QualifyingSegm
 
 /** Cars that start a segment: all of them, then ten in the last, with the same number out after each of the first two (22 > 16 > 10). */
 export function segmentField(step: QualifyingSegment, cars: number): number {
-  if (step.endsWith('1') || cars <= 10) return cars;
-  return step.endsWith('2') ? Math.ceil((cars + 10) / 2) : 10;
+  const last = RULEBOOK.qualifying.topTen.value;
+  if (step.endsWith('1') || cars <= last) return cars;
+  return step.endsWith('2') ? Math.ceil((cars + last) / 2) : last;
 }
 
 export function isSprintQualifying(step: WeekendStep | undefined): boolean {

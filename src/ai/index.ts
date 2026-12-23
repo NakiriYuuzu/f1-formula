@@ -63,6 +63,8 @@ export {
   wearPerLap,
   isDry,
   planRace,
+  reviewPlayer,
+  updatePlans,
   tyreLapFactor,
   PIT_WEAR,
   FINISH_WEAR,
@@ -74,6 +76,7 @@ export {
   type PlanResult,
   type RacePlan,
 } from './strategy';
+export { aiPlan, planStopMade, planText, windowText, type PlanStop, type StopPlan } from './plans';
 export { alongSpeed, isObstacle, paceOf } from './traffic';
 export { safetyCarCap } from './neutral';
 

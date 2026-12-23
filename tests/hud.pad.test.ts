@@ -66,11 +66,14 @@ describe('MFD compound pick from the gamepad', () => {
     pit: { requested: false, phase: 'none', nextCompound: 'medium' },
     phys: { tire: { compound: 'soft', wear: 0.1, graining: [0, 0], blistering: [0, 0], laps: 3 }, ers: { mode: 'balanced' } },
     assists: { ersAssist: false },
+    race: { sets: null, plans: [] },
   } as unknown as CarEntry;
   const world = { session: { kind: 'race' }, weather: { wetness: 0 } } as unknown as WorldState;
 
+  const wall = { setPlan: () => undefined, bluffPit: () => undefined, orderMate: () => undefined };
+
   function mfd(requests: TireCompound[] = []): MfdPanel {
-    const m = new MfdPanel(new FakeEl('div') as unknown as Element, { requestPit: (c) => requests.push(c), cancelPit: () => undefined, setErsMode: () => undefined }, 20);
+    const m = new MfdPanel(new FakeEl('div') as unknown as Element, { requestPit: (c) => requests.push(c), cancelPit: () => undefined, setErsMode: () => undefined, ...wall }, 20);
     m.sync(car, world);
     return m;
   }
@@ -90,7 +93,7 @@ describe('MFD compound pick from the gamepad', () => {
   test('the pick is what a later pit request fits; the hint mentions the D-pad', () => {
     const requests: TireCompound[] = [];
     const root = new FakeEl('div');
-    const m = new MfdPanel(root as unknown as Element, { requestPit: (c) => requests.push(c), cancelPit: () => undefined, setErsMode: () => undefined }, 20);
+    const m = new MfdPanel(root as unknown as Element, { requestPit: (c) => requests.push(c), cancelPit: () => undefined, setErsMode: () => undefined, ...wall }, 20);
     m.sync(car, world);
     m.toggle();
     m.padStep(1);

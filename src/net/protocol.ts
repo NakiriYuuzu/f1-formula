@@ -18,12 +18,14 @@ import type {
   ControlInput,
   ErsMode,
   GameEvent,
+  PlanId,
   PlayerIndex,
   RaceControlMode,
   RenderFrame,
   SessionConfig,
   SessionResult,
   SessionRules,
+  TeamOrderKind,
   TireCompound,
 } from '../core/types';
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
@@ -32,7 +34,7 @@ import { newWreck } from '../physics/wreck';
 import type { Wheel } from '../supernova/contract';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 
@@ -766,6 +768,10 @@ export type ClientCommand =
   | { cmd: 'pit'; compound: TireCompound; fuel?: number }
   | { cmd: 'cancelPit' }
   | { cmd: 'ers'; mode: ErsMode }
+  /** the pit wall (race/pitWall.ts): another plan, a dummy box call, an order to the team-mate */
+  | { cmd: 'plan'; id: PlanId }
+  | { cmd: 'bluff' }
+  | { cmd: 'order'; kind: TeamOrderKind }
   | { cmd: 'retire' };
 
 export type NetMessage =
@@ -860,8 +866,13 @@ function isCommand(v: unknown): v is ClientCommand {
     case 'pit':
       return typeof v.compound === 'string' && ['soft', 'medium', 'hard', 'inter', 'wet'].includes(v.compound) && (v.fuel === undefined || isNum(v.fuel));
     case 'cancelPit':
+    case 'bluff':
     case 'retire':
       return true;
+    case 'plan':
+      return typeof v.id === 'string' && ['A', 'B', 'C'].includes(v.id);
+    case 'order':
+      return typeof v.kind === 'string' && ['letBy', 'holdUp', 'swapBack'].includes(v.kind);
     case 'ers':
       return typeof v.mode === 'string' && ['none', 'medium', 'hotlap', 'overtake'].includes(v.mode);
     default:
