@@ -213,7 +213,7 @@ function bag(model: Model): Piece {
 // ---------- everybody ----------
 /** Under the arms and between the legs. */
 const loose = (p: V3) => .9 * Math.max(1 - smooth(.09, .21, Math.hypot(Math.abs(p[0]) - .19, p[1] - 1.31, (p[2] + .02) * .6)), 1 - smooth(.07, .19, Math.hypot(p[0] * .8, p[1] - .82, (p[2] - .02) * .6)));
-export function assemble(root: string): Record<PartName, Piece> {
+function assemble(root: string): Record<PartName, Piece> {
   const male = person(root, [['caucasian-male-young', .5], ['asian-male-young', .25], ['african-male-young', .25], ['universal-male-young-maxmuscle-averageweight', .25]], [['universal-male-young-averagemuscle-maxweight', .85]]);
   const female = person(root, [['caucasian-female-young', .8]], [['universal-female-young-averagemuscle-maxweight', .75]]);
   /** Ankle boots, their shaft under the trousers; the sole bends over the whole ball of the foot. */

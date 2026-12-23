@@ -8,7 +8,7 @@ const q = new Quaternion(), p = new Quaternion();
 /** What a hand is made of. */
 const HANDS = Object.fromEntries((['L', 'R'] as const).map(side => [side, Object.fromEntries((['hand', 'thumb', 'thumbTip', 'index', 'indexTip', 'fingers', 'fingersTip'] as const).map(name => [name, JOINTS.indexOf(`${name}${side}`)]))]));
 /** Bend of the knuckle and of the middle joint (rad), and of the thumb about the forearm and towards the fingers: searched for, so that a glove lies on a bar of 35 mm and goes no more than 5 mm into it. */
-export const FIST = { knuckle: 1.6, middle: .8, thumb: [.63, -.09], thumbTip: .68 } as const;
+const FIST = { knuckle: 1.6, middle: .8, thumb: [.63, -.09], thumbTip: .68 } as const;
 
 /**
  * `closed` 0 is the straight hand of the rest pose, 1 a fist around a bar of 35 mm; a hand at rest is near .25. `point`: how far the
