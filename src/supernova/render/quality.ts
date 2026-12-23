@@ -67,6 +67,8 @@ export interface RenderTier {
   markReach: number;
   /** how far lost parts, marshals and boards are drawn, as a share of what REACH in layers/props.ts says */
   debrisReach: number;
+  /** detail of people: how early they take the next finer level, and how many in the stands are bodies instead of pictures. See layers/people.ts */
+  people: number;
 }
 
 /** Costs are measured: see the table in docs/FEATURES.md, and measure again (tools/bench/render, `sweep`) when a knob changes. */
@@ -197,6 +199,11 @@ export const WEBGPU_GRAPHICS = {
     group: 'scene', label: '草葉', note: '賽道旁一根一根的草', cost: 'medium',
     presets: ['off', 'off', 'high', 'ultra', 'extreme'],
     levels: { off: { grassBlades: 0 }, high: { grassBlades: 700 }, ultra: { grassBlades: 1100 }, extreme: { grassBlades: 1600 } },
+  },
+  people: {
+    group: 'scene', label: '人物', note: '技師、旗手與看台觀眾的細緻度，以及看台上多少人是立體的', cost: 'light',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: { low: { people: .4 }, medium: { people: .7 }, high: { people: 1 }, ultra: { people: 1.5 }, extreme: { people: 2 } },
   },
   smoke: {
     group: 'effects', label: '煙霧與水霧', note: '輪胎煙、塵土與雨天水霧的細緻度', cost: 'medium',

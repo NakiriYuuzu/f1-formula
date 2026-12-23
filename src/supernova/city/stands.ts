@@ -1,19 +1,18 @@
-/** Grandstands: rows of seats behind the barriers and in the outlines of the survey, with the people in them as one record a row. */
+/** Grandstands: rows of seats behind the barriers and in the outlines of the survey. Who sits there is up to ../people/crowd.ts. */
 import type { BuiltTrack } from '../../core/types';
+import { Rng } from '../../render/core/canvas';
 import type { SceneryContext } from '../../render/track/context';
 import type { TrackFrame } from '../../render/track/trackFrame';
 import type { Ground } from '../circuit/ground';
 import { standAt } from '../circuit/site';
+import { fillRow, type Seat } from '../people/crowd';
 import { areaOf, centreOf, inside, outward, type Ring } from './outline';
 import { paint, type P3, type Solid } from './solid';
 
-/** 32 bit words of a row of people: ends (x, z, x, z), height of the seats, metres along the stand, look, spare. See wgsl/crowd.wgsl. */
-export const ROW_WORDS = 8;
+/** Floats of a row that people sit in: its ends (x, z, x, z), the lap on the left of the way from one to the other, and the height of the floor. */
+export const ROW_FLOATS = 5;
 /** Depth of a row (m). */
 const STEP = .82;
-
-/** Where the supporters of one side sit in most places, by circuit. */
-const FANS: Record<string, string> = { monza: 'c8102e', imola: 'c8102e', mugello: 'c8102e', zandvoort: 'ff7a00', spa: 'ff7a00', spielberg: 'ff7a00', 'mexico-city': '0b7a4b', interlagos: 'f2c200', silverstone: 'f28a1e', melbourne: 'f28a1e', barcelona: '1a7f6b', bahrain: 'e8e8e6', jeddah: 'e8e8e6', lusail: 'e8e8e6' };
 
 export interface Stand {
   /** Points along the front row, the lap on the left of the way from one to the next. */
@@ -30,16 +29,13 @@ export interface Stand {
   holds?(x: number, z: number): boolean;
 }
 
-const asBits = (v: number) => new Uint32Array(Float32Array.of(v).buffer)[0];
-const rgb565 = (hex: string) => { const v = parseInt(hex, 16); return v >> 19 << 11 | (v >> 10 & 63) << 5 | v >> 3 & 31; };
-
-export function drawStand(solid: Solid, people: number[], { front, back, ground, first, rows, rise, roof, holds }: Stand, id: string, seed: number, colours: { seats: string; trim: string }, detailed = true) {
+/** `people` takes the rows of a stand that is near enough to the lap to watch it: one with details. */
+export function drawStand(solid: Solid, people: number[], { front, back, ground, first, rows, rise, roof, holds }: Stand, colours: { seats: string; trim: string }, detailed = true) {
   const n = front.length / 2, seats = paint(colours.seats, 'seats'), concrete = paint('b3b0a8', 'concrete'), steel = paint('d9dbdb', 'steel'), dark = paint('4c5357', 'steel'), cladding = paint('c9cccb', 'cladding'), sheet = paint('989fa3', 'sheet'), trim = paint(colours.trim);
   const depth = rows * STEP, last = first + (rows - 1) * rise;
   const at = (i: number, d: number, y: number): P3 => [front[2 * i] + back[2 * i] * d, y, front[2 * i + 1] + back[2 * i + 1] * d];
-  let along = 0;
   for (let i = 0; i + 1 < n; i++) {
-    const j = i + 1, length = Math.hypot(front[2 * j] - front[2 * i], front[2 * j + 1] - front[2 * i + 1]), low = Math.min(ground[i], ground[j]) - 1;
+    const j = i + 1, low = Math.min(ground[i], ground[j]) - 1;
     // The walk before the first row, with its wall and rail.
     solid.face([at(i, -1.7, low), at(i, -1.7, first), at(j, -1.7, first), at(j, -1.7, low)].reverse(), concrete);
     solid.face([at(i, -1.7, first), at(j, -1.7, first), at(j, 0, first), at(i, 0, first)].reverse(), concrete);
@@ -54,11 +50,11 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
         solid.face([at(i, r * STEP, y - rise), at(i, r * STEP, y), at(j, r * STEP, y), at(j, r * STEP, y - rise)].reverse(), concrete);
         solid.face([at(i, r * STEP, y), at(j, r * STEP, y), at(j, (r + 1) * STEP, y), at(i, (r + 1) * STEP, y)].reverse(), concrete);
         solid.face([at(i, (r + .62) * STEP, y + .42), at(i, (r + .78) * STEP, y + .84), at(j, (r + .78) * STEP, y + .84), at(j, (r + .62) * STEP, y + .42)].reverse(), seats);
+        const p = at(i, (r + .52) * STEP, y), q = at(j, (r + .52) * STEP, y);
+        people.push(p[0], p[2], q[0], q[2], y);
       } else if (r === 0) solid.face([at(i, 0, y), at(j, 0, y), at(j, depth, last), at(i, depth, last)].reverse(), seats);
-      const p = at(i, (r + .52) * STEP, y), q = at(j, (r + .52) * STEP, y);
-      people.push(asBits(p[0]), asBits(p[2]), asBits(q[0]), asBits(q[2]), asBits(y), asBits(along), (rgb565(FANS[id] ?? '2a4d8f') | (seed * 31 + r * 7) % 256 << 16 | (FANS[id] ? 120 : 30) << 24) >>> 0, 0);
     }
-    if (top < 0) { along += length; continue; }
+    if (top < 0) continue;
     const rear = (top + 1) * STEP, high = first + top * rise;
     // The back, open below on columns.
     const deck = Math.max(low + 1, high - 3.2);
@@ -95,7 +91,6 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
         if (y(d) - low > 3) solid.beam(at(k, d, y(d) - .9), at(k, e, low + .8), .1, .1, steel);
       }
     }
-    along += length;
   }
 }
 
@@ -230,8 +225,8 @@ export function surveyedStand(ring: Ring, height: number, lapFrom: (x: number, z
   return sections({ front, back, ground, rows, rise, roof, holds: n > 5 ? (x, z) => inside(ring, x, z) : undefined }, wanted);
 }
 
-/** A stadium: a ring of tiers under a roof around a pitch, with rounded corners whatever the survey says. */
-export function drawStadium(solid: Solid, people: number[], ring: Ring, height: number, low: number, id: string, seed: number, look: { wall: string; roof: string; seats: string }) {
+/** A stadium: a ring of tiers under a roof around a pitch, with rounded corners whatever the survey says. Empty: everybody is at the race. */
+export function drawStadium(solid: Solid, ring: Ring, height: number, low: number, look: { wall: string; roof: string; seats: string }) {
   const [cx, cz] = centreOf(ring), n = 56, size = Math.sqrt(areaOf(ring) / Math.PI), far = Array.from({ length: n }, (_, k) => {
     const c = Math.cos(-2 * Math.PI * k / n), s = Math.sin(-2 * Math.PI * k / n);
     let r = size * 2;
@@ -255,13 +250,17 @@ export function drawStadium(solid: Solid, people: number[], ring: Ring, height: 
     solid.beam(p(k, lean - .4, low - 1), p(k, lean - .4, low + height * .52), .9, .9, concrete);
     solid.beam(p(k, -1, top + .3), p(k, lip, top + height * .13 + .4), .5, .8, paint('eceeee', 'steel'));
   }
-  const rows = Math.min(26, Math.floor(height * 1.1)), rake = (s: number) => pit + (lean + 3 - pit) * s, level = (s: number) => low + 1.5 + (height * .8 - 1.5) * s;
+  const rake = (s: number) => pit + (lean + 3 - pit) * s, level = (s: number) => low + 1.5 + (height * .8 - 1.5) * s;
   solid.lathe([loop(rake(1), level(1)), loop(rake(0), level(0)), loop(rake(0), low - 1)], paint(look.seats, 'seats'));
-  for (let k = 0; k < n; k++) for (let r = 0; r < rows; r++) {
-    // A walk halfway up.
-    if (r === Math.floor(rows * .45)) continue;
-    const s = (r + .5) / rows, a = p(k, rake(s), level(s)), b = p(k + 1, rake(s), level(s));
-    people.push(asBits(a[0]), asBits(a[2]), asBits(b[0]), asBits(b[2]), asBits(level(s)), asBits(k * 11), (rgb565(FANS[id] ?? '2a4d8f') | (seed + r * 7) % 256 << 16 | 40 << 24) >>> 0, 0);
-  }
   solid.level(loop(pit, 0).flatMap(([x, , z]) => [x, z]), [], low + .3, paint('4f7a38'));
+}
+
+/** Everybody in the stands of a town. */
+export function seatsOf({ rows }: { rows: Float32Array }) {
+  const seats: Seat[] = [], luck = new Rng(rows.length + 29);
+  for (let i = 0; i < rows.length; i += ROW_FLOATS) {
+    const [ax, az, bx, bz, y] = rows.subarray(i, i + ROW_FLOATS);
+    fillRow(seats, { x: ax, y, z: az }, { x: bx, y, z: bz }, Math.atan2(bz - az, ax - bx), () => luck.next());
+  }
+  return seats;
 }

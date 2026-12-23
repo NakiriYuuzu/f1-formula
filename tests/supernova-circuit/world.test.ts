@@ -10,7 +10,7 @@ import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { contact } from '../../src/supernova/circuit/route';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { WALL_WORDS } from '../../src/supernova/city';
-import { ROW_WORDS } from '../../src/supernova/city/stands';
+import { ROW_FLOATS } from '../../src/supernova/city/stands';
 import type { Models } from '../../src/supernova/mesh';
 import { groundFor } from './land';
 import { Simulation } from '../../src/supernova/simulation';
@@ -50,9 +50,9 @@ test('the practice page gets houses, stands with people, street lamps and the Su
     worker.postMessage({ id: 'suzuka', includeCars: false, base: new URL('../../public/', import.meta.url).href });
   }).finally(() => worker.terminate());
   expect(track.indices.length).toBeGreaterThan(0);
-  const { walls, people, lamps, vertices } = land!.town!;
+  const { walls, rows, lamps, vertices } = land!.town!;
   expect(walls.length / WALL_WORDS).toBeGreaterThan(5000);
-  expect(people.length / ROW_WORDS).toBeGreaterThan(500);
+  expect(rows.length / ROW_FLOATS).toBeGreaterThan(500);
   expect(lamps.near.length / 4).toBeGreaterThan(50);
   // The wheel stands by the final corner, higher than all else there.
   const at = new Float32Array(vertices.buffer), i = Math.round(.942 * layout!.count), x = layout!.px[i] - 89 * layout!.rx[i], z = layout!.pz[i] - 89 * layout!.rz[i];

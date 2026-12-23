@@ -8,6 +8,8 @@ import { SIGNAL, type Signals } from '../../effects/signals';
 import type { Wreckage } from '../../effects/wreckage';
 import type { Truck } from '../../effects/recovery';
 import type { Mesh, Models } from '../../mesh';
+import { marshalFigure } from '../../people/marshals';
+import type { Kit, Person } from '../../people/person';
 import { bindings } from '../bindings';
 import { MESH_VERTEX, uploadMesh, type DrawMesh } from '../buffers';
 import type { FrameView, SceneGpu, SceneLayer, Sees } from '../layer';
@@ -21,7 +23,9 @@ const LOOSE = 1400;
 /** Seen up to so many metres at tier.debrisReach 1. Pieces on the road by their size. */
 const REACH = { marshal: 240, stand: 450, board: 420, block: 600, panel: 1400, scrap: 380, truck: 700 };
 type Colour = readonly [number, number, number];
-const WHITE: Colour = [1, 1, 1], ORANGE: Colour = [.8, .16, .012];
+const WHITE: Colour = [1, 1, 1];
+/** Who waves the last flag wears dark blue. */
+const STARTER: Kit = { suit: new Color(.03, .035, .05), second: new Color(.03, .035, .05), trim: new Color(.4, .4, .42), helmet: new Color(.03, .035, .05) };
 /** The soft blocks stand in groups of two colours. */
 const BLOCKS: readonly Colour[] = [[.42, .035, .03], [.56, .57, .56]];
 
@@ -47,8 +51,8 @@ function directions({ yaw, side }: Place) {
 }
 
 /** What lies and stands beside the lap: pieces of cars, brake markers, soft blocks, marshals with panels and flags. */
-export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, loose }: {
-  furniture?: Furniture; wreck: Wreckage; signals?: Signals; loose: ReturnType<typeof loosePieces>;
+export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, loose, beside = [] }: {
+  furniture?: Furniture; wreck: Wreckage; signals?: Signals; loose: ReturnType<typeof loosePieces>; /** where the people of the view go */ beside?: Person[];
 }): Promise<{ update(view: FrameView, eye: ArrayLike<number>): void; draw: Required<Pick<SceneLayer['draw'], 'shadow' | 'opaque'>>; dispose(): void }> {
   const { device, tier } = gpu;
   const blocks = furniture?.blocks ?? [], values = new Float32Array((blocks.length + LOOSE) * PROP);
@@ -105,10 +109,11 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
   const shape = (name: PropName) => shapes.get(name);
   const near = ({ x, y, z }: { x: number; y: number; z: number }, reach: number) => (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2 < (reach * tier.debrisReach) ** 2;
 
-  /** Somebody at a place, and what they hold. */
-  function person(at: Matrix4, task: Task, time: number, seed: number, signal: number, tint: Colour) {
-    const { segments, pole, cloth, board, vigour } = marshal(task, time, seed), put = (own: Matrix4) => own.premultiply(at);
-    for (const [name, own] of segments) add(shape(name), put(own), .6, tint);
+  /** What somebody at a place holds. The person is drawn by people.ts. */
+  function person(place: { x: number; y: number; z: number; yaw: number }, task: Task, time: number, seed: number, signal: number, kit?: Kit) {
+    const at = standing(place, place.yaw), { pole, cloth, board, vigour } = marshal(task, time, seed), put = (own: Matrix4) => own.premultiply(at);
+    let figure: Person['figure'] | undefined;
+    beside.push({ ...place, scale: .95 + .1 * (seed * 7.31 % 1), outfit: 'marshal', seed: seed * .618 % 1, kit, get figure() { return figure ??= marshalFigure(task, time, seed); } });
     if (pole) add(shape('pole'), put(pole), 1.4);
     if (cloth) add(shape('cloth'), put(cloth), 1.2, WHITE, [signal, seed * 9, vigour, 0]);
     if (board) add(shape('board'), put(board), .8, WHITE, [16 + signal, 0, 0, 0]);
@@ -124,7 +129,7 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     const stand = standing(post, Math.atan2(-road.x, -road.z));
     // They look half at the cars that come, half at the road.
     const look = Math.atan2(road.x * .75 - way.x, road.z * .75 - way.z);
-    return { post, panel, mast, stand, people: [standing(at(.12, .475, -.95), look), standing(at(-.05, .475, .35), look + .35)], seed: n * .37 + .13 };
+    return { post, panel, mast, stand, people: [{ ...at(.12, .475, -.95), yaw: look }, { ...at(-.05, .475, .35), yaw: look + .35 }], seed: n * .37 + .13 };
   });
   const boards = (furniture?.boards ?? []).map((board, i) => ({ board, i, matrix: standing(board, board.yaw) }));
 
@@ -150,12 +155,12 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
       if (!near(post, REACH.marshal)) continue;
       const slow = signal === SIGNAL.sc || signal === SIGNAL.vsc;
       // The board in front, the flag over it.
-      person(people[0], slow ? 'show' : signal ? 'wave' : 'watch', time, seed, signal, ORANGE);
-      person(people[1], slow || signal === SIGNAL.doubleYellow ? 'wave' : 'rest', time, seed + .51, slow ? SIGNAL.yellow : signal, ORANGE);
+      person(people[0], slow ? 'show' : signal ? 'wave' : 'watch', time, seed, signal);
+      person(people[1], slow || signal === SIGNAL.doubleYellow ? 'wave' : 'rest', time, seed + .51, slow ? SIGNAL.yellow : signal);
     }
     if (furniture && near(furniture.finish, REACH.marshal)) {
       const { finish } = furniture, { road, way } = directions(finish);
-      person(standing(finish, Math.atan2(road.x * .8 - way.x, road.z * .8 - way.z)), signals?.finished ? 'wave' : 'watch', time, .77, SIGNAL.chequered, [.03, .035, .05]);
+      person({ x: finish.x, y: finish.y, z: finish.z, yaw: Math.atan2(road.x * .8 - way.x, road.z * .8 - way.z) }, signals?.finished ? 'wave' : 'watch', time, .77, SIGNAL.chequered, STARTER);
     }
     for (const { board, i, matrix } of boards) if (near(board, REACH.board) && !wreck.boardGone(i, time)) add(shape(`marker${board.metres}`), matrix, 1.2);
     for (const { scrap, at, turn, size: scale } of wreck.lying(time)) {
@@ -181,6 +186,7 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
       moved = now;
     }
     gathered.clear();
+    beside.length = 0;
     gather(view);
     batches = [];
     let first = blocks.length;

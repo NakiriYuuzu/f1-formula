@@ -2,7 +2,7 @@ import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import type { Livery } from '../../core/types';
 import { STEERING, type Part } from '../contract';
 import {
-  arm, box, carbon, dark, foil, grid, loft, matte, mirrorGlass, oval, paint, pair, part, rod, tube, track, visor,
+  arm, box, carbon, dark, foil, grid, loft, matte, mirrorGlass, paint, pair, part, rod, tube, track, visor,
   type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { enamel, type Paints } from './livery';
@@ -14,8 +14,8 @@ const DISPLAY: Finish = { color: 0x06080b, roughness: 0.12, finish: 'display' };
 const HEAD: Point = [0, 0.737, 0.205];
 // height from the centre, half width, reach forward, reach back
 const SHELL = [
-  [-0.132, 0.08, 0.078, 0.07], [-0.112, 0.103, 0.123, 0.095], [-0.062, 0.118, 0.152, 0.126], [-0.01, 0.127, 0.15, 0.146],
-  [0.04, 0.128, 0.142, 0.151], [0.085, 0.114, 0.118, 0.138], [0.115, 0.085, 0.086, 0.106], [0.132, 0.046, 0.046, 0.057], [0.137, 0.003, 0.003, 0.003],
+  [-0.15, 0.074, 0.098, 0.05], [-0.128, 0.094, 0.143, 0.084], [-0.07, 0.112, 0.16, 0.122], [-0.01, 0.121, 0.152, 0.146],
+  [0.04, 0.122, 0.142, 0.151], [0.085, 0.109, 0.118, 0.138], [0.115, 0.082, 0.086, 0.106], [0.132, 0.045, 0.046, 0.057], [0.137, 0.003, 0.003, 0.003],
 ];
 const shell = track(SHELL.map(s => s[0]), SHELL.map(s => s.slice(1)));
 
@@ -28,7 +28,7 @@ function onHelmet(a: number, y: number, lift = 0): Point {
 function helmetShell(q: Detail): BufferGeometry {
   const rows = q.n(16, 8, 4), around = q.n(32, 14, 8);
   return grid(Array.from({ length: rows + 1 }, (_, i) => {
-    const t = i / rows, y = -0.132 + 0.269 * (1 - Math.cos(Math.PI * t)) / 2;
+    const t = i / rows, y = -0.15 + 0.287 * (1 - Math.cos(Math.PI * t)) / 2;
     return Array.from({ length: around }, (_, j) => onHelmet(2 * Math.PI * j / around, y));
   }), { ring: true, caps: true });
 }
@@ -49,7 +49,22 @@ function helmet(art: Livery, q: Detail): Part[] {
     { within: [local((_x, y) => -0.085 - y)], finish: secondary },
   ];
   const parts = paint('helmet', helmetShell(q), primary, blocks);
-  if (!q.full || !stripe) return parts;
+  if (!q.full) return parts;
+  const facing = ([x, , z]: Point): Point => [x, 0, z - HEAD[2]], patch = (name: string, a: [number, number], y: [number, number], lift: number, finish: Finish) =>
+    pair(name, grid([0, 1].map(i => Array.from({ length: 5 }, (_, j) => onHelmet(a[0] + (a[1] - a[0]) * j / 4, y[i], lift))), { facing }), finish);
+  const hinge = (k: number): Point[] => Array.from({ length: 12 }, (_, j) => onHelmet(1.44 + k * 0.017 * Math.cos(j * Math.PI / 6) / 0.135, 0.006 + k * 0.017 * Math.sin(j * Math.PI / 6), 0.0052));
+  parts.push(
+    // What the visor turns on, air for the mouth and the crown, a lip behind.
+    ...pair('helmet-hinge', grid([hinge(1), hinge(0.01)], { ring: true, facing }), dark),
+    ...patch('helmet-mouth', [0.1, 0.42], [-0.119, -0.104], 0.0012, dark), ...patch('helmet-vent', [0.3, 0.62], [0.092, 0.1], 0.0012, dark),
+    part('helmet-lip', grid([[0.083, 0.0005], [0.074, 0.016], [0.064, 0.0005]].map(([y, lift]) => Array.from({ length: 13 }, (_, j) => { const k = j / 6 - 1; return onHelmet(Math.PI + 0.85 * k, y, 0.0005 + lift * (1 - k * k)); })), { facing: ([x, , z]) => [x, 0, z - HEAD[2]] }), accent),
+  );
+  if (!stripe) {
+    // A thin line in the third colour runs around the flash.
+    const run = (y: number) => Array.from({ length: 13 }, (_, j) => { const a = 1.5 + j * 0.135; return onHelmet(a, y + 0.034 - 0.5 * 0.14 * Math.cos(a), 0.0012); });
+    parts.push(...pair('helmet-line', grid([run(0), run(0.006)], { facing }), accent));
+    return parts;
+  }
   // three rows of dots shrinking towards the back
   for (const row of [0, 1, 2]) for (let i = 0; i < 7; i++) {
     const a = 1.72 + i * 0.19, y = -0.045 + row * 0.036, r = 0.0088 - i * 0.0008;
@@ -68,17 +83,15 @@ function driver(p: Paints, q: Detail): Part[] {
   };
   const parts = [
     head(part('visor', visorShell(0.0035), visor)),
+  ];
+  // Close up the driver is a body of its own, see people/poses.ts and render/layers/people.ts.
+  if (q.far) return [...parts,
     part('driver-suit', loft([
       { z: 0.01, poly: [[0, 0.625], [0.12, 0.615], [0.185, 0.52], [0.16, 0.42], [0, 0.42]] },
       { z: 0.19, poly: [[0, 0.61], [0.13, 0.6], [0.2, 0.52], [0.17, 0.4], [0, 0.4]] },
       { z: 0.35, poly: [[0, 0.52], [0.12, 0.52], [0.17, 0.46], [0.15, 0.36], [0, 0.36]] },
     ], { along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true }), p.suit),
   ];
-  if (q.far) return parts;
-  parts.push(
-    ...pair('driver-arm', tube([[0.165, 0.57, 0.17], [0.187, 0.54, 0.34], [0.168, 0.573, 0.5], [0.142, 0.612, 0.57]], 0.036, { steps: q.n(4, 1, 1), sides: q.n(10, 5, 4) }), p.suit),
-    ...pair('neck-brace', arm([0.045, 0.625, 0.09], [0.11, 0.617, 0.14], 0.09, 0.03, q.n(4, 3, 2)), matte).map(head),
-  );
   if (q.full) parts.push(head(part('visor-strip', grid([0.034, 0.047].map(y => Array.from({ length: 17 }, (_, j) => onHelmet((j / 16 - 0.5) * 2.5, y, 0.0048))),
     { facing: ([x, , z]) => [x, 0, z - HEAD[2]] }), p.accent)));
   return parts;
@@ -86,7 +99,7 @@ function driver(p: Paints, q: Detail): Part[] {
 
 /** Built facing the driver, then tilted onto its column. The shader turns it with the front wheels. */
 function steeringWheel(p: Paints, q: Detail): Part[] {
-  const place = new Matrix4().makeRotationX(-STEERING.tilt).setPosition(new Vector3(0, STEERING.y, STEERING.z));
+  const place = new Matrix4().makeRotationX(STEERING.tilt).setPosition(new Vector3(0, STEERING.y, STEERING.z));
   const on = (name: string, g: BufferGeometry, finish: Finish): Part => part(`steering-${name}`, g.applyMatrix4(place), { ...finish, finish: finish.finish === 'display' ? 'display' : 'steering' });
   const hands = (name: string, g: BufferGeometry, finish: Finish) => pair(name, g, finish).map(({ name, geometry, ...f }) => on(name, geometry, f));
   const parts = [
@@ -96,7 +109,6 @@ function steeringWheel(p: Paints, q: Detail): Part[] {
       { z: 0.016, poly: [[0, 0.067, 0.3], [0.104, 0.063, 0.4], [0.121, 0.03, 0.5], [0.09, -0.018, 0.6], [0.072, -0.074, 0.3], [0, -0.08, 0.3]] },
     ], { along: 1, around: q.n(3, 1, 1), symmetric: true }), carbon),
     ...hands('grip', tube([[0.098, 0.054, 0.002], [0.12, 0.052, 0], [0.13, 0.03, -0.006], [0.127, -0.024, -0.008], [0.118, -0.062, 0], [0.108, -0.082, 0.006]], [0.0135, 0.017], { steps: q.n(4, 1, 1), sides: q.n(10, 5, 4) }), matte),
-    ...hands('glove', oval([0.148, 0.002, -0.004], [0.017, 0.042, 0.024], q.n(12, 8, 6)), p.suit),
   ];
   if (!q.full) return parts;
   // The display: 95 by 54 mm (4.3 inches) under a row of shift lights, in one frame. A finish of its own, for what it shows.
@@ -124,12 +136,6 @@ function steeringWheel(p: Paints, q: Detail): Part[] {
   for (const [i, color] of [0xe03131, 0xd8d8d8, 0x1c7ed6].entries()) {
     knob(`rotary-${i}`, (i - 1) * 0.042, -0.054, [[0.0172, 0], [0.0165, 0.002], [0.0105, 0.002], [0.0098, 0.012], [0.0085, 0.013]], matte, { color, roughness: 0.5 });
   }
-  // four fingers around each grip and a thumb on the face
-  for (let i = 0; i < 4; i++) {
-    const y = 0.031 - i * 0.0195, r = [0.0088, 0.0092, 0.0088, 0.0076][i];
-    parts.push(...hands(`finger-${i + 1}`, tube([[0.151, y, -0.008], [0.157, y - 0.001, 0.008], [0.143, y - 0.002, 0.021], [0.122, y - 0.003, 0.021]], r, { steps: 2, sides: 6, round: true }), p.suit));
-  }
-  parts.push(...hands('thumb', tube([[0.15, 0.022, -0.02], [0.136, 0.034, -0.028], [0.115, 0.041, -0.024]], 0.0095, { steps: 3, sides: 10, round: true }), p.suit));
   return parts;
 }
 

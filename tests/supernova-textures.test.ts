@@ -17,7 +17,7 @@ const globals = globalThis as unknown as Record<string, unknown>, names = ['GPUB
 const before = names.map(name => globals[name]);
 beforeAll(() => {
   const flags = new Proxy({}, { get: () => 1 });
-  Object.assign(globals, { GPUBufferUsage: flags, GPUTextureUsage: flags, fetch: async () => ({ ok: true, blob: async () => ({}) }),
+  Object.assign(globals, { GPUBufferUsage: flags, GPUTextureUsage: flags, fetch: async (url: string) => ({ ok: true, blob: async () => ({}), arrayBuffer: () => Bun.file(url.replace('./', 'public/')).arrayBuffer() }),
     createImageBitmap: async () => ({ close() {} }), OffscreenCanvas: class { getContext() { return { drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }) }; } } });
 });
 afterAll(() => names.forEach((name, i) => { globals[name] = before[i]; }));
@@ -55,7 +55,7 @@ test('no shader reads more textures than every device grants, and the shared gro
     const models = { teams: [], circuits: [], track, lamps: new Float32Array(), layout: getLayout('silverstone'), race };
     const data = new SceneData(models.lamps, undefined, RACE_CAPACITY), lap = await createRoadInputs(gpu, data.road);
     await Promise.all(LAYERS.map(create => create(gpu, { models, data, lap })));
-    for (const label of ['props', 'marks', 'puffs', 'confetti']) expect(pipelines.map(p => p.label)).toContain(label);
+    for (const label of ['props', 'marks', 'puffs', 'confetti', 'people', 'crowd']) expect(pipelines.map(p => p.label)).toContain(label);
     expect(pipelines.length).toBeGreaterThan(50);
     expect(pipelines.filter(({ textures }) => textures > LIMIT)).toEqual([]);
   }

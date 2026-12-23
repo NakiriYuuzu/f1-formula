@@ -1,11 +1,13 @@
 import { Color, Mesh, type Group } from 'three';
 import type { BuiltTrack } from '../../core/types';
+import { Rng } from '../../render/core/canvas';
 import type { SceneryContext } from '../../render/track/context';
 import { buildLandmarks } from '../../render/track/landmarks';
 import type { TrackFrame } from '../../render/track/trackFrame';
 import { inRangeS, signedDeltaS } from '../../track/loop';
 import { PIT_BOX_ROW_HALF } from '../../track/pit';
 import { poseAt } from '../../track/project';
+import { fillRow, type Seat } from '../people/crowd';
 import type { Part } from '../contract';
 import { Batch, frame, type Laid, type Point } from './geometry';
 import type { Ground } from './ground';
@@ -255,8 +257,10 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
 }
 
 /** `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit. */
-export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], teamColors: string[] = []): Part[] {
-  const { ctx, plan } = siteOf(track, teamColors);
+/** `seats` takes the places in the grandstands that are landmarks. The others belong to the town: city/stands.ts. */
+export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], seats: Seat[] = [], teamColors: string[] = []): Part[] {
+  const luck = new Rng(Math.round(track.length) + 29);
+  const { ctx, plan } = siteOf(track, teamColors, (from, to, yaw) => fillRow(seats, from, to, yaw, () => luck.next()));
   const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
   return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildQuays(ground),

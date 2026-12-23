@@ -40,7 +40,7 @@ export type QualityPreset = QualityLevel | 'extreme';
 export type GraphicsItemId =
   | 'resolution' | 'scale' | 'frameRate' | 'antialias' | 'bloom' | 'sharpen' | 'motionBlur' | 'blur' | 'lens'
   | 'sunShadows' | 'lampShadows' | 'occlusion' | 'reflections' | 'sky'
-  | 'materials' | 'land' | 'trees' | 'grass'
+  | 'materials' | 'land' | 'trees' | 'grass' | 'people'
   | 'smoke' | 'rain' | 'marks' | 'debris';
 export type RacingLineMode = 'off' | 'corners' | 'full';
 export type GearboxMode = 'auto' | 'manual';

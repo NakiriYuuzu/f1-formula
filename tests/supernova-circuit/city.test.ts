@@ -3,13 +3,13 @@ import { getLayout } from '../../src/data/tracks';
 import { COVER } from '../../src/geo';
 import { layTown, WALL_WORDS, type Town } from '../../src/supernova/city';
 import { areaOf, convexPieces, inset, reversed } from '../../src/supernova/city/outline';
-import { ROW_WORDS } from '../../src/supernova/city/stands';
+import { ROW_FLOATS, seatsOf } from '../../src/supernova/city/stands';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { groundOf } from '../../src/supernova/circuit/ground';
 import { siteOf } from '../../src/supernova/circuit/site';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { inRangeS } from '../../src/track/loop';
-import { projectToTrack } from '../../src/track/project';
+import { poseAt, projectToTrack } from '../../src/track/project';
 import { landOf } from './land';
 
 const floats = (words: Uint32Array<ArrayBuffer>) => new Float32Array(words.buffer);
@@ -43,22 +43,23 @@ test('Melbourne has its surveyed buildings instead of placeholder lakes, stands 
   expect(hanging / corners).toBeLessThan(.05);
 }, 30000);
 
-test('the cells of a town hold every wall, triangle and row of people once, and all of it is finite', async () => {
+test('the cells of a town hold every wall and triangle once, all of it is finite, and nobody sits on the lap', async () => {
   const track = buildLayout('monza'), town = layTown(track, await landOf(track));
-  for (const [key, all] of [['walls', town.walls.length / WALL_WORDS], ['people', town.people.length / ROW_WORDS]] as const) {
-    let next = 0;
-    for (const { [key]: [first, count] } of town.cells) { expect(first).toBe(next); next += count; }
-    expect(next).toBe(all);
-    expect(all).toBeGreaterThan(100);
-  }
+  let next = 0;
+  for (const { walls: [first, count] } of town.cells) { expect(first).toBe(next); next += count; }
+  expect(next).toBe(town.walls.length / WALL_WORDS);
+  expect(next).toBeGreaterThan(100);
   expect(town.cells.reduce((n, { roofs, details }) => n + roofs[1] + details[1], 0)).toBe(town.indices.length);
   expect(floats(town.vertices).every((v, i) => i % 5 > 2 || Number.isFinite(v))).toBe(true);
   expect(town.indices.every(i => i < town.vertices.length / 5)).toBe(true);
-  // Nobody sits on the lap.
-  const seats = floats(town.people);
-  for (let r = 0; r < seats.length; r += ROW_WORDS) {
-    const { lateral, halfWidth } = projectToTrack(track, (seats[r] + seats[r + 2]) / 2, (seats[r + 1] + seats[r + 3]) / 2);
-    expect(Math.abs(lateral) - halfWidth).toBeGreaterThan(4);
+  const seats = seatsOf(town);
+  expect(seats.length).toBeGreaterThan(5000);
+  for (const { x, y, z, yaw } of seats.filter((_, i) => i % 40 === 0)) {
+    const { s, lateral, halfWidth, height } = projectToTrack(track, x, z), away = Math.abs(lateral) - halfWidth, there = poseAt(track, s, 0);
+    expect(away).toBeGreaterThan(4);
+    expect(Math.abs(y - height)).toBeLessThan(30);
+    // They look at the lap.
+    if (away < 40) expect(Math.sin(yaw) * (there.x - x) + Math.cos(yaw) * (there.z - z)).toBeGreaterThan(0);
   }
 }, 30000);
 
@@ -93,8 +94,8 @@ for (const id of ['mirage-sands', 'isola-verde']) test(`${id}: villages stand ar
 }, 30000);
 
 for (const id of ['istanbul', 'indianapolis']) test(`${id}: the main stand rises away from the start straight`, async () => {
-  const track = buildLayout(id), seats = floats(layTown(track, await landOf(track)).people), rows: [away: number, height: number][] = [];
-  for (let r = 0; r < seats.length; r += ROW_WORDS) {
+  const track = buildLayout(id), { rows: seats } = layTown(track, await landOf(track)), rows: [away: number, height: number][] = [];
+  for (let r = 0; r < seats.length; r += ROW_FLOATS) {
     const { s, lateral, halfWidth } = projectToTrack(track, (seats[r] + seats[r + 2]) / 2, (seats[r + 1] + seats[r + 3]) / 2), away = Math.abs(lateral) - halfWidth;
     if (Math.min(s, track.length - s) < 80 && away < 70) rows.push([away, seats[r + 4]]);
   }

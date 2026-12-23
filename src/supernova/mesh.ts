@@ -1,5 +1,6 @@
 import { Color } from 'three';
 import type { BuiltTrack } from '../core/types';
+import type { Seat } from './people/crowd';
 import type { Furniture } from './circuit/furniture';
 import type { Land } from './circuit/loadGround';
 import type { Part } from './contract';
@@ -31,6 +32,8 @@ export interface Models {
   furniture?: Furniture;
   /** the country around it */
   land?: Land;
+  /** the places in the grandstands, see people/crowd.ts */
+  seats?: readonly Seat[];
   circuits: { id: string; name: string; classic: boolean }[];
   track: Mesh;
   lamps: Float32Array<ArrayBuffer>;

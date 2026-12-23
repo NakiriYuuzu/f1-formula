@@ -26,8 +26,19 @@ fn poseIndex(v: Vertex) -> u32 {
   if (u32(v.material.z) == CREW) { return v.instance; }
   return u32(v.material.w) + 9u * v.instance;
 }
+const HEAD = 18; // as in car/pieces.ts
+// The driver's head leans into the corner, as the rest of the body does: headLean() and DRIVER in people/poses.ts.
+fn leaning(v: Vertex, p: vec3f, point: f32) -> vec3f {
+  let chassis = poses[1u + v.instance * 9u];
+  let steer = asin(clamp(dot(normalize(chassis.model[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
+  let speed = chassis.data.w;
+  let lean = .16 * clamp(speed * speed * steer / (3.6 * (1 + speed * speed / 2025)) / 45, -1, 1);
+  let d = p.xy - vec2f(0, .6) * point;
+  return vec3f(d.x * cos(lean) + d.y * sin(lean), d.y * cos(lean) - d.x * sin(lean) + .6 * point, p.z);
+}
 fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let kind = u32(v.material.z);
+  if (v.material.w == 1 && u32(v.waterMM) == HEAD) { return leaning(v, p, point); }
   if (kind == STEERING || kind == DISPLAY) {
     // Turns about its tilted column with the left front upright.
     let chassis = poses[1u + v.instance * 9u].model;

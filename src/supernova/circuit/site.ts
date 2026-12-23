@@ -22,13 +22,13 @@ export function standAt({ track: t, frame: f, featureStands }: SceneryContext, i
 }
 
 /** What stands beside the lap by plan: stands, bridges, tunnels and landmarks, and the level sites they need. */
-export function siteOf(track: BuiltTrack, teamColors: string[] = []) {
+export function siteOf(track: BuiltTrack, teamColors: string[] = [], sit?: SceneryContext['sit']) {
   const { biome, street, timeOfDay } = track.def;
   const ctx: SceneryContext = {
     track, frame: new TrackFrame(track), biome, street, timeOfDay, geometryOnly: true,
     quality: qualityProfile('medium'), disposer: new Disposer(), anisotropy: 1, seed: Math.round(track.length),
     exclusions: [], lampMaterials: [], lampBase: [], lampSites: [], terrainEdits: [], featureStands: [],
-    tunnels: [], pitWing: false, teamColors,
+    tunnels: [], pitWing: false, teamColors, sit,
   };
   const plan = planLandmarks(ctx, layoutFeatures(track, sites[track.def.id]).filter(f => !SURVEYED.has(f.name)));
   return { ctx, plan };

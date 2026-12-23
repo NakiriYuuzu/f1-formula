@@ -1,11 +1,9 @@
 import { FLAGS, WALL_WORDS, type Cell } from '../../city';
 import { STYLES } from '../../city/regions';
-import { ROW_WORDS } from '../../city/stands';
 import { MATERIALS, paint, Solid, VERTEX_WORDS } from '../../city/solid';
 import { bindings } from '../bindings';
 import type { FrameView, LayerFactory, Sees, Stage } from '../layer';
 import { CASTING, LIGHTING } from '../shaders';
-import crowdSource from '../wgsl/crowd.wgsl?raw';
 import facadeSource from '../wgsl/facade.wgsl?raw';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
 import lampsSource from '../wgsl/street-lamps.wgsl?raw';
@@ -28,8 +26,6 @@ const WALL: GPUVertexBufferLayout = { arrayStride: WALL_WORDS * 4, stepMode: 'in
   { shaderLocation: 0, format: 'float32x4', offset: 0 }, { shaderLocation: 1, format: 'float32x2', offset: 16 }, { shaderLocation: 2, format: 'uint32x2', offset: 24 }] };
 const SOLID: GPUVertexBufferLayout = { arrayStride: VERTEX_WORDS * 4, attributes: [
   { shaderLocation: 0, format: 'float32x3', offset: 0 }, { shaderLocation: 1, format: 'snorm8x4', offset: 12 }, { shaderLocation: 2, format: 'unorm8x4', offset: 16 }] };
-/** Rows of people have the layout of walls. */
-const ROW: GPUVertexBufferLayout = { ...WALL, arrayStride: ROW_WORDS * 4 };
 const LAMP = (shaderLocation: number): GPUVertexBufferLayout => ({ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation, format: 'float32x4', offset: 0 }] });
 
 /** A lamp post 1 high, its arm towards x. */
@@ -54,11 +50,10 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
   };
   const { VERTEX, INDEX } = GPUBufferUsage, { cells, lamps } = built, post = postMesh();
   const walls = upload('town walls', built.walls, VERTEX), vertices = upload('town roofs', built.vertices, VERTEX), indices = upload('town roofs', built.indices, INDEX);
-  const people = upload('spectators', built.people, VERTEX);
   const near = upload('street lamps', lamps.near, VERTEX), far = upload('street lamps', lamps.far, VERTEX);
   const postVertices = upload('lamp post', post.vertices, VERTEX), postIndices = upload('lamp post', post.indices, INDEX);
 
-  const lit = gpu.module('town', gpu.lighting.wgsl, LIGHTING, TABLES, wallsSource, solidsSource, facadeSource, townSource, lampsSource, crowdSource);
+  const lit = gpu.module('town', gpu.lighting.wgsl, LIGHTING, TABLES, wallsSource, solidsSource, facadeSource, townSource, lampsSource);
   // The probe, the mirror and the shadow maps have no light in group 1, and need no more than colours.
   const nothing = bindings(device, 2, 'town', {}), none = nothing.bind({});
   const plain = gpu.module('town seen', gpu.casting.wgsl, lap.wgsl, TABLES, CASTING, roadMap, wallsSource, solidsSource, seenSource);
@@ -66,9 +61,9 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
     gpu.pipeline(stage, { label: fragment ?? vertex, module: plain, vertex, fragment, buffers, primitive: { cullMode }, groups: stage === 'mirror' ? [nothing.layout, lap.layout] : [] });
   const pipelines = (stage: Stage, vertex: string, fragment: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode = 'none') =>
     gpu.litPipelines(stage, { label: fragment, module: lit, vertex, fragment, buffers, primitive: { cullMode }, water: stage === 'cutout' });
-  const [facades, roofs, posts, glows, rows, wallShade, roofShade, wallMirror, roofMirror, wallProbe, roofProbe] = await Promise.all([
+  const [facades, roofs, posts, glows, wallShade, roofShade, wallMirror, roofMirror, wallProbe, roofProbe] = await Promise.all([
     pipelines('opaque', 'wall', 'facade', [WALL], 'back'), pipelines('opaque', 'solid', 'made', [SOLID]), pipelines('opaque', 'post', 'made', [SOLID, LAMP(3)]),
-    gpu.pipeline('transparent', { label: 'glow', module: lit, vertex: 'lampGlow', fragment: 'glow', buffers: [LAMP(0)] }), pipelines('cutout', 'row', 'crowd', [ROW]),
+    gpu.pipeline('transparent', { label: 'glow', module: lit, vertex: 'lampGlow', fragment: 'glow', buffers: [LAMP(0)] }),
     pipeline('shadow', 'shadowWall', undefined, [WALL]), pipeline('shadow', 'shadowSolid', undefined, [SOLID]),
     pipeline('mirror', 'mirroredWall', 'reflectedWall', [WALL], 'front'), pipeline('mirror', 'mirroredSolid', 'reflectedSolid', [SOLID]),
     pipeline('probe', 'wallAround', 'probedWall', [WALL]), pipeline('probe', 'solidAround', 'probedSolid', [SOLID]),
@@ -120,13 +115,6 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
         pass.setVertexBuffer(1, near);
         pass.setIndexBuffer(postIndices, 'uint32');
         pass.drawIndexed(post.indices.length, lamps.near.length / 4);
-      },
-      cutout(pass, { floodlit }, sees) {
-        const chosen = cells.filter(cell => cell.people[1] && sees(cell, cell.radius));
-        if (!chosen.length) return;
-        pass.setPipeline(rows[+floodlit]);
-        pass.setVertexBuffer(0, people);
-        runs(chosen, cell => cell.people, (count, first) => pass.draw(6, count, 0, first));
       },
       transparent(pass, { sky }) {
         if (sky.night < .02) return;

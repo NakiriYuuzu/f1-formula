@@ -6,6 +6,7 @@ import { forest } from './forest';
 import { grass } from './grass';
 import { markers } from './markers';
 import { meshes } from './meshes';
+import { people } from './people';
 import { terrain } from './terrain';
 import { town } from './town';
 import { water } from './water';
@@ -22,4 +23,5 @@ export const LAYERS: readonly LayerFactory[] = [
   forest,
   water, // before what flies over it
   effects,
+  people,
 ];

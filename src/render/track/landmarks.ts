@@ -482,6 +482,7 @@ export function buildLandmarks(ctx: SceneryContext, plan: LandmarkPlan, heightAt
     trackId: ctx.track.def.id,
     night: ctx.timeOfDay === 'night',
     ground: heightAtXZ,
+    sit: ctx.sit,
   });
   let ordinal = 0;
 

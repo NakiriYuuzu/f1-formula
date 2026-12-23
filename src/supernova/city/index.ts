@@ -16,7 +16,7 @@ import { regionOf, STYLES, styleNames, type Region, type Style } from './regions
 import { LANDMARKS, type Site } from './landmarks';
 import { drawDome, drawFlat, drawMansard, drawPitched, pitched } from './roofs';
 import { paint, Solid, type P3 } from './solid';
-import { drawStadium, drawStand, footprint, plannedStands, ROW_WORDS, surveyedStand, type Stand } from './stands';
+import { drawStadium, drawStand, footprint, plannedStands, surveyedStand, type Stand } from './stands';
 import { decksOf, drawDeck, lampsOf, lightGround, type Lamps } from './streets';
 
 /** 32 bit words of a wall: ends (x, z, x, z), bottom and top as floats, then look and state, see WALL in wgsl/walls.wgsl. */
@@ -32,11 +32,11 @@ const TERRACES = 190;
 /** What stands inside a circuit: workshops, hospitality, offices. */
 const PADDOCK: Region['low'] = [[.42, 'shed', 'd9dbda c3c8ca aab3b8 e6e6e2 8f9aa1'], [.4, 'ribbon', 'e4e4df d3d2cb eeeeea'], [.18, 'glass', '8fa3ad a9b3b6 7f929c']];
 
-export interface Cell { x: number; y: number; z: number; radius: number; zone: number; walls: [first: number, count: number]; roofs: [first: number, count: number]; details: [first: number, count: number]; people: [first: number, count: number] }
+export interface Cell { x: number; y: number; z: number; radius: number; zone: number; walls: [first: number, count: number]; roofs: [first: number, count: number]; details: [first: number, count: number] }
 export interface Town {
   walls: Uint32Array<ArrayBuffer>;
-  /** Rows of spectators, see stands.ts. */
-  people: Uint32Array<ArrayBuffer>;
+  /** Rows of spectators, ROW_FLOATS each, see stands.ts. */
+  rows: Float32Array<ArrayBuffer>;
   vertices: Uint32Array<ArrayBuffer>;
   indices: Uint32Array<ArrayBuffer>;
   cells: Cell[];
@@ -214,7 +214,7 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
   }
 
   const order = houses.map((_, n) => n).filter(n => held[n]).sort((a, b) => houses[a].cell - houses[b].cell);
-  const walls: number[] = [], people: number[] = [], indices: number[] = [], cells: Cell[] = [];
+  const walls: number[] = [], rows: number[] = [], indices: number[] = [], cells: Cell[] = [];
   let roofs: number[] = [], details: number[] = [];
 
   function styleOf({ b: { kind, base }, ring, area, away, seed, top, low }: House): { style: Style; colour: string; look: Region; flags: number } {
@@ -411,12 +411,12 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
   }
 
   function cell(zone: number, fill: () => void) {
-    const first = walls.length / WALL_WORDS, vertex = solid.count, row = people.length / ROW_WORDS;
+    const first = walls.length / WALL_WORDS, vertex = solid.count;
     roofs = [];
     details = [];
     solid.into = roofs;
     fill();
-    cells.push(cellOf(zone, first, vertex, row));
+    cells.push(cellOf(zone, first, vertex));
   }
   for (let start = 0; start < order.length;) {
     const key = houses[order[start]].cell;
@@ -425,9 +425,9 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
     start = end;
   }
   const seatColours = ['1c4f8c', 'b8322c', '3d7a4a', 'd8d9d6', '2f3f55'], trims = ['0f3d66', 'b02a2e', 'e8e8e4', '20303c'];
-  for (const [n, stand] of planned.stands.entries()) cell(0, () => drawStand(solid, people, stand, id, n * 17, { seats: seatColours[Math.round(track.length) % 5], trim: trims[Math.round(track.length) % 4] }));
-  for (const { stand, zone, seed } of stands) cell(zone, () => drawStand(solid, people, stand, id, seed, { seats: seatColours[seed % 5], trim: trims[seed % 4] }, !zone));
-  for (const { ring, zone, seed, low, top } of stadiums) cell(zone, () => drawStadium(solid, people, ring, top - low, low, id, seed, { wall: 'd4d5d2', roof: 'e6e7e4', seats: seatColours[seed % 5] }));
+  for (const stand of planned.stands) cell(0, () => drawStand(solid, rows, stand, { seats: seatColours[Math.round(track.length) % 5], trim: trims[Math.round(track.length) % 4] }));
+  for (const { stand, zone, seed } of stands) cell(zone, () => drawStand(solid, rows, stand, { seats: seatColours[seed % 5], trim: trims[seed % 4] }, !zone));
+  for (const { ring, zone, seed, low, top } of stadiums) cell(zone, () => drawStadium(solid, ring, top - low, low, { wall: 'd4d5d2', roof: 'e6e7e4', seats: seatColours[seed % 5] }));
   if (model) {
     const site: Site = { solid, at: (x, z) => [x / scale, z / scale], heightAt, beside(share, right) {
       const i = Math.round(share * track.count) % track.count;
@@ -440,7 +440,7 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
     const away = distance(deck.line[0], deck.line[1]);
     cell(away < NEAR ? 0 : 1, () => drawDeck(solid, deck, ground.heightAt, (x, z) => frame.isClear(x, z, 1.5), away < 500));
   }
-  function cellOf(zone: number, firstWall: number, firstVertex: number, firstRow: number): Cell {
+  function cellOf(zone: number, firstWall: number, firstVertex: number): Cell {
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], grow = (...p: number[]) => p.forEach((v, k) => { low[k] = Math.min(low[k], v); high[k] = Math.max(high[k], v); });
     for (let w = firstWall * WALL_WORDS; w < walls.length; w += WALL_WORDS) {
       const [ax, az, bx, bz, y0, y1] = [0, 1, 2, 3, 4, 5].map(k => { bits[0] = walls[w + k]; return float[0]; });
@@ -453,7 +453,7 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
     const detailsAt: [number, number] = [indices.length, details.length];
     for (const i of details) indices.push(i);
     const [x, y, z] = low.map((v, k) => (v + high[k]) / 2);
-    return { x, y, z, radius: Math.hypot(high[0] - x, high[1] - y, high[2] - z), zone, walls: [firstWall, walls.length / WALL_WORDS - firstWall], roofs: roofsAt, details: detailsAt, people: [firstRow, people.length / ROW_WORDS - firstRow] };
+    return { x, y, z, radius: Math.hypot(high[0] - x, high[1] - y, high[2] - z), zone, walls: [firstWall, walls.length / WALL_WORDS - firstWall], roofs: roofsAt, details: detailsAt };
   }
-  return { walls: Uint32Array.from(walls), people: Uint32Array.from(people), vertices: solid.take(), indices: Uint32Array.from(indices), cells, lamps };
+  return { walls: Uint32Array.from(walls), rows: Float32Array.from(rows), vertices: solid.take(), indices: Uint32Array.from(indices), cells, lamps };
 }

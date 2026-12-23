@@ -101,6 +101,7 @@ import type { Models } from '../mesh';
 import type { crewInstances } from '../crew';
 import type { DrawCar, RaceView, SceneData, View } from '../pose';
 import type { Bindings } from './bindings';
+import type { PeopleSource } from './layers/people';
 import type { RenderTier } from './quality';
 import type { RoadInputs } from './roadInputs';
 
@@ -159,6 +160,8 @@ export interface SceneSource {
   readonly models: Models;
   readonly data: SceneData;
   readonly crew?: ReturnType<typeof crewInstances>;
+  /** who is there, see layers/people.ts */
+  readonly people?: PeopleSource;
   /** group 3 for what lies on the road or is mirrored in it: the lap from above, and asphalt by the millimetre */
   readonly lap: RoadInputs;
 }

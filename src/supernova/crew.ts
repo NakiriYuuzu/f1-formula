@@ -4,9 +4,9 @@ import { pack } from './mesh';
 import { corners } from './car/corners';
 import { POSE_FLOATS } from './pose';
 
-/** Pack the rig once. Only joint transforms and team colours change during a stop. */
+/** What the crew carries and what stands by the garages. The people are drawn by render/layers/people.ts. */
 export function crewInstances(crew: PitCrew) {
-  const batches = crew.group.children.filter((m): m is InstancedMesh => m instanceof InstancedMesh).map(source => {
+  const batches = crew.group.children.filter((m): m is InstancedMesh => m instanceof InstancedMesh && !m.name.startsWith('crewRig-')).map(source => {
     if (source.name === 'crewTyres') {
       const parts = corners();
       const wheel = parts.filter(p => p.corner === 0 && p.group === 'wheel');
@@ -18,9 +18,8 @@ export function crewInstances(crew: PitCrew) {
       for (const part of parts) part.geometry.dispose();
       return { source, mesh, first: 0 };
     }
-    const tool = !source.name.startsWith('crewRig-');
     const mesh = pack([{ name: source.name, geometry: source.geometry, color: 0xffffff, finish: 'crew',
-      roughness: tool ? .47 : .72, metalness: tool ? .25 : .02 }]);
+      roughness: .47, metalness: .25 }]);
     return { source, mesh, first: 0 };
   });
   const capacity = batches.reduce((total, b) => total + b.source.instanceMatrix.count, 0);
