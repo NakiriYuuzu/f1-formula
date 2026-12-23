@@ -122,7 +122,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] });
 
     const last = race?.last ?? true;
-    post.encode(encoder, targets.glow, output.createView(), current, rect, last ? timer?.stop : undefined);
+    const open = [FRAME.travel, FRAME.turn].some(at => data.frame.subarray(at, at + 3).some(v => v)) || data.frame[FRAME.aperture] > 0;
+    post.encode(encoder, targets.glow, output.createView(), current, open, rect, last ? timer?.stop : undefined);
     if (last && timer) timer.submit(encoder);
     else device.queue.submit([encoder.finish()]);
   }

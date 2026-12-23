@@ -1,32 +1,8 @@
 // Linear light to the canvas: ambient occlusion, blur, sharpening, glow, exposure, white balance, tone curve. The only place that knows
 // display colour.
 
-// Is this pixel a car? 0..1. And the share of its light that comes from all around, see car().
-fn isCar(alpha: f32) -> f32 { return saturate(-2 * alpha); }
+// The share of the light of a pixel that comes from all around, see car() and lit().
 fn around(alpha: f32) -> f32 { return select(alpha, saturate(-alpha - .5), alpha < 0); }
-// While the shutter was open: the path of what stands still here over the picture, and the spread of a point that is out of
-// focus (pixels). The road near the followed car stays sharp: its shadow goes with it.
-fn smear(uv: vec2f, depth: f32) -> vec3f {
-  let ray = vec3f((uv * vec2f(2, -2) + vec2f(-1, 1)) * f.halfView, -1);
-  let near = depth / f.near;
-  let off = -f.travel * near - cross(f.turn, ray);
-  let clear = smoothstep(2.6, 4.4, length(ray / max(near, 1e-5) - f.subject));
-  let path = (off.xy + ray.xy * off.z) / f.halfView * vec2f(.5, -.5) * f.size * clear;
-  return vec3f(path * min(1, .05 * f.size.x / max(length(path), 1e-3)), .5 * f.size.y * f.aperture * abs(1 / max(f.focus, 1e-3) - near) / f.halfView.y);
-}
-fn exposed(uv: vec2f, here: vec4f, blur: vec3f, seed: f32) -> vec3f {
-  let taps = clamp(u32(max(length(blur.xy), blur.z) * .5) + 2, 3, BLUR_TAPS);
-  var sum = vec4f(here.rgb, 1) * .001;
-  // Out of focus: a spiral, each tap the golden angle on from the last.
-  var out = select(vec2f(0), .5 * blur.z * vec2f(cos(6.2832 * seed), sin(6.2832 * seed)), blur.z > 0);
-  for (var i = 0u; i < taps; i++) {
-    let t = (f32(i) + seed) / f32(taps);
-    let c = textureSampleLevel(scene, linearSampler, uv + (blur.xy * (t - .5) + out * sqrt(fract(t + .5))) / f.size, 0);
-    sum += vec4f(min(c.rgb, vec3f(64)), 1) * (1 - isCar(c.a));
-    out = vec2f(-.73737 * out.x - .67549 * out.y, .67549 * out.x - .73737 * out.y);
-  }
-  return mix(sum.rgb / sum.w, here.rgb, isCar(here.a));
-}
 
 // Ambient occlusion at a pixel of the scene, from the pixels of half size on the same surface.
 fn opennessAt(at: vec2f, depth: f32) -> f32 {
@@ -61,19 +37,21 @@ fn film(c: vec3f) -> vec3f {
   // The corners of a lens get a little less light.
   let corner = straight - .5;
   let gain = f.balance * exposure[u32(f.slot)] * (1 - .16 * dot(corner, corner));
-  var here = textureSampleLevel(scene, linearSampler, uv, 0);
+  let here = textureSampleLevel(scene, linearSampler, uv, 0);
   let depth = textureLoad(sceneDepth, vec2i(uv * f.size), 0);
   var keep = 1 - f.glow;
   // Alpha is the share of the light that comes from all around, see lit().
   if (OCCLUSION) { keep *= 1 - around(here.a) * (1 - opennessAt(uv * f.size, depth)); }
-  var still = true;
+  var light = here.rgb;
+  var open = 0.;
   if (BLUR_TAPS > 0) {
     let blur = smear(uv, depth);
-    still = max(dot(blur.xy, blur.xy), blur.z * blur.z) < 1 || here.a <= -.5;
-    if (!still) { here = vec4f(exposed(uv, here, blur, hash(pos.xy + 61 * fract(f.time * 7.13))), here.a); }
+    open = smoothstep(1, 3, max(length(blur.xy), blur.z)) * (1 - isCar(here.a));
   }
-  var light = here.rgb;
-  if (still && f.sharpen > 0 && bent.z < .06) {
+  if (open > 0) {
+    let soft = textureSampleLevel(smeared, linearSampler, uv, 0);
+    light = mix(light, soft.rgb / max(soft.a, .01), open * step(.01, soft.a));
+  } else if (f.sharpen > 0 && bent.z < .06) {
     // Contrast-adaptive (AMD CAS): strong in flat detail, off at hard edges, so that nothing rings. In the square root of light,
     // which is near what the curve makes of it.
     let bright = .7 * gain * keep;

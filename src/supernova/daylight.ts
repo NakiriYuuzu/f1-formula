@@ -167,7 +167,7 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
     cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark),
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,
     mist: 2.5 * rain ** 1.7 + .05 * wet,
-    key: (.145 + (.1 - .145) * dark) * (1 + .15 * overcast - .5 * rain),
+    key: (.145 + (.12 - .145) * dark) * (1 + .3 * overcast - .55 * rain),
     balance: [1 - .055 * sunny, 1, 1 + .07 * sunny],
   };
 }

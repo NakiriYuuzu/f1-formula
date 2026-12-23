@@ -1,4 +1,4 @@
-/** What a camera does to its picture while the shutter is open, for the blur in render/wgsl/composite.wgsl. */
+/** What a camera does to its picture while the shutter is open, for the blur in render/wgsl/shutter.wgsl. */
 import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import type { Sky } from './daylight';
 
