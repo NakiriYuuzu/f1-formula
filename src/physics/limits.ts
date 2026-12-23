@@ -345,9 +345,8 @@ export function cornerSpeed(cap: Capability, curvature: number, bend = 0): numbe
   const k = Math.abs(curvature);
   const free = k - cap.latB - (cap.latA * bend) / G;
   const root = (a: number): number => (2 * a) / Math.max(1e-9, free + Math.sqrt(free * free + 4 * a * cap.latC));
-  // (the steered wheels' share, small, by the speed found without it)
-  let x = root(cap.latA);
-  for (let i = 0; i < 2; i++) x = root(Math.max(1, cap.latA - cap.latD / Math.max(LOCKED, x)));
+  // (the steered wheels' share, small, by the speed found without it: to 0.2 % at 15 m of radius)
+  const x = root(Math.max(1, cap.latA - cap.latD / Math.max(LOCKED, root(cap.latA))));
   const dry = Math.min(SPEED_CAP, Math.sqrt(x));
   const { water } = cap;
   if (!water || dry <= water.from) return dry;
@@ -358,12 +357,6 @@ export function cornerSpeed(cap: Capability, curvature: number, bend = 0): numbe
     else hi = v;
   }
   return (lo + hi) / 2;
-}
-
-/** The lower of `v` and the corner speed: a plan reaches most of its samples far below it, which takes no root to see. */
-export function atMostCorner(cap: Capability, v: number, curvature: number, bend = 0): number {
-  const u = Math.min(v, SPEED_CAP);
-  return u * u * Math.abs(curvature) < lateralLimit(cap, u, bend) ? u : cornerSpeed(cap, curvature, bend);
 }
 
 /** Share of the rear tyres' traction it takes to hold speed `v` against the drag. */
@@ -397,8 +390,7 @@ export function understeer(spec: CarSpec, fuelKg: number, speed: number, use: nu
  * r = lateral use, the share of braking kept is 1 − r² (conservative: trail-braking at the lateral limit unloads the
  * rear) blended toward the true circle √(1 − r²) by `cap.trail`; at least 0.1.
  */
-export function brakingDecel(cap: Capability, v: number, curvature: number, bend = 0): number {
-  const latMax = lateralLimit(cap, v, bend);
+export function brakingDecel(cap: Capability, v: number, curvature: number, bend = 0, latMax = lateralLimit(cap, v, bend)): number {
   const r = (v * v * curvature) / latMax;
   const q = Math.max(0, 1 - r * r);
   const f = cap.trail > 0 ? q + cap.trail * (Math.sqrt(q) - q) : q;

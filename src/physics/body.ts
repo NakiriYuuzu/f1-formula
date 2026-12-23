@@ -19,6 +19,8 @@ import type { Suspension } from './types';
 export const SUBSTEPS = 4;
 /** Rounds in which a wheel's speed and the bend of its tyre are brought together. */
 const ROUNDS = 3;
+/** … fewer once the tread's speed (m/s) no longer moves by more than this. */
+const FOUND = 1e-4;
 /** Speed (m/s) at which a force that only slows the car down has half of its strength: at rest it has none. */
 const GENTLE = 0.1;
 
@@ -149,8 +151,9 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
 
       // the wheel and the bend of its tyre, both at the end of the substep
       const bendX = tyre.bendX ?? 0, bendY = tyre.bendY ?? 0;
-      let next = tread, renewX = 0, renewed = 0, damping = 0;
+      let next = tread + h * motion.pull, renewX = 0, renewed = 0, damping = 0;
       for (let k = 0; k < ROUNDS; k++) {
+        const guess = next;
         const slip = (next - along) / PEAK_SLIP_RATIO;
         renewed = renewal(speed, Math.sqrt(slip * slip + side * side));
         renewX = (CARCASS.along * PEAK_SLIP_RATIO * renewed) / gripX;
@@ -162,6 +165,7 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
         // (it lets go of the wheel, it never turns it)
         if (abs) next = way < 0 ? Math.min(next, Math.max(slowest, rolls)) : Math.max(next, Math.min(slowest, rolls));
         if (tc) next = motor < 0 ? Math.max(next, Math.min(fastest, rolls)) : Math.min(next, Math.max(fastest, rolls));
+        if (Math.abs(next - guess) < FOUND) break;
       }
       const slipX = next - along;
       // (a car that comes without the bend of its tyres, as from the net, has them settled)
