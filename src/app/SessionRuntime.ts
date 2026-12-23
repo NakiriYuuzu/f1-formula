@@ -52,7 +52,7 @@ import { FixedStepClock, MAX_FRAME_DT, MAX_SUBSTEPS, ONLINE_MAX_BACKLOG, ONLINE_
 import { substepInputs, withPendingOneShots } from './controls';
 import { FlashbackBuffer, REWIND_SECONDS, flashbacksLeft, rewindableCrash } from './flashback';
 import { ReplayRecorder, type ReplayClip } from './replay';
-import { sceneOptionsFor, type RaceView } from './sceneCars';
+import { sceneOptionsFor, type RaceView, type RaceViewStats } from './sceneCars';
 import { Spectator } from './spectate';
 import { buildViews, nextCamera } from './views';
 import { HostSession } from '../net/host';
@@ -380,6 +380,11 @@ export class SessionRuntime {
     if (this.disposed) return;
     this.hud.applySettings(settings);
     this.scene.applySettings?.(settings);
+  }
+
+  /** How the race view keeps up, where it can tell. */
+  viewStats(): RaceViewStats | undefined {
+    return this.scene.stats?.();
   }
 
   /** Why a flashback is not possible right now (zh-TW), or null when it is. */

@@ -3,7 +3,8 @@
  * particle pools, terrain resolution, texture sizes, surface detail maps, scenery reflection probe,
  * post-processing chain incl. ambient occlusion and aerial perspective).
  */
-import type { QualityLevel, Settings } from '../../core/types';
+import { knobsOf, percentLevels, webglLevel, type GraphicsTable, type Made } from '../../core/graphics';
+import type { QualityLevel, QualityPreset, Settings } from '../../core/types';
 
 /**
  * Camera far plane (m) of every race view. Large real circuits (2.6 × 2 km, laps up to 7 km) put the farthest scenery
@@ -222,7 +223,8 @@ const PROFILES: Record<QualityLevel, QualityProfile> = {
 /** Per-level overrides of the table above, set only by the benchmark mode (src/app/bench) to compare one field at a time. */
 const TUNED = new Map<QualityLevel, QualityProfile>();
 
-export function qualityProfile(level: QualityLevel): QualityProfile {
+export function qualityProfile(preset: QualityPreset): QualityProfile {
+  const level = webglLevel(preset);
   return TUNED.get(level) ?? PROFILES[level] ?? PROFILES.high;
 }
 
@@ -240,7 +242,51 @@ export function baseQualityProfile(level: QualityLevel): QualityProfile {
   return PROFILES[level] ?? PROFILES.high;
 }
 
+/** What the player may set apart from the tier in the WebGL edition. */
+export interface WebglKnobs {
+  /** share of the pixel ratio the canvas is drawn at */
+  resolutionScale: number;
+  /** frames per second that the adaptive resolution holds; 0: always the full size */
+  frameRate: number;
+  antialias: boolean;
+  /** strength 0..1 of the radial blur that grows with the followed car's speed (post chain only: medium+, single view) */
+  speedBlur: number;
+  shadows: boolean;
+}
+
+/** The items this renderer honours: the panel shows no others. The rest of a tier is in PROFILES. */
+export const WEBGL_GRAPHICS = {
+  scale: {
+    group: 'image', label: '解析度比例', note: '畫面的寬與高各縮小到幾成再放大；越低越快，也越模糊',
+    presets: ['100%', '100%', '100%', '100%', '100%'],
+    levels: percentLevels(50, 5, (resolutionScale) => ({ resolutionScale })),
+  },
+  frameRate: {
+    group: 'image', label: '動態解析度', note: '顯示卡跟不上這個幀率時，暫時降低解析度',
+    presets: ['60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS'],
+    levels: { off: { frameRate: 0 }, '30 FPS': { frameRate: 30 }, '60 FPS': { frameRate: 60 } },
+  },
+  antialias: {
+    group: 'image', label: '反鋸齒', note: '讓邊緣平順；重新整理頁面後生效',
+    presets: ['4x', '4x', '4x', '4x', '4x'],
+    levels: { off: { antialias: false }, '4x': { antialias: true } },
+  },
+  motionBlur: {
+    group: 'image', label: '動態模糊', note: '速度越快，畫面周圍越模糊（「中」以上畫質；分割畫面不套用）',
+    presets: ['50%', '50%', '50%', '50%', '50%'],
+    levels: percentLevels(0, 5, (speedBlur) => ({ speedBlur })),
+  },
+  sunShadows: {
+    group: 'light', label: '太陽陰影', note: '日光與月光下的影子（「中」以上畫質）',
+    presets: ['on', 'on', 'on', 'on', 'on'],
+    levels: { off: { shadows: false }, on: { shadows: true } },
+  },
+} satisfies GraphicsTable<WebglKnobs>;
+
+export const webglKnobs = (settings: Pick<Settings, 'quality' | 'graphics'>): WebglKnobs =>
+  knobsOf<Made<WebglKnobs, typeof WEBGL_GRAPHICS>>(WEBGL_GRAPHICS, settings);
+
 /** Effective shadow map size: 0 when shadows are disabled in the settings or by quality. */
-export function shadowSizeFor(settings: Settings): number {
-  return settings.shadows ? qualityProfile(settings.quality).shadowMapSize : 0;
+export function shadowSizeFor(settings: Pick<Settings, 'quality' | 'graphics'>): number {
+  return webglKnobs(settings).shadows ? qualityProfile(settings.quality).shadowMapSize : 0;
 }

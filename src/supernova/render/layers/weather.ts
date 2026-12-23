@@ -64,15 +64,15 @@ export async function createWeather(gpu: SceneGpu, fx: EffectsUniform) {
     },
     /** `soaked`: how wet the lens is, 0..1. */
     draw(encoder: GPUCommandEncoder, view: FrameView, inputs: GPUBindGroup, eye: ArrayLike<number>, soaked: number) {
-      const count = hotAir(view, eye);
-      if (!count && soaked < .01) return;
+      const count = tier.heatHaze ? hotAir(view, eye) : 0, wet = tier.lensDrops && soaked >= .01;
+      if (!count && !wet) return;
       device.queue.writeBuffer(plumes, 0, list, 0, count * PLUME_FLOATS);
       const lens = sized.get(view).view;
       const pass = gpu.screenPass(encoder, { label: 'lens', colorAttachments: [{ view: lens, loadOp: 'clear', storeOp: 'store' }] });
       pass.setBindGroup(1, inputs);
       pass.setBindGroup(2, lensGroup);
       if (count) { pass.setPipeline(shimmer); pass.draw(4, count); }
-      if (soaked >= .01) { pass.setPipeline(wetLens); pass.draw(3); }
+      if (wet) { pass.setPipeline(wetLens); pass.draw(3); }
       pass.end();
       gpu.lens.view = lens;
     },

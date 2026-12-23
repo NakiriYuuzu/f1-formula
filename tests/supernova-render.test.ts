@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { bindings } from '../src/supernova/render/bindings';
-import { FRAME, FRAME_FLOATS, FRAME_WGSL, setFrame } from '../src/supernova/render/frame';
+import { CASCADES, FRAME, FRAME_FLOATS, FRAME_WGSL, LAMP_MAPS, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
 import { LAYERS } from '../src/supernova/render/layers';
 import { atmosphere } from '../src/supernova/render/layers/atmosphere';
+import { PRESETS } from '../src/core/graphics';
 import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
 import { VERTEX_FLOATS, finishes } from '../src/supernova/mesh';
 import { batchTrack } from '../src/supernova/trackBatches';
@@ -14,7 +15,7 @@ test('Frame offsets follow the WGSL uniform rules, and the struct names every fi
   expect([FRAME.eye, FRAME.time, FRAME.sun, FRAME.night]).toEqual([48, 51, 52, 55]);
   expect([FRAME.size, FRAME.wet, FRAME.dt, FRAME.cars]).toEqual([56, 58, 59, 60]);
   expect([FRAME.cars, FRAME.near, FRAME.sunDepth, FRAME.cascades, FRAME.terrainShade]).toEqual([60, 61, 62, 64, 76]);
-  expect([FRAME.lamps, FRAME.lampShadows, FRAME.roadPlane]).toEqual([80, 112, 116]);
+  expect([FRAME.lamps, FRAME.lampShadows, FRAME.lampStrength, FRAME.roadPlane]).toEqual([80, 112, 116, 120]);
   for (const field of ['eye', 'sun', 'probe', 'earth', 'cascades', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
   expect(FRAME_FLOATS % 4).toBe(0);
   for (const name of Object.keys(FRAME)) expect(FRAME_WGSL).toContain(`  ${name}: `);
@@ -69,19 +70,22 @@ test('track batches keep every triangle once and never mix solid, road, ground a
   ]);
 });
 
-test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {
-  const tiers = (['low', 'medium', 'high', 'ultra'] as const).map(quality => renderTier({ quality, shadows: true, antialias: true }));
-  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen', 'lampShadows', 'occlusionSlices', 'puffReach', 'puffScale', 'marks', 'markReach', 'rainDrops'] as const) {
-    const values = tiers.map(tier => tier[key]);
-    expect(values).toEqual(values.toSorted((a, b) => a - b));
-  }
+test('graphics settings choose the tier; every item switches on its own', () => {
+  const tiers = PRESETS.map(quality => renderTier({ quality, graphics: {} }));
   expect(tiers.every(tier => tier.samples === 4 && tier.shadowSize > 0)).toBe(true);
-  expect(tiers.map(tier => tier.shadowReach.length)).toEqual([2, 3, 3, 3]);
-  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, lampShadows: 0, samples: 1 });
+  expect(tiers.map(tier => tier.shadowReach.length)).toEqual([2, 3, 3, 3, 3]);
+  expect(renderTier({ quality: 'ultra', graphics: { sunShadows: 'off', lampShadows: 'off', antialias: 'off' } }))
+    .toEqual({ ...tiers[3], shadowSize: 0, shadowReach: [22, 110], shadowTaps: 8, lampShadows: 0, lampShadowSize: 512, samples: 1 });
+  // What the shaders and the frame block have room for.
+  for (const { shadowReach, lampShadows, maxPixels } of tiers) {
+    expect(shadowReach.length).toBeLessThanOrEqual(CASCADES);
+    expect(lampShadows).toBeLessThanOrEqual(LAMP_MAPS);
+    expect(maxPixels).toBeLessThanOrEqual(3840 * 2160);
+  }
 });
 
 test('dynamic resolution settles inside the budget, returns when the load is gone and never passes its limits', () => {
-  const resolution = new DynamicResolution(.6);
+  const resolution = new DynamicResolution({ minScale: .6, frameRate: 60 });
   // A frame costs a fixed part and a part for each pixel.
   const run = (fixed: number, pixels: number) => {
     const scales: number[] = [];
@@ -100,6 +104,14 @@ test('dynamic resolution settles inside the budget, returns when the load is gon
   expect(resolution.scale).toBe(.6);
   run(1, 5);
   expect(resolution.scale).toBe(1);
+  // Another rate moves the budget, and without one every frame is drawn whole, however long it takes.
+  resolution.follow({ minScale: .6, frameRate: 120 });
+  run(1, 9);
+  expect(1 + 9 * resolution.scale ** 2).toBeLessThan(6.75);
+  resolution.follow({ minScale: .6, frameRate: 30 });
+  expect(run(3, 18).at(-1)).toBe(1);
+  resolution.follow({ minScale: .6, frameRate: 0 });
+  expect(run(5, 60)).toEqual([1]);
 });
 
 test('a view size is kept while a frame uses it, and freed one frame later', () => {

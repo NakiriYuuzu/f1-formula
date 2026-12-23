@@ -20,7 +20,7 @@ import roadMap from '../wgsl/roadMap.wgsl?raw';
 const PROP = 24;
 /** The most there can be beside the soft blocks. */
 const LOOSE = 1400;
-/** Seen up to so many metres at tier.markReach 300. Pieces on the road by their size. */
+/** Seen up to so many metres at tier.debrisReach 1. Pieces on the road by their size. */
 const REACH = { marshal: 240, stand: 450, board: 420, block: 600, panel: 1400, scrap: 380, truck: 700 };
 type Colour = readonly [number, number, number];
 const WHITE: Colour = [1, 1, 1], ORANGE: Colour = [.8, .16, .012];
@@ -52,7 +52,7 @@ function directions({ yaw, side }: Place) {
 export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, loose, lap }: {
   furniture?: Furniture; wreck: Wreckage; signals?: Signals; loose: ReturnType<typeof loosePieces>; lap: RoadInputs;
 }): Promise<{ update(view: FrameView, eye: ArrayLike<number>): void; draw: Required<Pick<SceneLayer['draw'], 'shadow' | 'mirror' | 'opaque'>>; dispose(): void }> {
-  const { device, tier } = gpu, detail = tier.markReach / 300;
+  const { device, tier } = gpu;
   const blocks = furniture?.blocks ?? [], values = new Float32Array((blocks.length + LOOSE) * PROP);
   const storage = device.createBuffer({ label: 'props', size: values.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const seen = bindings(device, 2, 'props', { props: 'read array<Prop>' });
@@ -106,7 +106,7 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     if (list) list.push(item); else gathered.set(draw, [item]);
   }
   const shape = (name: PropName) => shapes.get(name);
-  const near = ({ x, y, z }: { x: number; y: number; z: number }, reach: number) => (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2 < (reach * detail) ** 2;
+  const near = ({ x, y, z }: { x: number; y: number; z: number }, reach: number) => (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2 < (reach * tier.debrisReach) ** 2;
 
   /** Somebody at a place, and what they hold. */
   function person(at: Matrix4, task: Task, time: number, seed: number, signal: number, tint: Colour) {

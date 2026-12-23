@@ -7,6 +7,8 @@ import { uniformStruct } from './uniform';
 export const LIGHTS = 8;
 /** Most boxes of the sun's shadow around a view, see cascades.ts. */
 export const CASCADES = 3;
+/** Most floodlights that cast shadows in a view: `lampShadows` has one number for each. */
+export const LAMP_MAPS = 4;
 
 const FIELDS = {
   clip: 'mat4x4f', // world to clip space, for culling. Rasterise with projectWorld()
@@ -21,7 +23,8 @@ const FIELDS = {
   cascades: `array<vec4f, ${CASCADES}>`, // each box in the frame of sunView: middle XY, half its edge (0: not in use), size of a texel
   terrainShade: 'vec4f', // place of the map `terrainShade` in the world: middle XZ, 1 / edge (0: there is none), see layer.ts
   lamps: `array<vec4f, ${LIGHTS}>`, // nearest floodlights at night: position, strength
-  lampShadows: 'vec4f', // which floodlight (index in `floodlights`, or -1) the first shadow map belongs to and how strong it is; the second
+  lampShadows: 'vec4f', // which floodlight (index in `floodlights`, or -1) each shadow map belongs to
+  lampStrength: 'vec4f', // how strong each of these shadows is, 0..1
   roadPlane: 'vec4f', // plane of the road under the followed car
   slot: 'f32', cut: 'f32', // which view of a split screen 0..3; 1 when the camera or the clock jumped
   startLights: 'f32', rain: 'f32', // lit start lights 0..5; 0..1

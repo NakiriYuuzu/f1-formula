@@ -196,9 +196,7 @@ export const DEFAULT_KEY_BINDINGS_P2: Partial<Record<KeyAction, string[]>> = {
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'high',
   qualityAuto: true,
-  resolutionScale: 1,
-  shadows: true,
-  antialias: true,
+  graphics: {},
   showFps: false,
   fov: 68,
   masterVolume: 0.8,
@@ -215,7 +213,6 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultCamera: 'chase',
   cameraShake: true,
   reduceMotion: false,
-  speedBlur: 0.5,
   steeringSensitivity: 1,
   deadzone: 0.08,
   vibration: true,

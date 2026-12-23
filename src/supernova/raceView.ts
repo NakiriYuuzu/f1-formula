@@ -3,6 +3,7 @@ import { reportError, showFatal } from '../app/errorOverlay';
 import type { RaceViewFactory } from '../app/sceneCars';
 import { AdaptiveResolution } from '../render/core/post';
 import { requestDevice } from './render/device';
+import { renderTier } from './render/quality';
 
 // Its own chunk: a browser without WebGPU never downloads it.
 const loadRacing = () => import('./racing');
@@ -31,7 +32,7 @@ export function webgpuRaceView(stage: HTMLCanvasElement, racing = loadRacing): R
     if (!event.persisted) void opening?.then(gpu => gpu?.device.destroy());
   });
 
-  return async (track, options) => {
+  const create: RaceViewFactory = async (track, options) => {
     const gpu = await (opening ??= open());
     if (!gpu) return null;
     const { device, createRaceScene } = gpu;
@@ -54,6 +55,9 @@ export function webgpuRaceView(stage: HTMLCanvasElement, racing = loadRacing): R
     // Judges the frame times as the WebGL edition does. The renderer sizes its own scene: this only tells when that has
     // had time to help and did not.
     const pace = new AdaptiveResolution();
+    // A rate above 60 is a wish of the player, no reason to call the machine too slow.
+    const judge = () => { pace.frameRate = Math.min(60, renderTier(settings).frameRate || 60); };
+    judge();
     let drawnAt = NaN;
     let live = true;
     void device.lost.then(({ reason }) => {
@@ -72,8 +76,9 @@ export function webgpuRaceView(stage: HTMLCanvasElement, racing = loadRacing): R
         }
         view.render(frame, views, dt);
       },
-      applySettings(next) { Object.assign(settings, next); },
+      applySettings(next) { Object.assign(settings, next); judge(); },
       dispose() { live = false; canvas.remove(); view.dispose(); },
     };
   };
+  return Object.assign(create, { available: opening.then(Boolean) });
 }

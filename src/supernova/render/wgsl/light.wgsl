@@ -21,8 +21,10 @@ struct Film {
   rough: f32,
   n: vec3f,
 }
-fn fresnel(f0: vec3f, cosine: f32) -> vec3f { return f0 + (1 - f0) * pow(1 - saturate(cosine), 5); }
-fn schlick(f0: f32, cosine: f32) -> f32 { return f0 + (1 - f0) * pow(1 - saturate(cosine), 5); }
+// x^5, faster than pow(). These run for every lamp at every pixel.
+fn fifth(x: f32) -> f32 { return x * x * x * x * x; }
+fn fresnel(f0: vec3f, cosine: f32) -> vec3f { return f0 + (1 - f0) * fifth(1 - saturate(cosine)); }
+fn schlick(f0: f32, cosine: f32) -> f32 { return f0 + (1 - f0) * fifth(1 - saturate(cosine)); }
 // The part of a highlight that depends on the shape of the surface alone.
 fn microfacets(nl: f32, nv: f32, nh: f32, rough: f32) -> f32 {
   let a = rough * rough;

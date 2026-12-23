@@ -4,7 +4,7 @@
  * Every change is applied immediately (cb.applySettings) and persisted. Also used as an overlay above a
  * paused session.
  */
-import type { CameraMode, KeyAction, QualityLevel, Settings, SpeedUnit, TouchSteering } from '../../../core/types';
+import type { CameraMode, KeyAction, Settings, SpeedUnit, TouchSteering } from '../../../core/types';
 import { TILT_PROBLEM_TEXT } from '../../../input/index';
 import { tiltProblem, type TiltStatus } from '../../../input/touch';
 import { bundledPlaylist, bundledPlaylistNow } from '../../../audio/bundledMusic';
@@ -14,9 +14,10 @@ import { cloneSettings, defaultSettings, KEY_ACTIONS, MAX_YOUTUBE_LINKS } from '
 import { h, setChildren } from '../dom';
 import { captureStep, clashesWithP1Pause, isPadEvent } from '../keyCapture';
 import { focusElement } from '../nav';
-import { CAMERA_LABEL, KEY_ACTION_LABEL, keyLabel, QUALITY_LABEL } from '../labels';
+import { CAMERA_LABEL, KEY_ACTION_LABEL, keyLabel } from '../labels';
 import { Screen, type Host } from '../screen';
 import { button, cycler, heading, panel, slider, tabs, textField, toggle, type Control } from '../widgets';
+import { graphicsPanels } from './graphicsPanel';
 import { ExperienceScreen } from './onboarding';
 import { rosterTab } from './rosterSettings';
 
@@ -192,15 +193,6 @@ export class SettingsScreen extends Screen {
 
   private graphics(): HTMLElement {
     const s = this.s;
-    const auto = s.qualityAuto === true;
-    const level = cycler<QualityLevel>({
-      label: '畫質等級',
-      options: (['low', 'medium', 'high', 'ultra'] as const).map((q) => ({ value: q, label: QUALITY_LABEL[q] })),
-      value: s.quality,
-      onChange: (v) => this.patch({ quality: v }),
-      description: auto ? '目前由自動畫質決定；要自己選擇請先關閉自動畫質' : '影響陰影解析度、物件密度與特效數量',
-    });
-    level.setDisabled(auto);
     const fullscreen = panel(
       '全螢幕',
       button({ label: '全螢幕', sub: '進入或離開全螢幕', className: 'nvm-settings__fsbtn', onClick: () => this.host.toggleFullscreen() }),
@@ -211,27 +203,13 @@ export class SettingsScreen extends Screen {
       'div',
       { class: 'nvm-stack nvm-narrow' },
       fullscreen,
-      panel(
-        '畫質',
-        toggle(
-          '自動畫質',
-          auto,
-          (v) => {
-            // turned off: keep the tier in use (the menus hold it); turned on: the game picks and hands the tier back
-            this.patch(v ? { qualityAuto: true } : { qualityAuto: false, quality: this.host.settings.quality });
-            this.s = cloneSettings(this.host.settings);
-            this.render();
-            const again = this.body.querySelector<HTMLElement>('.nvm-cycler');
-            if (again) focusElement(again);
-          },
-          '依顯示卡與實際幀率選擇畫質，比賽太卡時自動調降（不會自動調高）',
-        ).el,
-        level.el,
-        slider({ label: '解析度比例', min: 0.5, max: 1, step: 0.05, value: s.resolutionScale, format: pct, onChange: (v) => this.patch({ resolutionScale: v }), description: '降低可提升效能' }).el,
-        toggle('陰影', s.shadows, (v) => this.patch({ shadows: v })).el,
-        toggle('反鋸齒', s.antialias, (v) => this.patch({ antialias: v }), '以 WebGL 繪製時，重新整理頁面後生效').el,
-        toggle('顯示 FPS', s.showFps, (v) => this.patch({ showFps: v })).el,
-      ),
+      ...graphicsPanels(this.host, (p) => {
+        this.s = cloneSettings(this.host.settings);
+        this.patch(p);
+        // automatic quality may have picked another preset
+        this.s = cloneSettings(this.host.settings);
+      }),
+      panel('幀率', toggle('顯示 FPS', s.showFps, (v) => this.patch({ showFps: v })).el),
       panel(
         '鏡頭',
         slider({ label: '視野（FOV）', min: 50, max: 90, step: 1, value: s.fov, format: (v) => `${v}°`, onChange: (v) => this.patch({ fov: v }) }).el,
@@ -243,16 +221,6 @@ export class SettingsScreen extends Screen {
         }).el,
         toggle('鏡頭震動', s.cameraShake, (v) => this.patch({ cameraShake: v }), '高速、路緣石、撞擊與爆胎時的晃動').el,
         toggle('減少鏡頭動態', s.reduceMotion, (v) => this.patch({ reduceMotion: v }), '關閉鏡頭震動、側傾，以及視野隨車速變寬').el,
-        slider({
-          label: '速度模糊',
-          min: 0,
-          max: 1,
-          step: 0.05,
-          value: s.speedBlur,
-          format: (v) => (v > 0 ? pct(v) : '關閉'),
-          onChange: (v) => this.patch({ speedBlur: v }),
-          description: '速度越快，畫面周圍越模糊；0% 為關閉（需「中」以上畫質；分割畫面不套用）',
-        }).el,
       ),
     );
   }

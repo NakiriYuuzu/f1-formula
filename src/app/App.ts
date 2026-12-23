@@ -11,6 +11,7 @@
  */
 import type { DeviceForm, QualityLevel, SessionConfig, SessionResult, Settings, WorldState } from '../core/types';
 import { SIM_DT } from '../core/defaults';
+import { percentLevel } from '../core/graphics';
 import { AudioEngine } from '../audio/index';
 import { getLayout, hasLayout } from '../data/tracks/index';
 import { InputManager, isTextEntryTarget } from '../input/index';
@@ -88,6 +89,8 @@ export class App {
   private settings: Settings;
   private readonly gr: GameRenderer;
   private readonly createRaceView: (...args: Parameters<RaceViewFactory>) => Promise<RaceView>;
+  /** races are drawn with WebGPU, as far as is known: which graphics settings the menus offer */
+  private webgpu: boolean;
   private readonly menus: MenuSystem;
   private readonly audio: AudioEngine;
   private readonly input: InputManager;
@@ -145,8 +148,8 @@ export class App {
     // the benchmark never reads the player's quality and never saves what it sets
     if (this.bench) {
       // the context's canvas MSAA follows the first tier listed unless the URL forces it
-      this.settings = { ...this.settings, quality: this.bench.qualities[0] ?? 'low', resolutionScale: this.bench.scale };
-      if (this.bench.antialias !== null) this.settings.antialias = this.bench.antialias;
+      this.settings = { ...this.settings, quality: this.bench.qualities[0] ?? 'low', graphics: { scale: percentLevel(this.bench.scale) } };
+      if (this.bench.antialias === false) this.settings.graphics.antialias = 'off';
     } else if (this.settings.qualityAuto === true) {
       this.autoLevel = this.pickAutoLevel();
       this.settings = { ...this.settings, quality: this.autoLevel };
@@ -154,10 +157,15 @@ export class App {
     this.gr = new GameRenderer(canvas, this.settings);
     // the benchmark measures the WebGL tiers
     const preferred = this.bench ? undefined : raceView;
+    this.webgpu = preferred !== undefined;
+    void preferred?.available?.then((yes) => (this.webgpu = yes));
     // after the frame: the step re-applies the settings, which must not happen in the middle of a draw
     const starved = (canvasSamples: number) => (): void => queueMicrotask(() => this.stepAutoQuality(canvasSamples));
-    this.createRaceView = async (track, options) =>
-      (await preferred?.(track, { ...options, onStarved: starved(0) })) ?? new RaceScene(this.gr, track, options);
+    this.createRaceView = async (track, options) => {
+      const view = await preferred?.(track, { ...options, onStarved: starved(0) });
+      this.webgpu = Boolean(view);
+      return view ?? new RaceScene(this.gr, track, options);
+    };
     this.gr.onStarved = starved(this.gr.canvasSamples);
     this.audio = new AudioEngine(this.settings);
     this.input = new InputManager(this.settings);
@@ -187,6 +195,10 @@ export class App {
       resultsClosed: () => this.resultsClosed(),
       requestTilt: () => this.input.requestTilt(),
       tiltStatus: () => this.input.tiltStatus,
+      graphics: () => {
+        const { width, height } = this.gr.renderer.domElement;
+        return { webgpu: this.webgpu, frame: this.session ? { fps: this.fps.fps, ...(this.session.viewStats() ?? { width, height, building: false }) } : undefined };
+      },
     };
     this.menus = new MenuSystem(uiRoot, this.settings, callbacks);
     this.online = new OnlineController({

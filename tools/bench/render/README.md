@@ -26,11 +26,12 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 
 | option | meaning | default |
 | --- | --- | --- |
-| `--size` | size of the window in pixels. The canvas stops at what the quality tier allows: 3.69 million for `high`, which is 2560x1440 | `2560x1440` |
+| `--size` | size of the window in pixels. The canvas stops at what the quality tier allows: 2.66 million for `high`, which is 2176x1224. For a full 2560x1440 at `high` add `--settings '{"graphics":{"resolution":"1440p"}}'` | `2560x1440` |
 | `--cars` | cars on the grid | all 22 |
 | `--follow` | driver id of the followed car. It starts tenth, or last on a shorter grid | `hayes` (APXGP) |
 | `--views` | `2` or `4` for split screen | `1` |
-| `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","antialias":false}'` | `{}` |
+| `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","graphics":{"antialias":"off"}}'`. The items and their levels are in `WEBGPU_GRAPHICS` (`src/supernova/render/quality.ts`) | `{}` |
+| `--sweep` | instead of pictures: what every level of the graphics items costs, see below. `all`, or some of them: `occlusion,smoke` | |
 | `--guests` | adds a ghost beside the followed car and the safety car ahead of it | |
 | `--wetness` | a drying road: no rain falls, and this share (0 to 1) of the water is left on it | |
 | `--control` | race control for every frame, as JSON over what the race has: `'{"mode":"vsc"}'`, `'{"blue":[4]}'`, `'{"chequered":24}'` (the flag fell at second 24) | `{}` |
@@ -50,7 +51,15 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 - `cpuMs`: the `render()` call, median per run. `loadMs`: `createRaceScene`, including this harness's slow image scaling, so it is not the game's loading time.
 - `machineLoad`: the one-minute load average before and after.
 
-The most expensive view found so far is `singapore:night:heavyRain:chase:10s`, the whole field in its own spray under floodlights: 11.8 ms at 2560x1440 on the high tier of an M2 Pro (load 60), over the 9 ms a frame may take. Check there what a change costs.
+### --sweep: the price of each graphics item
+
+```sh
+bun run tools/bench/render/run.ts race /tmp/costs singapore:night:heavyRain:chase:10s --sweep all --frames 40
+```
+
+One scene is given every level of an item in turn, over `--settings`, as when a player changes it above a paused race. `sweep.json` has a row for each: the fastest frame, the fastest time of each pass, the median frame, and how long the new renderer took to build. The unchanged settings are timed again before every item (`"item": ""`): compare a row with those next to it, because the machine gets warmer and busier. Of the levels in per cent it takes every fifth. The cost classes on the settings panel and the table in `docs/FEATURES.md` come from here. Look at the spread of the unchanged rows first: in the dry view at `high` they were 0.9 ms apart in one sweep and 1.5 in the next, too far to place a light item. With the canvas at a full 2560x1440 the same view kept within 0.19.
+
+The most expensive view found so far is `singapore:night:heavyRain:chase:10s`, the whole field in its own spray under floodlights. In a 2560x1440 window on an M2 Pro it takes 8.5 ms on the high tier (drawn at 2176x1224; a frame may take 9), 12.4 on ultra and 14.2 on extreme. Check there what a change costs.
 
 Quote the fastest frame of all runs. Other processes add time, and the recorded frames are the same in every run. On an M2 Pro at load 27 to 62, eight baseline jobs of 3 runs each were repeated with the same sources: the fastest frame moved by 5% or less in seven of them and by 11% in one, while the medians of single runs were up to 94% apart. So a change under about 10% needs more runs.
 

@@ -22,7 +22,7 @@ import {
   showroomLook,
   speedBlurAmount,
 } from '../src/render/core/post';
-import { qualityProfile } from '../src/render/core/quality';
+import { qualityProfile, webglKnobs } from '../src/render/core/quality';
 
 const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const BIOMES: Biome[] = ['temperate', 'autumn', 'desert', 'coastal', 'city', 'tropical'];
@@ -212,17 +212,18 @@ describe('speed blur', () => {
     expect(showroomLook('high', true, reused).speedBlur).toBe(0);
   });
 
-  test('strength setting defaults to 50 %, is clamped to 0..1 and survives sanitising', () => {
-    expect(DEFAULT_SETTINGS.speedBlur).toBe(0.5);
-    expect(sanitizeSettings({}).speedBlur).toBe(0.5);
-    expect(sanitizeSettings({ speedBlur: 0 }).speedBlur).toBe(0);
-    expect(sanitizeSettings({ speedBlur: 0.8 }).speedBlur).toBe(0.8);
-    expect(sanitizeSettings({ speedBlur: 4 }).speedBlur).toBe(1);
-    expect(sanitizeSettings({ speedBlur: -1 }).speedBlur).toBe(0);
-    expect(sanitizeSettings({ speedBlur: 'off' }).speedBlur).toBe(0.5);
+  test('strength setting defaults to 50 %; a strength saved before there were graphics items is kept, clamped to 0..1', () => {
+    const strength = (saved: Record<string, unknown>): number => webglKnobs(sanitizeSettings(saved)).speedBlur;
+    expect(webglKnobs(DEFAULT_SETTINGS).speedBlur).toBe(0.5);
+    expect(strength({})).toBe(0.5);
+    expect(strength({ speedBlur: 0 })).toBe(0);
+    expect(strength({ speedBlur: 0.8 })).toBe(0.8);
+    expect(strength({ speedBlur: 4 })).toBe(1);
+    expect(strength({ speedBlur: -1 })).toBe(0);
+    expect(strength({ speedBlur: 'off' })).toBe(0.5);
     // the earlier on/off toggle: off stays off, on becomes the default strength
-    expect(sanitizeSettings({ speedBlur: false }).speedBlur).toBe(0);
-    expect(sanitizeSettings({ speedBlur: true }).speedBlur).toBe(0.5);
+    expect(strength({ speedBlur: false })).toBe(0);
+    expect(strength({ speedBlur: true })).toBe(0.5);
   });
 });
 

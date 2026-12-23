@@ -11,7 +11,7 @@ import type {
   GameMode,
   GearboxMode,
   KeyAction,
-  QualityLevel,
+  QualityPreset,
   RacingLineMode,
   SafetyCarSetting,
   SessionKind,
@@ -130,7 +130,7 @@ export const BIOME_LABEL: Record<Biome, string> = {
   tropical: '熱帶',
 };
 
-export const QUALITY_LABEL: Record<QualityLevel, string> = { low: '低', medium: '中', high: '高', ultra: '極致' };
+export const QUALITY_LABEL: Record<QualityPreset, string> = { low: '低', medium: '中', high: '高', ultra: '極高', extreme: '極致' };
 
 export const CAMERA_LABEL: Record<CameraMode, string> = {
   chase: '追焦',

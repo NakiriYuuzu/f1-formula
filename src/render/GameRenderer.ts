@@ -12,7 +12,7 @@ import type { Settings } from '../core/types';
 import { clamp } from '../core/math';
 import { AdaptiveResolution, POST_MSAA_SAMPLES } from './core/post';
 import { PostPipeline } from './core/postPipeline';
-import { qualityProfile, shadowSizeFor, type QualityProfile } from './core/quality';
+import { qualityProfile, shadowSizeFor, webglKnobs, type QualityProfile, type WebglKnobs } from './core/quality';
 
 /** What the last race frame cost, written by the scene for the benchmark panel (window.render_debug_info users too). */
 export interface FrameCost {
@@ -45,6 +45,8 @@ export class GameRenderer {
   readonly canvas: HTMLCanvasElement;
   settings: Settings;
   quality: QualityProfile;
+  /** what the player set apart from it */
+  knobs: WebglKnobs;
   /** incremented on every applySettings(); scenes re-sync lazily when it changes */
   settingsVersion = 0;
   /** incremented whenever the drawing buffer is resized */
@@ -87,14 +89,15 @@ export class GameRenderer {
     this.canvas = canvas;
     this.settings = settings;
     this.quality = qualityProfile(settings.quality);
-    this.adaptive = new AdaptiveResolution(this.quality.adaptiveMinScale);
+    this.knobs = webglKnobs(settings);
+    this.adaptive = new AdaptiveResolution(this.quality.adaptiveMinScale, this.knobs.frameRate || 60);
     // listeners first so a loss during creation is tracked
     canvas.addEventListener('webglcontextlost', this.onLost, false);
     canvas.addEventListener('webglcontextrestored', this.onRestored, false);
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas,
-        antialias: settings.antialias !== false && this.quality.canvasMsaa,
+        antialias: this.knobs.antialias && this.quality.canvasMsaa,
         alpha: false,
         stencil: false,
         powerPreference: 'high-performance',
@@ -123,12 +126,14 @@ export class GameRenderer {
     this.resize();
   }
 
-  /** Re-apply quality / resolution scale / shadows. (antialias can only change on the next page load.) */
+  /** Re-apply the quality tier and the player's own items. (antialias can only change on the next page load.) */
   applySettings(settings: Settings): void {
     if (this.disposed) return;
     this.settings = settings;
     this.quality = qualityProfile(settings.quality);
+    this.knobs = webglKnobs(settings);
     this.adaptive.minScale = this.quality.adaptiveMinScale;
+    this.adaptive.frameRate = this.knobs.frameRate || 60;
     this.renderer.shadowMap.enabled = shadowSizeFor(settings) > 0;
     if (!this.postEnabled) this.releasePost();
     this.settingsVersion++;
@@ -144,8 +149,7 @@ export class GameRenderer {
     const bv = this.benchView;
     const w = bv ? bv.width : Math.max(1, Math.floor(window.innerWidth || this.canvas.clientWidth || 1));
     const h = bv ? bv.height : Math.max(1, Math.floor(window.innerHeight || this.canvas.clientHeight || 1));
-    const scale = clamp(Number.isFinite(this.settings.resolutionScale) ? this.settings.resolutionScale : 1, 0.5, 1);
-    const pr = Math.min(bv?.dpr ?? (window.devicePixelRatio || 1), this.quality.maxPixelRatio) * scale * this.adaptive.scale;
+    const pr = Math.min(bv?.dpr ?? (window.devicePixelRatio || 1), this.quality.maxPixelRatio) * this.knobs.resolutionScale * this.adaptiveScale;
     if (w === this.widthCss && h === this.heightCss && Math.abs(this.renderer.getPixelRatio() - pr) < 1e-6 && this.sizeVersion > 0) return;
     this.widthCss = w;
     this.heightCss = h;
@@ -192,9 +196,12 @@ export class GameRenderer {
     if (prev !== this.adaptive.scale) this.resize();
   }
 
-  /** Adaptive resolution: current fraction (0.6..1) of the user's pixel ratio (for HUD / debug). */
+  /**
+   * Adaptive resolution: current fraction (0.6..1) of the user's pixel ratio. Switched off it stays 1, and the controller
+   * only judges whether the tier is too slow (onStarved).
+   */
   get adaptiveScale(): number {
-    return this.adaptive.scale;
+    return this.knobs.frameRate ? this.adaptive.scale : 1;
   }
 
   /** Average frame time (ms) of the last 2 s adaptive-resolution window (NaN before the first / outside races). */
@@ -220,7 +227,7 @@ export class GameRenderer {
   postPipeline(): PostPipeline | null {
     if (this.disposed || !this.postEnabled || this.isContextLost()) return null;
     const maxSamples = this.renderer.capabilities.maxSamples || 0;
-    const samples = this.settings.antialias !== false ? Math.min(POST_MSAA_SAMPLES, maxSamples) : 0;
+    const samples = this.knobs.antialias ? Math.min(POST_MSAA_SAMPLES, maxSamples) : 0;
     const bloomScale = this.quality.bloomScale;
     const aoScale = this.quality.aoScale;
     const haze = this.quality.aerialHaze;

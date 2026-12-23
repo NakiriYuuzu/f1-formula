@@ -26,7 +26,7 @@ device.createShaderModule = descriptor => {
 };
 const width = 1280, height = 720, bytesPerRow = width * 4;
 const format = 'rgba8unorm';
-const tier = renderTier({ quality: 'high', shadows: true, antialias: true });
+const tier = renderTier({ quality: 'high', graphics: {} });
 const models = buildModels();
 console.log(adapter.info.vendor, adapter.info.architecture, 'teams', models.teams.length, 'masts', models.lamps.length / 3);
 assert.equal(models.teams.length, FILM_GRID.teams.length);

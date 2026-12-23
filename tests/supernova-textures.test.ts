@@ -45,7 +45,7 @@ function recorder() {
 test('no shader reads more textures than every device grants, and the shared groups leave a layer what layer.ts promises', async () => {
   for (const quality of ['low', 'ultra'] as const) {
     const { device, pipelines } = recorder();
-    const { gpu } = createSceneGpu(device, renderTier({ quality, shadows: true, antialias: true }), {} as GPUBuffer, {} as GPUBuffer);
+    const { gpu } = createSceneGpu(device, renderTier({ quality, graphics: {} }), {} as GPUBuffer, {} as GPUBuffer);
     const module = {} as GPUShaderModule;
     for (const stage of Object.keys(FREE) as Stage[]) await gpu.pipeline(stage, { label: stage, module, vertex: 'v' });
     expect(Object.fromEntries(pipelines.map(({ label, textures }) => [label, LIMIT - textures]))).toEqual(FREE);

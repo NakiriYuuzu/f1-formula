@@ -49,7 +49,7 @@ export interface BenchParams {
   scenarios: BenchScenario[];
   /** device pixel ratios to run (null = the display's own) */
   dprs: (number | null)[];
-  /** Settings.resolutionScale */
+  /** the item 解析度比例, in its steps of 5 % */
   scale: number;
   width: number;
   height: number;
@@ -125,7 +125,7 @@ export function parseBench(search: string): BenchParams | null {
     qualities: qualities.length > 0 ? [...new Set(qualities)] : [...BENCH_QUALITIES],
     scenarios: scenarios.length > 0 ? scenarios : [...BENCH_SCENARIOS],
     dprs: dprs.length > 0 ? dprs : [null],
-    scale: Number.isFinite(scale) && scale >= 0.5 && scale <= 1 ? scale : DEFAULTS.scale,
+    scale: Number.isFinite(scale) && scale >= 0.5 && scale <= 1 ? Math.round(scale * 20) / 20 : DEFAULTS.scale,
     width: size ? Number(size[1]) : DEFAULTS.width,
     height: size ? Number(size[2]) : DEFAULTS.height,
     frames: intIn(q.get('frames'), 30, 5000, DEFAULTS.frames),

@@ -31,7 +31,16 @@ export type ErsMode = 'none' | 'medium' | 'hotlap' | 'overtake';
 export type SessionKind = 'practice' | 'qualifying' | 'race' | 'timeTrial';
 export type GameMode = 'grandPrix' | 'timeTrial' | 'career' | 'myTeam' | 'story' | 'splitScreen';
 export type CameraMode = 'chase' | 'chaseFar' | 'tcam' | 'cockpit' | 'nose' | 'tv';
+/** Tiers of the WebGL edition, and what automatic quality picks from. */
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
+/** What the player picks. Only the WebGPU renderer has the last one, see webglLevel(). */
+export type QualityPreset = QualityLevel | 'extreme';
+/** One thing of the picture that the player may set apart from the preset. See core/graphics.ts. */
+export type GraphicsItemId =
+  | 'resolution' | 'scale' | 'frameRate' | 'antialias' | 'bloom' | 'sharpen' | 'motionBlur' | 'lens'
+  | 'sunShadows' | 'lampShadows' | 'occlusion' | 'reflections' | 'sky'
+  | 'materials'
+  | 'smoke' | 'rain' | 'marks' | 'debris';
 export type RacingLineMode = 'off' | 'corners' | 'full';
 export type GearboxMode = 'auto' | 'manual';
 export type TractionControl = 'off' | 'medium' | 'full';
@@ -412,16 +421,14 @@ export type TouchSteering = 'drag' | 'tilt' | 'buttons';
 export type DeviceForm = 'desktop' | 'tablet' | 'phone';
 
 export interface Settings {
-  quality: QualityLevel;
+  quality: QualityPreset;
   /**
    * The game maintains `quality` (a first pick for this GPU, then steps down when races run slow) until the player turns it
-   * off or picks a tier. Absent in settings saved before it existed: those keep the saved tier.
+   * off or picks a preset. It never touches `graphics`. Absent in settings saved before it existed: those keep the saved tier.
    */
   qualityAuto?: boolean;
-  /** 0.5..1.0 render resolution multiplier */
-  resolutionScale: number;
-  shadows: boolean;
-  antialias: boolean;
+  /** what the player set apart from the preset: a level of that item in the renderer's table (core/graphics.ts) */
+  graphics: Partial<Record<GraphicsItemId, string>>;
   showFps: boolean;
   /** vertical FOV in degrees for chase cams, 50..90 */
   fov: number;
@@ -445,9 +452,6 @@ export interface Settings {
   cameraShake: boolean;
   /** no shaking, leaning or widening view; until the player chooses, what the system asks for */
   reduceMotion: boolean;
-  /** strength 0..1 (0 = off) of the radial screen blur that grows with the followed car's speed
-   * (post chain only: quality medium+, single view) */
-  speedBlur: number;
   /** 0.5..1.5 */
   steeringSensitivity: number;
   /** gamepad stick deadzone 0..0.3 */

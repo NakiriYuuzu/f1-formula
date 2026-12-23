@@ -112,6 +112,25 @@ test('a ring keeps the newest records in order and forgets from the end', () => 
   expect([ring.head, ring.data[ring.at(ring.head - 1)]]).toEqual([5, 4]);
 });
 
+test('another size of ring keeps the last records under their numbers, and another buffer gets everything', () => {
+  const ring = new Ring(4, 2, 1), sent: [unknown, number, number][] = [];
+  const queue = { writeBuffer: (buffer: unknown, _: number, _data: unknown, from: number, floats: number) => sent.push([buffer, from / 2, floats / 2]) } as unknown as GPUQueue;
+  const [first, second] = [{}, {}] as GPUBuffer[];
+  for (let i = 0; i < 6; i++) ring.push([i, i / 10]);
+  for (const capacity of [3, 8]) {
+    const next = ring.resized(capacity), kept = Math.min(4, capacity);
+    expect(next.head).toBe(6);
+    for (let i = 6 - kept; i < 6; i++) expect(next.data[next.at(i)]).toBe(i);
+    expect(next.since(1, 5)).toBe(6 - kept);
+  }
+  ring.upload(queue, first);
+  ring.push([6, .6]);
+  ring.upload(queue, first);
+  expect(sent.splice(0)).toEqual([[first, 2, 2], [first, 0, 2], [first, 2, 1]]);
+  ring.upload(queue, second);
+  expect(sent.reduce((sum, [, , count]) => sum + count, 0)).toBe(4);
+});
+
 test('puffs are drawn from the farthest to the nearest, those behind the eye not at all', () => {
   const recorder = new EffectsRecorder();
   run(recorder, 0, 2, 60, { spray: 1 }, 1);

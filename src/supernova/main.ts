@@ -127,7 +127,7 @@ async function start() {
   sim = new Simulation(models.layout);
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
-  const tier = renderTier({ quality: 'high', shadows: true, antialias: true });
+  const tier = renderTier({ quality: 'high', graphics: {} });
   let draw = await createRenderer(device, format, models, tier);
   device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或回到主選單。')));
   device.addEventListener('uncapturederror', event => fail(Error(event.error.message)));
