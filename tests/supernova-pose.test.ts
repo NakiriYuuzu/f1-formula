@@ -104,6 +104,42 @@ test('the load of each wheel reaches the shader: how far its tyre is pressed in,
   for (const { sink } of seen(car)) expect(sink).toBeCloseTo(2000 / 270_000, 6);
 });
 
+test('every car flashes its rear light four times a second at moments of its own, and burns it without a break where less motion is asked for', () => {
+  const cars = Array.from({ length: 22 }, (_, carId) => ({ x: 9 * carId, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, steerAngle: 0, wheelSpin: 0, carId, compound: 'wet',
+    rainLight: carId !== 5, damage: { frontWing: 0, rearWing: 0 } }) as unknown as CarRenderState);
+  const lamps = (time: number, calm = false, order = cars) => {
+    const scene = new SceneData(new Float32Array());
+    scene.update(order, { target: order[0], calm, camera: new PerspectiveCamera(), sky: plainSky(false, false), time, dt: 0, wet: 1, rain: 1, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    return order.map((_, i) => scene.poses[(1 + i * JOINTS + 5) * POSE_FLOATS + 16]);
+  };
+  // 0 off, 1 dark between two flashes, 2 lit, as lampNow() and lampMean() in common.wgsl read it
+  const times = Array.from({ length: 1000 }, (_, i) => 61 + i / 1000), seen = times.map(time => lamps(time));
+  const begins = cars.map((_, car) => times.flatMap((time, i) => (i && seen[i][car] === 2 && seen[i - 1][car] === 1 ? [time] : [])));
+  for (const [car, moments] of begins.entries()) {
+    if (car === 5) { expect(new Set(seen.map(s => s[car]))).toEqual(new Set([0])); continue; }
+    expect(moments.length).toBeWithin(3, 5);
+    for (let i = 1; i < moments.length; i++) expect(moments[i] - moments[i - 1]).toBeCloseTo(.25, 2);
+    expect(seen.filter(s => s[car] === 2).length / seen.length).toBeCloseTo(.5, 1);
+  }
+  // No two in step, and at any moment about half of the field is lit.
+  const phases = begins.filter(b => b.length).map(([first]) => first % .25).sort((a, b) => a - b);
+  for (let i = 1; i < phases.length; i++) expect(phases[i] - phases[i - 1]).toBeGreaterThan(.003);
+  for (const s of seen) expect(s.filter(v => v === 2).length).toBeWithin(7, 15);
+  // The same moment looks the same in a replay and to a player whose game lists the cars in another order.
+  expect(lamps(61.3)).toEqual(lamps(61.3));
+  expect(lamps(61.3, false, cars.toReversed())).toEqual(lamps(61.3).toReversed());
+  for (const time of times.filter((_, i) => i % 50 === 0)) expect(lamps(time, true)).toEqual(cars.map(({ carId }) => (carId === 5 ? 0 : 2)));
+});
+
+test('only the lamp itself flashes, not the spray and the wet road it lights', async () => {
+  const wgsl = (name: string) => Bun.file(new URL(`../src/supernova/render/wgsl/${name}.wgsl`, import.meta.url)).text();
+  expect(await wgsl('common')).toContain('fn lampMean(signal: f32) -> f32 { return .5 * min(1, signal); }'); // 1 and 2 give the same
+  for (const name of ['puffs', 'mirror']) {
+    expect(await wgsl(name)).toContain('lampMean(');
+    expect(await wgsl(name)).not.toContain('lampNow(');
+  }
+});
+
 test('the DRS flap takes .15 s to turn 24 degrees; a car seen for the first time or after a jump has it where it belongs', () => {
   const scene = new SceneData(new Float32Array()), car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 80, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
     damage: { frontWing: 0, rearWing: 0 } } as unknown as CarRenderState;

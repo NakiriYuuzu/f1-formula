@@ -111,9 +111,8 @@ const RAIN_LIGHT_AT = vec4f(0, .36, -2.5, 1);
   }
   // The red lights at the back of the cars, the one thing one sees of a car in its own spray.
   if (mist) {
-    let blink = flash();
     for (var i = 0u; i < u32(f.cars); i++) {
-      let on = poses[6u + 9u * i].data.x * blink;
+      let on = lampMean(poses[6u + 9u * i].data.x);
       if (on == 0) { continue; }
       let delta = (poses[1u + 9u * i].model * RAIN_LIGHT_AT).xyz - c;
       let square = dot(delta, delta);

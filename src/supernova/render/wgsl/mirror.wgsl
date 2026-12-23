@@ -7,6 +7,7 @@
   if (out.vehicle > 0) { road += out.car.x - mirrorHeight(poses[1u + v.instance * 9u].model[3].xz); }
   out.clip = projectWorld(vec3f(out.p.x, 2 * road - out.p.y, out.p.z));
   out.local = vec3f(out.p.y - road, 0, 0);
+  if (out.kind == RAIN_LIGHT) { out.signals.x = 1 + lampMean(out.signals.x); }
   return out;
 }
 @fragment fn reflected(in: Fragment) -> @location(0) vec4f {

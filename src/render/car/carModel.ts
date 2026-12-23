@@ -29,6 +29,7 @@ import { acquireCarGeometry, releaseCarGeometry, type CarGeometrySet } from './c
 import { designForTeam, type CarDesign } from './designs';
 import { createDamageLook, damageLook, scuffAfterImpact } from './carDamage';
 import { applyLodFade, lodFadeUniform, CarSharedResources } from './carMaterials';
+import { rearLight } from './rearLight';
 import {
   carLodDistances,
   carSurfaceDetail,
@@ -83,6 +84,8 @@ export interface CarApplyContext {
   rain?: number;
   /** track wetness 0..1 (the spray keeps the cars wet after the rain) */
   wetness?: number;
+  /** less motion, as set in the menu: the rain light does not flash */
+  calm?: boolean;
 }
 
 export interface CarNodes {
@@ -683,9 +686,9 @@ export function createCarModel(opts: CarModelOptions): CarModel {
         }
       }
 
-      // rain / limiter light: 4 Hz blink
+      // rain / limiter light: flashes, or burns without a break for less motion
       const lit = state.rainLight || state.limiter || rain > 0.1;
-      rainLight.visible = !ghost && lit && Math.floor(localTime * 8) % 2 === 0;
+      rainLight.visible = !ghost && lit && (ctx?.calm === true || rearLight(fin(state.carId), localTime));
 
       steeringGroup.visible = detail;
     },

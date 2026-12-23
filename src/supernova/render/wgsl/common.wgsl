@@ -16,8 +16,10 @@ fn noise(p: vec2f) -> f32 {
   return mix(mix(hash(i), hash(i + vec2f(1, 0)), t.x),
     mix(hash(i + vec2f(0, 1)), hash(i + 1), t.x), t.y);
 }
-// The red lights at the back of the cars: four times a second, on for half of it (FIA 8874-2019).
-fn flash() -> f32 { return step(.5, fract(f.time * 4)); }
+// The red lights at the back of the cars, by poses[6].data.x: 0 off, 1 on but dark between two flashes, 2 lit. Only the lamp itself
+// flashes. What it lights, spray and wet road, keeps the mean of its light: a large red area may not flash (WCAG 2.3.1).
+fn lampNow(signal: f32) -> f32 { return max(0, signal - 1); }
+fn lampMean(signal: f32) -> f32 { return .5 * min(1, signal); }
 // One of them shines with 800 cd at least, which is 54 000 cd/m2 over the whole panel (FIA 8874-2019), in the red of an LED.
 const RAIN_LIGHT_COLOUR = vec3f(4.26, .128, .043); // of luminance 1
 const RAIN_LIGHT_CANDELA = .8; // thousands
