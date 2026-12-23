@@ -7,6 +7,7 @@ import { MATERIALS, SHEETS } from '../../src/supernova/people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../src/supernova/people/palette';
 import { CROWD, drive, ENGINEER } from '../../src/supernova/people/poses';
 import { grip } from '../../src/supernova/people/hands';
+import { HELD, PALM } from '../../src/supernova/people/person';
 import { plant, reach, turn } from '../../src/supernova/people/rig';
 import { createFigure, JOINT_FLOATS, JOINTS, REST, type Figure, type Joint } from '../../src/supernova/people/skeleton';
 import { skinned, unpack, type Unpacked } from '../../tools/people/skin';
@@ -146,4 +147,20 @@ test('a level that has slid all the way is the next level, triangle for triangle
     expect([part, level, lost, extra]).toEqual([part, level, 0, 0]);
   }
   if (process.env.MEASURE) console.log('longest slide between levels (m)', far);
+});
+
+test('a fist lies on a bar of 35 mm: nothing goes far into it, and palm, thumb and every finger touch', () => {
+  const figure = createFigure(), nearest: Record<string, number> = {}, bar = .0175;
+  for (const side of ['L', 'R'] as const) grip(figure, side, 1);
+  const palette = paletteOf(figure);
+  for (const part of ['gloves', 'hands'] as const) for (const i of new Set(range(part, 0))) {
+    const vertex = vertices[i], side = vertex.p[0] > 0 ? 'L' : 'R', from = new Vector3(...skinned(vertex, palette, rest).p).sub(new Vector3(...PALM[side])), along = from.dot(HELD[side]);
+    if (Math.abs(along) > .07) continue;
+    const name = BONES[vertex.bones[0]].name.replace(/(Tip|End|Mid)?[LR]$/, ''), key = `${part} ${side} ${name}`;
+    nearest[key] = Math.min(nearest[key] ?? 1, from.addScaledVector(HELD[side], -along).length() - bar);
+  }
+  for (const [key, gap] of Object.entries(nearest)) {
+    expect(gap, key).toBeGreaterThan(-.008);
+    if (/hand$|thumb$|index$|middle$|ring$|little$/.test(key)) expect(gap, key).toBeLessThan(.008);
+  }
 });
