@@ -209,6 +209,7 @@ export class SettingsScreen extends Screen {
         // automatic quality may have picked another preset
         this.s = cloneSettings(this.host.settings);
       }),
+      panel('幀率', toggle('顯示 FPS', s.showFps, (v) => this.patch({ showFps: v })).el),
       panel(
         '鏡頭',
         slider({ label: '視野（FOV）', min: 50, max: 90, step: 1, value: s.fov, format: (v) => `${v}°`, onChange: (v) => this.patch({ fov: v }) }).el,

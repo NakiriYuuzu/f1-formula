@@ -208,6 +208,15 @@ test('left and right change an item at once; it says so, offers the way back, an
   expect(now().graphics).toEqual({});
 });
 
+test('the FPS counter still has its switch, and a graphics change made before does not undo it', async () => {
+  const { press, reach, now } = await open({ showFps: false });
+  reach('環境光遮蔽');
+  press('left');
+  reach('顯示 FPS');
+  press('left');
+  expect(now()).toMatchObject({ showFps: true, graphics: { occlusion: 'low' } });
+});
+
 test('a share is a slider in steps of 5 %', async () => {
   const { press, reach, now } = await open();
   reach('解析度比例');
