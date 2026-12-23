@@ -119,7 +119,9 @@ function pointsTable(world: WorldState, completed: number): readonly number[] {
 function controlSummary(world: WorldState): NonNullable<SessionResult['control']> {
   const { counts, mode, stewards } = world.session.control;
   const finish = mode === 'red' ? 'redFlag' : mode === 'sc' || mode === 'scEnding' ? 'safetyCar' : 'green';
-  return { ...counts, finish, stewards: structuredClone(stewards ?? []) };
+  const blame: Record<string, number> = {};
+  for (const id of world.race.blamed) blame[world.cars[id].teamId] = (blame[world.cars[id].teamId] ?? 0) + 1;
+  return { ...counts, finish, stewards: structuredClone(stewards ?? []), ...(world.race.blamed.length > 0 ? { blame } : {}) };
 }
 
 /** Final classification (call when isSessionOver; also safe mid-session). */

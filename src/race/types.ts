@@ -135,8 +135,12 @@ export interface CarRaceInternal {
   formationAuto: boolean;
   /** formation lap: passed while in trouble, it no longer has a place to be given back */
   placeLost: boolean;
-  /** red flag: in the queue at the pit exit, until it is back on the circuit behind the safety car */
+  /** red flag, or a start from the pit lane: in the queue at the pit exit, until it is let out */
   laneQueue: boolean;
+  /** it fell too far behind on the formation lap and starts from the pit lane, until it is let out behind the field */
+  pitStart: boolean;
+  /** formation lap: held up by a car that was sent to the pit lane, and not back with the field yet */
+  heldUp: boolean;
   formationIdle: number;
   /** seconds below walking pace while racing (natural incident detection) */
   stopTime: number;
@@ -146,6 +150,8 @@ export interface CarRaceInternal {
   impactCar: number | null;
   /** world time of the last car-vs-car contact above the collision-event impulse (was another car involved in a crash) */
   carContactAt: number | null;
+  /** the car that ran into the other in that contact (id) */
+  contactBlame: number;
   /** retired but still visible on / beside the track until the marshals recover it */
   hazard: boolean;
   /** world time the suspension broke (terminal damage, null = intact) and seconds stopped since (damageRules.ts) */
@@ -207,6 +213,8 @@ export interface Incident {
   impact: number;
   /** human crash: another car was involved in the hit that started it (just before it, or the hit itself) */
   otherCar: boolean;
+  /** the car whose contact with another car, a barrier or a marker started it (id, -1: nobody's) */
+  blame: number;
   /** debris: chances of a (virtual) safety car, when they do not follow from the impact */
   odds?: { vsc: number; sc: number };
 }
@@ -241,6 +249,8 @@ export interface WorldRaceInternal {
   incidentSeq: number;
   /** neutralisations debris has caused (RULEBOOK.incidents.cap) */
   debrisNeutral: number;
+  /** the car at fault (id) of every safety car or red flag a contact brought out */
+  blamed: number[];
   /** leader lap of the latest random-incident draw and the world time a drawn incident happens (null = none) */
   incidentDrawLap: number;
   incidentDueAt: number | null;

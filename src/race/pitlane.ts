@@ -56,6 +56,8 @@ const LANE_ACCEL = 7;
 const EXIT_ACCEL = 11;
 /** Share of the dry pace a fully wet road costs the car driving out of the pits. */
 const WET_EXIT = 0.4;
+/** Braking (m/s²) the exit speed leaves the driver for a corner right after a dry exit, on tyres that are still cold. */
+const COLD_DECEL = 15;
 /** Lateral distance (m) of the box (working lane) from the lane centre, toward the garages. */
 const BOX_LATERAL = 4;
 /** Lane traffic: cars closer than LANE_SHARE (m) across share a lane; a car keeps CAR_GAP (m, centre to centre: a car
@@ -193,8 +195,8 @@ function computePitLoss(track: BuiltTrack): number {
   const brake = (vIn * vIn - limit * limit) / (2 * ENTRY_DECEL);
   const entryRoad = brake <= ramp ? (ramp - brake) / vIn + (vIn - limit) / ENTRY_DECEL : (2 * ramp) / (vIn + limit);
   const lane = (zone - 2 * ramp) / limit + limit / (2 * BOX_DECEL) + limit / (2 * LANE_ACCEL);
-  const vOut = Math.sqrt(limit * limit + 2 * EXIT_ACCEL * ramp);
-  const exitRoad = (vOut - limit) / EXIT_ACCEL;
+  const vOut = Math.min(Math.sqrt(limit * limit + 2 * EXIT_ACCEL * ramp), exitSpeed(track, pit.exit, 0));
+  const exitRoad = (vOut - limit) / EXIT_ACCEL + (ramp - (vOut * vOut - limit * limit) / (2 * EXIT_ACCEL)) / vOut;
   const inZone = racing(index(pit.entry), Math.round(zone / track.spacing) + 1);
 
   // after the exit: from vOut back up to racing speed on the line
@@ -243,7 +245,7 @@ export function shouldEngagePit(world: WorldState, track: BuiltTrack, car: CarEn
   if (car.pit.phase !== 'none' || car.status !== 'running' || world.config.kind === 'timeTrial') return false;
   if (isBroken(car.phys)) return false;
   const ph = world.session.phase;
-  if (ph !== 'running' && ph !== 'chequered') return false;
+  if (ph !== 'running' && ph !== 'chequered' && !car.race.pitStart) return false;
   const p = car.phys;
   const ds = forwardDistance(track, prevS, p.s);
   if (ds > 50) return false;
@@ -378,8 +380,8 @@ export function placeInQueue(track: BuiltTrack, car: CarEntry, index: number): v
 }
 
 /**
- * Red flag: the car drives up the fast lane to the head of the queue, or stops behind the car ahead. At the restart the
- * queue follows the safety car out at the speed limit.
+ * Red flag, or a start from the pit lane: the car drives up the fast lane to the head of the queue, or stops behind the
+ * car ahead. At the restart the queue follows the safety car out at the speed limit.
  */
 function stepLaneQueue(world: WorldState, track: BuiltTrack, car: CarEntry, d: number, dt: number): void {
   const p = car.phys;
@@ -389,7 +391,7 @@ function stepLaneQueue(world: WorldState, track: BuiltTrack, car: CarEntry, d: n
   const laneLat = (dd: number): number => pitLaneOffsetAt(track, wrapS(track, track.pit.entry + dd)) ?? r.pitLat;
   const holds: SpeedHold[] = [];
   let cap = track.pit.speedLimit;
-  if (c.mode === 'red') {
+  if (c.mode === 'red' || r.pitStart) {
     const ahead = carAhead(world, track, car, d, laneLat);
     if (ahead) holds.push(ahead);
     holds.push({ x: queueFront(track) - d, u: 0, decel: BOX_DECEL });
@@ -432,8 +434,9 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
     return;
   }
 
-  // red flag: no more stops, everyone in the lane queues at its end (a car too close to it to stop drives on, a lap more)
-  if (world.session.control.red?.stage === 'return' && pit.phase === 'lane' && !r.laneQueue && queueFront(track) - d >= (v * v) / (2 * BOX_DECEL)) {
+  // red flag: no more stops, everyone in the lane queues at its end (a car too close to it to stop drives on, a lap more);
+  // a car that starts from the pit lane waits there too
+  if ((world.session.control.red?.stage === 'return' || r.pitStart) && pit.phase === 'lane' && !r.laneQueue && queueFront(track) - d >= (v * v) / (2 * BOX_DECEL)) {
     r.laneQueue = true;
     r.pitStopTotal = 0;
   }
@@ -527,9 +530,8 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
     }
     case 'exit': {
       p.limiter = false;
-      // (a wet road: no faster than the first corner after it allows)
-      const { wetness } = world.weather;
-      nv = nextSpeed(v, dt, EXIT_ACCEL, wetness > 0.15 ? Math.max(limit, pacedSpeedAhead(track, p.s, 1 - WET_EXIT * wetness, Infinity)) : Infinity, traffic);
+      // no faster than the first corner after it allows
+      nv = nextSpeed(v, dt, EXIT_ACCEL, exitSpeed(track, p.s, world.weather.wetness), traffic);
       break;
     }
     default:
@@ -538,6 +540,12 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
   if (step < 0) step = nv * dt;
   const lat = step > 0 ? followPath(r, plan, d, step, Math.max(v, nv)) : r.pitLat;
   moveAlong(track, car, wrapS(track, p.s + step), lat, nv, (nv - v) / dt, dt, r.pitSlope);
+}
+
+/** How fast the exit road is driven at s: up to the speed from which the corners after it can still be taken. */
+function exitSpeed(track: BuiltTrack, s: number, wetness: number): number {
+  const v = wetness > 0.15 ? pacedSpeedAhead(track, s, 1 - WET_EXIT * wetness, Infinity) : pacedSpeedAhead(track, s, 1, Infinity, COLD_DECEL);
+  return Math.max(track.pit.speedLimit, v);
 }
 
 /** A point ahead the autopilot has to pass at `u` m/s at most: `x` m on, normally braked for at `decel` m/s². */

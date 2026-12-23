@@ -10,9 +10,12 @@ import { RULEBOOK } from '../src/data/rulebook';
 import { getLayout } from '../src/data/tracks';
 import { buildQuickStart } from '../src/meta/sessionBuilder';
 import { buildRenderFrame, buildSessionResult, createWorld, snapshotWorld } from '../src/race';
-import { stepRaceControl } from '../src/race/control';
+import { recordRace } from '../src/meta/season';
+import { carContacts } from '../src/race/contact';
+import { forceIncident, stepRaceControl } from '../src/race/control';
 import { breakMarkers, trackMarkers } from '../src/race/markers';
 import { noteContact, stepStewards } from '../src/race/stewards';
+import { poseAt } from '../src/track/track';
 import { MARKER_PIECES, MarkerField, type MarkerPiece } from '../src/render/track/markerPieces';
 import { controlLines } from '../src/ui/menus/screens/results';
 
@@ -106,6 +109,72 @@ describe('contact table', () => {
       expect(contact(w, 30_000)).toBe('yellow');
       expect(w.session.control.mode).toBe('green');
     }
+  });
+});
+
+describe('who a safety car is put down to', () => {
+  /** Car 0 ahead of car 1 on the road, touching, with these speeds and headings against the track (rad). */
+  function touch(front: [speed: number, turned: number], back: [speed: number, turned: number], apart = 5): WorldState {
+    const w = race();
+    ([[front, 0], [back, -apart]] as const).forEach(([[speed, turned], ds], i) => {
+      const at = poseAt(track, 3000 + ds, 0);
+      const yaw = at.yaw + turned;
+      Object.assign(w.cars[i].phys, { x: at.x, y: at.y, z: at.z, yaw, s: 3000 + ds, lateral: 0, speed, vx: Math.sin(at.yaw) * speed, vz: Math.cos(at.yaw) * speed });
+    });
+    carContacts(w, track);
+    return w;
+  }
+
+  test('the car that ran into the other, else the one behind', () => {
+    for (const w of [
+      touch([40, 0], [70, 0]), // into the back
+      touch([5, Math.PI], [50, 0]), // nose to nose: the one that was spun round is not to blame
+      touch([30, 0], [60, Math.PI]), // backwards into the car ahead
+    ]) {
+      expect(w.cars[0].race.carContactAt).toBe(w.time);
+      expect([w.cars[0].race.contactBlame, w.cars[1].race.contactBlame]).toEqual([1, 1]);
+    }
+    // the car ahead backs into the one behind
+    const w = touch([-20, Math.PI], [0, Math.PI]);
+    expect([w.cars[0].race.contactBlame, w.cars[1].race.contactBlame]).toEqual([0, 0]);
+  });
+
+  test('its team has it on its record, in the result and in the season', () => {
+    const w = race('increased');
+    let safetyCars = 0;
+    for (let i = 0; i < 12; i++) {
+      w.cars[0].race.contactBlame = w.cars[1].race.contactBlame = 1;
+      if (contact(w, 30_000) === 'sc') safetyCars++;
+      w.race.incidents = [];
+      w.session.control.mode = 'green';
+      w.time += 60;
+    }
+    expect(safetyCars).toBeGreaterThan(0);
+    expect(w.race.blamed).toEqual(Array(safetyCars).fill(1));
+    const result = buildSessionResult(w);
+    expect(result.control!.blame).toEqual({ [w.cars[1].teamId]: safetyCars });
+    expect(recordRace(result).safetyCars).toEqual({ [w.cars[1].teamId]: safetyCars });
+  });
+
+  test('a car that hits a barrier or a marker alone has itself to blame, one that was pushed there has not; random incidents are nobody\'s', () => {
+    const alone = race();
+    alone.cars[3].race.impactPeak = 30_000;
+    stepRaceControl(alone, track, SIM_DT);
+    expect(alone.race.incidents[0].blame).toBe(3);
+    const pushed = race();
+    pushed.time = 100;
+    Object.assign(pushed.cars[3].race, { impactPeak: 30_000, carContactAt: 98.5, contactBlame: 7 });
+    stepRaceControl(pushed, track, SIM_DT);
+    expect(pushed.race.incidents[0].blame).toBe(7);
+    const [marker] = trackMarkers(track);
+    const wide = race();
+    Object.assign(wide.cars[0].phys, { x: marker.x, z: marker.z, yaw: marker.yaw, s: marker.s, lateral: marker.lateral });
+    stepRaceControl(wide, track, SIM_DT);
+    expect(wide.race.incidents[0].blame).toBe(0);
+    const forced = race();
+    expect(forceIncident(forced, track, 'sc')).toBe(true);
+    expect(forced.race.blamed).toEqual([]);
+    expect(buildSessionResult(forced).control!.blame).toBeUndefined();
   });
 });
 

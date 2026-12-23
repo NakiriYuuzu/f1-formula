@@ -185,6 +185,12 @@ export function radioPitFault(world: WorldState, car: CarEntry, fault: PitFault)
   say(world, car, fault === 'gun' ? '輪槍卡住了！先別動，換一把槍，等我們放行。' : '千斤頂失靈，車頭頂不起來！踩住煞車，等我們放行。', true);
 }
 
+/** A start from the pit lane: about to lose the grid slot, lost it, and let out behind the field. */
+export function radioPitStart(world: WorldState, car: CarEntry, when: 'warn' | 'sent' | 'go'): void {
+  if (when === 'warn') say(world, car, '車陣走遠了，快跟上，不然發車格就沒了。');
+  else say(world, car, when === 'sent' ? '落後太多了，這圈直接回維修道，等全場通過才放行。' : '出口開放，出發！', true);
+}
+
 export function radioPitExit(world: WorldState, car: CarEntry): void {
   say(world, car, '出站完成，注意出口白線與後方來車。', true);
 }

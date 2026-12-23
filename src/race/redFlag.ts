@@ -69,7 +69,7 @@ export function restartCompound(world: WorldState, track: BuiltTrack, car: CarEn
 }
 
 /** Race progress from the place on the circuit: the next crossing of the line starts the lap to come. */
-function rebase(world: WorldState, track: BuiltTrack, car: CarEntry, s: number): void {
+export function rebase(world: WorldState, track: BuiltTrack, car: CarEntry, s: number): void {
   const L = track.length;
   const sp = world.race.cpSpacing;
   car.timing.progress = car.timing.lapsCompleted * L + (s > L / 2 ? s - L : s);
@@ -93,6 +93,7 @@ export function refit(world: WorldState, track: BuiltTrack): void {
     r.parked = false;
     r.formationDist = 0;
     r.placeLost = false;
+    r.heldUp = false;
     r.formationIdle = 0;
     r.ctlS = p.s;
     // accident damage may be repaired during the suspension; a broken suspension took the car out (RULEBOOK.redFlag.wrecks)

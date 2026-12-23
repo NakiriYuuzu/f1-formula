@@ -53,9 +53,9 @@ export function trackMarkers(track: BuiltTrack): readonly TrackMarker[] {
   return out;
 }
 
-/** Break the markers the cars have run through in this step. Returns them. */
-export function breakMarkers(world: WorldState, track: BuiltTrack): TrackMarker[] {
-  const hit: TrackMarker[] = [];
+/** Break the markers the cars have run through in this step. Returns them, each with the car (id). */
+export function breakMarkers(world: WorldState, track: BuiltTrack): (TrackMarker & { carId: number })[] {
+  const hit: (TrackMarker & { carId: number })[] = [];
   const markers = trackMarkers(track);
   const broken = (world.session.control.brokenMarkers ??= []);
   for (const car of world.cars) {
@@ -68,7 +68,7 @@ export function breakMarkers(world: WorldState, track: BuiltTrack): TrackMarker[
       if (Math.abs(dx * rightX(yaw) + dz * rightZ(yaw)) > car.spec.width / 2 + HALF_SIZE) continue;
       if (broken.includes(i)) continue;
       broken.push(i);
-      hit.push(markers[i]);
+      hit.push({ ...markers[i], carId: car.id });
     }
   }
   return hit;

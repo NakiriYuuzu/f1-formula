@@ -7,7 +7,7 @@
 import type { BuiltTrack, CarEntry, DamageState, TrackProjection, WorldState } from '../core/types';
 import { angleDiff, rightX, rightZ } from '../core/math';
 import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isFrontalContact } from '../physics/index';
-import { barrierLimits, isInPitStraight, projectToTrack, sameLevel } from '../track/track';
+import { barrierLimits, isInPitStraight, projectToTrack, sameLevel, signedDeltaS } from '../track/track';
 import { applyProjection, emit, fin } from './events';
 import { noteContact } from './stewards';
 
@@ -24,14 +24,17 @@ export function damageMultiplier(world: WorldState): number {
   return d === 'full' ? 1 : d === 'reduced' ? 0.5 : 0;
 }
 
-function reportContact(world: WorldState, car: CarEntry, other: number | null, impulse: number): void {
+function reportContact(world: WorldState, car: CarEntry, other: number | null, impulse: number, blame = -1): void {
   const r = car.race;
   if (r.netGuess) return;
   if (impulse > r.impactPeak) {
     r.impactPeak = impulse;
     r.impactCar = other;
   }
-  if (other !== null && impulse > COLLISION_EVENT_IMPULSE) r.carContactAt = world.time;
+  if (other !== null && impulse > COLLISION_EVENT_IMPULSE) {
+    r.carContactAt = world.time;
+    r.contactBlame = blame;
+  }
   if (impulse > COLLISION_EVENT_IMPULSE && r.collisionCooldown <= 0) {
     r.collisionCooldown = COLLISION_EVENT_COOLDOWN;
     emit(world, { type: 'collision', carId: car.id, otherCarId: other, impulse });
@@ -124,10 +127,14 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
       const impulse = collideCars(a.phys, a.spec, b.phys, b.spec, contactPoint);
       if (impulse > 0) {
         const { x: cx, z: cz } = contactPoint;
-        applyImpactDamage(a.phys, impulse, isFrontalContact(a.phys, a.spec, bx, bz), mult * a.spec.damageScale, contactCorner(a.phys, cx, cz));
-        applyImpactDamage(b.phys, impulse, isFrontalContact(b.phys, b.spec, ax, az), mult * b.spec.damageScale, contactCorner(b.phys, cx, cz));
-        reportContact(world, a, b.id, impulse);
-        reportContact(world, b, a.id, impulse);
+        const noseA = isFrontalContact(a.phys, a.spec, bx, bz);
+        const noseB = isFrontalContact(b.phys, b.spec, ax, az);
+        applyImpactDamage(a.phys, impulse, noseA, mult * a.spec.damageScale, contactCorner(a.phys, cx, cz));
+        applyImpactDamage(b.phys, impulse, noseB, mult * b.spec.damageScale, contactCorner(b.phys, cx, cz));
+        // who ran into whom: the one whose nose was in it, of two noses or none the one behind
+        const byA = noseA === noseB ? signedDeltaS(track, a.phys.s, b.phys.s) >= 0 : noseA;
+        reportContact(world, a, b.id, impulse, byA ? a.id : b.id);
+        reportContact(world, b, a.id, impulse, byA ? a.id : b.id);
         if (!a.race.netGuess && !b.race.netGuess) noteContact(world, track, a, b, impulse);
       }
       if (a.phys.x !== ax || a.phys.z !== az) applyProjection(a, projectToTrack(track, a.phys.x, a.phys.z, a.phys.trackIndex));

@@ -33,12 +33,12 @@ export function pacedSpeedAt(track: BuiltTrack, s: number, factor: number, maxSp
   return clamp(sampleAt(track, track.speedProfile, s) * factor, MIN_PACE, maxSpeed);
 }
 
-/** Paced speed at s that also allows braking (PACE_DECEL) down to the paced speed of the next ~230 m. */
-export function pacedSpeedAhead(track: BuiltTrack, s: number, factor: number, maxSpeed: number): number {
+/** Paced speed at s that also allows braking (at `decel`) down to the paced speed of the next ~230 m. */
+export function pacedSpeedAhead(track: BuiltTrack, s: number, factor: number, maxSpeed: number, decel = PACE_DECEL): number {
   let v = Infinity;
   for (const d of LOOK_AHEAD) {
     const t = pacedSpeedAt(track, s + d, factor, maxSpeed);
-    v = Math.min(v, Math.sqrt(t * t + 2 * PACE_DECEL * d));
+    v = Math.min(v, Math.sqrt(t * t + 2 * decel * d));
   }
   return v;
 }

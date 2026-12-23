@@ -2,7 +2,7 @@
  * The pit wall (src/race/pitWall.ts): changing plan, the reminders of its window, the dummy box call, and team orders both
  * ways — what the wall asks of a player (free to ignore it) and what a player asks of its team-mate.
  */
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { computeAIInput, decidePitStop } from '../src/ai/index';
 import { estimatedPace } from '../src/ai/traffic';
 import { SIM_DT } from '../src/core/defaults';
@@ -14,6 +14,9 @@ import { bluffPit, createWorld, estimatePitLoss, mandatoryStopOpen, mateOrder, o
 import { giveOrder, stepPitWall, wallOrders } from '../src/race/pitWall';
 import { stepRadio } from '../src/race/radio';
 import { wrapS } from '../src/track/track';
+import { useRealGrid } from './rosterFixture';
+
+beforeEach(useRealGrid);
 
 interface Wall {
   world: WorldState;
