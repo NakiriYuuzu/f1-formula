@@ -94,7 +94,7 @@ function fence(end: CarDesign['frontEndplate'], load: Load, q: Detail): Blade[] 
 }
 
 function frontWing({ frontEndplate: end, frontFlaps: load, nose }: CarDesign, p: Paints, q: Detail): Part[] {
-  const chord = q.n(9, 4, 2), over = { chord, edge: EDGE };
+  const chord = q.n(11, 4, 2), over = { chord, edge: EDGE };
   const inner = q.full ? [ROOT, 0.112, 0.138, 0.17, 0.21, JOINT - 0.0015] : [], outer = q.full ? [JOINT + 0.0015, 0.3, 0.35, 0.4, 0.46, 0.52, 0.58, 0.64, 0.7, 0.76, 0.81, 0.85, 0.88, 0.9, 0.914, 1]
     : q.far ? [ROOT, 0.45, 0.79, 1] : [ROOT, 0.26, 0.45, 0.67, 0.86, 1];
   const along = (k: number, stations: number[]) => stations.map(x => section(load, k, x < 1 ? x : TIPS[k]));
@@ -105,7 +105,7 @@ function frontWing({ frontEndplate: end, frontFlaps: load, nose }: CarDesign, p:
   };
   // One skin from endplate to endplate.
   const bend = fence(end, load, q), stations = q.full ? [0, 0.03, 0.06, 0.1, 0.15, 0.2, 0.26, 0.32, 0.4, 0.48, 0.56, 0.64, 0.71, 0.77, 0.82] : q.far ? [0, 0.4] : [0, 0.15, 0.4, 0.65];
-  const skin = foil(span([...along(0, stations), ...bend]), { chord: q.n(10, 4, 2), edge: EDGE, up: [1, 0, 0] });
+  const skin = foil(span([...along(0, stations), ...bend]), { chord: q.n(13, 4, 2), edge: EDGE, up: [1, 0, 0] });
   const [ends, main] = cut(skin, x => Math.abs(x) - 0.862), rim = track(FENCE[end].map(at => at[0]), FENCE[end].map(at => [at[1]]));
   const plates: Finish = { ...p.frontWing, painted: (_x, y, z) => inside(rim(y)[0] - z - 0.012, z - 2.315, FENCE[end][7][0] - 0.012 - y, y - 0.235) };
   const parts = [
