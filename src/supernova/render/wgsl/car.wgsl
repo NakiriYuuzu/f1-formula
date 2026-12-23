@@ -12,7 +12,7 @@ fn sunOnGround(p: vec3f) -> f32 {
 fn groundAt(p: vec3f, ray: vec3f, road: f32, spread: f32) -> vec3f {
   let far = min(max(p.y - road, .02) / max(-ray.y, .01), 45);
   let q = vec3f(p.x + ray.x * far, road, p.z + ray.z * far);
-  let edge = textureSampleLevel(roadEdge, linearSampler, (q.xz - roadMap.corner) * roadMap.scale, 0).r;
+  let edge = roadAt(q.xz).y;
   let blur = .06 + far * spread;
   var color = mix(vec3f(.085, .1, .045), vec3f(.08, .081, .083) * (1 - .5 * f.wet), smoothstep(-blur, blur, edge));
   color = mix(color, vec3f(.62, .61, .57), saturate((.09 - abs(edge - .23)) / blur + .5) * min(1, .18 / blur));

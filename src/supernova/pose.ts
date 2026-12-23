@@ -14,7 +14,7 @@ import { DiscHeat } from './discs';
 import { Floodlights } from './lamps';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
-import { RoadMap } from './render/roadMap';
+import { crossing, RoadMap } from './render/roadMap';
 import earth from './circuit/earth.json';
 
 export const FLEET = FILM_GRID.teams.length * 2;
@@ -76,12 +76,14 @@ export class SceneData {
   private readonly compound = new Color();
   private readonly discs = new DiscHeat();
   private heights?: RoadMap;
+  private readonly crossing: ReturnType<typeof crossing>;
   private readonly transform = new Matrix4();
   private readonly rotation = new Matrix4();
   readonly floodlights: Floodlights;
 
   constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET) {
     this.floodlights = new Floodlights(lamps, layout);
+    this.crossing = layout && crossing(layout);
     this.poses = new Float32Array((1 + capacity * JOINTS) * POSE_FLOATS);
     this.transform.toArray(this.poses, 0);
     if (layout && Object.hasOwn(earth, layout.def.id)) {
@@ -171,11 +173,13 @@ export class SceneData {
     const clip = new Matrix4();
     const eye = aim.clone();
     const t = this.layout;
+    let bridge = 0;
     if (t) {
       const { index: k, height } = projectToTrack(t, car.x, car.z, undefined, car.y);
       const slope = (t.py[(k + 1) % t.count] - t.py[(k + t.count - 1) % t.count]) / (2 * t.spacing);
       this.ground.setComponents(-slope * t.tx[k], 1, -slope * t.tz[k],
         slope * (car.x * t.tx[k] + car.z * t.tz[k]) - height).normalize();
+      bridge = this.crossing?.over[k] ?? 0;
     }
     if ('target' in view) {
       eye.copy(view.camera.position);
@@ -206,7 +210,7 @@ export class SceneData {
     const race = 'target' in view ? view : undefined;
     setFrame(frame, { // the renderer sets what depends on the split screen and the quality tier
       eye: eye.toArray(), time: view.time, sun: sky.light, night: sky.night,
-      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near,
+      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near, bridge,
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],

@@ -17,6 +17,7 @@ const FIELDS = {
   size: 'vec2f', wet: 'f32', dt: 'f32', // pixels of this view; standing water 0..1; seconds, 0 while paused
   cars: 'f32', near: 'f32', // depth = near / w: 1 at the near plane, 0 infinitely far
   sunDepth: 'f32', // metres from 0 to 1 along the light
+  bridge: 'f32', // 1: where the lap crosses over itself, this view sees the upper road. See roadMap.ts
   cascades: `array<vec4f, ${CASCADES}>`, // each box in the frame of sunView: middle XY, half its edge (0: not in use), size of a texel
   terrainShade: 'vec4f', // place of the map `terrainShade` in the world: middle XZ, 1 / edge (0: there is none), see layer.ts
   lamps: `array<vec4f, ${LIGHTS}>`, // nearest floodlights at night: position, strength
