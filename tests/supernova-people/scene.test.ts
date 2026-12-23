@@ -7,7 +7,7 @@ import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { buildCircuit } from '../../src/supernova/circuit/scenery';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { STEERING } from '../../src/supernova/contract';
-import { CAST, LOOKS, lookOf, spectators, type Seat } from '../../src/supernova/people/crowd';
+import { CAST, fillRow, flagsOf, LOOKS, lookOf, PITCH, spectators, styleOf, type Seat } from '../../src/supernova/people/crowd';
 import { engineers } from '../../src/supernova/people/garage';
 import { Standing } from '../../src/supernova/people/motion/standing';
 import { gripOf, kitOf, type Person } from '../../src/supernova/people/person';
@@ -55,8 +55,8 @@ test('nobody in a row looks like the one beside, and a crowd wears the colours t
   expect(all.length).toBe(2 * LOOKS);
   expect(CLOTHES.reduce((sum, [, share]) => sum + share, 0)).toBeCloseTo(1, 6);
   const seats = Array.from({ length: 4000 }, (_, i) => (i * .7548776662) % 1), looks: number[] = [];
-  for (const seed of seats) looks.push(lookOf(seed, looks.at(-1) ?? -1));
-  for (let i = 1; i < looks.length; i++) expect(looks[i]).not.toBe(looks[i - 1]);
+  for (const seed of seats) looks.push(lookOf(seed, looks.slice(-24)));
+  for (let i = 1; i < looks.length; i++) expect(looks.slice(Math.max(0, i - 24), i)).not.toContain(looks[i]);
   expect(new Set(looks).size).toBe(LOOKS);
   // Every look is a person of its own, not a repaint of another.
   expect(new Set(all.slice(0, LOOKS).map(look => look.colours.join())).size).toBe(LOOKS);
@@ -87,13 +87,34 @@ test('the grandstands give seats, not cut-out people: uneven, with gaps, facing 
   expect(BENCH).toBeCloseTo(.42, 6);
 }, 60000);
 
+test('a row is as full as in the photographs: shoulder to shoulder, one place in fifty free, some of them in groups that do the same', () => {
+  const rng = new Rng(9), row: Seat[] = [], length = 2000;
+  fillRow(row, { x: 0, y: 1, z: 5 }, { x: length, y: 1, z: 5 }, .3, () => rng.next());
+  expect(PITCH).toBeGreaterThanOrEqual(.45);
+  expect(PITCH).toBeLessThanOrEqual(.5);
+  expect(row.length / (length / PITCH)).toBeGreaterThan(.97);
+  for (let i = 0; i < row.length; i++) {
+    expect([row[i].y, row[i].z, row[i].yaw]).toEqual([1, 5, .3]);
+    if (i) expect(row[i].x - row[i - 1].x).toBeGreaterThan(PITCH - 1e-6);
+  }
+  const alike = row.filter((seat, i) => i && Math.abs(seat.seed - row[i - 1].seed) < .07).length / row.length;
+  // By chance it would be one in seven.
+  expect(alike).toBeGreaterThan(.18);
+  const flags = flagsOf(row);
+  expect(row.length / flags.length).toBeGreaterThan(200);
+  expect(row.length / flags.length).toBeLessThan(330);
+  const share = (id: string) => { const { colour } = styleOf(id), red = spectators(styleOf(id)).slice(0, LOOKS).filter(({ colours: [r, g, b] }) => r > .12 && r > 6 * g && r > 6 * b).length / LOOKS; return { colour, red }; };
+  expect(share('monza').red).toBeGreaterThan(.2);
+  expect(share('silverstone').red).toBeLessThan(.2);
+});
+
 test('the leaf grandstand has people on both of its slopes, each with the back to the spine and a step under the feet, and no blocks of colour', () => {
   const people: { at: Vector3; yaw: number }[] = [], depth = 60, length = 120, built = (sit?: ArchEnv['sit']) => {
     const parts = newChannels();
     leafGrandstand(parts, new Frame(100, -40, .7, 3), { rng: new Rng(5), level: 'medium', biome: 'tropical', night: false, ground: () => 3, sit }, depth, length, .4, true);
     return parts.struct.build().getAttribute('position');
   };
-  const steps = built((at, yaw) => people.push({ at, yaw })), spine = new Frame(100, -40, .7, 3).w(depth / 2, 0, 0);
+  const luck = new Rng(2), steps = built((from, to, yaw) => { const row: Seat[] = []; fillRow(row, from, to, yaw, () => luck.next()); people.push(...row.map(({ x, y, z }) => ({ at: new Vector3(x, y, z), yaw }))); }), spine = new Frame(100, -40, .7, 3).w(depth / 2, 0, 0);
   expect(steps.count).toBe(built().count);
   expect(people.length).toBeGreaterThan(4000);
   const heights = [...new Set(Array.from({ length: steps.count }, (_, i) => Math.round(steps.getY(i) * 1000) / 1000))], ways = people.map(({ at, yaw }) => (at.x - spine.x) * Math.cos(.7) - (at.z - spine.z) * Math.sin(.7) < 0 ? yaw - (.7 - Math.PI / 2) : yaw - (.7 + Math.PI / 2));

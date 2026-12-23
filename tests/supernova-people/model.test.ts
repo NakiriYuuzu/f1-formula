@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test';
 import { Quaternion, Vector3 } from 'three';
 import { gunzip } from '../../src/geo/codec';
 import { BONES } from '../../src/supernova/people/bones';
-import { DETAIL, PARTS, readPeople, type PartName } from '../../src/supernova/people/format';
+import { LAYERS } from '../../src/supernova/people/folds';
+import { CLOTH, DETAIL, FOLD, PARTS, readPeople, type PartName } from '../../src/supernova/people/format';
+import { CELLS, letters } from '../../src/supernova/people/letters';
 import { MATERIALS, SHEETS } from '../../src/supernova/people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../src/supernova/people/palette';
 import { CROWD, drive } from '../../src/supernova/people/poses';
@@ -87,6 +89,42 @@ test('no vertex is left behind in the deepest poses: every edge stays near its l
   if (process.env.MEASURE) console.log('longest stretch of an edge (m)', worst);
   // The cloth under an arm that is stretched straight up gives the most. Before its weights were spread over the armpit it was 28 cm.
   expect(Math.max(...Object.values(worst))).toBeLessThan(.15);
+});
+
+test('overalls hang in folds of their own in each of the four poses, and the cloth goes with the pose without a jump', () => {
+  const cloth = CLOTH.flatMap(part => [...new Set(range(part, 0))]), draped = new Map(cloth.map(i => [i, unpack(people.words, i, people)]));
+  const suit = [...draped.values()].filter(({ material }) => material === MATERIALS.indexOf('suit'));
+  for (const { folds } of draped.values()) for (const shift of folds!) for (const x of shift) expect(Math.abs(x)).toBeLessThanOrEqual(FOLD * 1.002);
+  // Between two poses the cloth of the suit moves by millimetres in the mean, by centimetres where the joints are.
+  for (let k = 1; k < LAYERS.length; k++) {
+    const moves = suit.map(({ folds }) => apart(folds![k], folds![0])).sort((a, b) => a - b);
+    expect(moves[moves.length >> 1], LAYERS[k].name).toBeGreaterThan(.002);
+    expect(moves[Math.floor(moves.length * .95)], LAYERS[k].name).toBeGreaterThan(.012);
+  }
+  // An arm that swings from hanging to over the head in steps of a degree and a half.
+  const figure = createFigure(), before = new Map<number, number[]>();
+  let jump = 0;
+  for (let step = 0; step <= 120; step++) {
+    const k = step / 120;
+    turn(figure, 'pelvis'); turn(figure, 'spine'); turn(figure, 'chest');
+    reach(figure, 'arm', 'L', v(.3, .85 + 1.05 * k, .1 + .5 * Math.sin(Math.PI * k)), v(1, -.4, -.4));
+    const palette = paletteOf(figure);
+    for (const [i, vertex] of draped) if (i % 9 === 0 && vertex.p[0] > .15 && vertex.p[1] > 1.1) {
+      const own = skinned({ ...vertex, weights: vertex.weights }, palette, rest).p, bare = skinned({ ...vertex, folds: undefined }, palette, rest).p, shift = own.map((x, j) => x - bare[j]), last = before.get(i);
+      if (last) jump = Math.max(jump, Math.abs(Math.hypot(...shift) - Math.hypot(...last)));
+      before.set(i, shift);
+    }
+  }
+  expect(jump).toBeLessThan(.012);
+}, 60000);
+
+test('a kit has its letters in one cell and its number below them, and nothing runs into the next cell', () => {
+  const size = 320, cell = size / CELLS, ink = letters([{ name: 'APX', number: '7' }, {}, { name: 'RBR' }], size), sum = (x: number, y: number, w: number, h: number) => { let all = 0; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) all += ink[j * size + i]; return all; };
+  expect(sum(0, 0, cell, cell / 2)).toBeGreaterThan(0);
+  expect(sum(0, cell / 2, cell, cell / 2)).toBeGreaterThan(0);
+  expect(sum(cell, 0, cell, cell)).toBe(0);
+  expect(sum(2 * cell, cell / 2, cell, cell / 2)).toBe(0);
+  expect(sum(0, cell, size, size - cell)).toBe(0);
 });
 
 const ringless: Unpacked = { ...vertices[0], heavy: [0, 0, 0], weights: [1, 0, 0, 0], crease: 0 };

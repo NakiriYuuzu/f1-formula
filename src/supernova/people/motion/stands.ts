@@ -6,7 +6,7 @@ import type { BuiltTrack, CarRenderState } from '../../../core/types';
 import { segmentAt } from '../../../track/loop';
 import { projectToTrack } from '../../../track/project';
 import { BONES } from '../bones';
-import type { CrowdPose } from '../poses';
+import { RISEN, type CrowdPose } from '../poses';
 import { BONE_FLOATS, PALETTE_FLOATS } from '../palette';
 import { JOINTS, type Figure } from '../skeleton';
 import { goals, solve, type Goal } from './body';
@@ -31,7 +31,7 @@ export interface Mood {
   turn: number;
 }
 /** How somebody waits whose picture from afar shows him cheering. */
-export const CALM: Record<CrowdPose, CrowdPose> = { sit: 'sit', lean: 'lean', phone: 'phone', folded: 'folded', stand: 'stand', shelter: 'shelter', umbrella: 'umbrella', wave: 'sit', cheer: 'stand', clap: 'stand' };
+export const CALM: Record<CrowdPose, CrowdPose> = { sit: 'sit', lean: 'lean', phone: 'phone', folded: 'folded', stand: 'stand', shelter: 'shelter', umbrella: 'umbrella', wave: 'sit', cheer: 'stand', clap: 'stand', film: 'film' };
 
 interface Near { late: number; moves: number; want: number }
 interface Group { x: number; y: number; z: number; /** seconds of the lap */ when: number; /** seconds a metre along the road here */ slow: number; tx: number; tz: number; frame: number; near: Near[]; seen: Float64Array }
@@ -114,9 +114,9 @@ const SEATED = .535, FEET = .46;
 export function cheering(figure: Figure, { stir, turn }: Mood, sits: boolean, time: number, seed: number): void {
   const { body, feet, hands, look } = goals, { stand } = STANCES, up = sits ? Math.min(1, stir) : 1, high = ease(Math.max(0, stir - (sits ? 1 : 0)) / (sits ? 1 : 2)), kind = chance(seed, 74), beat = (rate: number) => Math.sin(2 * Math.PI * (rate * (.92 + .16 * chance(seed, 75)) * time + chance(seed, 76)));
   // First the weight comes over the feet, then he rises.
-  const over = ease(up / .75), rise = ease((up - .2) / .8), still = sits ? 0 : FEET - stand.feet[0][1];
+  const over = ease(up / .75), rise = ease((up - .2) / .8), still = sits ? 0 : FEET - RISEN - stand.feet[0][1];
   body.fill(0);
-  body[1] = SEATED + (stand.y - SEATED) * rise; body[2] = sits ? (FEET - .115) * over : 0;
+  body[1] = SEATED + (stand.y - SEATED) * rise; body[2] = sits ? (FEET - .115) * over : RISEN;
   body[4] = -.08 + .11 * rise + .62 * hump(up); body[6] = .12 * (1 - rise) + .3 * hump(up); body[8] = .25 * turn * high;
   for (const i of [0, 1]) { const o = i * 5; feet[o] = i ? -.12 : .12; feet[o + 1] = 0; feet[o + 2] = FEET - still; feet[o + 3] = i ? -.12 : .12; feet[o + 4] = 0; }
   for (const i of [0, 1]) {

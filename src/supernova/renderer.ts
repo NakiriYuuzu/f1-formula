@@ -29,7 +29,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
-  const people: PeopleSource = { ...who, seats: models.seats ?? [], beside: [] };
+  const people: PeopleSource = { ...who, seats: models.seats ?? [], beside: [], circuit: models.layout?.def.id };
   const timer = createTimer(device), lap = await createRoadInputs(gpu, data.road);
   const [post, shadows, occlusion, probe, mirror, layers] = await Promise.all([
     createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew, people, lap }))),

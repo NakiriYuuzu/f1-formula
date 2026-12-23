@@ -20,6 +20,9 @@ export interface Kit {
   /** piping, stripes and the belt */
   readonly trim: Color;
   readonly helmet: Color;
+  /** three letters of the team and the number of the car, sewn on in plain type */
+  readonly name?: string;
+  readonly number?: string;
 }
 
 export interface Person {
@@ -45,14 +48,14 @@ export type Gather = (view: FrameView) => readonly Person[];
 
 const luma = ({ r, g, b }: Color) => .2126 * r + .7152 * g + .0722 * b;
 /** Overalls in the first colour of the car, its second colour where that shows, the accent on piping and belt. */
-export function kitOf({ primary, secondary, accent }: Pick<Livery, 'primary' | 'secondary' | 'accent'>): Kit {
+export function kitOf({ primary, secondary, accent }: Pick<Livery, 'primary' | 'secondary' | 'accent'>, name?: string, number?: number): Kit {
   const suit = new Color(primary), trim = new Color(accent);
   let second = new Color(secondary);
   // Two darks beside each other read as one: the yoke then takes a grey.
   if (Math.abs(luma(suit) - luma(second)) < .015) second = suit.clone().lerp(new Color(.5, .5, .5), luma(suit) < .2 ? .12 : -.25);
   // Cloth is never as saturated or as bright as paint.
   for (const colour of [suit, second, trim]) colour.lerp(new Color().setScalar(luma(colour)), .08).multiplyScalar(.86);
-  return { suit, second, trim, helmet: new Color(primary) };
+  return { suit, second, trim, helmet: new Color(primary), name, number: number?.toString() };
 }
 
 /** Middle of the closed hand in the rest pose (m), and the way of what it grips through there, towards the thumb: aslant across the palm, at the little finger nearer to the wrist. */

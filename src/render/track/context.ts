@@ -82,8 +82,8 @@ export interface SceneryContext {
   pitWing: boolean;
   /** session team colours in pit-box order (garage doors, box paint, fan blocks); never empty */
   teamColors: string[];
-  /** Takes every place in a leaf grandstand (the floor under the feet, and the yaw they face) for people drawn elsewhere. Without it the stand paints blocks of colour. */
-  sit?: (at: THREE.Vector3, yaw: number) => void;
+  /** Takes every bench in a leaf grandstand (from one end to the other the floor under the feet, and the yaw they face) for people drawn elsewhere. Without it the stand paints blocks of colour. */
+  sit?: (from: THREE.Vector3, to: THREE.Vector3, yaw: number) => void;
 }
 
 /**

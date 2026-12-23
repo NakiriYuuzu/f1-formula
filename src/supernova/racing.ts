@@ -144,7 +144,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
     race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
   };
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.
-  const liveries = new Map(opts.cars.map(({ carId, livery }) => [carId, kitOf(livery)])), bays = (opts.teamColors ?? []).map((colour, i) => {
+  const liveries = new Map(opts.cars.map(({ carId, livery, teamShort, number }) => [carId, kitOf(livery, teamShort, number)])), bays = (opts.teamColors ?? []).map((colour, i) => {
     const cars = opts.cars.filter(({ pitBox }) => pitBox === i).map(({ carId }) => carId);
     return { cars, kit: liveries.get(cars[0]) ?? kitOf({ primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
   });

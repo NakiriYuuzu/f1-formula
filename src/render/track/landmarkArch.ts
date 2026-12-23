@@ -585,7 +585,8 @@ export function leafGrandstand(sc: Channels, fr: Frame, e: ArchEnv, depth: numbe
         st.col(aisle ? '#c4c6c9' : crowd ? rng.pick(CROWD_COLORS) : sectionColor[Math.floor(j / section)]);
         st.flat(x0 + 0.05, x0 + L.run - 0.05, -length / 2 + j * bl + 0.03, -length / 2 + (j + 1) * bl - 0.03, top + 0.03);
         // Each sits on the front half of a step, the feet on the one below.
-        if (e.sit && !aisle) for (let z = -length / 2 + j * bl + 0.35; z < -length / 2 + (j + 1) * bl - 0.25; z += 0.61) e.sit(fr.w(far ? x0 + L.run - 0.3 : x0 + 0.3, top - LEAF_ROW_RISE + 0.03, z), fr.yaw + (far ? 1 : -1) * Math.PI / 2);
+        const seat = (z: number) => fr.w(far ? x0 + L.run - 0.3 : x0 + 0.3, top - LEAF_ROW_RISE + 0.03, z);
+        if (e.sit && !aisle) e.sit(seat(-length / 2 + j * bl), seat(-length / 2 + (j + 1) * bl), fr.yaw + (far ? 1 : -1) * Math.PI / 2);
       }
     }
     // front rail with abstract coloured panels and an LED line

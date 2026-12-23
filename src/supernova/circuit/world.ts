@@ -21,7 +21,7 @@ import { APRON, tyreWalls, tyreWork } from './trackside';
 import { buildCity, type City } from './city';
 import earth from './earth.json';
 import woodland from './woodland.json';
-import type { Seat } from '../people/crowd';
+import { fillRow, type Seat } from '../people/crowd';
 import { BENCH } from '../people/poses';
 
 // Preserve the original terrain edits, tunnel profiles and site-specific structures, not their WebGL materials.
@@ -144,7 +144,7 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
   const fascia = new Batch('Fascia', biome === 'desert' ? 0xa92744 : 0x036776);
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
-  const detail = new Rng(seed + 17);
+  const detail = new Rng(seed + 17), guests = new Rng(seed + 23);
   const leaf = new Batch('Canopy', biome === 'autumn' ? 0xa85d28 : 0x405d2c, .96, 'leaves');
   const all = [metal, glass, fascia, white, light, leaf];
   const map = earth[t.def.id as keyof typeof earth];
@@ -266,11 +266,8 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
         const level = y + 1 + row * .64;
         metal.box(...at(u, level - .42, 0), 1.02, .85, w, yaw);
         fascia.box(...at(u, level + BENCH / 2, 0), .44, BENCH, w, yaw);
-        for (let v = -w / 2 + .35; v < w / 2 - .25; v += .61) {
-          if (detail.range(0, 1) < .14) continue;
-          const [x, y, z] = at(u, level, v);
-          seats.push({ x, y, z, yaw: facing, seed: (detail.range(0, 1) + detail.int(0, 4)) / 5 });
-        }
+        const [x0, y0, z0] = at(u, level, -w / 2), [x1, y1, z1] = at(u, level, w / 2);
+        fillRow(seats, { x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, facing, () => guests.next());
       }
       for (const k of [-1, 1]) {
         const rear = -side * (dist + 4), v = k * w * .46;
@@ -320,7 +317,7 @@ export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: n
   const { biome, street, timeOfDay } = track.def;
   const luck = new Rng(Math.round(track.length) + 29);
   const ctx: SceneryContext = {
-    sit: ({ x, y, z }, yaw) => { if (luck.next() > .14) seats.push({ x, y, z, yaw, seed: (luck.next() + luck.int(0, 4)) / 5 }); },
+    sit: (from, to, yaw) => fillRow(seats, from, to, yaw, () => luck.next()),
     track, frame: new TrackFrame(track), biome, street, timeOfDay, geometryOnly: true,
     quality: qualityProfile('medium'), disposer: new Disposer(), anisotropy: 1, seed: Math.round(track.length),
     exclusions: [], lampMaterials: [], lampBase: [], lampSites: [], terrainEdits: [], featureStands: [],

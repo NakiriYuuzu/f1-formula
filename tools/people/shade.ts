@@ -1,9 +1,8 @@
 /** How open each place of a surface is to the light from all around: rays against the triangles, for what the picture itself cannot know. */
 import type { Piece } from './pieces';
 
-// Layers of cloth nearer than NEAR (m) are one.
-const NEAR = .022, REACH = .28, RAYS = 40;
-export function shade({ p, n, idx }: Piece, count: number): Float32Array {
+/** Layers of cloth nearer than `near` (m) are one. */
+export function shade({ p, n, idx }: Pick<Piece, 'p' | 'n' | 'idx'>, count: number, { near: NEAR = .022, reach: REACH = .28, rays: RAYS = 40 } = {}): Float32Array {
   const size = idx.length / 3, order = Uint32Array.from({ length: size }, (_, i) => i), middle = new Float32Array(size * 3);
   for (let i = 0; i < size; i++) for (let k = 0; k < 3; k++) middle[3 * i + k] = (p[3 * idx[3 * i] + k] + p[3 * idx[3 * i + 1] + k] + p[3 * idx[3 * i + 2] + k]) / 3;
   interface Node { box: number[]; from: number; to: number; left?: Node; right?: Node }
@@ -43,7 +42,7 @@ export function shade({ p, n, idx }: Piece, count: number): Float32Array {
   const out = new Float32Array(count);
   for (let v = 0; v < count; v++) {
     const N = [n[3 * v], n[3 * v + 1], n[3 * v + 2]], T = Math.abs(N[1]) < .9 ? [N[2], 0, -N[0]] : [0, -N[2], N[1]], l = Math.hypot(...T) || 1, t = T.map(x => x / l), b = [N[1] * t[2] - N[2] * t[1], N[2] * t[0] - N[0] * t[2], N[0] * t[1] - N[1] * t[0]];
-    const o = [0, 1, 2].map(k => p[3 * v + k] + N[k] * .003);
+    const o = [0, 1, 2].map(k => p[3 * v + k] + N[k] * Math.min(.003, NEAR));
     let open = 0;
     for (let i = 0; i < RAYS; i++) {
       const r = Math.sqrt((i + .5) / RAYS), a = i * 2.39996 + v * .7, x = r * Math.cos(a), y = r * Math.sin(a), z = Math.sqrt(1 - r * r);
