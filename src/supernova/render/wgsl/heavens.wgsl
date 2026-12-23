@@ -26,10 +26,11 @@ fn heavens(ray: vec3f, beams: Beams, beyond: vec3f) -> vec3f {
   let facing = dot(ray, a.light);
   let once = c.r * c.r * (.6 * lobe(facing, .82) + .4 * lobe(facing, -.18));
   let lit = beams.sun * (once + c.g * c.g * .22) + mix(beams.below * c.a, beams.above * c.a, c.b / max(c.a, .001)) * .8;
-  // Overcast: brightest overhead, as the CIE has it.
-  let deck = a.deck * c.b * 1.8 * (.6 + .6 * ray.y) * vec3f(.97, .99, 1.02) + a.overcast * beams.below * .5;
+  let deck = a.deck * c.b * 1.8 * underDeck(ray.y) * vec3f(.97, .99, 1.02) + a.overcast * beams.below * .5;
   let shown = c.a * smoothstep(112, 60, near);
   let air = airTo(ray, near * 1.04);
   let cloud = mix(lit * (1 - a.overcast), deck, a.overcast) * smoothstep(112, 60, near);
-  return sky * (1 - shown) + cloud * air.a + air.rgb * shown;
+  // Rain falls from the thick parts of the deck: the air below them is as dark as they are.
+  let folds = 1 + .75 * a.overcast * (c.b - .5) * smoothstep(.01, .16, ray.y);
+  return (sky * (1 - shown) + cloud * air.a + air.rgb * shown) * folds;
 }

@@ -162,7 +162,7 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
     cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark),
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,
     mist: 2.5 * rain ** 1.7 + .05 * wet,
-    key: (.145 + (.055 - .145) * dark) * (1 - .15 * overcast - .2 * rain),
+    key: (.145 + (.055 - .145) * dark) * (1 - .15 * overcast - .4 * rain),
   };
 }
 function normalized([x, y, z]: Vec3): Vec3 {
