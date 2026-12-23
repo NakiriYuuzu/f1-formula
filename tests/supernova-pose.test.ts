@@ -73,16 +73,17 @@ test('the shader learns how old and how worn the tyres are, and that a stop puts
   expect(Math.fround(tyreState({ laps: 1000, wear: 1 }))).toBe(tyreState({ laps: 1000, wear: 1 }));
 });
 
-test('the picture from the bar on the roll hoop does not show that bar, only those of other cars', () => {
+test('a picture taken from the car does not show what it is taken from, only the same part of other cars', () => {
   expect(new Set(cameraBar(false).map(p => p.piece))).toEqual(new Set([PIECE.camera]));
   const cars = [1, 2].map(carId => ({ x: 9 * carId, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, steerAngle: 0, wheelSpin: 0, carId, compound: 'soft', damage: { frontWing: 0, rearWing: 0 } }) as unknown as CarRenderState);
-  const gone = (hoop: boolean) => {
+  const gone = (from?: 'camera' | 'head') => {
     const scene = new SceneData(new Float32Array());
-    scene.update(cars, { target: cars[1], hoop, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    scene.update(cars, { target: cars[1], from, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
     return [0, 1].map(i => scene.poses[(1 + i * JOINTS + 8) * POSE_FLOATS + 16]);
   };
-  expect(gone(true)).toEqual([0, 1 << PIECE.camera]);
-  expect(gone(false)).toEqual([0, 0]);
+  expect(gone('camera')).toEqual([0, 1 << PIECE.camera]);
+  expect(gone('head')).toEqual([0, 1 << PIECE.head]);
+  expect(gone()).toEqual([0, 0]);
 });
 
 test('the load of each wheel reaches the shader: how far its tyre is pressed in, and its hub as much lower', () => {

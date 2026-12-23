@@ -8,6 +8,7 @@ const PACKAGES = { webgpu: '0.6.2', pngjs: '7.0.0' };
 const COMMANDS: Record<string, { entry: string; paths: number }> = {
   race: { entry: 'race-view.ts', paths: 1 },
   compare: { entry: 'compare.ts', paths: 3 },
+  look: { entry: 'look.ts', paths: Infinity },
   check: { entry: '../perf/supernova-gpu.ts', paths: 1 },
   furnace: { entry: 'furnace.ts', paths: 1 },
 };
@@ -17,7 +18,7 @@ const ROOT = process.env.BENCH_ROOT ? resolve(process.env.BENCH_ROOT) : resolve(
 const [name, ...args] = process.argv.slice(2);
 const command = COMMANDS[name];
 if (!command || !args.length) {
-  console.error('Usage: bun run tools/bench/render/run.ts race <outDir> <job>... | compare <a> <b> [outDir] | check <outDir> | furnace <outDir>');
+  console.error('Usage: bun run tools/bench/render/run.ts race <outDir> <job>... | compare <a> <b> [outDir] | look <dir>... | check <outDir> | furnace <outDir>');
   process.exit(2);
 }
 

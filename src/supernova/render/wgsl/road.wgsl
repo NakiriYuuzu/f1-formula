@@ -168,7 +168,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
   let at = in.material.xy;
   switch (in.kind) {
     case ASPHALT: {
-      if (at.y >= 1) { s.base = vec3f(.088, .089, .092); }
+      if (at.y >= 1) { s.base = vec3f(.0905, .089, .0875); }
       let lane = asphalt(&s, k, g, at, in.color);
       dry = max(lane.band * .8, lane.tracks);
       // Water runs to the edges.
@@ -189,7 +189,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
   let film = soak(&s, g, dry, hollow);
   let fall = falling(s, film);
   let nv = saturate(dot(s.n, s.v));
-  let matt = sky(reflect(-s.v, s.n), s.rough) * mirrored(vec3f(s.dielectric), s.rough, nv);
+  let matt = sky(mirrorRay(s), s.rough) * mirrored(vec3f(s.dielectric), s.rough, nv);
   let clear = film.share * schlick(film.f0, saturate(dot(film.n, s.v))) * (1 - .5 * film.rough);
   var over = vec3f(0);
   if (clear > .002) { over = wetMirror(s.p, s.v, in.clip.xy, film.n, s.face, film.rough) * clear; }

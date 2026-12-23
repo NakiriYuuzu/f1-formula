@@ -15,6 +15,7 @@ import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
 import { CameraRig } from '../../../src/render/cameras';
 import { createRaceScene } from '../../../src/supernova/racing';
+import { FRAME, FRAME_FLOATS } from '../../../src/supernova/render/frame';
 import { installSeasonTracks } from '../../../src/supernova/seasonTracks';
 import { poseAt, projectToTrack } from '../../../src/track/project';
 import { openDevice } from './dawn';
@@ -62,10 +63,11 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, strip: { type: 'string', default: '0' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  strip: { type: 'string', default: '0' }, linear: { type: 'boolean', default: false },
 } });
 const [width, height] = flags.size.split('x').map(Number);
-const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames), strip = Number(flags.strip);
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), strip = Number(flags.strip), frames = Math.max(strip - 1, Number(flags.frames));
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
@@ -93,6 +95,8 @@ mkdirSync(dir, { recursive: true });
 
 // Cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
 const update = CameraRig.prototype.update;
+/** The followed car in the picture that is taken. */
+let photographed: { x: number; y: number; z: number } | undefined;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
   const bearing = SKYWARD.exec(mode)?.[1], stand = STAND.exec(mode);
   const extra = ['aerial', 'trackside', 'close'].includes(mode) || bearing || stand;
@@ -123,8 +127,8 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
     camera.lookAt(target.x + .15 * cos + .6 * sin, target.y + .42, target.z - .15 * sin + .6 * cos);
     camera.near = .1;
   } else {
-    // Eye level inside the right-hand barrier, 16 m ahead of the car and looking back at it.
-    const { s, index } = projectToTrack(track, target.x, target.z, undefined, target.y);
+    // Eye level inside the right-hand barrier, 16 m ahead of where the car is in the picture. The photographer stands and turns with it.
+    const { x, y, z } = photographed ?? target, { s, index } = projectToTrack(track, x, z, undefined, y);
     const stand = poseAt(track, s + 16, track.halfWidth[index] + Math.min(4, track.runoffRight[index] - 1));
     camera.position.set(stand.x, stand.y + 1.8, stand.z);
     camera.lookAt(target.x, target.y + 1.5, target.z);
@@ -136,11 +140,59 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
 };
 
 const { adapter, device, errors } = await openDevice();
+if (flags.linear) keepLinear(device);
 const rawTexture = device.createTexture.bind(device), rawBuffer = device.createBuffer.bind(device);
 const gpu = meter(device);
 const format = 'rgba8unorm';
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: { getPreferredCanvasFormat: () => format } } });
 Object.assign(globalThis, { devicePixelRatio: 1 });
+
+/** What the finish of a picture is made of. For --linear every new texture or buffer with one of these labels can be read. */
+const LINEAR: Record<string, number> = { scene: 8, bloom: 8, occlusion: 0, exposure: 4, skylight: 4 };
+const made = new Map<string, (GPUTexture | GPUBuffer)[]>();
+let frameUniform: Float32Array | undefined;
+function keepLinear(device: GPUDevice) {
+  const texture = device.createTexture.bind(device), buffer = device.createBuffer.bind(device), write = device.queue.writeBuffer.bind(device.queue);
+  const keep = <T extends GPUTexture | GPUBuffer>(label: string, made_: T) => { made.set(label, [...made.get(label) ?? [], made_]); return made_; };
+  device.createTexture = d => d.label && d.label in LINEAR ? keep(d.label, texture({ ...d, usage: d.usage | GPUTextureUsage.COPY_SRC })) : texture(d);
+  device.createBuffer = d => d.label && d.label in LINEAR ? keep(d.label, buffer({ ...d, usage: d.usage | GPUBufferUsage.COPY_SRC })) : buffer(d);
+  device.queue.writeBuffer = (...args: Parameters<GPUQueue['writeBuffer']>) => {
+    if (args[2] instanceof Float32Array && args[2].length === FRAME_FLOATS) frameUniform = args[2].slice();
+    write(...args);
+  };
+}
+/** Writes the newest of each as raw little-endian rows, with their sizes and the Frame uniform in <path>.json. */
+async function writeLinear(path: string, { x, y, z, yaw }: RenderFrame['cars'][number], weather: string) {
+  const parts: { label: string; format: string; width: number; height: number; file: string }[] = [];
+  // From big to small: the scene, the first level of the glow, then depth and openness at half size, and the exposure.
+  const [scene, bloom] = ['scene', 'bloom'].map(label => made.get(label) as GPUTexture[]), occlusion = made.get('occlusion') as GPUTexture[];
+  const wanted = [scene.at(-1)!, bloom.filter(t => t.width === scene.at(-1)!.width >> 2).at(-1)!, ...occlusion.slice(-3).filter((_, i) => i !== 1)];
+  for (const [i, texture] of wanted.entries()) {
+    const { width, height, format } = texture, bytes = { rgba16float: 8, r32float: 4, r8unorm: 1 }[format as string]!, bytesPerRow = Math.ceil(width * bytes / 256) * 256;
+    const file = `${path}.${['scene', 'bloom', 'depth', 'openness'][i]}.raw`;
+    const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const mapped = Buffer.from(buffer.getMappedRange()), rows = Buffer.alloc(width * bytes * height);
+    for (let y = 0; y < height; y++) mapped.copy(rows, y * width * bytes, y * bytesPerRow, y * bytesPerRow + width * bytes);
+    buffer.destroy();
+    writeFileSync(file, rows);
+    parts.push({ label: texture.label, format, width, height, file });
+  }
+  const numbers = async (label: string) => {
+    const from = made.get(label)!.at(-1) as GPUBuffer, copy = device.createBuffer({ size: from.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(from, 0, copy, 0, from.size);
+    device.queue.submit([encoder.finish()]);
+    await copy.mapAsync(GPUMapMode.READ);
+    const values = [...new Float32Array(copy.getMappedRange())];
+    copy.destroy();
+    return values;
+  };
+  const frame = Object.fromEntries(Object.entries(FRAME).map(([name, at], i, all) => [name, [...frameUniform!.slice(at, all[i + 1]?.[1] ?? FRAME_FLOATS)]]));
+  writeFileSync(`${path}.json`, JSON.stringify({ parts, exposure: await numbers('exposure'), skylight: await numbers('skylight'), frame, car: { x, y, z, yaw }, weather }));
+}
 
 /** A canvas whose WebGPU context hands out one texture that can be read back. */
 function screen() {
@@ -258,7 +310,7 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
 }
 const recordings = new Map<string, ReturnType<typeof record>>();
 
-async function measure(job: typeof jobs[number]) {
+async function measure(job: typeof jobs[number], first: boolean) {
   const key = [job.id, job.timeOfDay, job.weather, job.moment].join(':');
   const race = recordings.get(key) ?? record(job);
   recordings.set(key, race);
@@ -271,9 +323,9 @@ async function measure(job: typeof jobs[number]) {
   const list: ViewSpec[] = race.followed.map((carId, i) => ({
     carId, camera: job.camera as CameraMode, lookBack: false, viewport: views === 4 ? { x: i % 2 / 2, y: (i >> 1) / 2, w: .5, h: .5 } : { x: i / views, y: 0, w: 1 / views, h: 1 },
   }));
+  photographed = views === 1 ? race.recorded[race.warm - 1].cars.find(c => c.carId === race.followed[0]) : undefined;
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
-  const following: PNG[] = [];
   const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
   if (from) scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
@@ -284,8 +336,11 @@ async function measure(job: typeof jobs[number]) {
     const after = performance.now();
     const sample = await gpu.end();
     if (n === race.warm - 1) image = await display.read();
+    if (first && flags.linear && n === race.warm - 1) await writeLinear(join(dir, job.name.replaceAll(':', '-')), frame.cars.find(c => c.carId === race.followed[0])!, job.weather);
+    if (first && n >= race.warm - 1 && n < race.warm - 1 + strip) {
+      writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.${String(n - race.warm + 1).padStart(2, '0')}.png`), PNG.sync.write(await display.read()));
+    }
     if (n < race.warm) continue;
-    if (n < race.warm + strip) following.push(await display.read());
     cpu.push(after - before);
     samples.push(sample);
   }
@@ -295,7 +350,7 @@ async function measure(job: typeof jobs[number]) {
   const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
     sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
   return {
-    image: PNG.sync.write(image), following: following.map(frame => PNG.sync.write(frame)), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
+    image: PNG.sync.write(image), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
     gpuMs: new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
       ...labels.map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]),
     passes: Object.fromEntries(labels.map(label => {
@@ -311,16 +366,15 @@ const report = {
   gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
-const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image' | 'following'>[]);
+const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);
 let failed = false;
 // Every run repeats the whole list, so that a busy minute on the machine is spread over the jobs and shows as spread.
 for (let run = 0; run < runs; run++) {
   for (const [i, job] of jobs.entries()) {
-    const { image, following, ...result } = await measure(job);
+    const { image, ...result } = await measure(job, run === 0);
     const name = job.name.replaceAll(':', '-');
     results[i].push(result);
     const changed = result.digest !== results[i][0].digest;
-    if (run === 0) following.forEach((frame, n) => writeFileSync(join(dir, `${name}.${String(n + 1).padStart(2, '0')}.png`), frame));
     if (run === 0 || changed) writeFileSync(join(dir, `${name}${changed ? `.run${run + 1}` : ''}.png`), image);
     const notes = [changed && `picture differs from run 1, see ${name}.run${run + 1}.png`, result.leakedMB && `${result.leakedMB} MB not freed`,
       ...new Set(errors.splice(0))].filter(Boolean);
