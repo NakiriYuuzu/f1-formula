@@ -3,7 +3,7 @@ import { TRACK_DEFS, getLayout } from '../../src/data/tracks';
 import { SIZE } from '../../src/geo';
 import { TrackFrame } from '../../src/render/track/trackFrame';
 import { layTown, WALL_WORDS } from '../../src/supernova/city';
-import { ROW_WORDS } from '../../src/supernova/city/stands';
+import { seatsOf } from '../../src/supernova/city/stands';
 import { groundOf, SHOULDER } from '../../src/supernova/circuit/ground';
 import { LEVELS, PATCH } from '../../src/supernova/circuit/landMaps';
 import type { Land } from '../../src/supernova/circuit/loadGround';
@@ -79,8 +79,8 @@ test(`${id}: the ground meets the barriers, stays under the road and has no crac
 }, 30000);
 
 test(`${id}: no pier, stand or house stands between the barriers`, async () => {
-  const track = getLayout(id), { walls, vertices, indices, people } = layTown(track, await landAt(id)), frame = new TrackFrame(track), { tunnels } = siteOf(track).ctx;
-  const [wall, corner, row] = [walls, vertices, people].map(words => new Float32Array(words.buffer)), found = new Set<string>();
+  const track = getLayout(id), town = layTown(track, await landAt(id)), { walls, vertices, indices } = town, frame = new TrackFrame(track), { tunnels } = siteOf(track).ctx;
+  const [wall, corner] = [walls, vertices].map(words => new Float32Array(words.buffer)), found = new Set<string>();
   /** The first metres over the road are for the cars, up to the garages. */
   function look(x: number, y: number, z: number, what: string) {
     const near = frame.nearestWithin(x, z, 45);
@@ -99,7 +99,7 @@ test(`${id}: no pier, stand or house stands between the barriers`, async () => {
     const [ax, az, bx, bz, low, high] = wall.subarray(w, w + 6), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.2) || 1, m = Math.ceil((high - low) / 2);
     if (frame.nearestWithin(ax, az, 90)) for (let k = 0; k <= n; k++) for (let j = 0; j <= m; j++) look(ax + (bx - ax) * k / n, low + (high - low) * j / m, az + (bz - az) * k / n, 'wall');
   }
-  for (let r = 0; r < row.length; r += ROW_WORDS) for (const share of [0, .5, 1]) look(row[r] + (row[r + 2] - row[r]) * share, row[r + 4], row[r + 1] + (row[r + 3] - row[r + 1]) * share, 'people');
+  for (const { x, y, z } of seatsOf(town)) look(x, y, z, 'people');
   expect([...found]).toEqual([]);
 }, 30000);
 }
