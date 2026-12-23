@@ -10,13 +10,13 @@ import { inRangeS } from '../../track/loop';
 import { distances, groundOf } from '../circuit/ground';
 import type { Land } from '../circuit/loadGround';
 import { siteOf } from '../circuit/site';
-import { lightWoods } from '../flora/planting';
+import { clearWoods, lightWoods } from '../flora/planting';
 import { areaOf, centreOf, cut, inset, inside, outward, reversed, simplified, type Ring } from './outline';
 import { regionOf, STYLES, styleNames, type Region, type Style } from './regions';
 import { LANDMARKS, type Site } from './landmarks';
 import { drawDome, drawFlat, drawMansard, drawPitched, pitched } from './roofs';
 import { paint, Solid, type P3 } from './solid';
-import { drawStadium, drawStand, plannedStands, ROW_WORDS, surveyedStand, type Stand } from './stands';
+import { covered, drawStadium, drawStand, plannedStands, ROW_WORDS, surveyedStand, type Stand } from './stands';
 import { decksOf, drawDeck, lampsOf, lightGround, type Lamps } from './streets';
 
 /** 32 bit words of a wall: ends (x, z, x, z), bottom and top as floats, then look and state, see WALL in wgsl/walls.wgsl. */
@@ -111,6 +111,7 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
   const seen = stands.flatMap(({ stand: { front } }) => Array.from({ length: front.length / 2 }, (_, i) => [front[2 * i], front[2 * i + 1]]));
   planned = plannedStands(track, ctx, ground.heightAt, (x, z) => seen.some(p => Math.hypot(p[0] - x, p[1] - z) < 24));
   for (const b of buildings) if (b.kind !== 'stand') place(b);
+  clearWoods(woods, covered([...planned.stands, ...stands.map(({ stand }) => stand)]));
 
   function place(b: Building) {
     const { ring: outline, height: mapped, base, source, kind } = b;

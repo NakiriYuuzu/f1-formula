@@ -7,8 +7,8 @@ import { HEIGHT_STEP } from '../../src/supernova/flora/planting';
 
 const site = new URL('../../public/', import.meta.url).href, floats = (words: Uint32Array<ArrayBuffer>) => new Float32Array(words.buffer);
 
-test('Yas Marina: no plant grows through a roof or a stand, lamps light the trees beside them, and no storeys hang over the hairpin', async () => {
-  const track = buildLayout('yas-marina'), { data, woods: { trees, base, step }, town } = await settle(track, site), ground = groundOf(data);
+for (const id of ['spa', 'yas-marina']) test(`${id}: no plant grows through a roof or a stand${id === 'spa' ? '' : ', lamps light the trees beside them, and no storeys hang over the hairpin'}`, async () => {
+  const track = buildLayout(id), { data, woods: { trees, base, step }, town } = await settle(track, site), ground = groundOf(data);
   // Lowest and highest of what is built over every square metre around the lap.
   const { minX, maxX, minZ, maxZ } = track.bounds, x0 = minX - 300, z0 = minZ - 300, width = Math.ceil(maxX - minX + 600), depth = Math.ceil(maxZ - minZ + 600);
   const low = new Float32Array(width * depth).fill(Infinity), high = new Float32Array(width * depth).fill(-Infinity), at = floats(town!.vertices);
@@ -28,7 +28,7 @@ test('Yas Marina: no plant grows through a roof or a stand, lamps light the tree
   let seen = 0, through = 0, lit = 0;
   for (let k = 0; k < trees.length; k += 4) {
     const i = Math.round(place[k] - x0), j = Math.round(place[k + 1] - z0);
-    if (i < 0 || j < 0 || i >= width || j >= depth) continue;
+    if (i < 0 || j < 0 || i >= width || j >= depth || !(trees[k + 3] & 255)) continue;
     const foot = base + step * (trees[k + 2] & 65535), top = foot + (trees[k + 3] & 255) * HEIGHT_STEP;
     seen++;
     lit += +(trees[k + 2] >>> 29 > 2);
@@ -36,6 +36,7 @@ test('Yas Marina: no plant grows through a roof or a stand, lamps light the tree
   }
   expect(seen).toBeGreaterThan(2000);
   expect(through).toBe(0);
+  if (id === 'spa') return;
   expect(lit).toBeGreaterThan(200);
   // The survey has storeys high over the hairpin, on a house whose place the lap took.
   const wall = floats(town!.walls), foot = (w: number) => wall[w + 4] - ground.heightAt(wall[w], wall[w + 1]);

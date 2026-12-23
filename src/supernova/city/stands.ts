@@ -99,6 +99,20 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
   }
 }
 
+/** Tells whether a place is under one of these stands, or within a metre of it. */
+export function covered(stands: readonly Stand[]) {
+  const cells = new Map<number, Ring[]>(), key = (x: number, z: number) => Math.floor(x / 16) * 65536 + Math.floor(z / 16);
+  for (const { front, back, rows } of stands) for (let i = 0; i + 3 < front.length; i += 2) {
+    const at = (k: number, d: number) => [front[k] + back[k] * d, front[k + 1] + back[k + 1] * d], deep = rows * STEP + 1.8;
+    const ring = [...at(i, -2.7), ...at(i + 2, -2.7), ...at(i + 2, deep), ...at(i, deep)], xs = ring.filter((_, k) => k % 2 === 0), zs = ring.filter((_, k) => k % 2);
+    for (let x = Math.floor(Math.min(...xs) / 16); x <= Math.max(...xs) / 16; x++) for (let z = Math.floor(Math.min(...zs) / 16); z <= Math.max(...zs) / 16; z++) {
+      const list = cells.get(x * 65536 + z);
+      if (list) list.push(ring); else cells.set(x * 65536 + z, [ring]);
+    }
+  }
+  return (x: number, z: number) => cells.get(key(x, z))?.some(ring => inside(ring, x, z)) ?? false;
+}
+
 /** Down a slope a stand stands in level sections. `wanted`: height of the first row at each point. */
 function sections(stand: Omit<Stand, 'first'>, wanted: readonly number[]): Stand[] {
   const out: Stand[] = [];

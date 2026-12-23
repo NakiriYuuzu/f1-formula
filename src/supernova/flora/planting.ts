@@ -89,6 +89,12 @@ function occupied({ near, scale, roads, buildings, water }: GroundData) {
   };
 }
 
+/** Takes away what grows where something else has come: it stays in its list, of no height. */
+export function clearWoods({ trees }: Woods, taken: (x: number, z: number) => boolean) {
+  const at = new Float32Array(trees.buffer);
+  for (let k = 0; k < trees.length; k += 4) if (taken(at[k], at[k + 1])) trees[k + 3] = (trees[k + 3] & 0xFFFFFF00) >>> 0;
+}
+
 /** Street lamps shine into the trees beside them. `light`: at the near nodes, up to 1. */
 export function lightWoods({ trees }: Woods, { near }: GroundData, light: ArrayLike<number>) {
   const at = new Float32Array(trees.buffer), node = (v: number, from: number) => Math.max(0, Math.min(SIZE - 1, Math.round((v - from) / near.step)));

@@ -37,6 +37,7 @@ fn shadowSeen(centre: vec3f, height: f32, radius: f32) -> bool {
 }
 
 fn sort(tree: vec4u) {
+  if ((tree.w & 255) == 0) { return; } // gone, see clearWoods()
   let plant = (tree.w >> 19) & 31;
   let looks = cull.plants[plant]; // half its width for each metre of height, 1 for a bush
   let height = f32(tree.w & 255) * HEIGHT_STEP;
