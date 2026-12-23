@@ -44,7 +44,7 @@ fn film(c: vec3f) -> vec3f {
   let bright = gain * (1 - max(bent.w, 0));
   let c = film(bright * (keep * here.rgb + over));
   var sharp = c;
-  if (f.sharpen > 0 && through < .9) {
+  if (f.sharpen > 0 && through < .1) {
     let n = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0).rgb + over));
     let s = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(0, texel.y), 0).rgb + over));
     let e = film(bright * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0).rgb + over));
@@ -52,7 +52,7 @@ fn film(c: vec3f) -> vec3f {
     // Contrast-adaptive (AMD CAS): strong in flat detail, off at hard edges, so that nothing rings.
     let low = min(c, min(min(n, s), min(e, w)));
     let high = max(c, max(max(n, s), max(e, w)));
-    let weight = -.2 * f.sharpen * sqrt(saturate(min(low, 1 - high) / max(high, vec3f(.0001))));
+    let weight = -.2 * f.sharpen * saturate(2 - 20 * through) * sqrt(saturate(min(low, 1 - high) / max(high, vec3f(.0001))));
     sharp = saturate((c + weight * (n + s + e + w)) / (1 + 4 * weight));
   }
   let grey = dot(sharp, LUMA);

@@ -35,7 +35,8 @@ export interface Shower {
   /** what reaches the glass, spray too, 0..1 */
   soaked: number;
   glass: Glass;
-  speed: number;
+  /** of the car, and of the eye (m/s) */
+  speed: number; passing: number;
 }
 /** Splashes and drips on each of the CARS nearest cars, up to so far away (m). */
 const CARS = 4, ON_CAR = 220, DRIPS = 56, WITHIN = 45;
@@ -100,13 +101,17 @@ export async function createWeather(gpu: SceneGpu, fx: EffectsUniform, { race }:
     return count;
   }
   return {
-    transparent(pass: GPURenderPassEncoder, { rain }: Shower) {
+    transparent(pass: GPURenderPassEncoder, { floodlit }: FrameView, { rain, passing }: Shower) {
       const { share } = rainfall(rain);
       if (!share) return;
       pass.setBindGroup(2, rainGroup);
       pass.setBindGroup(3, lap.group);
       const onEach = car ? CARS * share : 0;
-      for (const [pipeline, count] of [[crowns, tier.splashes * share], [onCars, ON_CAR * onEach], [drips, DRIPS * onEach], [falling, tier.rainDrops * share]] as const) {
+      // By night three quarters of the drops are at the lamps: 675 at each on high, as many as a photograph of 1/200 s shows there.
+      const drops = tier.rainDrops * share * (floodlit ? 2 : 1);
+      // An eye that moves fast sees few of the splashes near it.
+      const splashes = tier.splashes * share * (1 - .7 * Math.min(1, passing / 50));
+      for (const [pipeline, count] of [[crowns, splashes], [onCars, ON_CAR * onEach], [drips, DRIPS * onEach], [falling, drops]] as const) {
         if (count < 1) continue;
         pass.setPipeline(pipeline);
         pass.draw(4, Math.round(count));

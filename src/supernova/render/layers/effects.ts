@@ -72,7 +72,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   }
 
   const past = new Past(recorder);
-  let shower: Shower = { rain: 0, soaked: 0, glass: 'lens', speed: 0 };
+  let shower: Shower = { rain: 0, soaked: 0, glass: 'lens', speed: 0, passing: 0 };
   const eyes: { at: Float32Array; time: number; motion: number[]; clear: number }[] = [];
   function describe(view: FrameView) {
     const { slot, cut, focus, view: { time } } = view;
@@ -92,7 +92,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     const { clip } = FRAME, reach = data.frame[clip + 3] * subject[0] + data.frame[clip + 7] * subject[1] + data.frame[clip + 11] * subject[2] + (onboard ? 0 : NOSE);
     const { rain, glass = 'lens' } = 'rain' in view.view ? view.view : { rain: 0 }, falling = rain && !roofed(at) ? rain : 0;
     // The glass of a camera that rides on the car takes the spray too.
-    shower = { rain: falling, soaked: Math.min(1, .85 * falling + (glass === 'lens' ? 0 : spray)), glass, speed: focus.speed };
+    shower = { rain: falling, soaked: Math.min(1, .85 * falling + (glass === 'lens' ? 0 : spray)), glass, speed: focus.speed, passing: Math.hypot(...motion) };
     const slope = data.frame[clip + 1] ** 2 + data.frame[clip + 5] ** 2 + data.frame[clip + 9] ** 2, zoom = Math.sqrt(slope), opening = openingOf(glass, zoom);
     FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
       soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
@@ -126,7 +126,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
       shadow(pass, view, sees, map) { props?.draw.shadow(pass, view, sees, map); },
       mirror(pass, view, sees) { props?.draw.mirror(pass, view, sees); },
       opaque(pass, view, sees) { props?.draw.opaque(pass, view, sees); bits.opaque(pass, view); },
-      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass, view); weather.transparent(pass, shower); },
+      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass, view); weather.transparent(pass, view, shower); },
       air(pass, view) { puffs.compose(pass, view); },
     },
     dispose() {

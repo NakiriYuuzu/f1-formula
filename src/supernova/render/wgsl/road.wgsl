@@ -134,8 +134,11 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32, roof: f32) 
   (*s).base *= mix(1, .42, damp);
   (*s).rough = mix((*s).rough, .55, damp * .6);
   (*s).n = normalize(mix((*s).n, level, pool));
-  let wind = vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5;
-  let slope = (wind * .034 * pool + rings(uv, g.footprint) * open * (.05 + .13 * pool)) * (1 - smoothstep(.02, .1, g.footprint));
+  var slope = vec2f(0);
+  if (film > 0 && g.footprint < .1) {
+    if (pool > 0) { slope = (vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5) * .034 * pool; }
+    slope = (slope + rings(uv, g.footprint) * open * (.05 + .13 * pool)) * (1 - smoothstep(.02, .1, g.footprint));
+  }
   // Between the stones the water follows them. A pool is level.
   let n = normalize(mix(level, (*s).n, .3 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
   // Rings too small to see still roughen the picture.
