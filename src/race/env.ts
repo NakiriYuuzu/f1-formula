@@ -7,10 +7,11 @@ import type { BuiltTrack, CarEntry, PhysicsEnv, WeatherState, WorldState } from 
 import { capability, carCondition, carGripScale, targetSpeedAt } from '../ai/index';
 import { fuelPerKm } from '../physics/index';
 import { tyreHalf } from '../physics/hull';
+import { SKIDS } from '../physics/spec';
 import type { WheelRoad } from '../physics/types';
 import { SIM_DT } from '../core/defaults';
-import { TAU, clamp01 } from '../core/math';
-import { kerbUnder, roadUnder } from '../track/road';
+import { TAU, clamp01, forwardX, forwardZ } from '../core/math';
+import { bendAt, kerbUnder, roadUnder } from '../track/road';
 import { WATER } from '../supernova/contract';
 import { damageMultiplier } from './contact';
 import { fin, isHuman } from './events';
@@ -52,18 +53,26 @@ export function kerbTeeth(s: number, step: number): number {
   return wave;
 }
 
-/** Resolve the road plane separately from kerb height so riding a kerb deflects the spring, not gravity. */
+/** The plane of the road under the wheels, what of it stands above that plane, and how the road bends. */
 function wheelRoad(track: BuiltTrack, car: CarEntry, weather: WeatherState): WheelRoad {
   const p = car.phys;
   const step = Math.max(1e-3, p.speed * SIM_DT);
   const { hits, grade, crossGrade } = roadUnder(track, car.spec, p.x, p.z, p.yaw, p.trackIndex, p.y);
+  // (the plane runs through the axles: over a crest the road stands above it between them, in a dip below)
+  const { cgToFront: a, cgToRear: b } = car.spec;
+  const bends = [bendAt(track, hits[0].s), bendAt(track, hits[2].s)] as const, turned = (bends[0] + bends[1]) / 4;
+  const along = p.vx * forwardX(hits[0].heading) + p.vz * forwardZ(hits[0].heading);
   const patch = (i: number) => {
     const { surface, s, lateral } = hits[i];
     const { rise } = kerbUnder(track, hits[i], p.yaw, tyreHalf(i));
     const depth = surface === 'kerb' ? WATER.kerb : surface === 'grass' || surface === 'gravel' ? WATER.grass : WATER.asphalt;
     return { surface, height: rise && rise * (1 + kerbTeeth(s, step)), water: wetnessAt(track, weather, s, lateral) * depth };
   };
-  return { grade, crossGrade, patches: [patch(0), patch(1), patch(2), patch(3)] };
+  return {
+    grade, crossGrade, patches: [patch(0), patch(1), patch(2), patch(3)],
+    bend: [bends[0] * along * along, bends[1] * along * along],
+    skids: [-turned * (a - SKIDS[0]) * (b + SKIDS[0]), -turned * (a - SKIDS[1]) * (b + SKIDS[1])],
+  };
 }
 
 export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): PhysicsEnv {

@@ -16,6 +16,11 @@ export const STEER_SPEED_REF_ASSIST = 20;
 export const STEER_LOCK_FLOOR = 0.11;
 /** Anti-roll bars, front and rear (N per m of difference between the two wheels' travel, per N/m of corner spring). */
 export const ANTI_ROLL = { front: 0.4, rear: 0.08 } as const;
+/**
+ * Where the plank's titanium skids meet the road first: metres ahead of the centre of mass. The plank reaches from 430 mm behind
+ * the front axle to 600 mm ahead of the rear one (technical regulations 3.5.9); one skid sits behind its front, one at its tail.
+ */
+export const SKIDS = [1.28, -0.98] as const;
 /** Share of the lateral load transfer the front axle takes with those bars. */
 export const FRONT_ROLL_SHARE = (0.5 + ANTI_ROLL.front) / (1 + ANTI_ROLL.front + ANTI_ROLL.rear);
 /** Nominal fuel load (kg) used for capability estimates. */

@@ -2,7 +2,7 @@ import { clamp, clamp01, G, moveToward } from '../../core/math';
 import type { CarPhysicsState, CarSpec } from '../../core/types';
 import type { BodyState, ChassisParams } from '../../physics/chassis';
 import { PITCH_INERTIA, ROLL_INERTIA } from '../../physics/collision';
-import { ANTI_ROLL, downforceAt, lockStiffness, speedForRpm } from '../../physics/spec';
+import { ANTI_ROLL, SKIDS, downforceAt, lockStiffness, speedForRpm } from '../../physics/spec';
 import { contactShare, filmLift, filmUnder } from '../../physics/film';
 import { discBite, tyrePressure } from '../../physics/heat';
 import { LONG_GRIP, PEAK_SLIP_RATIO, loadGrip, tyreShape } from '../../physics/tyreForce';
@@ -26,10 +26,22 @@ export function initialSuspension(car: CarPhysicsState, spec: CarSpec, road: Whe
   };
 }
 
-/** Only the spring and wheel degrees of freedom live here. The shared chassis owns the body velocities and pose. */
-export function raceContacts(car: CarPhysicsState, spec: CarSpec, road: WheelRoad, speed: number) {
+/** How far (m) the body has risen at a wheel, against the plane of the road and its height at rest. */
+export const cornerHeight = (car: Pick<CarPhysicsState, 'pitch' | 'roll'>, state: Pick<Suspension, 'heave'>, spec: Pick<CarSpec, 'cgToFront' | 'cgToRear' | 'trackWidth'>, i: number): number =>
+  state.heave + (i < 2 ? spec.cgToFront : -spec.cgToRear) * car.pitch + (i % 2 === 0 ? 0.5 : -0.5) * spec.trackWidth * car.roll;
+
+/** Only the spring and wheel degrees of freedom live here. The shared chassis owns the body velocities and pose. `h`: the step. */
+export function raceContacts(car: CarPhysicsState, spec: CarSpec, road: WheelRoad, speed: number, h: number) {
   const state = car.internal.suspension ??= initialSuspension(car, spec, road, speed);
   const { tire } = car;
+  const weight = state.wheels.map((_, i) => ((spec.mass + car.fuelKg) * G * (i < 2 ? spec.cgToRear : spec.cgToFront)) / (2 * spec.wheelbase));
+  /** height of each hub over its place at rest (m): a tyre in the air is round, one on the ground gives under its load */
+  const hub = state.wheels.map((w, i) => (w.load > 0 ? w.height + (weight[i] - w.load) / TREAD : w.compression + cornerHeight(car, state, spec, i) + weight[i] / TREAD));
+  const rate = state.wheels.map((w) => w.rate ?? 0);
+  /** the road under each wheel, on its way from the last step's height to this one's, and how fast (m/s) */
+  const ground = state.wheels.map((w) => w.height), rise = state.wheels.map((w, i) => (road.patches[i].height - w.height) / h);
+  /** load (N) of each tread at the end of the last swing; impulse (N·s) on each skid over the step */
+  const tread: Four<number> = [0, 0, 0, 0], skid: [number, number] = [0, 0];
   /** what the surface, the water and its own rubber leave of each wheel's grip, and the load (N) the water carries */
   const grip = road.patches.map(({ surface, water }, i) =>
     (surface === 'kerb' ? spec.kerbGrip : SURFACE_GRIP[surface]) * dampGrip(tire.compound, water / WATER.asphalt) * wheelGrip(tire, i));
@@ -41,53 +53,124 @@ export function raceContacts(car: CarPhysicsState, spec: CarSpec, road: WheelRoa
   const limits: Four<number> = [0, 0, 0, 0];
   /** heat (J) the step's friction makes at each tread and in each brake disc */
   const rubbed: Four<number> = [0, 0, 0, 0], braked: Four<number> = [0, 0, 0, 0];
-  return { car, state, road, grip, lift, bite, limits, rubbed, braked, redline: speedForRpm(spec, car.gear, spec.maxRpm) };
+  return { car, state, road, weight, hub, rate, ground, rise, tread, skid, grip, lift, bite, limits, rubbed, braked, redline: speedForRpm(spec, car.gear, spec.maxRpm) };
 }
 
 export type RaceContacts = ReturnType<typeof raceContacts>;
 
-/** The plank under the floor where it meets the road, near each axle (N/m, N·s/m). */
+/** The plank under the floor where a skid meets the road (N/m, N·s/m). */
 const PLANK = { stiffness: 3e6, damping: 2e4 } as const;
+/**
+ * A wheel with its tyre, hub and brake (kg): the wheels of 2022 made a set 11 kg heavier, "roughly a 10% increase in the unsprung
+ * mass" (G. Anderson, The Race), so four of them come to some 110 to 120.
+ */
+export const UNSPRUNG = 28;
+/**
+ * What the tread gives under its load (N/m), in series with the springs. A real tyre is some four times as soft, but springRate and
+ * ANTI_ROLL are rates at the road, tyre included: on a soft one no spring could reach them, and no damper would hold the body.
+ */
+const TREAD = 1_200_000;
+/** Damper at each wheel (N·s/m): a car that runs too low bounces with it at 7 to 10 Hz, by less than a tenth of its load. */
+const DAMPER = 8000;
+/** Speed (m/s) and load (N) of a wheel, and the travel (m) of one in the air, are kept in such steps: online they go in whole numbers of them, so that a guest's prediction starts from the very state the host has. */
+export const GRAIN = { rate: 2e-4, load: 1, compression: 1e-5 } as const;
+const grained = (value: number, step: number): number => Math.round(value / step) * step;
+/** The wheels swing at some 35 Hz: they take each sub-step in so many, with the forces of its end. */
+const SWINGS = 2;
 
-/** Spring loads about the projected road plane. Axle targets include aero and longitudinal transfer exactly once. */
+/** Spring that gives, in series with the tread, the rate `at` the road. */
+const inSeries = (at: number): number => (at * TREAD) / (TREAD - at);
+
+/**
+ * The car's up and down against the plane of the road under it, which itself bends up and down (WheelRoad.bend). Each wheel is a
+ * mass of its own between spring and road: the road pushes it, never pulls it, so over a drop it falls at 9.81 m/s² and is thrown
+ * down by its spring as far as that lets it. Axle targets include aero and longitudinal transfer exactly once.
+ */
 export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams, front: number, rear: number, h: number) {
-  const { car, state, road, limits } = c;
+  const { car, state, road, limits, hub, rate, ground, rise, tread, weight } = c;
   const half = spec.trackWidth / 2;
-  const { cgToFront: a, cgToRear: b, wheelbase, springRate: k } = spec;
-  let normal = 0, pitch = 0, roll = 0, drag = 0, plank = 0;
+  const { cgToFront: a, cgToRear: b, wheelbase, springRate } = spec;
+  const body = p.mass - 4 * UNSPRUNG;
+  const bendFront = road.bend?.[0] ?? 0, bendRear = road.bend?.[1] ?? 0;
+  const spring = inSeries(springRate);
+  const dt = h / SWINGS;
+  /** weight of an axle's wheels: no spring carries it */
+  const hung = 2 * UNSPRUNG * G;
+  let plank = 0;
+  for (let n = 0; n < SWINGS; n++) {
+    // the springs push the body up and the wheels down
+    let push = 0, pitch = 0, roll = 0;
+    for (let l = 0; l < 4; l += 2) {
+      const r = l + 1, z = l === 0 ? a : -b, still = weight[l];
+      // the anti-roll bar resists the difference between the two wheels: front and rear share the roll by their bars
+      const twist = inSeries(springRate * (1 + 2 * (l === 0 ? ANTI_ROLL.front : ANTI_ROLL.rear)));
+      const own = (spring + twist) / 2, other = (spring - twist) / 2;
+      const middle = state.heave + z * car.pitch, rising = state.heaveRate + z * state.pitchRate;
+      const upL = rising + half * state.rollRate, upR = rising - half * state.rollRate;
+      ground[l] += rise[l] * dt;
+      ground[r] += rise[r] * dt;
+      // travel of each spring at the end of the swing, should its wheel stand still
+      const inL = hub[l] - middle - half * car.roll - dt * upL, inR = hub[r] - middle + half * car.roll - dt * upR;
+      const air = UNSPRUNG / dt + own * dt + DAMPER, fall = (l === 0 ? bendFront : bendRear) * UNSPRUNG;
+      const pullL = (UNSPRUNG * rate[l]) / dt - own * inL - other * inR + DAMPER * upL - fall;
+      const pullR = (UNSPRUNG * rate[r]) / dt - own * inR - other * inL + DAMPER * upR - fall;
+      const pressL = TREAD * (ground[l] - hub[l]), pressR = TREAD * (ground[r] - hub[r]);
+      let downL = true, downR = true, vL = 0, vR = 0, loadL = 0, loadR = 0;
+      for (;;) {
+        const ll = air + (downL ? TREAD * dt : 0), rr = air + (downR ? TREAD * dt : 0), lr = other * dt;
+        const toL = pullL + (downL ? pressL : -still), toR = pullR + (downR ? pressR : -still);
+        const det = ll * rr - lr * lr;
+        vL = (toL * rr - lr * toR) / det;
+        vR = (toR * ll - lr * toL) / det;
+        loadL = downL ? still + pressL - TREAD * dt * vL : 0;
+        loadR = downR ? still + pressR - TREAD * dt * vR : 0;
+        if (loadL >= 0 && loadR >= 0) break;
+        downL &&= loadL >= 0;
+        downR &&= loadR >= 0;
+      }
+      hub[l] += dt * vL;
+      hub[r] += dt * vR;
+      rate[l] = vL;
+      rate[r] = vR;
+      tread[l] = loadL;
+      tread[r] = loadR;
+      const outL = inL + dt * vL, outR = inR + dt * vR;
+      const forceL = still - hung / 2 + own * outL + other * outR + DAMPER * (vL - upL);
+      const forceR = still - hung / 2 + own * outR + other * outL + DAMPER * (vR - upR);
+      push += forceL + forceR;
+      pitch += z * (forceL + forceR);
+      roll += half * (forceL - forceR);
+    }
+    // a floor pressed down to the road slides on its skids, which take that load off the tyres
+    for (let i = 0; i < 2; i++) {
+      const z = SKIDS[i], deep = (road.skids?.[i] ?? 0) - (spec.rideHeight + state.heave + z * car.pitch);
+      if (deep <= 0) continue;
+      const force = Math.max(0, PLANK.stiffness * deep - PLANK.damping * (state.heaveRate + z * state.pitchRate));
+      push += force;
+      pitch += z * force;
+      plank += force / SWINGS;
+      c.skid[i] += force * dt;
+    }
+    state.heaveRate += dt * ((push - front - rear + 2 * hung) / body - (b * bendFront + a * bendRear) / wheelbase);
+    state.pitchRate += dt * ((pitch - a * (front - hung) + b * (rear - hung)) / (PITCH_INERTIA * p.mass) - (bendFront - bendRear) / wheelbase);
+    state.rollRate += (dt * (roll - p.mass * (car.internal.accelLat + G * road.crossGrade) * spec.cgHeight)) / (ROLL_INERTIA * p.mass);
+    state.heave += dt * state.heaveRate;
+    car.pitch += dt * state.pitchRate;
+    car.roll += dt * state.rollRate;
+  }
+  let normal = 0, drag = 0;
   for (let i = 0; i < 4; i++) {
-    const w = state.wheels[i], patch = road.patches[i], other = road.patches[i ^ 1];
-    const x = i % 2 === 0 ? half : -half, z = i < 2 ? a : -b;
-    const preload = p.mass * G * (i < 2 ? b : a) / (2 * wheelbase);
-    const travel = patch.height - state.heave - z * car.pitch - x * car.roll;
-    // the anti-roll bar resists the difference to the other wheel of the axle: front and rear share the roll by their bars
-    const bar = (i < 2 ? ANTI_ROLL.front : ANTI_ROLL.rear) * (patch.height - other.height - 2 * x * car.roll);
-    const rise = clamp((patch.height - w.height) / h, -1, 1);
-    const vertical = state.heaveRate + z * state.pitchRate + x * state.rollRate;
-    w.height = patch.height;
+    const w = state.wheels[i], patch = road.patches[i];
+    w.load = grained(tread[i], GRAIN.load);
+    w.rate = grained(rate[i], GRAIN.rate);
+    w.height = ground[i];
     w.water = patch.water;
-    w.compression = Math.max(-preload / k, travel);
-    w.load = travel <= -preload / k ? 0 : Math.max(0, preload + k * (travel + bar) + 5200 * (rise - vertical));
+    const corner = cornerHeight(car, state, spec, i);
+    w.compression = w.load > 0 ? ground[i] - corner : grained(hub[i] - weight[i] / TREAD - corner, GRAIN.compression);
     normal += w.load;
-    pitch += z * w.load;
-    roll += x * w.load;
     drag += w.load * SURFACE_DRAG_DECEL[patch.surface];
     limits[i] = loadGrip(w.load) * c.grip[i] * contactShare(w.load, c.lift[i]);
   }
-  // a floor pressed down to the road slides on its plank, which takes that load off the tyres
-  for (const z of [a, -b]) {
-    const deep = -(spec.rideHeight + state.heave + z * car.pitch);
-    if (deep <= 0) continue;
-    const push = Math.max(0, PLANK.stiffness * deep - PLANK.damping * (state.heaveRate + z * state.pitchRate));
-    plank += push;
-    pitch += z * push;
-  }
-  state.heaveRate += h * (normal + plank - front - rear) / p.mass;
-  state.pitchRate += h * (pitch - a * front + b * rear) / (PITCH_INERTIA * p.mass);
-  state.rollRate += h * (roll - p.mass * car.internal.accelLat * spec.cgHeight) / (ROLL_INERTIA * p.mass);
-  state.heave += h * state.heaveRate;
-  car.pitch += h * state.pitchRate;
-  car.roll += h * state.rollRate;
   return { normal, plank, drag: drag / Math.max(1, normal) };
 }
 

@@ -209,7 +209,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     wakeRear;
 
   // grip
-  const contacts = raceContacts(car, spec, env.wheelRoad, body.u);
+  const contacts = raceContacts(car, spec, env.wheelRoad, body.u, h);
   const mu =
     spec.baseMu *
     spec.tyreGripScale *
@@ -275,6 +275,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   car.slipRatio = out.slipRatio * (Math.abs(body.u) > 1 ? 1 : 0);
   car.lockup = damp(car.lockup, Math.max(out.lockFront, out.lockRear), 15, h);
   const { wheels } = contacts.state;
+  contacts.state.skid = [contacts.skid[0] / h, contacts.skid[1] / h];
   const [fl, fr] = wheels;
   car.wheelSpin = (fl.spin + fr.spin) / 2;
   car.impact = decayImpact(car.impact, h);

@@ -50,6 +50,32 @@ export function slopeAt(track: BuiltTrack, s: number, lateral: number): { x: num
   return { x: (slope * tx) / n, z: (slope * tz) / n };
 }
 
+/** The surveyed heights change their grade within a sample or two, a road is rounded there: over so many metres to each side, twice. */
+const ROUNDED = 20;
+const bends = new WeakMap<BuiltTrack, Float64Array>();
+
+function vertical(track: BuiltTrack): Float64Array {
+  const { count: n, spacing, py } = track, reach = Math.min(Math.round(ROUNDED / spacing), Math.floor((n - 1) / 2));
+  const rounded = (from: Float64Array): Float64Array => {
+    const out = new Float64Array(n);
+    let sum = 0;
+    for (let k = -reach; k <= reach; k++) sum += from[(k + n) % n];
+    for (let i = 0; i < n; i++) {
+      out[i] = sum / (2 * reach + 1);
+      sum += from[(i + reach + 1) % n] - from[(i - reach + n) % n];
+    }
+    return out;
+  };
+  return rounded(rounded(Float64Array.from({ length: n }, (_, i) => (py[(i + 1) % n] - 2 * py[i] + py[(i + n - 1) % n]) / spacing ** 2)));
+}
+
+/** How sharply the road bends upwards at `s` (1/m), negative over a crest. */
+export function bendAt(track: BuiltTrack, s: number): number {
+  let bend = bends.get(track);
+  if (!bend) bends.set(track, bend = vertical(track));
+  return sampleAt(track, bend, s);
+}
+
 type Four<T> = [T, T, T, T];
 export interface Axles {
   trackWidth: number;
@@ -63,6 +89,8 @@ export interface RoadUnder {
   /** rise of the road per metre ahead, and per metre to the right */
   grade: number;
   crossGrade: number;
+  /** height of the plane at the car's origin: less than the road's over a crest */
+  middle: number;
 }
 
 /** The plane of the road under the wheels of a car, without the kerbs. */
@@ -75,6 +103,7 @@ export function roadUnder(track: BuiltTrack, axles: Axles, x: number, z: number,
     hits,
     grade: (fl.height + fr.height - rl.height - rr.height) / (2 * axles.wheelbase),
     crossGrade: (fr.height + rr.height - fl.height - rl.height) / (2 * axles.trackWidth),
+    middle: ((fl.height + fr.height) * axles.cgToRear + (rl.height + rr.height) * axles.cgToFront) / (2 * axles.wheelbase),
   };
 }
 

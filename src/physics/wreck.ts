@@ -55,9 +55,12 @@ export interface Place {
   /** friction of the ground on a sliding tyre and on bodywork */
   tyre: number;
   hull: number;
-  /** pull (m/s²) of the road's slope */
+  /** pull (m/s²) of the road's slope, and how fast the road under it bends up (WheelRoad.bend; absent: it does not) */
   ax: number;
   az: number;
+  bend?: number;
+  /** height (m) of the kerb under each wheel; absent: none */
+  kerbs?: readonly number[];
   walls: readonly Wall[];
 }
 
@@ -69,10 +72,11 @@ const ROLL = 0.2;
 const MAX_SPIN = 11;
 /** Drag area (m²) of a car that no longer points where it flies. */
 const DRAG_AREA = 1.6;
-/** Damping of a wheel's spring, how far (m) it can be pressed in and hang out. */
-const WHEEL_DAMPING = 6000;
+/** Damping of a wheel's spring, how far (m) it can be pressed in, and how far it hangs out: until its spring no longer pushes, as on
+ * its wheels (supernova/dynamics/race.ts), so that nothing jumps when a car passes from one to the other. */
+const WHEEL_DAMPING = 8000;
 const BUMP = 0.07;
-const DROOP = 0.05;
+const DROOP = 0.01;
 /** Spin-down (rad/s²) of a wheel that runs free, and with the brakes locked: the car is broken or on its roof, or has
  * not come back onto its wheels in HOP seconds. Inertia (kg m²) of a wheel. */
 const WHEEL_DRAG = 15;
@@ -274,7 +278,7 @@ export function standing(car: CarPhysicsState): boolean {
 }
 
 /** Back on its wheels: the springs go on from the pose it has. */
-export function endWreck(car: CarPhysicsState): void {
+export function endWreck(car: CarPhysicsState, spec: CarSpec): void {
   const w = car.internal.wreck;
   if (!w) return;
   const state = car.internal.suspension;
@@ -284,6 +288,10 @@ export function endWreck(car: CarPhysicsState): void {
     state.heaveRate = w.vy;
     state.pitchRate = -(w.wx * cos - w.wz * sin);
     state.rollRate = w.wx * sin + w.wz * cos;
+    // the wheels on the road have come to rest there, one still in the air goes with the body
+    state.wheels.forEach((wheel, i) => {
+      wheel.rate = wheel.load > 0 ? 0 : state.heaveRate + wheelZ(spec, i) * state.pitchRate + wheelX(i) * state.rollRate;
+    });
   }
   car.internal.wreck = null;
 }
@@ -358,7 +366,8 @@ function contacts(body: Body, place: Place, h: number): Contact[] {
       ];
     };
     const [r, t, flat] = reach(0, -1, 0);
-    const deep = -(cy + r[1]);
+    const under = place.kerbs?.[i] ?? 0, deep = under - (cy + r[1]);
+    if (wheel) wheel.height = under;
     if (deep > -DROOP) {
       const vy = body.velocity(r[0], r[1], r[2])[1];
       // upright it stands on its spring, on its side on its face
@@ -436,7 +445,7 @@ export function stepWreck(car: CarPhysicsState, spec: CarSpec, place: Place, dt:
   for (let n = 0; n < SUBSTEPS; n++) {
     const air = Math.max(0, 1 - ((0.5 * AIR_DENSITY * DRAG_AREA * Math.hypot(body.vx, body.vy, body.vz)) / body.mass) * h);
     body.vx = body.vx * air + place.ax * h;
-    body.vy = body.vy * air - G * h;
+    body.vy = body.vy * air - (G + (place.bend ?? 0)) * h;
     body.vz = body.vz * air + place.az * h;
     for (let i = 0; i < 4; i++) omega[i] = moveToward(omega[i], 0, slowing * h);
     const list = contacts(body, place, h);

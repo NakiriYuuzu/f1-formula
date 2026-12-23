@@ -101,7 +101,7 @@ describe('a car off its wheels', () => {
     expect(t).toBeGreaterThan(0.2);
     expect(t).toBeLessThan(1.5);
     expect(uprightness(car)).toBeGreaterThan(0.98);
-    endWreck(car);
+    endWreck(car, spec);
     expect(car.internal.wreck).toBeNull();
     expect(Math.abs(car.internal.suspension!.heave)).toBeLessThan(0.05);
   });

@@ -9,7 +9,12 @@ import type { Wreck } from './wreck';
 export interface WheelRoad {
   grade: number;
   crossGrade: number;
+  /** `height` (m) over the plane of the road under the car */
   patches: Four<{ surface: SurfaceKind; height: number; water: number }>;
+  /** how fast the road under the front and the rear axle bends the car's way up (m/s²; negative over a crest); absent: level */
+  bend?: readonly [number, number];
+  /** height (m) of the road over that plane under the front and the rear skids of the plank; absent: 0 */
+  skids?: readonly [number, number];
 }
 
 export interface Suspension {
@@ -18,6 +23,8 @@ export interface Suspension {
   pitchRate: number;
   rollRate: number;
   wheels: Four<Wheel>;
+  /** force (N) of the road on the plank's front and rear skids, over the last step; absent: none */
+  skid?: [number, number];
 }
 
 /** Static per-car parameters, produced by createCarSpec(). */

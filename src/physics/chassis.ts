@@ -87,8 +87,9 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
 
   // ── normal loads ──
   const q = 0.5 * AIR_DENSITY * u * u;
-  const transfer = clamp((m * p.accelLong * spec.cgHeight) / L, -0.35 * m * G, 0.35 * m * G);
   const contacts = p.contacts;
+  // (the force of the tyres that moves the load holds the car on a slope, too)
+  const transfer = clamp((m * (p.accelLong + G * contacts.road.grade) * spec.cgHeight) / L, -0.35 * m * G, 0.35 * m * G);
   const { car, state } = contacts;
   const lag = floorLag(spec, u);
   const slide = v / Math.max(3, absU);

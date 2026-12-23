@@ -8,7 +8,7 @@ import { TAU, angleDiff, clamp01, wrapAngle } from '../core/math';
 import { axleGeometry } from '../physics/spec';
 import { lieOf, roadUnder } from '../track/road';
 import { sampleAt } from '../track/track';
-import { wheelSlides } from '../supernova/dynamics/race';
+import { cornerHeight, wheelSlides } from '../supernova/dynamics/race';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
@@ -47,11 +47,11 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   const d = car.race.netDraw;
   const x = fin(p.x + (d ? d.x : 0)), z = fin(p.z + (d ? d.z : 0));
   const { suspension, wreck } = p.internal;
-  const ground = lieOf(roadUnder(track, car.spec, x, z, fin(p.yaw), p.trackIndex, p.y - (wreck?.lift ?? 0)));
+  const under = roadUnder(track, car.spec, x, z, fin(p.yaw), p.trackIndex, p.y - (wreck?.lift ?? 0)), ground = lieOf(under);
   // (without load a wheel hangs at the end of its travel, over the road)
   const gap = (i: number): number => {
     const w = suspension!.wheels[i];
-    return w.load > 0 ? 0 : Math.max(0, w.compression + suspension!.heave + (i < 2 ? car.spec.cgToFront : -car.spec.cgToRear) * p.pitch + (i % 2 ? -0.5 : 0.5) * car.spec.trackWidth * p.roll - w.height);
+    return w.load > 0 ? 0 : Math.max(0, w.compression + cornerHeight(p, suspension!, car.spec, i) - w.height);
   };
   const slides = suspension && (wreck ? suspension.wheels.map((wheel) => (wheel.load > 0 && p.speed > 3 ? 2 : 0)) : wheelSlides(p, car.spec, suspension));
   return {
@@ -68,7 +68,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
     wheelSpin: fin(p.wheelSpin) % TAU,
-    ...(suspension && slides ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
+    ...(suspension && slides ? { heave: suspension.heave + (wreck ? 0 : under.middle - p.y), wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
       ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression), gap: gap(i) })) } : {}),
     tread: [...p.tire.tread],
     discs: [...p.discs],

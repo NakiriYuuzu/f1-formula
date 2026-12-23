@@ -58,7 +58,8 @@ test('a car is drawn at the road under it, its body riding on its springs above 
     for (const [i, car] of buildRenderFrame(world, track).cars.entries()) {
       const p = world.cars[i].phys;
       expect(car.y).toBeCloseTo(p.y, 6);
-      expect(car.heave).toBe(p.internal.suspension!.heave);
+      // (they count from the plane through the axles, the frame from the road in the middle: up to 7 mm above that over a crest)
+      expect(Math.abs(car.heave! - p.internal.suspension!.heave)).toBeLessThan(0.008);
       lowest = Math.min(lowest, car.heave!);
     }
   }
