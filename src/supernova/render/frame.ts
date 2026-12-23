@@ -35,6 +35,7 @@ const FIELDS = {
   // about them; distance of what is in focus and width of the lens (m); tangents of half the angle of view; the followed car in the view.
   travel: 'vec3f', focus: 'f32', turn: 'vec3f', aperture: 'f32', subject: 'vec3f', halfView: 'vec2f',
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
+  candela: 'f32', // light of the scene for each 1000 cd/m2, or 1000 lux on a surface: for lamps of a known strength
   probe: 'vec3f', // where the car reflection probe stands
   mirrorLevel: 'f32', // height of the still water that the mirror shows while the road is dry, else NO_MIRROR. See mirrorHeight()
   land: 'vec4f', // centre of the surveyed land XZ, 1 / width of its near ring and of the horizon. 0: no land

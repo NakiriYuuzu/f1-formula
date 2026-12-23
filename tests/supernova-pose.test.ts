@@ -5,7 +5,7 @@ import { cameraBar } from '../src/supernova/car/body';
 import { brokenOff, harmOf, PIECE } from '../src/supernova/car/pieces';
 import { plainSky } from '../src/supernova/daylight';
 import { JOINTS, pack } from '../src/supernova/mesh';
-import { POSE_FLOATS, SceneData, type RaceView } from '../src/supernova/pose';
+import { POSE_FLOATS, SceneData, tyreState, type RaceView } from '../src/supernova/pose';
 import { FRAME } from '../src/supernova/render/frame';
 
 /** The followed car stands at (x, z), the camera 7 m behind it. */
@@ -50,6 +50,25 @@ test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in th
   expect(flat).toBe(tyre.vertices[12]);
   // Degrees C, as the physics says it.
   [1, 2, 3, 4].forEach((joint, w) => expect(data(joint)[0]).toBeCloseTo([.91, .9, .64, .65][w], 6));
+});
+
+test('the shader learns how old and how worn the tyres are, and that a stop puts on new ones', () => {
+  const car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
+    damage: { frontWing: 0, rearWing: 0 }, pitWork: { compound: 'hard' } } as unknown as CarRenderState;
+  const scene = new SceneData(new Float32Array());
+  const seen = (more: Partial<CarRenderState>) => {
+    const target = { ...car, ...more };
+    scene.update([target], { target, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    const state = scene.poses[9 * POSE_FLOATS + 19]; // as rubber() in car.wgsl reads it
+    return { laps: Math.floor(state / 256) / 8, wear: state % 256 / 255 };
+  };
+  const tyre = { laps: 12.4, wear: .6 };
+  expect(seen({ tyre }).laps).toBe(12.375);
+  expect(seen({ tyre }).wear).toBeCloseTo(.6, 2);
+  expect(seen({ tyre, pitService: .99 })).toEqual({ laps: 0, wear: 0 });
+  expect(seen({})).not.toEqual({ laps: 0, wear: 0 });
+  // Whole numbers of 32-bit floats, however long the stint.
+  expect(Math.fround(tyreState({ laps: 1000, wear: 1 }))).toBe(tyreState({ laps: 1000, wear: 1 }));
 });
 
 test('a picture taken from the car does not show what it is taken from, only the same part of other cars', () => {

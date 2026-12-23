@@ -80,7 +80,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const seek = race?.seek ?? view.time < previousTime, cut = jumped(slot, focus) || seek;
     previousTime = view.time;
     setFrame(data.frame, { slot, cut: +cut, rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
-      glow: tier.glow * (.02 + .03 * sky.night), balance: sky.balance, key: sky.key });
+      glow: tier.glow * (.02 + .03 * sky.night), balance: sky.balance, key: sky.key, candela: sky.candela });
     const eye = new Vector3().fromArray(data.frame, FRAME.eye);
     const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, floodlit: sky.night > LAMPS_ON, cars, focus, eye, sky, view };
     const casting = shadows.place(current);

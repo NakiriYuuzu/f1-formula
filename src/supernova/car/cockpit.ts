@@ -37,7 +37,7 @@ const head = (part: Part): Part => ({ ...part, piece: PIECE.head });
 /** One driver's shell. 'stripe' is a centre stripe with dots beside it; anything else a crown, a flash and a chin. */
 export const buildHelmet = (art: Livery, q: Detail) => helmet(art, q).map(head);
 function helmet(art: Livery, q: Detail): Part[] {
-  const [primary, secondary, accent] = [art.primary, art.secondary, art.accent].map(c => enamel(c, 0.2));
+  const [primary, secondary, accent] = [art.primary, art.secondary, art.accent].map(c => enamel(c, 0.05));
   const local = (f: (x: number, y: number, z: number) => number) => (x: number, y: number, z: number) => f(Math.abs(x), y - HEAD[1], z - HEAD[2]);
   const stripe = art.pattern === 'stripe';
   const blocks: Block[] = stripe ? [

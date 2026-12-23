@@ -69,6 +69,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     gear: p.gear,
     drsOpen: p.drs.open,
     compound: p.tire.compound,
+    tyre: { laps: p.tire.laps + clamp01(fin(p.s / track.length)), wear: clamp01(fin(p.tire.wear)) },
     rainLight: w.rain > 0.12 || w.wetness > 0.25 || wet,
     limiter: p.limiter,
     ...(car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold ? { pitService: pitService(car), pitWork: pitWork(car) } : {}),

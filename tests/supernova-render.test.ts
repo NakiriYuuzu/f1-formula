@@ -3,6 +3,7 @@ import { bindings } from '../src/supernova/render/bindings';
 import { CASCADES, FRAME, FRAME_FLOATS, FRAME_WGSL, LAMP_MAPS, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
 import { LAYERS } from '../src/supernova/render/layers';
+import { byPart, CAR_PARTS } from '../src/supernova/render/layers/cars';
 import { atmosphere } from '../src/supernova/render/layers/atmosphere';
 import { PRESETS } from '../src/core/graphics';
 import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
@@ -68,6 +69,19 @@ test('track batches keep every triangle once and never mix solid, road, ground a
     { group: 'ground', kinds: [finishes.gravel] }, { group: 'fence', kinds: [finishes.meshFence] }, { group: 'ground', kinds: [finishes.grass] },
     { group: 'road', kinds: [finishes.roadPaint] },
   ]);
+});
+
+test('a car close by is drawn finish by finish: every triangle once, each by the shader that knows it', () => {
+  // Metalness, finish and joint of each triangle. Joints 2 to 5 turn, 6 to 9 only steer.
+  const kinds = [[.12, finishes.carbon, 1], [0, finishes.rubber, 2], [.12, finishes.carbon, 3], [.12, finishes.frontWing, 1], [.6, finishes.frontWing, 1],
+    [.6, finishes.paint, 1], [.12, finishes.paint, 7], [.8, finishes.brake, 5], [.9, 0, 1], [0, finishes.rainLight, 1]];
+  const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
+  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set(kind, v * VERTEX_FLOATS + 10); });
+  const { mesh, starts } = byPart({ vertices, indices: Uint32Array.from({ length: kinds.length * 3 }, (_, i) => i) });
+  const order = [...mesh.indices].filter((_, i) => i % 3 === 0).map(i => i / 3);
+  expect(CAR_PARTS.map((part, i) => [part, order.slice(starts[i] / 3, starts[i + 1] / 3)])).toEqual([
+    ['carPaint', [5]], ['carCarbon', [0, 3, 6]], ['carWing', [4]], ['carTyre', [1]], ['carWheel', [2, 7]], ['carBody', [8, 9]]]);
+  expect([...mesh.indices]).toEqual(order.flatMap(i => [3 * i, 3 * i + 1, 3 * i + 2]));
 });
 
 test('graphics settings choose the tier; every item switches on its own', () => {

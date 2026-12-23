@@ -7,6 +7,7 @@ bun run tools/bench/render/run.ts race /tmp/shots spa:day:heavyRain:chase monaco
 bun run tools/bench/render/run.ts compare /tmp/before /tmp/after /tmp/diff           # two result directories
 bun run tools/bench/render/run.ts look /tmp/after                                    # its tones against those of photographs
 bun run tools/bench/render/run.ts check /tmp/check                                   # assertions on the car showroom
+bun run tools/bench/render/run.ts furnace /tmp/furnace                               # no surface returns more light than it gets
 ```
 
 ## race: pictures and timings of the race view
@@ -85,6 +86,10 @@ It prints for each picture of one or more output directories what was measured o
 ## check: the car showroom
 
 `tools/bench/perf/supernova-gpu.ts`. It submits the showroom's meshes, pose buffers and WGSL to a 1280 x 720 texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled and enabled, a frozen wet scene with and without the spray of the last moments, and the exposure after a camera cut, a seek and a change of light. A pixel counts as different if its sum of absolute RGB differences exceeds 15. It is not a timing benchmark or an approval of the liveries.
+
+## furnace: the energy of the lighting functions
+
+It runs the pure functions of `light.wgsl` in a compute shader, in light of brightness 1 from everywhere, for white versions of the finishes in the game and for plain metals and matt surfaces of every roughness, seen from 0 to 85 degrees off the normal. It prints what `throughFilm()` returns of light from single directions and what `mirroredUnder()` with diffuse light returns of the surroundings, and fails if either is over 1.02: the fit behind `mirroredUnder()` is good to 2%.
 
 ## What it does not show
 

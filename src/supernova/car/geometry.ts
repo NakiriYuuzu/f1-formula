@@ -590,10 +590,6 @@ export function paint(name: string, geometry: BufferGeometry, base: Finish, bloc
   return areas.map(a => part(a.block ? `${name}-paint-${a.block}` : name, a.geometry, a.finish));
 }
 
-/** Panel gap across the car at z: a line in a darker shade of the paint, clipped to the given fields. */
-export const seam = (z0: number, finish: Finish, where: Field[] = [], width = 0.0048): Block => ({
-  within: [(_x, _y, z) => z - z0 + width / 2, (_x, _y, z) => z0 + width / 2 - z, ...where], finish: shade(finish, 0.34),
-});
 export const shade = (finish: Finish, k: number): Finish => {
   const c = (shift: number) => Math.round(((finish.color >> shift) & 255) * k) << shift;
   return { ...finish, color: c(16) | c(8) | c(0), roughness: 0.7 };

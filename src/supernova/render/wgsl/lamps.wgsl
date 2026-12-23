@@ -76,25 +76,30 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
 }
 fn noBrighter(highlight: f32) -> f32 { return highlight / (1 + highlight * LAMP_LIGHT / dot(LENS_GLOW, LUMA)); }
 // The highlight of a lens on a clear layer that mirrors everything, for light of strength 1: a rough mirror (Beckmann) made rougher by the size of the lens.
-// Seen from low above a road it is narrow and long, and so is this.
-fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, h: vec3f, far: f32, rough: f32) -> f32 {
-  let nv = max(dot(n, v), .03);
-  let nl = dot(n, l);
-  let up = max(dot(n, h), .05);
-  // The slope that would mirror the lens straight into the eye, towards the eye and across.
-  let level = normalize(v - n * nv + vec3f(1e-4, 0, 1e-4));
-  let off = vec2f(dot(h, level), dot(h, cross(n, level))) / up;
+// Seen from low above a road it is narrow and long, and so is this. `level`, `aside`: along the layer towards the eye, and across.
+fn lensInFilm(film: Film, nl: f32, nv: f32, level: vec3f, aside: vec3f, h: vec3f, far: f32) -> f32 {
+  let up = max(dot(film.n, h), .05);
+  // The slope that would mirror the lens straight into the eye.
+  let off = vec2f(dot(h, level), dot(h, aside)) / up;
   let size = LENS_SIZE / far;
-  let wide = rough * rough * rough * rough + size * size * vec2f(1, 1 / (nv * nv));
-  return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * up * up * up * up * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
+  let wide = squared(squared(film.rough)) + size * size * vec2f(1, 1 / (nv * nv));
+  return nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * squared(squared(up)) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15));
 }
-// All of them on one surface. `face`: its normal without bumps.
+// All of them on one surface. `face`: its normal without bumps. `diffuse`: see direct().
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
   let p = s.p;
-  let seen = film.share * schlick(film.f0, dot(film.n, s.v));
+  let under = 1 - film.share * schlick(film.f0, dot(film.n, s.v));
+  let matt = diffuse * (.31831 * under);
+  // All lamps have one colour, so the loop only adds up how much light leaves as the colour of the matt part, as that of f0, and white.
   var sum = vec3f(0);
-  // The light of each lamp that has a shadow map.
+  let each = vec3f(dot(matt, LUMA), dot(f0, LUMA) * under, 1);
+  // How bright each lamp is that has a shadow map.
   var shaded: OfLampMaps;
+  let wide = s.rough * s.rough;
+  let nv = max(.001, dot(s.n, s.v));
+  let over = max(.03, dot(film.n, s.v));
+  let level = normalize(s.v - film.n * over + vec3f(1e-4, 0, 1e-4));
+  let aside = cross(film.n, level);
   let list = lampsAt(p);
   for (var k = list.x; k < list.y; k++) {
     let index = floodlights.cells[k];
@@ -103,27 +108,33 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     let slopes = -vec2f(off.z * lamp.aim.x - off.x * lamp.aim.y, dot(off.xz, lamp.aim.xy)) / max(off.y, .8);
     let power = lampBeam(slopes, off.y);
     if (power <= 0 || off.y < .8) { continue; }
-    // The same light on every metre of level road: a head shines the brighter to a side, the farther it has to reach.
     let far = length(off);
     let dir = off / far;
-    let strength = power * sqrt(1 + dot(slopes, slopes));
-    let h = normalize(s.v + dir);
     let nl = saturate(dot(s.n, dir));
-    let fr = fresnel(f0, dot(h, s.v));
-    let shine = noBrighter(strength * nl * microfacets(nl, max(.001, dot(s.n, s.v)), saturate(dot(s.n, h)), s.rough));
-    var light = (strength * nl * .31831 * (1 - fr) * diffuse + shine * fr) * (1 - seen);
-    if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
+    let onFilm = film.share * saturate(dot(film.n, dir));
+    if (nl + onFilm <= 0) { continue; }
+    // The same light on every metre of level road: a head shines the brighter to a side, the farther it has to reach.
+    let strength = power * far / off.y;
+    let h = normalize(s.v + dir);
+    let rise = fifth(1 - saturate(dot(h, s.v)));
+    let shine = noBrighter(strength * nl * microfacets(nl, nv, saturate(dot(s.n, h)), wide));
+    let edge = (1 - film.share) * rise;
+    var light = vec3f(strength * nl, shine * (1 - edge), shine * edge * under);
+    if (onFilm > 0) { light.z += film.share * mix(rise, 1, film.f0) * noBrighter(strength * lensInFilm(film, onFilm / film.share, over, level, aside, h, far)); }
     sum += light;
-    for (var map = 0u; map < LAMP_MAPS; map++) { shaded[map] += light * f32(f.lampShadows[map] == f32(index)); }
+    let bright = dot(light, each);
+    for (var map = 0u; map < LAMP_MAPS; map++) { shaded[map] += bright * f32(f.lampShadows[map] == f32(index)); }
   }
-  var lost = vec3f(0);
+  let whole = dot(sum, each);
+  var lost = 0.;
   var open = 0.;
   for (var map = 0u; map < LAMP_MAPS; map++) {
     let light = shaded[map] * f.lampStrength[map];
     var shadow = 0.;
-    if (dot(light, LUMA) > .02 * dot(sum, LUMA)) { shadow = 1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face); }
-    lost += light * shadow;
+    if (light > .02 * whole) { shadow = 1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face); }
+    lost += light / max(whole, 1e-6) * shadow;
     open = max(open, 1 - shadow * f.lampStrength[map]);
   }
-  return (sum - lost * (1 - OTHER_MASTS * open)) * LAMP_LIGHT * vec3f(.98, .97, .92);
+  let kept = 1 - lost * (1 - OTHER_MASTS * open);
+  return (matt * sum.x + f0 * (under * sum.y) + sum.z) * (kept * LAMP_LIGHT) * vec3f(.98, .97, .92);
 }

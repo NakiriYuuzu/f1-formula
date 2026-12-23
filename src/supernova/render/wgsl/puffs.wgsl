@@ -148,8 +148,8 @@ fn tear(in: Billow) -> f32 {
 // along a ray that passes it at b metres they add 1 / b, less what they take away. Drawn among the puffs by its distance, so
 // that the spray in front dims it.
 const RAIN_LIGHTS = array(vec3f(0, .36, -2.5), vec3f(-.514, .71, -2.56), vec3f(.514, .71, -2.56));
-const RAIN_LIGHT = vec3f(1, .022, .02);
 const GLOW = 3.; // metres, as in effects/gather.ts
+const GLOW_COLOUR = RAIN_LIGHT_COLOUR / RAIN_LIGHT_COLOUR.r;
 // Radiance one metre beside the lamp, by day and by night.
 const LAMP_IN_MIST = vec2f(.035, .15);
 // That of the lamp itself as film shows it: red to the full, with next to nothing of the other colours.
@@ -179,8 +179,8 @@ fn glowOf(index: u32, at: vec2f) -> Billow {
   // The spray around the car one follows is cleared away: its lamps are seen themselves, and glow no farther than their brackets.
   let own = centre.w < fx.clear.x;
   let light = on * beam * (1 - hazeOver(distance));
-  out.right = vec4f(RAIN_LIGHT * (light * mix(LAMP_IN_MIST.x, LAMP_IN_MIST.y, f.night) * select(1., .4, own)), select(2., 7., own));
-  out.above = vec4f(RAIN_LIGHT * LAMP_HOT, select(light, 0., own));
+  out.right = vec4f(GLOW_COLOUR * (light * mix(LAMP_IN_MIST.x, LAMP_IN_MIST.y, f.night) * select(1., .4, own)), select(2., 7., own));
+  out.above = vec4f(GLOW_COLOUR * LAMP_HOT, select(light, 0., own));
   return out;
 }
 fn glow(in: Billow, scene: f32) -> vec4f {

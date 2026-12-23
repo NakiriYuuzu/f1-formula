@@ -22,6 +22,7 @@ struct Thing {
   @location(4) @interpolate(flat) kind: u32,
   @location(5) @interpolate(flat) data: vec4f,
   @location(6) above: f32, // the wet road that mirrors it (m)
+  @location(7) local: vec3f,
 }
 const YELLOW = 1u;
 const DOUBLE_YELLOW = 2u;
@@ -55,7 +56,8 @@ fn thingAt(v: PropVertex) -> Thing {
   out.clip = projectWorld(out.p);
   out.normal = (prop.model * vec4f(normal, 0)).xyz;
   out.color = v.color * mix(vec3f(1), prop.tint.rgb, select(0., v.material.w, kind == CREW));
-  if (kind == COMPOUND) { out.color = prop.tint.rgb; }
+  if (kind == RUBBER) { out.color = prop.tint.rgb; }
+  out.local = v.p;
   out.material = select(v.material.xy, v.material.xy - vec2f(0, 1), kind == CLOTH || kind == PANEL);
   out.kind = kind;
   out.data = prop.data;
@@ -152,9 +154,15 @@ fn surfaceOfThing(in: Thing) -> Surface {
   s.dielectric = .04;
   // Pieces of cars: varnish over paint or carbon. What the mesh calls metal are the flakes in the paint, see car.wgsl.
   if (in.kind == PAINT || in.kind == CARBON || (in.kind >= FLAP && in.kind <= REAR_WING)) {
-    s.rough = clamp(in.material.x * .5, .09, .5);
+    s.rough = clamp(in.material.x * select(1., .5, abs(in.material.y - .12) < .005), .09, .5);
     s.metal = 0;
     s.dielectric = .045;
+  }
+  // A wheel that came off: `tint` is the colour of the band on its tyre, as car.wgsl draws it.
+  if (in.kind == RUBBER) {
+    let turn = fract(atan2(in.local.y, in.local.z) / 3.14159 + .112);
+    s.base = select(vec3f(.0095), in.color * .85, abs(length(in.local.yz) - .3015) < .0115 && turn < .455);
+    s.metal = 0;
   }
   return s;
 }

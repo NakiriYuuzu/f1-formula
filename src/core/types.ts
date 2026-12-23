@@ -1111,6 +1111,8 @@ export interface CarRenderState {
   gear: number;
   drsOpen: boolean;
   compound: TireCompound;
+  /** laps on this set of tyres and how worn it is (0..1); absent: somewhere in the middle of its life */
+  tyre?: { laps: number; wear: number };
   /** rear rain light on */
   rainLight: boolean;
   /** pit limiter light */

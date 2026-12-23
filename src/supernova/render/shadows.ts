@@ -24,7 +24,7 @@ const TAPS = ${shadowTaps}u;
 const SOFT = ${shadowTaps > 8};
 const SUN_BLOCKS = f32(${shadowSize / whole});
 const LAMP_MAPS = ${lampShadows}u;
-alias OfLampMaps = array<vec3f, ${Math.max(1, lampShadows)}>;
+alias OfLampMaps = array<f32, ${Math.max(1, lampShadows)}>;
 const LAMP_BLOCKS = vec2f(${lampShadowSize / whole}, ${lampShadowSize / 2 / whole});`;
 }
 

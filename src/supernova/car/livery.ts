@@ -6,15 +6,16 @@ export type Surface = 'nose' | 'chassis' | 'cover' | 'fin' | 'pod' | 'mainplane'
 type Layout = Partial<Record<Surface, Block[]>>;
 export type Paints = ReturnType<typeof livery>;
 
+/** Paint as measured on cars: `roughness` of the lacquer over it, and in place of a metalness the share of metal flakes under it. */
 export const enamel = (hex: string, roughness: number): Finish =>
-  ({ color: Number.parseInt(hex.slice(1), 16), roughness, metalness: 0.2, finish: 'paint' });
-/** Gold leaf rather than yellow paint. */
-const metallic = (finish: Finish): Finish => ({ ...finish, metalness: 0.62, roughness: 0.34 });
+  ({ color: Number.parseInt(hex.slice(1), 16), roughness, metalness: 0.06, finish: 'paint' });
+/** Gold leaf rather than yellow paint, under the same lacquer as the rest. */
+const metallic = (finish: Finish): Finish => ({ ...finish, metalness: 0.62 });
 
 /** Dark or light marking on a colour. */
 export function ink({ color }: Finish): Finish {
   const luma = 0.299 * (color >> 16) + 0.587 * ((color >> 8) & 255) + 0.114 * (color & 255);
-  return enamel(luma > 148 ? '#101114' : '#f4f4f0', 0.4);
+  return enamel(luma > 148 ? '#101114' : '#f4f4f0', 0.22);
 }
 
 // ── field helpers: side-view curves are given nose to tail or tail to nose as [z, y] ──
@@ -149,7 +150,7 @@ const WHEEL_RINGS: Record<string, string> = { apxgp: '#c9a24b', ferrari: '#d8e02
 
 export function livery(team: TeamDef) {
   const { primary, secondary, accent, parts, finish = 'gloss' } = team.livery;
-  const roughness = { gloss: 0.23, satin: 0.44, matte: 0.62 }[finish];
+  const roughness = { gloss: 0.06, satin: 0.22, matte: 0.33 }[finish];
   const tint = (hex = primary) => enamel(hex, roughness);
   const film = team.id === 'apxgp';
   const metal = (finish: Finish) => film && finish.color === tint(accent).color ? metallic(finish) : finish;
@@ -165,10 +166,10 @@ export function livery(team: TeamDef) {
     rearWing: tint(parts?.rearWing), rearMain: carbon, rearFlap: tint(parts?.rearFlap ?? secondary), beam: carbon,
     airbox: team.id === 'red-bull' ? tint('#ffc400') : tint(parts?.engineCover), mirrors: tint(), wheels: { ...carbon, color: 0x101114, roughness: 0.46 } as Finish,
     // the shoulder of the wheel covers and the free edge of the sheets over the front tyres: colours of the team, where it has them there
-    wheelRing: WHEEL_RINGS[team.id] ? enamel(WHEEL_RINGS[team.id], 0.35) : undefined, wheelLine: palette.accent,
+    wheelRing: WHEEL_RINGS[team.id] ? enamel(WHEEL_RINGS[team.id], 0.25) : undefined, wheelLine: palette.accent,
     // race suits: APXGP's are silvery white
     suit: { color: Number.parseInt((film ? '#d5d8da' : primary).slice(1), 16), roughness: 0.85 } as Finish,
-    number: film ? enamel('#f1ead8', 0.4) : undefined,
+    number: film ? enamel('#f1ead8', 0.22) : undefined,
     blocks: (surface: Surface): Block[] => layout[surface] ?? [],
   };
 }

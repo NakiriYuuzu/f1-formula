@@ -2,7 +2,7 @@ import type { CarDesign } from '../../render/car/designs';
 import type { Part } from '../contract';
 import {
   alloy, carbon, dark, foil, glass, grid, gunmetal, loft, matte, paint, pair, part, plate, raceNumber, rod,
-  seam, section, sheet, sideAt, smooth, topAt, tube, turn, type Corner, type Detail, type Finish, type Point, type Station,
+  section, sheet, sideAt, smooth, topAt, tube, turn, type Corner, type Detail, type Finish, type Point, type Station,
 } from './geometry';
 import { CONE } from './floor';
 import { ink, type Paints } from './livery';
@@ -82,12 +82,10 @@ function survivalCell(design: CarDesign, p: Paints, q: Detail): Part[] {
   const [cell, nose] = [
     paint('monocoque', skin, p.primary, [
       { within: [cone], finish: null }, ...p.blocks('chassis'), { within: [belly], finish: carbon }, { within: [hole], finish: null },
-      ...(q.full ? [seam(0.79, p.primary), seam(BULKHEAD, p.primary)] : []),
     ]),
     paint('nose', skin, p.nose, [
       { within: [(x, y, z) => -cone(x, y, z)], finish: null }, ...p.blocks('nose'),
       { within: [(_x, y, z) => 0.204 + 0.031 * (z - BULKHEAD) - y], finish: carbon },
-      ...(q.full ? [seam(2.36, p.nose)] : []),
     ]),
   ];
   const parts = [...cell, ...nose];
@@ -161,7 +159,7 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   const pipe = q.n(24, 12, 6);
   const parts = [
     ...paint('power-cover', skin, p.engineCover, [
-      ...p.blocks('cover'), ...(q.full ? [seam(-0.62, p.engineCover), seam(-1.72, p.engineCover)] : []),
+      ...p.blocks('cover'),
     ]),
     ...paint('ram-scoop', grid(outer, { ring: true, facing: ([x, y]) => [x, y - INTAKE, 0] }), p.airbox, []),
     part('airbox', grid(duct, { ring: true, facing: ([x, y]) => [-x, INTAKE - y, 0] }), dark),
