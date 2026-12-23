@@ -52,3 +52,20 @@ test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in th
   expect(heat[2]).toBeLessThan(heat[0]);
   expect(heat[3]).toBe(heat[2]);
 });
+
+test('the DRS flap takes .15 s to turn 24 degrees; a car seen for the first time or after a jump has it where it belongs', () => {
+  const scene = new SceneData(new Float32Array()), car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 80, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
+    damage: { frontWing: 0, rearWing: 0 } } as unknown as CarRenderState;
+  const turned = (drsOpen: boolean, dt: number, { first = true, seek = false } = {}) => {
+    const target = { ...car, drsOpen };
+    scene.update([target], { target, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt, wet: 0, rain: 0, lit: 0, line: 'off', first, seek } as unknown as RaceView, 100, 100);
+    return scene.poses[POSE_FLOATS + 18] * 180 / Math.PI;
+  };
+  expect(turned(true, .05)).toBeCloseTo(24, 4);
+  expect(turned(false, 0)).toBeCloseTo(24, 4);
+  expect(turned(false, .075)).toBeCloseTo(12, 4);
+  // the second view of a split screen shows the same moment
+  expect(turned(false, .075, { first: false })).toBeCloseTo(12, 4);
+  expect(turned(false, .1)).toBe(0);
+  expect(turned(true, .01, { seek: true })).toBeCloseTo(24, 4);
+});

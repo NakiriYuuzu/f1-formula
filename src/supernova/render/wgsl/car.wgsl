@@ -114,14 +114,16 @@ fn groove(x: f32, around: f32, wet: bool) -> f32 {
 }
 fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   let radius = length(in.local.yz);
+  // From the middle of the tread, which stands inboard of the hub: TYRES in contract.ts. The wheels on the left have even numbers.
+  let across = in.local.x + select(-1., 1., (in.vehicle & 1) == 0) * select(.025, .0275, in.vehicle < 4);
   let speed = abs(in.car.w);
   // What turns with the wheel blurs into rings.
   let still = 1 - smoothstep(2, 9, speed);
   let around = atan2(in.local.y, in.local.z) / 6.2832;
   let tread = smoothstep(.347, .356, radius);
   let near = 1 - smoothstep(.0015, .006, footprint);
-  let rings = noise(vec2f(in.local.x * 420, 3.)) - .5;
-  let grain = mix(.5, noise(vec2f(in.local.x * 260, around * 900)), still * near);
+  let rings = noise(vec2f(across * 420, 3.)) - .5;
+  let grain = mix(.5, noise(vec2f(across * 260, around * 900)), still * near);
   var base = vec3f(.0135, .0138, .0145);
   var rough = .66;
   // Side: moulded rings, and a serrated band by the rim.
@@ -133,7 +135,7 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   rough = mix(rough, .8 - .12 * grain, tread);
   let kind = in.car.z;
   if (kind > .5) {
-    let cut = groove(in.local.x, around, kind > 1.5) * tread * (1 - smoothstep(.004, .02, footprint));
+    let cut = groove(across, around, kind > 1.5) * tread * (1 - smoothstep(.004, .02, footprint));
     base *= 1 - .8 * mix(select(.24, .34, kind > 1.5) * tread, cut, still);
   }
   (*o).s.base = base;

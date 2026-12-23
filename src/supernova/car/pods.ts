@@ -56,7 +56,7 @@ function pod({ pod: s }: CarDesign): Station[] {
 
 export function sidepods(design: CarDesign, p: Paints, q: Detail): Part[] {
   const { pod: s } = design, mouth = MOUTH[s.inlet];
-  const stations = pod(design), shape = { along: q.n(6, 2, 1), around: q.n(6, 2, 1) };
+  const stations = pod(design), shape = { along: q.n(4, 2, 1), around: q.n(4, 2, 1) };
   const front = stations[7].z, yc = s.inletTop - mouth.height / 2;
   const rake = ([x, y, z]: Point): Point => [x, y, z + mouth.rake * (y - yc) * smooth((z - 0.2) / 0.4) + 0.05 * (0.44 - x) * smooth((z - 0.3) / 0.3)];
   const rows = loftRows(stations, shape);

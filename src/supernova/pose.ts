@@ -86,6 +86,8 @@ const hiddenWheel = new Vector3(0, 0, 0);
 const LEAN = { roll: .045, pitch: .022 }, FLAT = { share: .4, sink: .075 };
 /** What a tyre gives under its load: N per metre, at most so much (m). Estimates, the maker publishes neither. On its wheels at rest a car presses with some 2 kN each. */
 const TYRE = { stiffness: 270_000, most: .038, resting: 2000 };
+/** The DRS opens its gap from 12 to 85 mm. How long the flap takes (s) is an estimate. */
+const DRS = { angle: 24 * Math.PI / 180, time: .15 };
 
 export class SceneData {
   readonly satelliteId?: string;
@@ -95,6 +97,8 @@ export class SceneData {
   readonly poses: Float32Array<ArrayBuffer>;
   private readonly compound = new Color();
   private readonly discs = new DiscHeat();
+  /** How far the DRS flap of each car is open, 0..1. */
+  private readonly flaps = new Map<number, number>();
   private heights?: RoadMap;
   private readonly crossing: ReturnType<typeof crossing>;
   private readonly transform = new Matrix4();
@@ -147,7 +151,10 @@ export class SceneData {
       poses[start + 7 * POSE_FLOATS + 17] = Math.sin(Math.PI * (harm?.rear ?? 0)) ** 2;
       poses[start + 8 * POSE_FLOATS + 16] = gone;
       poses[start + 8 * POSE_FLOATS + 17] = flat * (2 + corner); // as the wheel is numbered in the mesh, see pack()
-      poses[start + 18] = Number(state?.drsOpen ?? false);
+      const open = Number(state?.drsOpen ?? false), step = heating / DRS.time;
+      const was = (state && !jumped ? this.flaps.get(state.carId) : undefined) ?? open, flap = Math.min(was + step, Math.max(was - step, open));
+      if (state) this.flaps.set(state.carId, flap);
+      poses[start + 18] = DRS.angle * flap * flap * (3 - 2 * flap);
       poses[start + 19] = car.speed;
       // Upright matrices use only the first 16 floats; their spare vec4s carry per-car shader inputs.
       const lights = start + 5 * POSE_FLOATS + 16;

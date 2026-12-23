@@ -114,10 +114,10 @@ for (const { team, parts } of grid) {
     expect(assembled.max.y).toBeGreaterThan(0.9);
     expect(assembled.max.y).toBeLessThan(1.12);
     expect(assembled.min.x).toBeCloseTo(-assembled.max.x, 5);
-    // 2.0 m wide and about 5.5 m long on a 3.6 m wheelbase
+    // 2.0 m wide and just under 5.6 m long on a 3.6 m wheelbase
     expect(assembled.max.x).toBeCloseTo(1, 2);
     expect(assembled.min.z).toBeLessThan(-2.45);
-    expect(assembled.max.z).toBeGreaterThan(2.8);
+    expect(assembled.max.z).toBeCloseTo(3.12, 2);
     expect(assembled.max.z - assembled.min.z).toBeLessThan(5.6);
     CORNERS.forEach(({ x, z }, i) => {
       const corner = parts.filter(p => p.corner === i);
@@ -155,7 +155,7 @@ for (const { team, parts } of grid) {
     const design = REAL_TEAM_DESIGNS[team.id];
     const { primary, secondary, parts: overrides }: TeamDef['livery'] = team.livery;
     const nose = parts.filter(p => p.name.startsWith('nose')).reduce((box, p) => box.union(bounds(p)), new Box3());
-    expect(nose.max.z).toBeCloseTo(design.nose.tip === 'middle' ? 2.77 : 2.9, 2);
+    expect(nose.max.z).toBeCloseTo(design.nose.tip === 'middle' ? 2.95 : 3.08, 2);
     expect(bounds(named(parts, 'airbox')).max.x / design.airbox).toBeCloseTo(0.1, 2);
     expect(parts.some(p => p.name.startsWith('extractor-gill-'))).toBe(design.louvres > 0);
     expect(parts.some(p => p.name.startsWith('cooling-gill-'))).toBe(design.cover.serrated);
@@ -172,6 +172,34 @@ for (const { team, parts } of grid) {
     }
   });
 }
+
+test('the wings stand in the volumes of the 2023 rules, z 1.8 - XF and -1.8 - XR, y Z + 0.06 m', () => {
+  const inside = (box: Box3, [y0, y1]: number[], [z0, z1]: number[]) => {
+    for (const [value, low, high] of [[box.min.y, y0, y1], [box.max.y, y0, y1], [box.min.z, z0, z1], [box.max.z, z0, z1]]) expect(value).toBeWithin(low - 0.0021, high + 0.0021);
+  };
+  for (const { parts } of grid) {
+    const box = (name: RegExp) => parts.filter(p => name.test(p.name)).reduce((all, p) => all.union(bounds(p)), new Box3());
+    // front: elements over XF -1320 to -525 (3.9.1), endplates over XF -950 to -525 and up to Z 470 (3.9.5)
+    const front = box(/^front-(mainplane|slot|cascade)/), fence = box(/^front-fence-left/);
+    inside(front, [0.16, 0.375], [2.275, 3.15]);
+    expect(front.max.z).toBeGreaterThan(3.119);
+    expect(front.min.z).toBeLessThan(2.325);
+    expect([fence.max.y > 0.53, fence.min.y < 0.26, fence.max.z > 2.75, fence.min.z < 2.325]).toEqual([true, true, true, true]);
+    // rear: profiles in XR 140 to 555 and Z 670 to 910 (3.10.1), beam wing in XR 270 to 550 and Z 325 to 500 (3.10.2)
+    inside(box(/^rear-(cranked|swept)/), [0.73, 0.97], [-2.355, -1.94]);
+    inside(box(/^rear-beam/), [0.385, 0.56], [-2.35, -2.07]);
+    // endplates: a foot 0.44 m from the middle, a shoulder at 0.6, and long enough to cover XR 150 to 670 (3.10.3)
+    const side = box(/^rear-scroll-(paint.*)?left/), points = parts.filter(p => /^rear-scroll-(paint.*)?left/.test(p.name)).flatMap(p => {
+      const at = p.geometry.getAttribute('position');
+      return Array.from({ length: at.count }, (_, i) => new Vector3().fromBufferAttribute(at, i));
+    });
+    const out = (low: number, high: number) => Math.max(...points.filter(p => p.y >= low && p.y <= high).map(p => p.x));
+    expect(out(0.38, 0.4)).toBeWithin(0.41, 0.46);
+    expect(out(0.71, 0.73)).toBeWithin(0.48, 0.555);
+    expect(out(0.85, 0.95)).toBeWithin(0.585, 0.615);
+    expect([side.min.z < -2.465, side.max.z > -1.95]).toEqual([true, true]);
+  }
+});
 
 test('all eleven cars have distinct physical profiles and paint layouts, without relying on numbers or names', () => {
   const profiles = new Set<string>(), layouts = new Set<string>();

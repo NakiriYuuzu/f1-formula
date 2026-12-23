@@ -38,10 +38,10 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   if (kind < FLAP || kind > REAR_WING) { return p; }
   let state = poses[1u + v.instance * 9u].data;
   var yz = p.yz;
-  if (kind == FLAP && state.z > .5) {
-    let hinge = vec2f(.955, -2.505) * point;
+  if (kind == FLAP) {
+    let hinge = vec2f(.962, -2.352) * point;
     let d = yz - hinge;
-    yz = hinge + vec2f(.8 * d.x + .6 * d.y, -.6 * d.x + .8 * d.y);
+    yz = hinge + vec2f(cos(state.z) * d.x + sin(state.z) * d.y, cos(state.z) * d.y - sin(state.z) * d.x);
   }
   let repair = poses[8u + v.instance * 9u].data.xy;
   yz += select(vec2f(.11, -.08) * repair.y, vec2f(.16, .33) * repair.x, kind == FRONT_WING) * point;

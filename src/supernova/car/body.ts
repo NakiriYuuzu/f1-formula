@@ -15,19 +15,20 @@ const TUB: [number, number, number, number, number, number, number][] = [
   [-0.45, 0.668, 0.25, 0.36, 0.5, 0.33, 0.08], [-0.1, 0.664, 0.246, 0.364, 0.5, 0.335, 0.08],
   [0.3, 0.654, 0.236, 0.352, 0.48, 0.315, 0.09], [0.65, 0.64, 0.214, 0.32, 0.45, 0.275, 0.115],
   [0.95, 0.616, 0.184, 0.268, 0.425, 0.215, 0.15], [1.3, 0.58, 0.152, 0.218, 0.405, 0.165, 0.18],
-  [1.65, 0.53, 0.126, 0.182, 0.38, 0.13, 0.202], [1.95, 0.472, 0.112, 0.156, 0.342, 0.112, 0.206],
-  [2.25, 0.405, 0.102, 0.136, 0.292, 0.096, 0.186], [2.55, 0.34, 0.093, 0.119, 0.24, 0.086, 0.157],
-  [2.76, 0.29, 0.08, 0.102, 0.212, 0.073, 0.145], [2.85, 0.264, 0.064, 0.085, 0.203, 0.059, 0.149],
-  [2.885, 0.244, 0.046, 0.064, 0.198, 0.042, 0.157], [2.9, 0.216, 0.018, 0.026, 0.194, 0.016, 0.175],
+  [1.65, 0.53, 0.126, 0.182, 0.38, 0.13, 0.202], [2, 0.478, 0.112, 0.156, 0.35, 0.112, 0.216],
+  [2.34, 0.425, 0.102, 0.136, 0.32, 0.096, 0.226], [2.68, 0.373, 0.093, 0.119, 0.293, 0.086, 0.232],
+  [2.92, 0.333, 0.082, 0.104, 0.276, 0.075, 0.238], [3.03, 0.311, 0.068, 0.089, 0.27, 0.062, 0.243],
+  [3.066, 0.294, 0.05, 0.068, 0.268, 0.045, 0.25], [3.08, 0.272, 0.02, 0.028, 0.267, 0.018, 0.262],
 ];
-const NOSE_END = 2.9;
+/** Tip of the long nose, over the leading edge of the wing 1.32 m ahead of the axle. */
+const NOSE_END = 3.08;
 
 /** Survival cell and nose as one skin; the design changes how wide, high and long its front is. */
 function tub({ nose }: CarDesign): Station[] {
   const reach = nose.tip === 'middle' ? 0.13 : 0;
   return TUB.map(([z, top, wt, ws, ym, wb, low]) => {
     const front = smooth((z - 1.1) / 1.2), k = 1 + (nose.width - 1) * front;
-    const up = (nose.lift + reach * 0.32) * smooth((z - 1.2) / 1.6);
+    const up = (nose.lift + reach * 0.32) * smooth((z - 1.2) / 1.8);
     return {
       z: z <= 1.65 ? z : 1.65 + (z - 1.65) * (NOSE_END - reach - 1.65) / (NOSE_END - 1.65),
       poly: [[0, top + up], [wt * k, top + up, 0.86], [ws * k, ym + up], [wb * k, low + up, 0.72], [0, low + up]],
@@ -35,7 +36,7 @@ function tub({ nose }: CarDesign): Station[] {
   });
 }
 
-const tubShape = (q: Detail) => ({ along: q.n(4, 1, 1), around: q.n(6, 2, 1), symmetric: true });
+const tubShape = (q: Detail) => ({ along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true });
 
 /** Height of the bodywork ahead of the driver. */
 export function tubTop(design: CarDesign): (x: number, z: number) => number {
@@ -86,7 +87,7 @@ function survivalCell(design: CarDesign, p: Paints, q: Detail): Part[] {
     ]),
     paint('nose', skin, p.nose, [
       { within: [(x, y, z) => -cone(x, y, z)], finish: null }, ...p.blocks('nose'),
-      { within: [(x, y, z) => belly(x, y, z) - 0.028], finish: carbon },
+      { within: [(_x, y, z) => 0.204 + 0.031 * (z - BULKHEAD) - y], finish: carbon },
       ...(q.full ? [seam(2.36, p.nose)] : []),
     ]),
   ];
@@ -154,7 +155,7 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   const duct = [ring(-0.132, 0.9, 0.2), ring(-0.19, 0.76), ring(-0.36, 0.5), ring(-0.36, 0)];
   // the front face lets the duct in; at a distance the tailpipe is a stub on the closed tail
   const tail = q.full ? Array.from({ length: 24 }, (_, i): Point => [0.066 * Math.cos(Math.PI * i / 12), EXHAUST + 0.066 * Math.sin(Math.PI * i / 12), -2.26]) : null;
-  const skin = loft(sparse(stations, q), { along: q.n(4, 2, 1), around: q.n(4, 2, 1), symmetric: true, caps: [tail, ring(-0.19, 0.78)] });
+  const skin = loft(sparse(stations, q), { along: q.n(3, 2, 1), around: q.n(3, 2, 1), symmetric: true, caps: [tail, ring(-0.19, 0.78)] });
   const pipe = q.n(24, 12, 6);
   const parts = [
     ...paint('power-cover', skin, p.engineCover, [
@@ -167,10 +168,10 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   ];
   // shark fin
   const crest = design.cover.fin;
-  const edge: [number, number][] = [[-0.62, 0.968], [-0.9, 0.958], [-1.3, 0.944], [-1.7, 0.93], [-1.95, 0.916], [-2.06, 0.89], [-2.1, 0.84], [-2.11, 0.62]];
+  const edge: [number, number][] = [[-0.62, 0.968], [-0.9, 0.958], [-1.3, 0.944], [-1.6, 0.93], [-1.8, 0.912], [-1.87, 0.885], [-1.895, 0.84], [-1.905, 0.66]];
   const spine = (z: number) => topAt(section(stations, { along: 1, around: 2, symmetric: true })(z), 0);
   const line = edge.map(([z, y]): [number, number] => [z, Math.max(spine(z) - 0.004, spine(z) + (y - spine(z)) * crest)]);
-  parts.push(...paint('dorsal-sail', plate(0, 0.009, [...line, [-2.0, 0.6], [-1.4, 0.78], [-0.62, 0.9]]), p.engineCover, p.blocks('fin')));
+  parts.push(...paint('dorsal-sail', plate(0, 0.009, [...line, [-1.8, 0.66], [-1.4, 0.78], [-0.62, 0.9]]), p.engineCover, p.blocks('fin')));
   if (q.far) return parts;
   parts.push(
     part('camera-mast', plate(0, 0.02, [[-0.37, 0.95], [-0.35, 1.012], [-0.25, 1.012], [-0.23, 0.95]]), carbon),

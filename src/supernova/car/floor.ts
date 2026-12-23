@@ -21,7 +21,7 @@ export const CONE: Station[] = [
 ];
 
 export function floor(design: CarDesign, p: Paints, q: Detail): Part[] {
-  const rows = q.n(38, 14, 7), across = q.n(15, 7, 4);
+  const rows = q.n(30, 14, 7), across = q.n(12, 7, 4);
   const plan = Array.from({ length: rows + 1 }, (_, i) => Array.from({ length: across + 1 }, (_, j): Point => {
     const v = j / across, s = i / rows;
     const lead = 1.05 - 0.1 * v ** 3;
