@@ -89,7 +89,7 @@ export type CrowdPose = keyof typeof CROWD;
  * The driver, in the frame of the car (m, +Z ahead). The helmet belongs to the car (car/cockpit.ts): its middle and the wheel are given, and the body
  * goes where they want it. The trunk leans back; the hands stay on the rim at a quarter to three and go round with it, unless he holds them up.
  */
-export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .128, up: -.008 }, raised: [.15, .785, .485], lean: .16 } as const;
+export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .128, up: -.008 }, raised: [.19, .7, .58], lean: .16 } as const;
 /** How far the head leans into a corner, left positive (rad). `pull`: sideways acceleration (m/s2). */
 export const headLean = (pull: number) => DRIVER.lean * Math.max(-1, Math.min(1, pull / 45));
 /** `up`: 0 with the hands on the rim, 1 with both held up. The rest: see motion/driver.ts. */
@@ -111,6 +111,6 @@ export function drive(f: Figure, wheel: number, lean: number, { yaw = 0, nod = 0
     const side = i ? -1 : 1, turned = side * wheel, own = wheel - .75 * Math.tanh(wheel / .75), slant = .5 * span(turned, -1.5, -.5), pole = -0.85 + 0.53 * span(turned, -0.15, 1.2);
     const at = on(side * DRIVER.hands.across, DRIVER.hands.up, -.007), cos = Math.cos(slant), sin = Math.sin(slant), along = (x: number, y: number, z: number) => on(x, y, z, Math.cos(own), Math.sin(own));
     // The fingers go around the rim from outside, the thumb lies on top of the grip. Held up, the palms face each other and a little forward.
-    grasp(f, s, mix([at[0], at[1] + STEERING.y, at[2] + STEERING.z], [side * x, y, z]), mix(along(0, cos, -sin), [-side * .4, .1, -.9]), mix(along(-side * .28, sin, .96 * cos), [0, 1, .1]), mix([side * Math.cos(pole), Math.sin(pole), -.15], [side * .35, -1, .1]), .95 - .83 * up, ALONG_RIM);
+    grasp(f, s, mix([at[0], at[1] + STEERING.y, at[2] + STEERING.z], [side * x, y, z]), mix(along(0, cos, -sin), [-side * .4, .1, -.9]), mix(along(-side * .28, sin, .96 * cos), [0, 1, .5]), mix([side * Math.cos(pole), Math.sin(pole), -.15], [side * .35, -1, .1]), .95 - .83 * up, ALONG_RIM);
   });
 }
