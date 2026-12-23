@@ -51,9 +51,9 @@ fn blurred(rough: f32, variance: f32) -> f32 { return min(.97, pow(pow(rough, 4)
 
 // Pale stones in dark bitumen. `filled`: how far bitumen, dust and rubber have closed the gaps between them.
 fn paved(s: ptr<function, Surface>, grain: Grain, albedo: f32, filled: f32) {
-  (*s).n = normalize((*s).n + vec3f(grain.lean.x, 0, grain.lean.y) * (1 - .55 * filled));
+  (*s).n = normalize((*s).n + vec3f(grain.lean.x, 0, grain.lean.y) * (1 - .75 * filled) * mix(.2, 1, smoothstep(-.35, .15, grain.height)));
   // What lies deep is dark by its neighbours' shadow. The tips are sand-coloured.
-  let open = mix(mix(.4, .78, filled), 1.06, smoothstep(-.45, .04, grain.height));
+  let open = mix(mix(.55, .85, filled), 1.05, smoothstep(-.45, .04, grain.height));
   (*s).base = albedo * mix(1, grain.shade, 1 - .28 * filled) * open * mix(vec3f(.985, 1, 1.015), vec3f(1.035, 1, .955), saturate(grain.shade * .5));
   (*s).rough = blurred(.7, grain.blurred);
 }
