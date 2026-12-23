@@ -188,7 +188,7 @@ const RECOVERED = 80;
  */
 export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions,
   { dynamicResolution = true, hour }: { dynamicResolution?: boolean; hour?: number } = {}):
-Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & Required<Pick<RaceView, 'remember' | 'stats'>>> {
+Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & Required<Pick<RaceView, 'remember' | 'dash' | 'stats'>>> {
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -210,6 +210,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let disposed = false;
   let lastTime = NaN;
   let past: Past | undefined;
+  let readDash: Parameters<NonNullable<RaceView['dash']>>[0] | undefined;
   const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays, models.furniture!.posts), jumps = new Jumps();
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
@@ -246,6 +247,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   return {
     /** A replay can tell what happened before the moment it jumps to: the spray in the air and the marks on the road. */
     remember(frames) { past = frames; },
+    dash(read) { readDash = read; },
     render(frame, views, dt) {
       if (disposed || !frame.cars.length || !views.length) return;
       void followSettings();
@@ -331,7 +333,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           slot: index, first: i === 0,
           scale: tier.scale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, away, sets: lane.sets, history, recall,
+          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, away, sets: lane.sets, history, recall, dash: from === 'head' ? readDash?.(car.carId) : undefined,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

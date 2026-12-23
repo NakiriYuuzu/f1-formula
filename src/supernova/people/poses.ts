@@ -108,7 +108,7 @@ export function drive(f: Figure, wheel: number, lean: number, { yaw = 0, nod = 0
   const [x, y, z] = DRIVER.raised, mix = (a: Triple, b: Triple): Triple => [a[0] + (b[0] - a[0]) * up, a[1] + (b[1] - a[1]) * up, a[2] + (b[2] - a[2]) * up];
   SIDES.forEach((s, i) => {
     // How far this hand has gone over the top. It gives a little in the grip before it turns with it, and holds it slanting but at the bottom; the elbow rises as it crosses over.
-    const side = i ? -1 : 1, turned = side * wheel, own = wheel - .75 * Math.tanh(wheel / .75), slant = .5 * span(turned, -1.5, -.5), pole = -0.85 + 0.53 * span(turned, -0.15, 1.2);
+    const side = i ? -1 : 1, turned = side * wheel, own = wheel - .75 * Math.tanh(wheel / .75), slant = .5 * span(turned, -1.5, -.5), pole = -1.3 + 0.98 * span(turned, -0.15, 1.2);
     const at = on(side * DRIVER.hands.across, DRIVER.hands.up, -.007), cos = Math.cos(slant), sin = Math.sin(slant), along = (x: number, y: number, z: number) => on(x, y, z, Math.cos(own), Math.sin(own));
     // The fingers go around the rim from outside, the thumb lies on top of the grip. Held up, the palms face each other and a little forward.
     grasp(f, s, mix([at[0], at[1] + STEERING.y, at[2] + STEERING.z], [side * x, y, z]), mix(along(0, cos, -sin), [-side * .4, .1, -.9]), mix(along(-side * .28, sin, .96 * cos), [0, 1, .5]), mix([side * Math.cos(pole), Math.sin(pole), -.15], [side * .35, -1, .1]), .95 - .83 * up, ALONG_RIM);

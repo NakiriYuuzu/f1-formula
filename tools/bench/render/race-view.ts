@@ -7,7 +7,8 @@ import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
-import { sceneOptionsFor } from '../../../src/app/sceneCars';
+// All of it: an older revision behind BENCH_ROOT knows no dashOf().
+import * as sceneCars from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
 import { itemsOf, levelOf, type GraphicsTable } from '../../../src/core/graphics';
 import type { CameraMode, ControlInput, GraphicsItemId, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
@@ -352,8 +353,8 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
   const shown = recorded[warm - 1].cars.find(c => c.carId === target)!, spot = projectToTrack(track, shown.x, shown.z, undefined, shown.y);
   if (crash) console.log(`${id} ${when}: the car is ${Math.round(spot.s)} m into the lap, ${spot.lateral.toFixed(1)} m right of the middle, ${shown.visible ? '' : 'out of the race, '}race control ${world.session.control.mode}`);
   const others = world.cars.filter(c => c.id !== target).map(c => c.id);
-  const options = { ...sceneOptionsFor(world), ...(flags.guests && { ghost: true }) };
-  return { track, options, followed: [target, ...others].slice(0, views), recorded, warm, from };
+  const options = { ...sceneCars.sceneOptionsFor(world), ...(flags.guests && { ghost: true }) };
+  return { track, options, followed: [target, ...others].slice(0, views), recorded, warm, from, dash: sceneCars.dashOf?.(() => world, track.length) };
 }
 const recordings = new Map<string, ReturnType<typeof record>>();
 
@@ -401,6 +402,7 @@ async function play(scene: Awaited<ReturnType<typeof createRaceScene>>, race: Re
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
   const { from } = race, began = race.recorded[0].time;
+  if (race.dash) scene.dash?.(race.dash);
   scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
     if (n < from) continue;

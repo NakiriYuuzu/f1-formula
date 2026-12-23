@@ -25,8 +25,8 @@ import { createCircuit } from './circuit';
 /** Scenery farther than this from the followed car is not in its reflections (m). */
 const PROBE_REACH = 100;
 
-/** What is written on a car, for car.wgsl. The size of its tyres, front and rear: width and height in millimetres, inches of the rim. */
-const PHRASES = Object.entries({ FRONT_SIZE: '305/720-18', REAR_SIZE: '405/720-18' }).map(([name, text]) => `const ${name} = ${phrase(text)};`).join('\n');
+/** What is written on a car, for car.wgsl. The size of its tyres, front and rear: width and height in millimetres, inches of the rim. Then the display. */
+const PHRASES = Object.entries({ FRONT_SIZE: '305/720-18', REAR_SIZE: '405/720-18', KMH: 'KM/H', DELTA: 'DELTA', LAP: 'LAP', DRS: 'DRS' }).map(([name, text]) => `const ${name} = ${phrase(text)};`).join('\n');
 
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {

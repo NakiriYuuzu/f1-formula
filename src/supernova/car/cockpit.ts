@@ -2,11 +2,12 @@ import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import type { Livery } from '../../core/types';
 import { STEERING, type Part } from '../contract';
 import {
-  arm, box, carbon, dark, foil, grid, loft, matte, mirrorGlass, paint, pair, part, rod, tube, track, visor,
+  alloy, arm, box, carbon, dark, foil, grid, loft, matte, mirrorGlass, paint, pair, part, rod, tube, track, visor,
   type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { enamel, type Paints } from './livery';
 import { PIECE } from './pieces';
+import { CONTROLS, stopAt } from './wheelFace';
 
 /** Dark glass until something is drawn on it. */
 const DISPLAY: Finish = { color: 0x06080b, roughness: 0.12, finish: 'display' };
@@ -118,24 +119,39 @@ function steeringWheel(p: Paints, q: Detail): Part[] {
     on('screen-frame', box([0, 0.0165, -0.0135], [0.116, 0.084, 0.005]), dark),
     face('screen', [0, 0.01], [0.0475, 0.027], -0.0164, DISPLAY), face('shift-lights', [0, 0.0475], [0.05, 0.0045], -0.0164, DISPLAY),
     on('hub', rod([0, -0.012, 0.01], [0, -0.012, 0.06], 0.022, 0.018, 12), matte),
-    ...hands('paddle', box([0.088, 0.018, 0.024], [0.07, 0.034, 0.003]), carbon),
+    ...hands('paddle', box([0.1, 0.044, 0.03], [0.07, 0.05, 0.003]), carbon),
   );
-  // round caps in dark collars: ten buttons, then three rotaries with a wider printed ring
-  const knob = (name: string, x: number, y: number, profile: [radius: number, height: number][], collar: Finish, cap: Finish) => {
-    const ring = ([r, up]: [number, number]) => Array.from({ length: 18 }, (_, j): Point => [x + r * Math.cos(j * Math.PI / 9), y + r * Math.sin(j * Math.PI / 9), -0.012 - up]);
-    const facing = ([a, b]: Point): Point => [a - x, b - y, -0.006];
-    parts.push(on(`${name}-collar`, grid(profile.slice(0, 3).map(ring), { ring: true, facing }), collar), on(name, grid([...profile.slice(2).map(ring), ring([0, profile[4][1]])], { ring: true, facing }), cap));
+  // All of it stands on the plate, 12 mm nearer to the driver than the middle of the wheel. Rings of `steps` corners, every second one in by `cut`.
+  const turned = (name: string, [right, up]: readonly [number, number], profile: [radius: number, height: number][], finish: Finish, steps = 16, cut = 0) => {
+    const facing = ([a, b]: Point): Point => [a + right, b - up, -0.004];
+    parts.push(on(name, grid(profile.map(([r, high]) => Array.from({ length: steps }, (_, j): Point =>
+      [-right + r * (j % 2 ? 1 - cut : 1) * Math.cos(j * 2 * Math.PI / steps), up + r * (j % 2 ? 1 - cut : 1) * Math.sin(j * 2 * Math.PI / steps), -0.012 - high])), { ring: true, facing }), finish));
   };
-  const buttons: [x: number, y: number, color: number][] = [
-    [0.104, 0.05, 0xd8d8d8], [0.078, 0.053, 0x1c7ed6], [0.075, 0.03, 0xf2c230], [0.074, 0.002, 0x2f9e44], [0.074, -0.026, 0xe03131],
-    [-0.104, 0.05, 0xd8d8d8], [-0.078, 0.053, 0x202226], [-0.075, 0.03, 0xf2c230], [-0.074, 0.002, 0xd8d8d8], [-0.074, -0.026, 0x1c7ed6],
-  ];
-  for (const [i, [x, y, color]] of buttons.entries()) {
-    knob(`button-${i}`, x, y, [[0.0092, 0], [0.0088, 0.004], [0.0066, 0.004], [0.0064, 0.0085], [0.005, 0.0095]], dark, { color, roughness: 0.45 });
+  const guard: Finish = { color: 0x2c2e33, roughness: 0.42, metalness: 0.7 }, knob: Finish = { color: 0x141518, roughness: 0.5 };
+  for (const [i, { kind, at, radius: r, color, stops = 1, stop = 0 }] of CONTROLS.entries()) {
+    const cap: Finish = { color, roughness: 0.42 }, [right, up] = at;
+    if (kind === 'button') {
+      turned(`guard-${i}`, at, [[r + 0.0026, 0], [r + 0.0023, 0.0042], [r + 0.0009, 0.0046], [r + 0.0007, 0.001]], guard);
+      turned(`button-${i}`, at, [[r, 0.001], [r * 0.97, 0.0054], [r * 0.8, 0.0064], [r * 0.4, 0.0061], [0, 0.0059]], cap);
+    } else if (kind === 'dial') {
+      const [s, c] = stopAt(stop, stops), top = 0.0142, near = r * 0.2, far = r * 0.86, w = 0.0009;
+      turned(`dial-skirt-${i}`, at, [[r * 1.13, 0], [r * 1.1, 0.0024], [r * 0.98, 0.003]], knob, 24);
+      turned(`dial-${i}`, at, [[r, 0.0028], [r, 0.0122], [r * 0.93, 0.0138]], knob, 40, 0.05);
+      turned(`dial-edge-${i}`, at, [[r * 0.93, 0.0138], [r * 0.8, 0.0141]], cap, 24);
+      turned(`dial-top-${i}`, at, [[r * 0.8, 0.0141], [r * 0.5, 0.0136], [0, 0.0136]], knob, 24);
+      const mark = (along: number, side: number): Point => [-(right + s * along + c * side), up + c * along - s * side, -0.012 - top];
+      parts.push(on(`dial-mark-${i}`, grid([[mark(near, -w), mark(near, w)], [mark(far, -w), mark(far, w)]], { facing: [0, 0, -1] }), { color: 0xe8e8e4, roughness: 0.5 }));
+    } else {
+      // A ribbed wheel that stands out of a slot as far as a thumb needs.
+      const rib = (j: number): [number, number] => { const a = Math.PI * (0.06 + 0.88 * j / 22), k = j % 2 ? 0.93 : 1; return [r * k * Math.cos(a), r * k * Math.sin(a)]; };
+      const row = (x: number, k: number) => Array.from({ length: 23 }, (_, j): Point => { const [y, out] = rib(j); return [-right + x, up + y * k, -0.0085 - out * k]; });
+      parts.push(
+        on(`roller-${i}`, grid([row(-0.0052, 0.6), row(-0.005, 0.95), row(-0.0036, 1), row(0.0036, 1), row(0.005, 0.95), row(0.0052, 0.6)], { facing: ([x, y]) => [x + right, y - up, -0.02] }), knob),
+        ...[-1, 1].map(side => on(`roller-cheek-${i}${side < 0 ? 'a' : 'b'}`, box([-right + side * 0.0072, up, -0.0135], [0.0022, 0.02, 0.006]), guard)),
+      );
+    }
   }
-  for (const [i, color] of [0xe03131, 0xd8d8d8, 0x1c7ed6].entries()) {
-    knob(`rotary-${i}`, (i - 1) * 0.042, -0.054, [[0.0172, 0], [0.0165, 0.002], [0.0105, 0.002], [0.0098, 0.012], [0.0085, 0.013]], matte, { color, roughness: 0.5 });
-  }
+  for (const [i, [x, y]] of [[0.062, 0.0635], [0.0855, -0.0205], [0.022, -0.0775]].entries()) parts.push(...hands(`screw-${i}`, rod([x, y, -0.011], [x, y, -0.0135], 0.0021, 0.0018, 8), alloy));
   return parts;
 }
 
@@ -170,7 +186,7 @@ export function cockpit(p: Paints, q: Detail): Part[] {
       // flat on the front of the halo, where the driver does not see them
       { le: [0.02, 0.905, 0.72], te: [0.02, 0.911, 0.676], t: 0.004 }, { le: [0.12, 0.897, 0.692], te: [0.12, 0.903, 0.645], t: 0.004 }, { le: [0.2, 0.882, 0.636], te: [0.195, 0.887, 0.59], t: 0.004 },
     ], { steps: 2, chord: 4 }), matte),
-    part('fire-switch', rod([0.13, 0.67, 0.8], [0.13, 0.694, 0.8], 0.008, 0.008, 8), { color: 0xd8261c, roughness: 0.5 }),
+    part('fire-switch', rod([0.118, 0.672, 0.81], [0.118, 0.686, 0.81], 0.0045, 0.0045, 8), { color: 0xd8261c, roughness: 0.5 }),
   );
   return parts;
 }

@@ -1,5 +1,6 @@
 import { Color, Matrix4, Plane, Vector3, WebGPUCoordinateSystem, type PerspectiveCamera } from 'three';
 import { COMPOUND_INFO } from '../core/defaults';
+import type { DashReading } from '../app/sceneCars';
 import type { BuiltTrack, CarRenderState, RacingLineMode, RenderFrame, SafetyCarRenderState } from '../core/types';
 import { SC_AXLE_Z, SC_WHEEL_RADIUS, SC_WHEEL_X } from '../render/car/safetyCarGeometry';
 import { rearLight } from '../render/car/rearLight';
@@ -79,6 +80,8 @@ export interface RaceView {
   history?: (time: number) => { time: number; cars: DrawCar[]; wet: number; control?: RenderFrame['raceControl'] } | undefined;
   /** how much of it to look up in this frame */
   recall?: Recall;
+  /** what the target's steering wheel shows beyond that */
+  dash?: DashReading;
 }
 export const POSE_FLOATS = 20;
 export type Camera = 'chase' | 'onboard' | 'quarter' | 'front' | 'side' | 'aerial';
@@ -360,6 +363,8 @@ export class SceneData {
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
+      dash: race?.dash ? [race.dash.charge, race.dash.delta ?? 99, race.dash.lap, race.dash.lapTime] : [-1, 99, 0, 0],
+      dashLit: [+!!race?.target.drsOpen, +!!race?.target.boost], treads: race?.target.tread ?? [0, 0, 0, 0],
       ...race?.exposure ?? SHARP,
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);

@@ -55,7 +55,7 @@ import { FixedStepClock, MAX_FRAME_DT, MAX_SUBSTEPS, ONLINE_MAX_BACKLOG, ONLINE_
 import { substepInputs, withPendingOneShots } from './controls';
 import { FlashbackBuffer, REWIND_SECONDS, flashbacksLeft, rewindableCrash } from './flashback';
 import { ReplayRecorder, type ReplayClip } from './replay';
-import { sceneOptionsFor, type RaceView, type RaceViewStats } from './sceneCars';
+import { dashOf, sceneOptionsFor, type RaceView, type RaceViewStats } from './sceneCars';
 import { Spectator } from './spectate';
 import { buildViews, nextCamera } from './views';
 import { HostSession } from '../net/host';
@@ -211,6 +211,7 @@ export class SessionRuntime {
         owed: (sinceLastStep) => this.clock.owed(sinceLastStep),
       });
     }
+    this.scene.dash?.(dashOf(() => this.world, track.length));
     this.humans = playerCarIds(this.world);
     const settings = deps.settings();
     // online: only this computer's car gets a view (the host's other human cars are remote players)

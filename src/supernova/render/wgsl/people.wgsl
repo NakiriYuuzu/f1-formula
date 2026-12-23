@@ -438,8 +438,9 @@ fn wearing(in: Shape, front: bool, k: Slope, texel: vec3f, fold: vec2f, dx: vec3
       let dark = select(max(suit * .55, vec3f(.024)), vec3f(mix(.03, .3, step(.6, fract(seed * 3.3)))), sort == 2u);
       s.base = mix(vec3f(.03), dark, back);
       // Coloured panel over the back of the hand, between the wrist and the knuckles.
-      let panel = back * smoothstep(.3 + wide, .3 - wide, across) * smoothstep(.572 + .014 * racing - soft, .572 + .014 * racing + soft, down) * smoothstep(.636 + soft, .636 - soft, down);
-      s.base = mix(s.base, trim, panel * worn * mix(.75, 1., racing));
+      let panel = back * smoothstep(.3 + wide, .3 - wide, across) * smoothstep(.572 - soft, .572 + soft, down) * smoothstep(.636 + soft, .636 - soft, down);
+      // A driver's gloves are plain: of what lies on the rim he sees the thumb and its root.
+      s.base = mix(s.base, trim, panel * worn * .75 * (1 - racing));
       // Padded knuckles and joints, a grip of rubber dots on the palm.
       let joints = line(down - .645, .006, soft) + line(down - .684, .005, soft) + line(down - .708, .004, soft);
       open *= 1 - .3 * back * (1 - saturate(joints)) * smoothstep(.63, .64, down) * worn;
