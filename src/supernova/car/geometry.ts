@@ -352,9 +352,10 @@ export interface Blade { le: Point; te: Point; t: number; bow?: number }
 
 /**
  * Loft aerofoil sections along a span. `up` tells which side the first section's upper surface is on; the camber hangs
- * below it, as on every wing of a racing car. `edge`: half the thickness of the trailing edge.
+ * below it, as on every wing of a racing car. `edge`: half the thickness of the trailing edge. `nose`: the points along the chord
+ * crowd at the leading edge alone, where a thin wing bends its reflections, and not at the straight trailing edge as well.
  */
-export function foil(sections: Blade[], { up = [0, 1, 0] as Point, steps = 1, chord = 7, caps = true, power = 0.5, edge = 0.0008 } = {}): BufferGeometry {
+export function foil(sections: Blade[], { up = [0, 1, 0] as Point, steps = 1, chord = 7, caps = true, power = 0.5, edge = 0.0008, nose = false } = {}): BufferGeometry {
   let list = sections;
   if (steps > 1) {
     const mids = sections.map(s => mix(s.le, s.te, 0.5));
@@ -376,7 +377,7 @@ export function foil(sections: Blade[], { up = [0, 1, 0] as Point, steps = 1, ch
     previous = n;
     const upper: Point[] = [], lower: Point[] = [];
     for (let j = 0; j <= chord; j++) {
-      const u = (1 - Math.cos(Math.PI * j / chord)) / 2;
+      const u = nose ? 1 - Math.cos(Math.PI * j / chord / 2) : (1 - Math.cos(Math.PI * j / chord)) / 2;
       // round nose, long taper, blunt trailing edge
       const half = t * 1.19 * u ** power * (1 - u) ** 0.8 + (j === 0 ? 0 : Math.min(t * 0.5, edge));
       const camber = -4 * bow * u * (1 - u);
