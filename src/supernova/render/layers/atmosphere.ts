@@ -3,6 +3,7 @@ import type { Sky } from '../../daylight';
 import { bindings } from '../bindings';
 import { HDR } from '../gpu';
 import type { LayerFactory } from '../layer';
+import { perSize } from '../perSize';
 import { AIR } from '../shaders';
 import { SKY, SKYLIGHT_BYTES, SURROUNDINGS_MIPS } from '../skylight';
 import { uniformStruct } from '../uniform';
@@ -34,6 +35,8 @@ const GROUND: Record<Biome, [number, number, number]> = {
 };
 /** Sizes of the tables, as in wgsl/medium.wgsl. */
 const THROUGH = [256, 64], AROUND = [32, 32], SKY_VIEW = [192, 128], HAZE = [48, 64, 32];
+/** Glow of the floodlights and the distance it is for. */
+const GLOW = 'rg16float';
 /** Frames between two reflections of clouds that are changing. */
 const DOME_PAUSE = 6;
 
@@ -55,6 +58,7 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
   const hazeTarget = bindings(device, 3, 'haze table', { hazeTarget: 'texture_storage_3d<rgba16float, write>' });
   const seen = bindings(device, 2, 'atmosphere', { a: 'uniform Air', through: 'texture_2d<f32>', skyView: 'texture_2d<f32>', haze: 'texture_3d<f32>',
     cloudsA: 'texture_2d<f32>', cloudsB: 'texture_2d<f32>' });
+  const glowing = bindings(device, 3, 'lamp glow', { glowing: 'texture_2d<f32>' });
   const collect = bindings(device, 3, 'skylight', { gathered: 'read_write Skylight' });
   const paintInto = bindings(device, 3, 'dome', { gathered: 'read_write Skylight', written: output });
   const blurInto = bindings(device, 3, 'dome', { gathered: 'read_write Skylight', written: output, dome: 'texture_2d<f32>' });
@@ -66,9 +70,9 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
   const aroundModule = gpu.module('air around', ...base, first.wgsl, target.wgsl, daylight, aroundSource);
   const tables = gpu.module('sky tables', ...base, lit.wgsl, skyTarget.wgsl, hazeTarget.wgsl, daylight, scattering);
   const domeModule = gpu.module('dome', ...base, seen.wgsl, blurInto.wgsl, daylight, heavens, domeSource);
-  const module = gpu.module('atmosphere', gpu.air.wgsl, ...base, seen.wgsl, AIR, daylight, heavens, atmosphereSource);
+  const module = gpu.module('atmosphere', gpu.air.wgsl, ...base, seen.wgsl, glowing.wgsl, AIR, daylight, heavens, atmosphereSource);
   const compute = (module: GPUShaderModule, entry: string, ...groups: GPUBindGroupLayout[]) => gpu.compute({ label: entry, module, entry, groups });
-  const [throughAir, aroundAir, skyTable, hazeTable, gather, paintDome, blurDome, projectDome, firmament, clearAir] = await Promise.all([
+  const [throughAir, aroundAir, skyTable, hazeTable, gather, paintDome, blurDome, projectDome, firmament, clearAir, lampGlow] = await Promise.all([
     compute(throughModule, 'throughAir', air.layout, target.layout),
     compute(aroundModule, 'aroundAir', first.layout, target.layout),
     compute(tables, 'skyTable', lit.layout, skyTarget.layout),
@@ -78,7 +82,8 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
     compute(domeModule, 'blurDome', seen.layout, blurInto.layout),
     compute(domeModule, 'projectDome', seen.layout, blurInto.layout),
     gpu.pipeline('sky', { label: 'sky', module, vertex: 'fullscreen', fragment: 'firmament', groups: [seen.layout] }),
-    gpu.pipeline('air', { label: 'haze', module, vertex: 'fullscreen', fragment: 'clearAir', groups: [seen.layout] }),
+    gpu.pipeline('air', { label: 'haze', module, vertex: 'fullscreen', fragment: 'clearAir', groups: [seen.layout, glowing.layout] }),
+    gpu.screen({ label: 'lamp glow', module, vertex: 'fullscreen', fragment: 'lampGlow', input: gpu.air.layout, groups: [seen.layout] }, { format: GLOW }),
   ]);
 
   const a = { buffer: uniform }, throughView = through.createView();
@@ -99,17 +104,25 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
   }
   domeSteps.push([projectDome, seenGroup, blurInto.bind({ gathered: { buffer: gathered }, written: level(SURROUNDINGS_MIPS - 1), dome: level(2) }), 1, 1]);
 
+  const glows = perSize((width, height) => {
+    const texture = device.createTexture({ label: 'lamp glow', format: GLOW, size: [Math.max(1, width >> 1), Math.max(1, height >> 1)],
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }), view = texture.createView();
+    return { view, group: glowing.bind({ glowing: view }), dispose() { texture.destroy(); } };
+  });
+
   const values = new Float32Array(AIR_AT.floats);
   const tabled = new Float32Array(AIR_AT.offsets.turnover);
   const ground = GROUND[models.layout?.def.biome ?? 'temperate'];
-  let ready = false, sinceDome = 0;
+  let ready = false, sinceDome = 0, glow: ReturnType<typeof glows.get>;
   function describe({ sun, moon, light, night, solar, lunar, glow, deck, overcast, altitude, haze, mist }: Sky) {
     // Fine haze scatters blue more than red, rain and the wet haze under a closed deck all colours alike.
     const blue = 1 - .8 * overcast;
     AIR_AT.set(values, { sun, solar, moon, lunar, light, night, glow, deck, haze: [.79 ** blue * haze, haze, 1.29 ** blue * haze], mist, ground, altitude: altitude / 1000, overcast });
   }
   return {
-    before(encoder, { first, view, seek, sky: now }) {
+    before(encoder, current) {
+      const { first, view, seek, sky: now } = current;
+      glow = glows.get(current);
       if (!first) return;
       describe(now);
       const { fresh, turnover, blown } = clouds.update(encoder, now, view.time, view.dt, seek);
@@ -135,12 +148,22 @@ export const atmosphere: LayerFactory = async (gpu, { models }) => {
       pass.end();
       encoder.copyBufferToBuffer(gathered, 0, gpu.skylight, 0, SKYLIGHT_BYTES);
     },
+    after(encoder, view, _depth, inputs) {
+      if (!view.floodlit) return;
+      const pass = gpu.screenPass(encoder, { label: 'lamp glow', colorAttachments: [{ view: glow.view, loadOp: 'clear', storeOp: 'store' }] });
+      pass.setPipeline(lampGlow);
+      pass.setBindGroup(1, inputs);
+      pass.setBindGroup(2, seenGroup);
+      pass.draw(3);
+      pass.end();
+    },
     draw: {
       sky(pass) { pass.setPipeline(firmament); pass.setBindGroup(2, seenGroup); pass.draw(3); },
-      air(pass) { pass.setPipeline(clearAir); pass.setBindGroup(2, seenGroup); pass.draw(3); },
+      air(pass) { pass.setPipeline(clearAir); pass.setBindGroup(2, seenGroup); pass.setBindGroup(3, glow.group); pass.draw(3); },
     },
     dispose() {
       clouds.dispose();
+      glows.dispose();
       for (const resource of [through, around, sky, haze, uniform, gathered]) resource.destroy();
     },
   };
