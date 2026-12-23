@@ -1810,6 +1810,13 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   color: var(--nv-text-2);
 }
 
+/* a pit plan: its stops may take two lines */
+.nvm-pick--plan .nvm-pick__name {
+  font-size: var(--nv-fs-small);
+  line-height: 1.5;
+  white-space: normal;
+}
+
 .nvm-pick:focus .nvm-pick__tag {
   color: var(--nv-focus-sub);
 }

@@ -12,6 +12,7 @@ import type {
   GameMode,
   GhostData,
   GridEntry,
+  PlanId,
   PlayerSlot,
   SafetyCarSetting,
   SessionConfig,
@@ -61,6 +62,8 @@ export interface PlayerChoice {
   assists: Assists;
   /** null = automatic for the weather */
   startCompound: TireCompound | null;
+  /** race: the pit plan it starts on (absent = A) */
+  plan?: PlanId;
 }
 
 /** Menu-level description of one session. Plain data (lives in SessionContext.plan). */
@@ -191,6 +194,7 @@ function resolvePlayers(choices: readonly PlayerChoice[], roster: Roster): Playe
       setup: sanitizeSetup(choice.setup),
       assists: sanitizeAssists(choice.assists),
       startCompound: isCompound(choice.startCompound) ? choice.startCompound : null,
+      ...(choice.plan ? { plan: choice.plan } : {}),
     });
   }
   if (!out.some((p) => p.playerIndex === 0)) {
@@ -363,6 +367,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     teamId: p.teamId,
     setup: { ...p.setup },
     assists: { ...p.assists },
+    ...(kind === 'race' && p.plan ? { plan: p.plan } : {}),
   }));
 
   return {
@@ -514,6 +519,7 @@ export function requestFromConfig(config: SessionConfig): SessionRequest {
       setup: { ...p.setup },
       assists: { ...p.assists },
       startCompound: config.grid.find((g) => g.driverId === p.driverId)?.startCompound ?? null,
+      ...(p.plan ? { plan: p.plan } : {}),
     })),
     roster: { teams: config.teams.map(cloneTeam), drivers: config.drivers.map(cloneDriver) },
     aiCount: config.mode === 'splitScreen' ? Math.max(0, config.grid.length - config.players.length) : null,

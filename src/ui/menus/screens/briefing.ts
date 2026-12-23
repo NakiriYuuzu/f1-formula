@@ -4,12 +4,15 @@
  */
 import type { SessionConfig } from '../../../core/types';
 import { COMPOUND_INFO } from '../../../core/defaults';
+import { planText } from '../../../ai/index';
 import { setLapLimit } from '../../../data/rulebook';
+import { getLayout } from '../../../data/tracks/index';
+import { createWorld } from '../../../race/index';
 import { raceSets } from '../../../race/tyreSets';
 import { formatLapTime } from '../../../core/math';
 import type { SessionContext } from '../../../meta/context';
 import { detectAssistPreset, findLayout, type WeekendStep } from '../../../meta/options';
-import { buildSessionConfig, sprintQualifyingTyre, validateSessionConfig, type SessionRequest } from '../../../meta/sessionBuilder';
+import { buildSessionConfig, sprintQualifyingTyre, validateSessionConfig, type PlayerChoice, type SessionRequest } from '../../../meta/sessionBuilder';
 import { h } from '../dom';
 import {
   difficultyLabel,
@@ -43,11 +46,45 @@ function setsLabel(config: SessionConfig, gridPosition: number): string {
     .join('・');
 }
 
+/** The three pit plans each of the players can start the race on, a button each (none on rain tyres: the weather decides). */
+export function planButtons(config: SessionConfig, choices: readonly PlayerChoice[]): HTMLElement[] {
+  if (config.kind !== 'race') return [];
+  // the grid as the race will build it: the same cars, tyres and plans
+  const { cars } = createWorld(config, getLayout(config.layoutId));
+  return choices.flatMap((choice) => {
+    const plans = cars.find((c) => c.playerIndex === choice.playerIndex)?.race.plans ?? [];
+    const buttons = plans.map((plan) => {
+      const el = h(
+        'button',
+        {
+          class: `nvm-pick nvm-pick--plan${plan.id === (choice.plan ?? 'A') ? ' is-selected' : ''}`,
+          attrs: { type: 'button', 'data-sound': 'confirm' },
+          on: {
+            click: () => {
+              choice.plan = plan.id;
+              for (const b of buttons) b.classList.toggle('is-selected', b === el);
+            },
+          },
+        },
+        h('span', { class: 'nvm-pick__num', text: plan.id }),
+        h('span', { class: 'nvm-pick__name', text: planText(plan) }),
+        h('span', { class: 'nvm-pick__tag', text: plan.id === 'A' ? '最快' : plan.loss < 0.5 ? '差不多' : `慢 ${Math.round(plan.loss)} 秒` }),
+      );
+      return el;
+    });
+    return choices.length > 1 && buttons.length > 0 ? [h('p', { class: 'nvm-note', text: `P${choice.playerIndex + 1}` }), ...buttons] : buttons;
+  });
+}
+
 export class BriefingScreen extends Screen {
   readonly title: string;
   private readonly request: SessionRequest;
   private readonly infoEl: HTMLElement;
   private readonly startBtn: HTMLButtonElement;
+  /** the local players (online: the host only) and their pit plans */
+  private readonly editable: readonly PlayerChoice[];
+  private readonly plansEl = h('div', { class: 'nvm-stack' });
+  private readonly plansPanel = panel('進站計畫', this.plansEl, h('p', { class: 'nvm-note', text: '比賽中可以在 MFD 換計畫。' }));
 
   constructor(
     host: Host,
@@ -67,6 +104,7 @@ export class BriefingScreen extends Screen {
     // online: the host sets up its own car only (the guests' setups come from their own computers)
     const online = ctx.returnTo === 'online';
     const editable = online ? this.request.players.filter((p) => p.playerIndex === 0) : this.request.players;
+    this.editable = editable;
     const setupButtons = editable.map((p) =>
       button({
         label: editable.length > 1 ? `賽車設定（P${p.playerIndex + 1}）` : '賽車設定',
@@ -89,6 +127,7 @@ export class BriefingScreen extends Screen {
             'div',
             { class: 'nvm-stack' },
             panel(null, h('div', { class: 'nvm-briefing__map' }, minimapCanvas(request.layoutId, 420, 260, { lineWidth: 4 }))),
+            this.plansPanel,
             sessions.length > 1
               ? panel(
                   '週末流程',
@@ -146,9 +185,13 @@ export class BriefingScreen extends Screen {
     if (!config) {
       this.infoEl.replaceChildren(h('p', { class: 'nvm-empty', text: '賽道資料尚未載入，無法開始節次。' }));
       this.startBtn.disabled = true;
+      this.plansPanel.hidden = true;
       return;
     }
     this.startBtn.disabled = false;
+    const plans = planButtons(config, this.editable);
+    this.plansEl.replaceChildren(...plans);
+    this.plansPanel.hidden = plans.length === 0;
     const lines: HTMLElement[] = [];
     lines.push(infoLine('天氣', this.request.weather === 'dynamic' ? `動態天氣（起始：${weatherLabel(config.weather)}）` : weatherLabel(config.weather)));
     lines.push(infoLine('時段', timeLabel(config.timeOfDay)));
