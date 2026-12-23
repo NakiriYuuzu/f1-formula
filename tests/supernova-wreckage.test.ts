@@ -5,14 +5,13 @@ import { FILM_GRID } from '../src/data/filmGrid';
 import { SEASON_CIRCUITS } from '../src/data/filmSeason';
 import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../src/data/tracks';
 import { layoutFeatures } from '../src/render/track/features';
-import { BONE } from '../src/render/track/pitCrewPose';
 import { TrackFrame } from '../src/render/track/trackFrame';
 import { buildCar, type Lod } from '../src/supernova/car';
 import { breakable, Breakage, brokenOff, harmOf, loosen, PIECE, PIECES, type Harm } from '../src/supernova/car/pieces';
 import { furnish } from '../src/supernova/circuit/furniture';
 import { sites } from '../src/supernova/circuit/sites';
 import type { Part } from '../src/supernova/contract';
-import { marshal } from '../src/supernova/effects/marshal';
+import { held } from '../src/supernova/effects/marshal';
 import { Jumps, Past, type Recall } from '../src/supernova/effects/recall';
 import { EffectsRecorder } from '../src/supernova/effects/recorder';
 import { LOAD, Recovery } from '../src/supernova/effects/recovery';
@@ -306,21 +305,12 @@ test('posts show the caution of their sector, green when it ends, blue ahead of 
   expect([signals.finished, signals.at({ s: track.length - 60, sector: 2 }), signals.at(post)]).toEqual([true, SIGNAL.chequered, SIGNAL.none]);
 });
 
-test('a marshal keeps the length of the arms, and both hands stay on the pole', () => {
+test('a marshal holds a flag while he waves and a board while he shows it, and the cloth hangs on the pole', () => {
   for (const task of ['rest', 'watch', 'wave', 'show'] as const) for (let t = 0; t < 4; t += .07) {
-    const { segments, pole, cloth, board } = marshal(task, t, .3);
-    expect(segments).toHaveLength(10);
+    const { pole, cloth, board } = held(task, t, .3);
     expect([!!pole, !!cloth, !!board]).toEqual([task === 'wave', task === 'wave', task === 'show']);
-    for (const [name, m] of segments) {
-      expect(m.determinant()).toBeCloseTo(1, 5);
-      if (name === 'foreArm' && pole) {
-        // The wrist, in the frame of the pole: on its line and near its lower end.
-        const e = m.elements, wrist = [12, 13, 14].map((k, i) => e[k] + BONE.foreArm * e[4 + i]), p = pole.elements;
-        const d = wrist.map((v, i) => v - p[12 + i]), up = d[0] * p[4] + d[1] * p[5] + d[2] * p[6];
-        expect(up).toBeWithin(-.05, .45);
-        expect(Math.hypot(...d.map((v, i) => v - up * p[4 + i]))).toBeLessThan(.12);
-      }
-    }
+    for (const m of [pole, cloth, board]) if (m) expect(m.determinant()).toBeCloseTo(1, 5);
+    if (pole && cloth) for (const k of [4, 5, 6]) expect(cloth.elements[k]).toBeCloseTo(pole.elements[k], 6);
   }
 });
 

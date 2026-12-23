@@ -14,6 +14,7 @@ import type { Recall } from './effects/recall';
 import type { Truck } from './effects/recovery';
 import { Floodlights } from './lamps';
 import { JOINTS } from './mesh';
+import { headOf } from './people/motion/driver';
 import { excess, span } from './people/motion/math';
 import type { Service, WheelSet } from './people/motion/pitLane';
 import { DROOP } from './people/motion/stop';
@@ -60,6 +61,8 @@ export interface RaceView {
   dt: number;
   control?: RenderFrame['raceControl'];
   trucks?: readonly Truck[];
+  /** posts whose second marshal has run to a car, see effects/recovery.ts */
+  away?: ReadonlySet<number>;
   /** wheels in the hands of the crews: they take the poses after those of the cars */
   sets?: readonly WheelSet[];
   /** what the cars did at an earlier race time, where that is known */
@@ -115,6 +118,7 @@ export class SceneData {
   private readonly crossing: ReturnType<typeof crossing>;
   private readonly transform = new Matrix4();
   private readonly rotation = new Matrix4();
+  private readonly head = { yaw: 0, nod: 0, bob: 0 };
   readonly floodlights: Floodlights;
 
   constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET) {
@@ -204,6 +208,10 @@ export class SceneData {
       poses[lights + 3] = state?.brake ?? 0;
       const discs = state && this.discs.step(state.carId, state, heating, jumped);
       poses[start + 7 * POSE_FLOATS + 18] = car.y;
+      if (state) {
+        const { yaw, nod, bob } = headOf(state, view.time, this.head);
+        poses[start + 7 * POSE_FLOATS + 16] = yaw; poses[start + 7 * POSE_FLOATS + 17] = nod; poses[start + 8 * POSE_FLOATS + 19] = bob;
+      }
       // For the display on the steering wheel: gear, and the engine's speed in thousands of turns a minute.
       poses[start + 7 * POSE_FLOATS + 19] = state?.gear ?? 0;
       poses[start + 8 * POSE_FLOATS + 18] = (state?.rpm ?? 0) / 1000;

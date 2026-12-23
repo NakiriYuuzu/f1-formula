@@ -6,17 +6,26 @@ import { PerspectiveCamera } from 'three';
 import type { CarRenderState, PitWork } from '../src/core/types';
 import { PIT_BOX_COUNT, PIT_BOX_LATERAL, PIT_BOX_SPACING, TrackFrame } from '../src/render/track/trackFrame';
 import { axleGeometry } from '../src/physics/spec';
-import { wrapS } from '../src/track/loop';
-import { poseAt } from '../src/track/project';
+import { signedDeltaS, wrapS } from '../src/track/loop';
+import { poseAt, projectToTrack } from '../src/track/project';
 import { buildLayout } from '../src/supernova/circuit/catalog';
+import { furnish } from '../src/supernova/circuit/furniture';
 import { plainSky } from '../src/supernova/daylight';
 import { JOINTS as PARTS } from '../src/supernova/mesh';
 import { EXCHANGE } from '../src/supernova/car/pieces';
+import { held } from '../src/supernova/effects/marshal';
+import { Recovery } from '../src/supernova/effects/recovery';
 import { OFF, ON } from '../src/supernova/people/motion/jobs';
 import { PitLane } from '../src/supernova/people/motion/pitLane';
 import { POSE_FLOATS, SceneData, type RaceView } from '../src/supernova/pose';
 import { GUN, HELD, HUB, NEW, OLD, PitCrew, RADIUS, SCRIPT, type Clock } from '../src/supernova/people/motion/stop';
 import { THING_FLOATS } from '../src/supernova/people/motion/body';
+import { handsUp } from '../src/supernova/people/motion/driver';
+import { PERIOD, Standing } from '../src/supernova/people/motion/standing';
+import { cheering, Stands, turnHead } from '../src/supernova/people/motion/stands';
+import { before } from '../src/supernova/people/motion/watch';
+import { PALETTE_FLOATS, writePalette } from '../src/supernova/people/palette';
+import { CROWD, drive } from '../src/supernova/people/poses';
 import { createFigure, JOINTS, JOINT_FLOATS, type Figure, type Joint } from '../src/supernova/people/skeleton';
 
 type V = [number, number, number];
@@ -83,6 +92,17 @@ class Worst {
     return [...this.all.get(what) ?? []].filter(([, { value }]) => !(value <= limit)).sort((a, b) => b[1].value - a[1].value).map(([who, { value, t }]) => `${what} ${value.toFixed(3)}: ${who} at ${t.toFixed(2)}`);
   }
 }
+/** How far the joints of a body are bent. */
+function bends(f: Figure, note: (what: keyof typeof LIMITS, value: number) => void) {
+  for (const S of ['L', 'R'] as const) {
+    const sign = S === 'L' ? 1 : -1, shoulder = at(f, `upperArm${S}`), elbow = at(f, `foreArm${S}`), knee = at(f, `shin${S}`), hip = at(f, `thigh${S}`), foot = at(f, `foot${S}`), forearm = sub(at(f, `hand${S}`), elbow), along = add([0, 0, 0], forearm, 1 / size(forearm));
+    note('elbow', angle(sub(elbow, shoulder), forearm)); note('knee', angle(sub(knee, hip), sub(foot, knee)));
+    note('hip', angle(from(f, 'pelvis', sub(knee, hip), true), [0, -1, 0])); note('shoulder', angle(from(f, 'chest', sub(elbow, shoulder), true), [0, -1, 0]));
+    const palm = from(f, `hand${S}`, [-sign * Math.SQRT1_2, -Math.SQRT1_2, 0]), thumb = from(f, `hand${S}`, [0, 0, 1]);
+    note('wrist', Math.abs(slope(dot(along, palm)))); note('wrist sideways', Math.abs(slope(dot(along, thumb))));
+    note('forearm twist', angle(add(thumb, along, -dot(thumb, along)), from(f, `foreArm${S}`, [0, 0, 1])));
+  }
+}
 function measure(stop: Stop): Worst {
   const h = 1 / 120, crew = new PitCrew(stop.seed, stop.lane, 7), n = crew.people.length, worst = new Worst(), { length } = stop, seconds = stop.job?.seconds ?? 0;
   const figures = Array.from({ length: n }, createFigure), places = Array.from({ length: n }, () => new Float64Array(2));
@@ -117,13 +137,8 @@ function measure(stop: Stop): Worst {
           note('miss', size(sub(palm, [p[0] * side, p[1], p[2]])));
           gripped.add(`${group}:${hold.on}`);
         }
-        const shoulder = at(f, `upperArm${S}`), elbow = at(f, `foreArm${S}`), knee = at(f, `shin${S}`), hip = at(f, `thigh${S}`), foot = at(f, `foot${S}`), forearm = sub(wrist, elbow), along = add([0, 0, 0], forearm, 1 / size(forearm));
-        note('elbow', angle(sub(elbow, shoulder), forearm)); note('knee', angle(sub(knee, hip), sub(foot, knee)));
-        note('hip', angle(from(f, 'pelvis', sub(knee, hip), true), [0, -1, 0])); note('shoulder', angle(from(f, 'chest', sub(elbow, shoulder), true), [0, -1, 0]));
-        const palm = from(f, `hand${S}`, [-sign * Math.SQRT1_2, -Math.SQRT1_2, 0]), thumb = from(f, `hand${S}`, [0, 0, 1]);
-        note('wrist', Math.abs(slope(dot(along, palm)))); note('wrist sideways', Math.abs(slope(dot(along, thumb))));
-        note('forearm twist', angle(add(thumb, along, -dot(thumb, along)), from(f, `foreArm${S}`, [0, 0, 1])));
       }
+      bends(f, note);
       JOINTS.forEach((joint, k) => {
         const now = place(at(f, joint)), o = k * JOINT_FLOATS + 4, old = turns[i];
         if (step) {
@@ -278,4 +293,156 @@ describe('a pit lane', () => {
       expect(picture(jumped)).toEqual(seen);
     }
   });
+});
+
+describe('everybody else', () => {
+  /** Follows one body for a while. `feet`: they stand, or walk without sliding. */
+  function follow(who: string, seconds: number, pose: (t: number, f: Figure) => void, { scale = 1, feet = true } = {}): string[] {
+    const h = 1 / 120, worst = new Worst(), f = createFigure(), turns = createFigure(), stood: (V | undefined)[] = [], before: V[] = [], speeds: V[] = [];
+    for (let t = 0, step = 0; t < seconds; t += h, step++) {
+      pose(t, f);
+      bends(f, (what, value) => worst.note(what, value, who, t));
+      if (feet) for (const [k, S] of (['L', 'R'] as const).entries()) {
+        const toe = at(f, `toe${S}`), flat = toe[1] < .0245 && from(f, `foot${S}`, [0, 0, 1])[1] > -.02;
+        worst.note('sunk', .024 - toe[1], who, t);
+        if (!flat) stood[k] = undefined; else if (stood[k]) worst.note('slide', scale * Math.hypot(toe[0] - stood[k]![0], toe[2] - stood[k]![2]), who, t); else stood[k] = toe;
+      }
+      JOINTS.forEach((joint, k) => {
+        const now = add([0, 0, 0], at(f, joint), scale), o = k * JOINT_FLOATS + 4;
+        if (step) {
+          const v = add([0, 0, 0], sub(now, before[k]), 1 / h);
+          if (joint === 'handL' || joint === 'handR') worst.note('hand speed', size(v), who, t);
+          if (speeds[k]) worst.note('change of speed in a frame', size(sub(v, speeds[k])), `${who} ${joint}`, t);
+          worst.note('spin', 2 * Math.acos(Math.min(1, Math.abs(f[o] * turns[o] + f[o + 1] * turns[o + 1] + f[o + 2] * turns[o + 2] + f[o + 3] * turns[o + 3]))) / h, `${who} ${joint}`, t);
+          speeds[k] = v;
+        }
+        before[k] = now;
+      });
+      turns.set(f);
+    }
+    if (process.env.NEAR) console.log(Object.entries(LIMITS).flatMap(([what, limit]) => worst.over(what, limit * +process.env.NEAR!).slice(0, 5)).join('\n'));
+    return Object.entries(LIMITS).flatMap(([what, limit]) => worst.over(what, limit));
+  }
+
+  test('engineers at a desk and on the radio, and marshals who wait, through the whole of what they do', () => {
+    for (const work of ['desk', 'radio', 'watch', 'rest'] as const) for (const seed of [.11, .43, .77]) {
+      const man = new Standing(work, seed), eyes = new Float64Array(4), seen = new Float64Array([0, 0, 0, 1]);
+      // A car goes by every eight seconds, ten metres before him, at 80 m/s.
+      const pose = (t: number, f: Figure) => {
+        seen[0] = 80 * (((t + 4) % 8) - 4); seen[2] = 10; seen[3] = Math.max(0, 1 - (seen[0] / 90) ** 2) ** 2;
+        before(seen, 0, 0, 0, 0, 14, eyes); man.pose(t, f, eyes);
+      };
+      expect(follow(`${work} ${seed}`, PERIOD + 1, pose, { scale: man.scale })).toEqual([]);
+    }
+  }, 60000);
+  test('a marshal waves his flag, and holds up his board', () => {
+    for (const task of ['wave', 'show'] as const) for (const seed of [.13, .5]) {
+      const man = new Standing(task, seed);
+      expect(follow(`${task} ${seed}`, 6, (t, f) => { const { pole, board } = held(task, t, seed); man.pose(t, f, undefined, (pole ?? board)!.elements); }, { scale: man.scale })).toEqual([]);
+    }
+  }, 60000);
+  test('those in a stand get up for a car, clap, wave or cheer, and sit down again, each when he likes', () => {
+    for (const seed of [.1, .3, .62, .81]) for (const sits of [true, false]) {
+      const stir = (t: number) => 2 * Math.min(1, Math.max(0, (t - .5) / 2), Math.max(0, 1 - (t - 5) / 2.8));
+      expect(follow(`${sits ? 'sitting' : 'standing'} ${seed}`, 8.5, (t, f) => cheering(f, { stir: stir(t), turn: .9 * Math.sin(t) }, sits, t, seed))).toEqual([]);
+    }
+  }, 60000);
+  test('marshals run to a car that stands beside the road, push it while it is hooked up, and walk back to their posts', () => {
+    const track = buildLayout('spa'), { bays, posts } = furnish(track, new TrackFrame(track), []), recovery = new Recovery(track, bays, posts), sc = { mode: 'sc' as const, sectorFlags: [1, 1, 1] };
+    const bay = bays.find(({ s, side }) => posts.some(post => post.side === side && Math.abs(signedDeltaS(track, post.s, s + 150)) < 120))!, s = bay.s + 150, at0 = poseAt(track, s, bay.side * (track.halfWidth[Math.round(s / track.spacing)] + 4));
+    const car = { carId: 4, ...at0, yaw: at0.yaw + .5, speed: 0, surface: 'grass', visible: true, ghost: false, damage: { frontWing: 1, rearWing: 0 } } as unknown as CarRenderState;
+    for (let time = 0; time < 240; time += .25) recovery.update(time, { cars: [{ ...car, visible: time < 60 }], raceControl: sc });
+    const away = new Set<number>(), there = recovery.helpers(30, away).length, long = createFigure();
+    expect(there).toBeWithin(1, 3);
+    expect(away.size).toBe(there);
+    for (let who = 0; who < there; who++) {
+      let last = recovery.helpers(1.6, away)[who], y = last.y, hands = Infinity, ended = 0, worstIn = -Infinity, clear = Infinity;
+      const post = [last.x, last.z];
+      const seen = follow(`marshal ${who}`, 200, (t, f) => {
+        const now = recovery.helpers(t + 1.55, away)[who];
+        if (now) {
+          last = now; ended = t + 1.55;
+          const { figure, x, z, yaw, scale } = now, sin = Math.sin(yaw), cos = Math.cos(yaw), q: V = [0, Math.sin(yaw / 2), Math.cos(yaw / 2)];
+          // In the world, but for the height of the ground.
+          for (let o = 0; o < figure.length; o += JOINT_FLOATS) {
+            const [a, b, c, d] = figure.subarray(o + 4, o + 8);
+            long.set([x / scale + figure[o] * cos + figure[o + 2] * sin, figure[o + 1], z / scale + figure[o + 2] * cos - figure[o] * sin, 0, q[2] * a + q[1] * c, q[2] * b + q[1] * d, q[2] * c - q[1] * a, q[2] * d - q[1] * b], o);
+          }
+          y = now.y;
+          const near = Math.min(...(['handL', 'handR'] as const).map(joint => { const [hx, , hz] = at(long, joint), dx = hx * scale - car.x, dz = hz * scale - car.z; return Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)); }));
+          hands = Math.min(hands, near);
+          // Nobody walks through the car, and nobody runs on the road.
+          const [px, , pz] = at(long, 'pelvis'), dx = px * scale - car.x, dz = pz * scale - car.z;
+          if (t < 60) worstIn = Math.max(worstIn, Math.min(1 - Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)), 2.8 - Math.abs(dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw))));
+          const { lateral, halfWidth } = projectToTrack(track, px * scale, pz * scale);
+          clear = Math.min(clear, bay.side * lateral - halfWidth);
+        }
+        f.set(long);
+      }, { scale: last.scale });
+      expect(seen).toEqual([]);
+      expect(Number.isFinite(y)).toBe(true);
+      expect(clear).toBeGreaterThan(.5);
+      expect(worstIn).toBeLessThan(.05);
+      // His hands were on its side, .74 m from its middle.
+      expect(hands).toBeWithin(.6, .84);
+      expect(ended).toBeWithin(70, 200);
+      expect(Math.hypot(last.x - post[0], last.z - post[1])).toBeLessThan(.3);
+    }
+    // The same moment is the same picture, whatever was seen before.
+    const pose = (time: number) => recovery.helpers(time, away).map(({ x, z, figure }) => [x, z, ...figure]);
+    expect(pose(25)).toEqual((pose(90), pose(25)));
+  }, 60000);
+  test('a stand turns its heads with a car, rises for it out of step, and sits down again; a pause holds it still', () => {
+    const track = buildLayout('spa'), s = 400, seats = Array.from({ length: 240 }, (_, i) => { const at = poseAt(track, s + (i % 40) * .5, -35 - Math.floor(i / 40) * .8), road = poseAt(track, s, 0); return { ...at, yaw: Math.atan2(road.x - at.x, road.z - at.z), seed: (i * .61803399) % 1 }; });
+    const stands = new Stands(track, seats), mood = { stir: 0, turn: 0 };
+    const moods = (time: number, places: readonly number[], speed = 70) => {
+      stands.follow(places.map((at, carId) => ({ carId, ...poseAt(track, at, 0), speed, visible: true, ghost: false, surface: 'asphalt' }) as unknown as CarRenderState), time);
+      return seats.map((_, i) => ({ ...stands.of(i, mood) }));
+    };
+    const standing = (all: { stir: number }[]) => all.filter(({ stir }) => stir > .5).length / seats.length;
+    // As fast as the corners let them, the second one half a second behind.
+    const way = [s - 700];
+    for (let i = 0; i < 1900; i++) way.push(way[i] + .97 * track.speedProfile[Math.floor(wrapS(track, way[i]) / track.spacing)] / 60);
+    let most = 0, before = moods(0, [s - 700]);
+    const risen: number[] = [];
+    expect(standing(before)).toBe(0);
+    for (let i = 0; i < 1870; i++) {
+      const t = i / 60, now = moods(t, [way[i + 30], way[i]]);
+      now.forEach(({ stir, turn }, i) => {
+        if (stir > .5 && risen[i] === undefined) risen[i] = t;
+        expect(Math.abs(stir - before[i].stir) * 60).toBeLessThan(2.5);
+        // No faster than a head turns.
+        expect(Math.abs(turn - before[i].turn) * 60).toBeLessThan(6);
+      });
+      most = Math.max(most, standing(now)); before = now;
+    }
+    // Two close together: about half of the stand, over some seconds.
+    expect(most).toBeWithin(.3, .65);
+    const times = risen.filter(t => t !== undefined);
+    expect(Math.max(...times) - Math.min(...times)).toBeWithin(1.5, 5);
+    expect(standing(before)).toBe(0);
+    expect(moods(26, [s - 20])).toEqual(moods(26, [s - 20]));
+    // The heads go to the side the car comes from, and then to the other.
+    const mean = (all: { turn: number }[]) => all.reduce((sum, { turn }) => sum + turn, 0) / all.length;
+    expect(mean(moods(0, [s - 40])) * mean(moods(0, [s + 60]))).toBeLessThan(-.2);
+  }, 60000);
+  test('the head of a body that is made of bones turns like the head of a figure', () => {
+    const f = createFigure(), one = new Float32Array(PALETTE_FLOATS), two = new Float32Array(PALETTE_FLOATS);
+    CROWD.sit(f, 0);
+    writePalette(f, one);
+    turnHead(one, 0, .7);
+    // The same with the joints themselves, about the line up through the neck.
+    const neck = at(f, 'neck'), about = (v: V, by: number): V => [v[0] * Math.cos(by) + v[2] * Math.sin(by), v[1], v[2] * Math.cos(by) - v[0] * Math.sin(by)];
+    for (const [joint, by] of [['neck', .315], ['head', .7]] as const) {
+      const o = of(joint), p = add(neck, about(sub(at(f, joint), neck), by)), [x, y, z, w] = f.slice(o + 4, o + 8), s = Math.sin(by / 2), c = Math.cos(by / 2);
+      f.set([...p, 0, c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y], o);
+    }
+    writePalette(f, two);
+    for (let i = 0; i < PALETTE_FLOATS; i++) expect(one[i]).toBeCloseTo(two[i], 5);
+  });
+  test('a driver turns the wheel from lock to lock, and shows his hands and takes the wheel again', () => {
+    const turning = (t: number, f: Figure) => drive(f, 1.95 * Math.sin(2.2 * t), .16 * Math.sin(2.2 * t), { yaw: .3 * Math.sin(2.2 * t) });
+    expect(follow('driver', 3, turning, { feet: false })).toEqual([]);
+    expect(follow('driver in his box', 2.4, (t, f) => drive(f, 0, 0, { up: handsUp({ pitService: t / 2.4, pitWork: { kind: 'tyres', tyres: 2.4 } as PitWork }) }), { feet: false })).toEqual([]);
+  }, 60000);
 });

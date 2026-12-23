@@ -1,13 +1,15 @@
 /**
  * The recovery vehicles. When a car stands beside the road under a caution, the nearest vehicle behind it on the same side comes
- * along the barrier. When race control takes the car out of the race, it is lifted and carried back to where the vehicle waits.
+ * along the barrier, and marshals run there from the posts nearby. When race control takes the car out of the race, it is lifted and carried back to where the vehicle waits.
  * A log of jobs on the race clock, like the wreckage: a flashback undoes them. Only pictures: the race knows nothing of it.
  */
 import type { BuiltTrack, CarRenderState, RenderFrame } from '../../core/types';
 import { angleDiff, smoothstep } from '../../core/math';
-import { forwardDistance, indexAtS, wrapS } from '../../track/loop';
+import { forwardDistance, indexAtS, signedDeltaS, wrapS } from '../../track/loop';
 import { barrierLimits, poseAt, projectToTrack } from '../../track/project';
-import { LANE, type Place } from '../circuit/furniture';
+import { LANE, marshalsOf, type Place, type Post } from '../circuit/furniture';
+import { ASIDE, Runner, STEP, WAY_FLOATS as FLOATS, type Fate } from '../people/motion/runner';
+import type { Person } from '../people/person';
 import { undo } from './log';
 
 export interface Truck {
@@ -29,6 +31,7 @@ interface Job {
   way: Float32Array;
   /** when the car is lifted, once it is out of the race */
   taken: number;
+  runners: Runner[];
 }
 
 /** Metres per second and per second squared, on the way there and back with the load. */
@@ -39,7 +42,8 @@ const STILL = 1.5, FARTHEST = 640;
 export const LOAD = 5.7;
 /** Seconds to lower the hook, and to lift. A car out of the race waits for a vehicle that is this near. */
 const HOOK = 1.6, LIFT = 1.8, WAIT = 12;
-const STEP = .5, FLOATS = 4;
+/** So far marshals run to a car, how many of them, and how far from the barrier they keep (m). */
+const RUNNERS = { far: 190, most: 2, rail: .6 };
 
 /** Seconds for a way of `length` metres from standstill to standstill, and how far it is after `t` of them. */
 function run(length: number, { fast, push }: typeof THERE) {
@@ -53,7 +57,7 @@ export class Recovery {
   private readonly standing = new Map<number, number>();
   private time = NaN;
 
-  constructor(private readonly track: BuiltTrack, private readonly bays: readonly Place[]) {}
+  constructor(private readonly track: BuiltTrack, private readonly bays: readonly Place[], private readonly posts: readonly Post[] = []) {}
 
   /** Follows the race. Steps of a few seconds will do. */
   update(time: number, { cars, raceControl: control }: Pick<RenderFrame, 'cars' | 'raceControl'>) {
@@ -95,7 +99,7 @@ export class Recovery {
       if (bay.side === side && away > 26 && away < nearest && !this.jobs.some(job => job.bay === i && time < this.end(job))) { best = i; nearest = away; }
     });
     const way = best >= 0 && this.wayTo(this.bays[best], car, s);
-    if (way) this.jobs.push({ bay: best, born: time, until: Infinity, taken: Infinity, car: { ...car }, way });
+    if (way) this.jobs.push({ bay: best, born: time, until: Infinity, taken: Infinity, car: { ...car }, way, runners: this.runners(time, car, s, side) });
   }
 
   /** Along the barrier, and the last metres straight at the car. */
@@ -110,7 +114,32 @@ export class Recovery {
     const from = corners.at(-1)!, dx = car.x - from[0], dz = car.z - from[1], away = Math.hypot(dx, dz);
     if (away < LOAD + 1) return;
     corners.push([car.x - dx / away * LOAD, car.z - dz / away * LOAD]);
-    // Points at even distances, then the corners rounded off.
+    return this.rounded(corners, 10);
+  }
+  /** From the posts nearest to a car, along the barrier and to the side of the car that is turned to it. */
+  private runners(time: number, car: CarRenderState, s: number, side: number): Runner[] {
+    const { track, posts } = this, x = Math.cos(car.yaw), z = -Math.sin(car.yaw), road = poseAt(track, s, 0), sin = Math.sin(road.yaw), cos = Math.cos(road.yaw), limits = barrierLimits(track, s, side), wall = side > 0 ? limits.max : -limits.min;
+    // On the side of the barrier, or on the other one where there is no room between the two.
+    const beside = (out: number, along: number): [number, number] => [car.x + out * ASIDE * x + along * Math.sin(car.yaw), car.z + out * ASIDE * z + along * Math.cos(car.yaw)];
+    const outwards = (car.x - road.x) * x + (car.z - road.z) * z > 0 ? 1 : -1, fits = side * projectToTrack(track, ...beside(outwards, 0)).lateral < wall - .7, out = fits ? outwards : -outwards;
+    return posts.map((post, n) => ({ post, n, ahead: signedDeltaS(track, post.s, s) })).filter(({ post, ahead }) => post.side === side && Math.abs(ahead) > 12 && Math.abs(ahead) < RUNNERS.far)
+      .sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead)).slice(0, RUNNERS.most).map(({ post, n, ahead }, i) => {
+        // One stands behind the cockpit, the next before it.
+        const along = i ? .75 : -.75, end = beside(out, along), at = marshalsOf(post, n)[1], from = Math.sign(ahead), corners: [number, number][] = [[at.x, at.z]];
+        for (let d = 2, far = Math.abs(ahead) - 6; d < far; d += 4) {
+          const here = wrapS(track, post.s + from * d), { min, max } = barrierLimits(track, here, side), p = poseAt(track, here, side > 0 ? max - RUNNERS.rail : min + RUNNERS.rail);
+          corners.push([p.x, p.z]);
+        }
+        // Round the end of the car.
+        if (!fits) corners.push([end[0] - from * 3.4 * sin, end[1] - from * 3.4 * cos]);
+        corners.push(end);
+        const way = this.rounded(corners, 3);
+        return new Runner(time, way, angleDiff(way[way.length - 1], Math.atan2(-out * x, -out * z)), at.y - projectToTrack(track, at.x, at.z).height, at.yaw, n, at.seed);
+      });
+  }
+  /** Points at even distances, then the corners rounded off over so many to either side. */
+  private rounded(corners: readonly [number, number][], wide: number): Float32Array {
+    const { track } = this;
     const even: [number, number][] = [corners[0]];
     let left = STEP;
     for (let i = 1; i < corners.length; i++) {
@@ -121,7 +150,7 @@ export class Recovery {
     }
     even.push(corners.at(-1)!);
     const n = even.length, round = (i: number, k: 0 | 1) => {
-      const w = Math.min(10, i, n - 1 - i);
+      const w = Math.min(wide, i, n - 1 - i);
       let sum = 0;
       for (let j = i - w; j <= i + w; j++) sum += even[j][k];
       return sum / (2 * w + 1);
@@ -165,6 +194,19 @@ export class Recovery {
     const done = loaded && lowered === 1;
     return { x: mix(0), y: mix(1), z: mix(2), yaw: way[a + 3] + angleDiff(way[a + 3], way[b + 3]) * t, pitch: Math.atan2(way[b + 1] - way[a + 1], STEP),
       busy: !done, raise: -.05 + .37 * up, reach: 5.2 + 2.9 * up, strap: hooked, lift, hooked };
+  }
+
+  private fate(job: Job): Fate {
+    const { turn, there } = this.back(job);
+    return job.taken < Infinity ? { known: job.taken, hooked: Math.max(job.taken, job.born + there.total), over: turn } : { known: job.until, hooked: Infinity, over: job.until };
+  }
+  /** The marshals who are with a car or on their way, and into `away` the posts they come from. */
+  helpers(time: number, away: Set<number>): Person[] {
+    away.clear();
+    return this.jobs.flatMap(job => {
+      const fate = this.fate(job);
+      return job.runners.filter(runner => !away.has(runner.post) && runner.away(time, fate)).map(runner => { away.add(runner.post); return runner.pose(time, fate); });
+    });
   }
 
   /** Every vehicle at `time`. */

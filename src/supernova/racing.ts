@@ -36,7 +36,8 @@ import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import type { Seat } from './people/crowd';
 import { engineers } from './people/garage';
 import { PitLane } from './people/motion/pitLane';
-import { kitOf } from './people/person';
+import { Stands } from './people/motion/stands';
+import { kitOf, type Gather, type Person } from './people/person';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
 import { createRenderer } from './renderer';
 import { DynamicResolution, renderTier } from './render/quality';
@@ -156,7 +157,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
     const cars = opts.cars.filter(({ pitBox }) => pitBox === i).map(({ carId }) => carId);
     return { cars, kit: liveries.get(cars[0]) ?? kitOf({ primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
   });
-  const lane = new PitLane(track, frame, bays), people = { kits: liveries, gather: [() => lane.people, engineers(track, bays.map(({ kit }) => kit))] };
+  const lane = new PitLane(track, frame, bays), gather: Gather[] = [() => lane.people, engineers(track, bays.map(({ kit }) => kit))], people = { kits: liveries, gather, stands: new Stands(track, seats) };
   return { models, rig, axles, lane, people, tools: crewInstances(lane, blankets(lane, opts.teamColors ?? [])) };
 }
 
@@ -191,6 +192,10 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   const format = navigator.gpu.getPreferredCanvasFormat();
   const { models, rig, axles, lane, people, tools } = prepare(track, opts, await loadCity(track.def.id));
   let tier = renderTier(opts.settings);
+  // Marshals who have left their posts.
+  let running: Person[] = [];
+  const away = new Set<number>();
+  people.gather.push(() => running);
   let draw = await createRenderer(device, format, models, tier, tools, people);
   let resolution = new DynamicResolution(tier.minScale);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
@@ -201,7 +206,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let disposed = false;
   let lastTime = NaN;
   let past: Past | undefined;
-  const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays), jumps = new Jumps();
+  const breakage = new Breakage(), recovery = new Recovery(track, models.furniture!.bays, models.furniture!.posts), jumps = new Jumps();
   const site = siteOf(track.def.id), start = hour ?? startHour(site, opts.timeOfDay);
   let cover = COVER[opts.weather];
   let lastDrawn = NaN;
@@ -285,6 +290,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         if (known) cars[i] = { ...car, gone: 'gone' in known ? known.gone : undefined, carried: true };
       }
       const trucks = recovery.trucks(frame.time);
+      running = recovery.helpers(frame.time, away);
       list.forEach(({ view, index, rect }, i) => {
         const car = frame.cars.find(c => c.carId === view.carId) ?? fallback;
         const camera = rigs[index] ??= new CameraRig(), jacked = lane.service(car.carId);
@@ -307,7 +313,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', hoop: view.camera === 'tcam' && !view.lookBack, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, sets: lane.sets, history, recall,
+          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, away, sets: lane.sets, history, recall,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });

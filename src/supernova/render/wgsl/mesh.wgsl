@@ -26,14 +26,19 @@ fn poseIndex(v: Vertex) -> u32 {
   return u32(v.material.w) + 9u * v.instance;
 }
 const HEAD = 18; // as in car/pieces.ts
-// The driver's head leans into the corner, as the rest of the body does: headLean() and DRIVER in people/poses.ts.
+// The driver's head turns, nods and shakes about the neck (people/motion/driver.ts), and leans into the corner as the rest of the body does: headLean() and DRIVER in people/poses.ts.
 fn leaning(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let chassis = poses[1u + v.instance * 9u];
   let steer = asin(clamp(dot(normalize(chassis.model[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
   let speed = chassis.data.w;
   let lean = .16 * clamp(speed * speed * steer / (3.6 * (1 + speed * speed / 2025)) / 45, -1, 1);
-  let d = p.xy - vec2f(0, .6) * point;
-  return vec3f(d.x * cos(lean) + d.y * sin(lean), d.y * cos(lean) - d.x * sin(lean) + .6 * point, p.z);
+  let look = poses[8u + v.instance * 9u].data.xy;
+  let neck = vec3f(0, .639, .193) * point;
+  let e = p - neck;
+  let nodding = vec3f(e.x, e.y * cos(look.y) - e.z * sin(look.y), e.z * cos(look.y) + e.y * sin(look.y));
+  let q = neck + vec3f(nodding.x * cos(look.x) + nodding.z * sin(look.x), nodding.y + poses[9u + v.instance * 9u].data.w * point, nodding.z * cos(look.x) - nodding.x * sin(look.x));
+  let d = q.xy - vec2f(0, .6) * point;
+  return vec3f(d.x * cos(lean) + d.y * sin(lean), d.y * cos(lean) - d.x * sin(lean) + .6 * point, q.z);
 }
 fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let kind = u32(v.material.z);

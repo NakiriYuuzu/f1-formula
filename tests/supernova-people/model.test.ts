@@ -5,7 +5,9 @@ import { BONES } from '../../src/supernova/people/bones';
 import { DETAIL, PARTS, readPeople, type PartName } from '../../src/supernova/people/format';
 import { MATERIALS, SHEETS } from '../../src/supernova/people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../src/supernova/people/palette';
-import { CROWD, drive, ENGINEER } from '../../src/supernova/people/poses';
+import { CROWD, drive } from '../../src/supernova/people/poses';
+import { Standing } from '../../src/supernova/people/motion/standing';
+import { cheering } from '../../src/supernova/people/motion/stands';
 import { grip } from '../../src/supernova/people/hands';
 import { plant, reach, turn } from '../../src/supernova/people/rig';
 import { createFigure, JOINT_FLOATS, JOINTS, REST, type Figure, type Joint } from '../../src/supernova/people/skeleton';
@@ -35,7 +37,9 @@ const EXTREMES: Record<string, (f: Figure) => void> = {
     for (const s of ['L', 'R'] as const) { const x = s === 'L' ? 1 : -1; turn(f, `clavicle${s}`, 0, 0, .35 * x); reach(f, 'arm', s, v(.2 * x, 2.02, .06), v(x, .2, -.5)); reach(f, 'leg', s, v(.1 * x, .085, 0), v(0, 0, 1)); plant(f, s); grip(f, s, 0); }
   },
   'full lock'(f) { drive(f, 1.9, .16); }, 'other lock'(f) { drive(f, -1.9, -.16); },
-  ...Object.fromEntries(Object.entries({ ...CROWD, ...ENGINEER }).map(([name, pose]) => [name, (f: Figure) => pose(f, 1.7)])),
+  'hands up'(f) { drive(f, 0, 0, { up: 1 }); }, cheering(f) { cheering(f, { stir: 2, turn: .6 }, true, 1.7, .9); },
+  ...Object.fromEntries(Object.entries(CROWD).map(([name, pose]) => [name, (f: Figure) => pose(f, 1.7)])),
+  ...Object.fromEntries((['desk', 'radio', 'watch'] as const).map(work => [work, (f: Figure) => new Standing(work, .3).pose(1.7, f)])),
 };
 const pose = (name: string) => { const f = createFigure(); EXTREMES[name](f); return f; };
 
@@ -67,7 +71,7 @@ test('the figure at rest is the model itself', () => {
 
 test('no vertex is left behind in the deepest poses: every edge stays near its length', () => {
   // A driver has no legs to see, and nobody else sits like one.
-  const worn = (name: string): PartName[] => name.endsWith('lock') ? ['racer', 'gloves', 'yoke'] : ['overalls', 'gloves', 'racer', 'tee', 'jacket', 'lady', 'poncho'];
+  const worn = (name: string): PartName[] => name.endsWith('lock') || name === 'hands up' ? ['racer', 'gloves', 'yoke'] : ['overalls', 'gloves', 'racer', 'tee', 'jacket', 'lady', 'poncho'];
   const worst: Record<string, number> = {};
   for (const name of Object.keys(EXTREMES)) {
     const palette = paletteOf(pose(name)), placed = new Map<number, number[]>(), at = (i: number) => { let p = placed.get(i); if (!p) placed.set(i, p = skinned(vertices[i], palette, rest).p); return p; };

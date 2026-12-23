@@ -2,11 +2,13 @@
 import { Vector3 } from 'three';
 import { STEERING } from '../contract';
 import { grasp, grip } from './hands';
+import { span } from './motion/math';
 import { plant, reach, turn } from './rig';
 import { JOINT_FLOATS, JOINTS, type Figure } from './skeleton';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const SIDES = ['L', 'R'] as const;
+type Triple = [number, number, number];
 /** Height of a bench over the feet (m). */
 export const BENCH = .42;
 /** How far a seated pelvis is over what it sits on (m): the joint lies 0.11 m above the skin that touches. */
@@ -63,37 +65,32 @@ export const CROWD = {
 } satisfies Record<string, (f: Figure, t: number) => void>;
 export type CrowdPose = keyof typeof CROWD;
 
-export const ENGINEER = {
-  /** Hands on a keyboard on a desk of 1.05 m, standing. */
-  desk(f: Figure, t: number) { trunk(f, .925, 0, { lean: .16, look: .35 * Math.sin(t * .37), nod: .12 }); legs(f, [[.12, .085, .05], [.13, .085, -.08]], .12); arm(f, 'L', .13, 1.09, .36, [.7, -1, -.4], .3); arm(f, 'R', .15, 1.09, .35, [.7, -1, -.4], .3); },
-  watch(f: Figure, t: number) { trunk(f, .925, 0, { lean: -.02, look: .4 * Math.sin(t * .3), nod: .03 }); legs(f, [[.15, .085, 0], [.15, .085, .02]], .12); arm(f, 'L', -.06, 1.2, .22, [1, -.9, .1], .35); arm(f, 'R', -.05, 1.25, .24, [1, -.9, .1], .35); },
-  radio(f: Figure, t: number) { trunk(f, .925, 0, { lean: .03, look: .3 * Math.sin(t * .5), nod: .1 }); legs(f, [[.12, .085, .05], [.14, .085, -.06]], .12); arm(f, 'R', .09, 1.6, .1, [1, -.6, .2], .5); arm(f, 'L', .16, 1.02, .28, [.7, -1, -.3], .35); },
-  /** On a stool of 0.72 m, at a desk of 1.08 m. */
-  stool(f: Figure, t: number) { trunk(f, .72 + SEAT, 0, { tilt: .05, lean: .2, look: .3 * Math.sin(t * .33), nod: .06 }); legs(f, [[.13, .33, .26], [.14, .33, .24]]); arm(f, 'L', .15, 1.1, .42, [.8, -1, -.2], .3); arm(f, 'R', .14, 1.1, .42, [.8, -1, -.2], .3); },
-} satisfies Record<string, (f: Figure, t: number) => void>;
-
 /**
  * The driver, in the frame of the car (m, +Z ahead). The helmet belongs to the car (car/cockpit.ts): its middle and the wheel are given, and the body
- * goes where they want it. The trunk leans back; the hands stay on the rim at a quarter to three and go round with it.
+ * goes where they want it. The trunk leans back; the hands stay on the rim at a quarter to three and go round with it, unless he holds them up.
  */
-export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .13, up: -.004 }, lean: .16 } as const;
+export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .13, up: -.004 }, raised: [.2, .775, .53], lean: .16 } as const;
 /** How far the head leans into a corner, left positive (rad). `pull`: sideways acceleration (m/s2). */
 export const headLean = (pull: number) => DRIVER.lean * Math.max(-1, Math.min(1, pull / 45));
-export function drive(f: Figure, wheel: number, lean: number) {
+/** `up`: 0 with the hands on the rim, 1 with both held up. The rest: see motion/driver.ts. */
+export function drive(f: Figure, wheel: number, lean: number, { yaw = 0, nod = 0, bob = 0, up = 0 } = {}) {
   f[0] = 0; f[1] = .2; f[2] = -.1;
-  turn(f, 'pelvis', DRIVER.back); turn(f, 'spine', .1); turn(f, 'chest', .18, 0, lean * .15);
-  turn(f, 'neck', .22, 0, -lean * .3); turn(f, 'head', -DRIVER.back - .5, 0, -lean * .55);
+  turn(f, 'pelvis', DRIVER.back); turn(f, 'spine', 0); turn(f, 'chest', 0.05, 0, lean * .15);
+  turn(f, 'neck', 0.45 + .4 * nod, .4 * yaw, -lean * .3); turn(f, 'head', -DRIVER.back - 0.5 + .6 * nod, .6 * yaw, -lean * .55);
   // Move all of it so that the head joint is under the helmet.
-  const h = JOINTS.indexOf('head') * JOINT_FLOATS, at = [DRIVER.head[0] + lean * .04, DRIVER.head[1] - .098, DRIVER.head[2] - .012];
+  const h = JOINTS.indexOf('head') * JOINT_FLOATS, at = [DRIVER.head[0] + lean * .04, DRIVER.head[1] - .098 + bob, DRIVER.head[2] - .012];
   const by = at.map((x, k) => x - f[h + k]);
   for (let j = 0; j < 5; j++) for (let k = 0; k < 3; k++) f[j * JOINT_FLOATS + k] += by[k];
-  for (const s of SIDES) turn(f, `clavicle${s}`, 0, s === 'L' ? -.16 : .16, s === 'L' ? .04 : -.04);
+  for (const s of SIDES) turn(f, `clavicle${s}`, 0, s === 'L' ? 0.2 : -0.2, s === 'L' ? .04 : -.04);
   // the rim's own axes, turned about the column as mesh.wgsl turns the rim
-  const c = Math.cos(wheel), n = Math.sin(wheel), ct = Math.cos(STEERING.tilt), st = Math.sin(STEERING.tilt);
-  const on = (x: number, y: number, z = 0): [number, number, number] => { const a = x * c - y * n, b = x * n + y * c; return [a, b * ct - z * st, b * st + z * ct]; };
+  const ct = Math.cos(STEERING.tilt), st = Math.sin(STEERING.tilt);
+  const on = (x: number, y: number, z = 0, c = Math.cos(wheel), n = Math.sin(wheel)): Triple => { const a = x * c - y * n, b = x * n + y * c; return [a, b * ct - z * st, b * st + z * ct]; };
+  const [x, y, z] = DRIVER.raised, mix = (a: Triple, b: Triple): Triple => [a[0] + (b[0] - a[0]) * up, a[1] + (b[1] - a[1]) * up, a[2] + (b[2] - a[2]) * up];
   SIDES.forEach((s, i) => {
-    const side = i ? -1 : 1, at = on(side * DRIVER.hands.across, DRIVER.hands.up, -.006), over = Math.min(1, Math.abs(wheel));
-    // The fingers go around the rim from outside, the thumb lies on top of the grip.
-    grasp(f, s, [at[0], at[1] + STEERING.y, at[2] + STEERING.z], on(0, 1), on(-side * .28, 0, .96), [side * (.75 + .25 * over), -1 + .5 * over, -.15], .95);
+    // How far this hand has gone over the top. It gives a little in the grip before it turns with it, and holds it slanting but at the bottom; the elbow rises as it crosses over.
+    const side = i ? -1 : 1, turned = side * wheel, own = wheel - 0.6 * Math.tanh(wheel / 0.6), slant = 0.6 * span(turned, -1.5, -.5), pole = -0.85 + 0.53 * span(turned, -0.15, 1.2);
+    const at = on(side * DRIVER.hands.across, DRIVER.hands.up, -.006), cos = Math.cos(slant), sin = Math.sin(slant), along = (x: number, y: number, z: number) => on(x, y, z, Math.cos(own), Math.sin(own));
+    // The fingers go around the rim from outside, the thumb lies on top of the grip. Held up, the palms face each other and a little forward.
+    grasp(f, s, mix([at[0], at[1] + STEERING.y, at[2] + STEERING.z], [side * x, y, z]), mix(along(0, cos, -sin), [-side * .4, .1, -.9]), mix(along(-side * .28, sin, .96 * cos), [0, 1, .1]), mix([side * Math.cos(pole), Math.sin(pole), -.15], [side * .35, -1, .1]), .95 - .83 * up);
   });
 }

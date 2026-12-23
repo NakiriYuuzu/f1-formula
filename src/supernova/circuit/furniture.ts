@@ -135,6 +135,18 @@ function marshalPosts(t: BuiltTrack, f: TrackFrame, tunnels: Tunnels): Post[] {
   return posts;
 }
 
+/** Towards the road, and along it, at a place beside it. */
+export function directions({ yaw, side }: Place) {
+  const road = { x: Math.cos(yaw) * side, z: -Math.sin(yaw) * side }, way = { x: Math.sin(yaw), z: Math.cos(yaw) };
+  return { road, way };
+}
+/** The two marshals of post number `n`: they stand on its step and look half at the cars that come, half at the road. */
+export function marshalsOf(post: Place, n: number) {
+  const { road, way } = directions(post), yaw = Math.atan2(road.x * .75 - way.x, road.z * .75 - way.z), seed = n * .37 + .13;
+  const at = (across: number, along: number) => ({ x: post.x + road.x * across + way.x * along, y: post.y + .475, z: post.z + road.z * across + way.z * along });
+  return [{ ...at(.12, -.95), yaw, seed }, { ...at(-.05, .35), yaw: yaw + .35, seed: seed + .51 }] as const;
+}
+
 export function furnish(t: BuiltTrack, f: TrackFrame, tunnels: Tunnels): Furniture {
   // The starter stands on the pit wall, or across the road where there is none beside the line.
   const pit = f.pitStraight[0], side = (pit ? t.pit.side : -f.pitSign) as 1 | -1;
