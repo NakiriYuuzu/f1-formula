@@ -17,11 +17,14 @@
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
  *   draw.cutout           main pass, alpha to coverage: leaves, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
- *   draw.transparent      main pass, blended over, depth tested but not written: wire mesh, spray
+ *   draw.transparent      main pass, blended over, depth tested but not written. The haze takes it for as far away as what is behind it,
+ *                         so this is only for what lies on a surface
  *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
  *   after(encoder, depth) own passes that need the depth of the main pass: froxels, reflections
- *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, soft particles,
- *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0)
+ *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, wire mesh, soft particles,
+ *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0). The haze comes first
+ *                         (layers/index.ts): what stands in front of something compares its depth with sceneDepth and mixes in
+ *                         skylight.horizon by hazeOver(distance) itself, like `fence` in barriers.wgsl
  *
  * Then post.ts makes the glow, the exposure and the canvas. Every colour before that is linear light, unbounded: 1 is
  * white paper in the sun, lamps are 5 to 10. Do not tone-map, do not add fog: the atmosphere layer does it once for all.

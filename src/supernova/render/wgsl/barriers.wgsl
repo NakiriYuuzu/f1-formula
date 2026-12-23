@@ -72,22 +72,28 @@ fn wire(off: f32, width: f32, footprint: f32) -> f32 {
   let part = saturate((min(off + half, width * .5) - max(off - half, -width * .5)) / footprint);
   return mix(part, width, smoothstep(.45, 1., footprint));
 }
+// Diamonds of 70 mm of 4 mm wire. A picture of thin wires is mostly what is behind them, so they are blended over it, not cut out.
+// They write no depth, by which the haze could know how near they are. So they are drawn after it, with their own.
 @fragment fn fence(in: Fragment) -> @location(0) vec4f {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
   let place = placeOn(in, k);
-  // Diamonds of 70 mm of 4 mm wire. A picture of thin wires is mostly what is behind them, so they are blended, not cut out.
   let both = vec2f(place.at.x + place.at.y, place.at.x - place.at.y) / .099;
   let size = max(abs(vec2f(place.dx.x + place.dx.y, place.dx.x - place.dx.y)) + abs(vec2f(place.dy.x + place.dy.y, place.dy.x - place.dy.y)), vec2f(1e-5)) / .099;
   let off = fract(both) - .5;
   let share = vec2f(wire(off.x, .057, size.x), wire(off.y, .057, size.y));
-  let cover = 1 - (1 - share.x) * (1 - share.y);
+  var cover = 1 - (1 - share.x) * (1 - share.y);
   if (cover < .004) { discard; }
+  // The air stage has no depth test. What share of the pixel is not hidden?
+  var seen = 0.;
+  for (var i = 0; i < SAMPLES; i++) { seen += step(textureLoad(sceneDepth, vec2i(in.clip.xy), i), in.clip.z) / f32(SAMPLES); }
+  if (seen == 0) { discard; }
+  cover *= seen;
   // Round wires: which side of one is this?
   let bend = clamp(off / .0285, vec2f(-1), vec2f(1)) * (1 - smoothstep(vec2f(.03), vec2f(.12), size));
   s.n = normalize(s.n + vec3f(0, 1, 0) * (bend.x * share.x - bend.y * share.y) * 1.2);
   s.base = vec3f(.33, .34, .35);
   s.rough = .5;
   s.metal = .6;
-  return vec4f(lit(s).rgb * cover, cover);
+  return vec4f(mix(lit(s).rgb, skylight.horizon.rgb, hazeOver(length(f.eye - s.p))) * cover, cover);
 }

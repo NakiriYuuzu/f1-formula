@@ -33,7 +33,8 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
     satellite: 'texture_2d<f32>', tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
   });
   const lap = await createRoadInputs(gpu, data.road), groups = [materials.layout, lap.layout];
-  const module = gpu.module('meshes', gpu.lighting.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING,
+  // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
+  const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING,
     mesh, shadow, roadMap, mirror, probe, surface, barriers, road, wet, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
@@ -51,7 +52,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
     litPipelines('opaque', 'tarred'),
     litPipelines('opaque', 'car'),
     litPipelines('cutout', 'cutout'),
-    litPipelines('transparent', 'fence'),
+    litPipelines('air', 'fence'),
     litPipelines('cutout', 'ghost'),
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     data.satelliteId && uploadImage(device, satellite, `earth/${data.satelliteId}.jpg`),
@@ -131,12 +132,11 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
         circuit.draw(pass, sees, 'leaves', 'crowd');
         cars.drawGhost(pass, view, sees, () => begin(pass, ghost[+view.floodlit]));
       },
-      transparent(pass, view, sees) {
+      [under]: drawContact,
+      air(pass, view, sees) {
         begin(pass, fenced[+view.floodlit]);
         circuit.draw(pass, sees, 'fence');
-        if (under === 'transparent') drawContact(pass, view, sees);
       },
-      ...(under === 'occlusion' && { occlusion: drawContact }),
     },
     dispose() {
       for (const texture of Object.values(textures)) texture.destroy();
