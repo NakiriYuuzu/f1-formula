@@ -38,7 +38,7 @@ import { SIM_DT } from '../core/defaults';
 import { angleDiff, damp, forwardX, forwardZ, rightX, rightZ } from '../core/math';
 import { computeAIInput } from '../ai/index';
 import { isCarHeld } from '../physics/index';
-import { COAST_INPUT, RETIRE_BY_CHOICE, buildRenderFrame, cancelPit, getPlayerCarId, predictHumanStep, requestPit, retireCar, setErsMode } from '../race/index';
+import { COAST_INPUT, RETIRE_BY_CHOICE, bluffPit, buildRenderFrame, cancelPit, getPlayerCarId, orderMate, predictHumanStep, requestPit, retireCar, setErsMode, setPlan } from '../race/index';
 import { assignDeep, diffMirror, mirrorView } from './mirror';
 import {
   ONE_SHOTS,
@@ -704,6 +704,15 @@ export class HostSession {
         break;
       case 'ers':
         setErsMode(this.world, carId, c.mode);
+        break;
+      case 'plan':
+        setPlan(this.world, carId, c.id);
+        break;
+      case 'bluff':
+        bluffPit(this.world, this.track, carId);
+        break;
+      case 'order':
+        orderMate(this.world, this.track, carId, c.kind);
         break;
       case 'retire': {
         const car = this.world.cars[carId];

@@ -209,6 +209,7 @@ describe('HUD stylesheet on phones and tablets', () => {
       '.nvh-help-tab',
       '.nvh-help-close',
       '.nvh-mfd-close',
+      '.nvh-mfd-plan',
       '.nvh-arrow',
       '.nvh-btn',
       '.nvh-ers-btn',

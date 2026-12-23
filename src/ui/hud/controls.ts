@@ -125,6 +125,9 @@ function keyboardSections(settings: BindingSettings, playerIndex: 0 | 1, split: 
       { label: 'MFD：換胎配方', keys: [p2Pad ? '數字鍵盤 5' : '5'] },
       { label: 'MFD：Box／取消', keys: [p2Pad ? '數字鍵盤 6' : '6'] },
       { label: 'MFD：加油（耐力賽）', keys: [p2Pad ? '數字鍵盤 7' : '7'] },
+      { label: 'MFD：換進站計畫', keys: [p2Pad ? '數字鍵盤 8' : '8'] },
+      { label: 'MFD：假進站', keys: [p2Pad ? '數字鍵盤 9' : '9'] },
+      { label: 'MFD：請求隊友', keys: [p2Pad ? '數字鍵盤 0' : '0'] },
       { label: '選單：選擇／調整', keys: ['↑ ↓', '← →'] },
       { label: '選單：確認', keys: ['Enter'] },
     ],
@@ -143,7 +146,7 @@ function padSections(): HelpSection[] {
       })
       .filter((row) => row.keys.length > 0),
   }));
-  sections.find((s) => s.title === '動力與策略')?.rows.push({ label: 'MFD：換胎配方', keys: ['十字鍵 ←→'] });
+  sections.find((s) => s.title === '動力與策略')?.rows.push({ label: 'MFD：換胎配方', keys: ['十字鍵 ←→'] }, { label: 'MFD：選計畫、假進站、隊友', keys: ['十字鍵 ↓', '十字鍵 ←→'] });
   sections.push({
     title: '暫停選單',
     rows: [

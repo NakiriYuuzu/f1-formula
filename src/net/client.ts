@@ -36,10 +36,12 @@ import type {
   ControlInput,
   ErsMode,
   GameEvent,
+  PlanId,
   PlayerIndex,
   RenderFrame,
   SessionConfig,
   SessionResult,
+  TeamOrderKind,
   TireCompound,
   TrackProjection,
   WorldState,
@@ -299,7 +301,7 @@ export class ClientSession {
     return out;
   }
 
-  /** Commands for the own car (pit request / cancel, ERS mode, retirement). */
+  /** Commands for the own car (pit request / cancel, ERS mode, pit wall, retirement). */
   command(command: ClientCommand): void {
     this.send({ t: 'cmd', session: this.session, command });
   }
@@ -315,6 +317,18 @@ export class ClientSession {
 
   setErsMode(mode: ErsMode): void {
     this.command({ cmd: 'ers', mode });
+  }
+
+  setPlan(id: PlanId): void {
+    this.command({ cmd: 'plan', id });
+  }
+
+  bluffPit(): void {
+    this.command({ cmd: 'bluff' });
+  }
+
+  orderMate(kind: TeamOrderKind): void {
+    this.command({ cmd: 'order', kind });
   }
 
   retire(): void {

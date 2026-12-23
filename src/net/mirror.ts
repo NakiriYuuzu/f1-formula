@@ -76,7 +76,9 @@ function carView(c: CarEntry, own: boolean): { [k: string]: Json } {
     // pit crews follow a stop's length and hold, the pit guide its fill (the snapshot leaves CarRenderState.pitService out)
     race: plain({
       usedCompounds: c.race.usedCompounds,
-      ...(own ? { sets: c.race.sets } : {}),
+      // (what the pit wall shows its own driver: a dummy call stays a secret)
+      ...(own ? { sets: c.race.sets, plans: c.race.plans, plan: c.race.plan, bluff: c.race.bluff, lent: c.race.lent } : {}),
+      teamOrder: c.race.teamOrder,
       pitJobs: c.race.pitJobs,
       pitManual: c.race.pitManual,
       pitAuto: c.race.pitAuto,

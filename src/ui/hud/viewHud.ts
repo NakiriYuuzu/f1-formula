@@ -4,7 +4,7 @@
  * compact layout. Spectating (the player's car out of a multiplayer race) the cluster and timing show the watched
  * car, the MFD gives way to a 觀戰中 card (who, where, the switch keys).
  */
-import type { BuiltTrack, CarEntry, DamageState, ErsMode, SpeedUnit, TireCompound, WorldState } from '../../core/types';
+import type { BuiltTrack, CarEntry, DamageState, ErsMode, PlanId, SpeedUnit, TeamOrderKind, TireCompound, WorldState } from '../../core/types';
 import type { HelpRow } from './controls';
 import { AttrSlot, ShowSlot, StyleSlot, TextSlot, el } from './dom';
 import { DeltaTracker } from './delta';
@@ -35,6 +35,10 @@ export interface ViewActions {
   requestPit(carId: number, compound: TireCompound, fuel?: number): void;
   cancelPit(carId: number): void;
   setErsMode(carId: number, mode: ErsMode): void;
+  /** the pit wall: another plan, a dummy box call, a request to the team-mate */
+  setPlan(carId: number, id: PlanId): void;
+  bluffPit(carId: number): void;
+  orderMate(carId: number, kind: TeamOrderKind): void;
 }
 
 /** Data shared by every view for one frame. */
@@ -111,6 +115,9 @@ export class ViewHud {
         requestPit: (compound, fuel) => actions.requestPit(carId, compound, fuel),
         cancelPit: () => actions.cancelPit(carId),
         setErsMode: (mode) => actions.setErsMode(carId, mode),
+        setPlan: (id) => actions.setPlan(carId, id),
+        bluffPit: () => actions.bluffPit(carId),
+        orderMate: (kind) => actions.orderMate(carId, kind),
       },
       pitLoss,
       !compact ? 'all' : view.playerIndex === 0 ? 'digit' : 'numpad',

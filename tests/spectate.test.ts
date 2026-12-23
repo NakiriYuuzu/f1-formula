@@ -261,6 +261,9 @@ describe('view HUD while spectating', () => {
       requestPit: () => undefined,
       cancelPit: () => undefined,
       setErsMode: () => undefined,
+      setPlan: () => undefined,
+      bluffPit: () => undefined,
+      orderMate: () => undefined,
     });
     const frame: ViewFrame = { order: watchOrder(w), overallBestSectors: [null, null, null], ghost: null, units: 'kmh', telemetry: true };
     const card = root.find('nvh-watch')[0]!;

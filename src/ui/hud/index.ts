@@ -14,9 +14,11 @@ import type {
   CarEntry,
   ErsMode,
   GameEvent,
+  PlanId,
   RacingLineMode,
   SessionPhase,
   Settings,
+  TeamOrderKind,
   TireCompound,
   WorldState,
 } from '../../core/types';
@@ -91,6 +93,10 @@ export interface HudCallbacks {
   requestPit(carId: number, compound: TireCompound, fuel?: number): void;
   cancelPit(carId: number): void;
   setErsMode(carId: number, mode: ErsMode): void;
+  /** the pit wall: another plan, a dummy box call, a request to the team-mate */
+  setPlan(carId: number, id: PlanId): void;
+  bluffPit(carId: number): void;
+  orderMate(carId: number, kind: TeamOrderKind): void;
   setRacingLine(mode: RacingLineMode): void;
   setCamera(playerIndex: 0 | 1, mode: CameraMode): void;
   /** rewind (App handles snapshots); only offered when flashbacksLeft !== 0 */
@@ -226,6 +232,9 @@ export class HudLayer {
         requestPit: (carId, compound, fuel) => this.cb.requestPit(carId, compound, fuel),
         cancelPit: (carId) => this.cb.cancelPit(carId),
         setErsMode: (carId, mode) => this.cb.setErsMode(carId, mode),
+        setPlan: (carId, id) => this.cb.setPlan(carId, id),
+        bluffPit: (carId) => this.cb.bluffPit(carId),
+        orderMate: (carId, kind) => this.cb.orderMate(carId, kind),
       });
       this.views.push(vh);
       if (!this.viewByCar.has(v.carId)) this.viewByCar.set(v.carId, vh);
@@ -354,8 +363,13 @@ export class HudLayer {
     this.minimap.setWatched(watched);
   }
 
-  /** Gamepad D-pad left/right for a player's open MFD: previous / next tyre compound. True when consumed. */
-  stepMfdCompound(playerIndex: 0 | 1, step: 1 | -1): boolean {
+  /** Gamepad D-pad down picks the next row of a player's open MFD now (otherwise it is the pit limiter's). */
+  mfdTakesRows(playerIndex: 0 | 1): boolean {
+    return !this.destroyed && (this.views.find((x) => x.view.playerIndex === playerIndex)?.mfd.takesRows() ?? false);
+  }
+
+  /** Gamepad D-pad for a player's open MFD: down (0) the next row, left / right works it (the compound first). True when consumed. */
+  stepMfd(playerIndex: 0 | 1, step: 1 | 0 | -1): boolean {
     if (this.destroyed) return false;
     const v = this.views.find((x) => x.view.playerIndex === playerIndex);
     return v ? v.mfd.padStep(step) : false;
@@ -484,7 +498,7 @@ export class HudLayer {
         id: 'touch',
         title: '觸控',
         sections: touchHelpSections(steering),
-        note: '轉向方式（拖曳／體感／按鈕）可在「設定」切換。ERS 模式與進站選項在 MFD 中點選。',
+        note: '轉向方式（拖曳／體感／按鈕）可在「設定」切換。ERS 模式、進站計畫、假進站與隊友請求都在 MFD 中點選。',
       });
     }
     pages.push(rulesPage());

@@ -161,7 +161,7 @@ export function radioOrderDone(world: WorldState, car: CarEntry, kind: TeamOrder
 
 /** The player has changed to this plan. */
 export function radioPlan(world: WorldState, car: CarEntry, plan: StopPlan): void {
-  say(world, car, `收到，改走 ${plan.id} 計畫：${planText(plan, car.pit.stops > 0)}。`, true);
+  say(world, car, `收到，改走 ${plan.id} 計畫：${planText(plan, car.pit.stops > 0, 1)}。`, true);
 }
 
 /** A dummy box call: the crew goes out for this lap's entry or the next one's, and what came of it. */

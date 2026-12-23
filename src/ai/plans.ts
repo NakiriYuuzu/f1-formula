@@ -179,10 +179,13 @@ const COUNT = ['不停', '一停', '兩停', '三停', '四停'];
 
 export const windowText = (s: PlanStop): string => (s.from === s.to ? `第 ${s.from} 圈` : `第 ${s.from}–${s.to} 圈`);
 
-/** One line per plan, e.g. 一停・第 27–33 圈換硬胎; `made`: the car has stopped already, so the stops are the ones left. */
-export function planText(plan: StopPlan, made = false): string {
+/**
+ * One line per plan, e.g. 一停・第 27–33 圈換硬胎; `made`: the car has stopped already, so the stops are the ones left;
+ * `shown`: how many of them to spell out.
+ */
+export function planText(plan: StopPlan, made = false, shown = Infinity): string {
   const n = plan.stops.length;
-  const next = plan.stops.map((s) => `${windowText(s)}換${label(s.compound)}`);
+  const next = plan.stops.slice(0, shown).map((s) => `${windowText(s)}換${label(s.compound)}`);
   const count = made ? (n === 0 ? '不再進站' : `再${COUNT[n] ?? `${n} 停`}`) : (COUNT[n] ?? `${n} 停`);
   if (plan.chance) return n === 0 ? `${count}・安全車出動就換${label(plan.chance)}` : `等安全車，否則${next.join('、')}`;
   return [count, ...next].join('・');
