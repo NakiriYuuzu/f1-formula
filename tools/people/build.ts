@@ -158,14 +158,14 @@ function headgear(model: Model) {
   const scalp = (a: number, y: number, lift: number): V3 => { const r = skull(a, y, .35, .022) + lift; return [r * Math.sin(a), y, -.012 + r * Math.cos(a)]; };
   const top = 1.786, line = (a: number) => 1.706 + .004 * Math.cos(a);
   const dome = (lift: number, n = 7) => between(n, 0, 1).map(t => around(24, a => {
-    const y0 = line(a), h = Math.sin(t * Math.PI / 2), r = skull(a, y0, .35, .022) + lift, k = Math.cos(t * Math.PI / 2) ** .62;
+    const y0 = line(a), h = Math.sin(t * Math.PI / 2), r = skull(a, y0, .35, .022) + lift, k = Math.cos(t * Math.PI / 2) ** .7;
     return [r * k * Math.sin(a), y0 + (top + lift * .8 + .006 - y0) * h, -.012 + r * k * Math.cos(a)];
   }));
   const middle: V3 = [0, 1.7, -.012];
   const crown = outwards(loft(model, dome(.011), 'cap', 'head', { caps: [false, true] }), () => middle);
   const peak = (t: number, up: number) => between(12, -1.05, 1.05).map(a => {
-    const q = scalp(a, 1.718, .0095), out = t * .074 * Math.cos(a * .82) ** .6;
-    return [q[0] * (1 - .12 * t), q[1] - .004 - .024 * t - .014 * t * (a / 1.05) ** 2 + up - .1 * q[0] ** 2 * 6 * t, q[2] + out] as V3;
+    const q = scalp(a, 1.718, .0095), out = t * .084 * Math.cos(a * .82) ** .6;
+    return [q[0] * (1 - .12 * t), q[1] - .004 - .017 * t - .014 * t * (a / 1.05) ** 2 + up - .1 * q[0] ** 2 * 6 * t, q[2] + out] as V3;
   });
   const brim = outwards(loft(model, [peak(0, .002), peak(.5, .002), peak(1, .001), peak(1, -.002), peak(.5, -.0015), peak(0, -.002)], 'cap', 'head', { open: true }), p => [p[0], 1.695, p[2] - .02]);
   const cup = (s: number, r: number, x0: number, x1: number, mat: 'plastic' | 'foam', square = 1) => {
@@ -224,7 +224,8 @@ export function assemble(root: string): Record<PartName, Piece> {
   const gloves = skin(male, undefined, p => down(p) > .505 && isArm(p) ? 'glove' : undefined, p => .0022 + .016 * smooth(.562, .54, down(p)));
   const { yoke, belts } = restraint(male, suit);
   const racer = join(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) ? down(p) > .543 : p[1] < 1.02) ? undefined : 'suit'), loose), collar(male), belts);
-  const bare = (model: Model, from: number) => skin(model, model === male ? 'face' : 'lady face', p => isArm(p) && down(p) > from ? 'skin' : undefined);
+  // Thinner where the sleeve lies over it.
+  const bare = (model: Model, from: number) => skin(model, model === male ? 'face' : 'lady face', p => isArm(p) && down(p) > from ? 'skin' : undefined, p => -.007 * smooth(from + .055, from + .02, down(p)));
   const eyes = (model: Model) => {
     const both = ['l', 'r'].map(s => {
       const eye = skin(model, undefined, () => 'eye', undefined, [`helper-${s}-eye`]), n = eye.p.length / 3, middle: V3 = [0, 0, 0];
@@ -245,8 +246,8 @@ export function assemble(root: string): Record<PartName, Piece> {
   const { cap, headset } = headgear(male);
   return {
     overalls, gloves, helmet: join(helmet(male), hood(male), radio(male, suit)), racer, yoke: join(yoke, hood(male)),
-    head: face(male), hands: bare(male, .5), tee: join(tee, bare(male, .1), ankles(male, 'gasket'), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), ankles(male, 'gasket'), shoes(male, 'shoe')),
-    ladyHead: face(female), lady: join(lady, bare(female, .06), ankles(female, 'gasket'), shoes(female, 'shoe')),
+    head: face(male), hands: bare(male, .5), tee: join(tee, bare(male, .135), ankles(male, 'gasket'), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), ankles(male, 'gasket'), shoes(male, 'shoe')),
+    ladyHead: face(female), lady: join(lady, bare(female, .125), ankles(female, 'gasket'), shoes(female, 'shoe')),
     hairShort: hair('short02', male), hairCrop: hair('short04', male), hairBob: hair('bob01', female), hairTail: hair('ponytail01', female),
     cap, headset, poncho: poncho(male), umbrella: umbrella(male), bag: bag(male),
   };

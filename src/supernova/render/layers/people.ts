@@ -7,7 +7,7 @@ import { GRID, PARTS, readPeople, type PartName } from '../../people/format';
 import { MATERIALS, SHEETS } from '../../people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../people/palette';
 import type { Gather, Kit, Person } from '../../people/person';
-import { drive, headLean } from '../../people/poses';
+import { DRIVER, drive, headLean } from '../../people/poses';
 import { createFigure, type Figure } from '../../people/skeleton';
 import { dice, dress, type Look } from '../../people/wardrobe';
 import { bindings } from '../bindings';
@@ -59,7 +59,7 @@ interface Body { look: Look; record: number; x: number; y: number; z: number; ra
 
 /** Mechanics, marshals, engineers, drivers and spectators: bodies from people/, near ones in full, the far rows of the stands as pictures of them. */
 export const people: LayerFactory = async (gpu, { data, lap, people: source = { gather: [], beside: [], seats: [], kits: new Map() } }) => {
-  const { device, tier } = gpu, share = tier.people, sheetSize = share < 1 ? 512 : 1024, cell = share < .75 ? [64, 96] : [88, 128];
+  const { device, tier } = gpu, share = tier.people, sheetSize = share < 1 ? 512 : 1024, cell = share < .75 ? [64, 96] : [72, 104];
   const response = await fetch('./supernova/people/people.bin');
   if (!response.ok) throw Error('無法載入人物模型');
   const model = readPeople(await gunzip(new Uint8Array(await response.arrayBuffer())));
@@ -261,8 +261,11 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
       // As mesh.wgsl turns the wheel: by the angle between the left front upright and the chassis.
       const wheel = (1 + i * CAR_JOINTS + 5) * POSE_FLOATS + 8, unit = (at: number) => { const l = Math.hypot(poses[at], poses[at + 1], poses[at + 2]) || 1; return [poses[at] / l, poses[at + 1] / l, poses[at + 2] / l]; };
       const [a, b] = [unit(o), unit(wheel)], steer = Math.asin(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))), speed = poses[o + 19];
+      const look = lookFor('driver', (('carId' in car ? car.carId : 0) * .381 + .17) % 1, kit), [, hy, hz] = DRIVER.head, head = [0, 1, 2].map(k => poses[o + 12 + k] + hy * poses[o + 4 + k] + hz * poses[o + 8 + k]);
+      // The camera at the driver's eyes is inside the hood.
+      const inside = Math.hypot(head[0] - ex, head[1] - ey, head[2] - ez) < .3;
       drive(figure, -9 * steer, headLean(speed * speed * steer / (3.6 * (1 + (speed / 45) ** 2))));
-      numbers.set(poses.subarray(o, o + 16), add(lookFor('driver', (('carId' in car ? car.carId : 0) * .381 + .17) % 1, kit), figure, 1, { x, y, z }, 1.1, pixels, true));
+      numbers.set(poses.subarray(o, o + 16), add(inside ? { ...look, parts: look.parts.filter(part => part !== 'yoke') } : look, figure, 1, { x, y, z }, 1.1, pixels, true));
     });
     // The stands: whoever is large enough on the picture is a body, the nearest first when there are too many.
     const rain = 'rain' in view.view ? view.view.rain : 0, wet = .82 * Math.min(1, Math.max(rain, frame[FRAME.wet] * .6) * 3), most = Math.round(FANS * share);

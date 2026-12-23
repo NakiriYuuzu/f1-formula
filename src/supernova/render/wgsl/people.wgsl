@@ -88,7 +88,11 @@ fn morphed(id: u32, who: u32) -> Corner {
   if (slide > 0) {
     let next = verts[id].next;
     let to = bent(select(next & 0xffffu, next >> 16u, (who >> 24u) == 1u), body);
+    // Everything goes along: what is painted by place stays where it is.
     at.p = mix(at.p, to.p, slide);
+    at.rest = mix(at.rest, to.rest, slide);
+    at.uv = mix(at.uv, to.uv, slide);
+    at.fold = mix(at.fold, to.fold, slide);
     at.n = mix(at.n, to.n, slide);
     at.open = mix(at.open, to.open, slide);
   }
@@ -173,7 +177,7 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f) -> Surface {
     n = stamped(n, k, (texel.xy * 2 - 1.004) * 1.25);
     open *= clamp(texel.z * 2, .4, 1.25);
   }
-  if (in.uv.w > .01) { n = raised(n, k, fold.x, fold.y); }
+  if (in.uv.w > .01 && in.ids.y != M_SKIN) { n = raised(n, k, fold.x, fold.y); }
   let arm = abs(r.x) > .205 && r.y < 1.44;
   let side = abs(r.x);
   let down = downArm(r);
@@ -241,7 +245,7 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f) -> Surface {
       s.base = suit;
       if (sort == 3u) {
         // Team shirt: sides and collar in another colour, a button strip.
-        let flank = smoothstep(.135 - soft, .135 + soft, side) * f32(!arm);
+        let flank = smoothstep(.135 - soft, .135 + soft, side) * smoothstep(1.3 + soft, 1.3 - soft, r.y) * f32(!arm);
         s.base = mix(s.base, trim, max(line(down - .2, .01, soft) * f32(arm), flank * .85));
         open *= 1 - .35 * line(r.x, .012, soft) * f32(r.z > 0 && r.y > 1.33);
       } else if (sort == 4u) {
@@ -261,7 +265,7 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f) -> Surface {
       s.rough = .72;
     }
     case M_BOOT: { s.base = vec3f(.02); s.rough = mix(.5, .8, step(r.y, .022)); sheen = .1; soak = .2; }
-    case M_SHOE: { s.base = mix(mix(vec3f(.6), vec3f(.035), step(.4, pattern)), vec3f(.55), step(r.y, .02) * step(.5, fract(seed * 5))); s.rough = .7; sheen = .1; }
+    case M_SHOE: { s.base = mix(mix(vec3f(.5), mix(vec3f(.03), vec3f(.13, .12, .115), fract(seed * 11)), step(.3, fract(seed * 31.7))), vec3f(.48), step(r.y, .02) * step(.5, fract(seed * 5))); s.rough = .7; sheen = .1; }
     case M_SHELL: {
       // A painted shell: a band over the crown and a line around the visor.
       s.base = shell;
@@ -276,9 +280,8 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f) -> Surface {
     case M_VISOR: {
       // Tinted, with a coat that mirrors in one colour: clear smoke, blue or gold.
       let coat = (*body).colours[3].w;
-      s.base = select(select(vec3f(.5, .52, .56), vec3f(.2, .42, .78), coat > .45), vec3f(.85, .5, .16), coat > .72);
-      s.metal = select(.16, .5, coat > .45);
-      s.base *= mix(1., .12, f32(coat <= .45));
+      s.base = select(select(vec3f(.012), vec3f(.055, .105, .18), coat > .45), vec3f(.24, .155, .065), coat > .72);
+      s.metal = f32(coat > .45);
       s.rough = .08;
       s.dielectric = .06;
       sheen = 0;
@@ -310,10 +313,12 @@ fn wearing(in: Shape, k: Slope, texel: vec3f, fold: vec2f) -> Surface {
 fn dressed(in: Shape) -> Surface {
   let k = Slope(dpdx(in.p), dpdy(in.p), dpdx(in.uv.xy), dpdy(in.uv.xy));
   let texel = textureSample(sheets, linearSampler, vec2f(in.uv.x, 1 - in.uv.y), min(in.ids.z, 7u)).rgb;
-  // Ridges across the limb, 16 to 26 mm apart, as high as the joint is bent.
+  // Ridges across the limb, 16 to 26 mm apart, as high as the joint is bent. Over the kneecap and the elbow the cloth is taut.
   let q = in.rest * vec3f(1, 1, 1.3);
-  let along = select(downArm(in.rest), in.rest.y, in.rest.y < .93);
-  let ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * .0052;
+  let leg = in.rest.y < .93 && abs(in.rest.x) < .25;
+  let along = select(downArm(in.rest), in.rest.y, leg);
+  let loose = select(smoothstep(-.05, .02, in.rest.z), smoothstep(.07, -.02, in.rest.z), leg);
+  let ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * loose * .0052;
   return wearing(in, k, texel, vec2f(dpdx(ridge), dpdy(ridge)));
 }
 @fragment fn people(in: Shape) -> @location(0) vec4f { return lit(dressed(in)); }

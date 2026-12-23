@@ -19,8 +19,8 @@ export function dice(seed: number) {
   return () => { state = state + 0x6d2b79f5 | 0; let t = Math.imul(state ^ state >>> 15, 1 | state); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 const pick = <T>(list: readonly T[], x: number) => list[Math.min(list.length - 1, Math.floor(x * list.length))];
-/** Six tones of skin from light to dark, and hair (sRGB). Estimates. */
-const SKIN = ['#e8c4ae', '#dcb198', '#cb9a7c', '#b07d5c', '#87583c', '#583a2a'], HAIR = ['#1b1613', '#241a14', '#3a281c', '#553a26', '#7d5a38', '#b08a58', '#8b8782', '#5b2f1c'];
+/** Six tones of skin from light to dark, through "light skin" and "dark skin" of the ColorChecker chart (#c29682, #735244); the others and the hair are estimates (sRGB). */
+const SKIN = ['#cfa593', '#c29682', '#b08166', '#94684c', '#735244', '#4a3228'], HAIR = ['#1b1613', '#241a14', '#3a281c', '#553a26', '#7d5a38', '#b08a58', '#8b8782', '#5b2f1c'];
 /**
  * Tops of a crowd and their shares (sRGB). Measured in the crowds of three photographs, Monza 2011 and Buenos Aires 2023 (.audit/film/refs/people-crowd-*): colours are the medians
  * of what was found, scaled so that the whitest shirt reflects .72. Counted as shares of pixels without skin. Half of the black at Monza is taken for hair and shadow, which is an estimate.
@@ -30,7 +30,7 @@ export const CLOTHES: readonly (readonly [colour: string, share: number])[] = [
   ['#586785', .025], ['#33404f', .02], ['#593f35', .02], ['#653a51', .015], ['#887842', .01], ['#385b3f', .01],
 ];
 const TROUSERS = ['#23262c', '#2c3a52', '#3f5270', '#6b7f99', '#7b6f5c', '#a39a86', '#1b1c1f', '#4a4d50'], 
-  /* most are clear film; estimates */ PONCHOS = ['#d8dee2', '#d8dee2', '#cfd6da', '#c9342b', '#2456a4', '#e3c52e', '#2f8a5a', '#1e2126'];
+  /* most are clear film; estimates */ PONCHOS = ['#d8dee2', '#d8dee2', '#cfd6da', '#c4cdd2', '#cfd6da', '#a83a32', '#2c4f86', '#c9b23c', '#1e2126', '#33383f'];
 function cloth(x: number) { for (const [colour, share] of CLOTHES) { if ((x -= share) < 0) return colour; } return CLOTHES[0][0]; }
 
 /** Everything about a look but the pose. `wet`: dressed for rain. */
