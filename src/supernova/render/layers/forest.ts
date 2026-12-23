@@ -27,9 +27,9 @@ const MOST = { near: 500, middle: 3000, casters: 1000, casterPictures: 12000, pi
 const MESHED = 2, LEAF = .15;
 /** Tangent of half the angle of a view (25 degrees) that the distances of tier.treeDetail hold for. */
 const USUAL = .466;
-/** A long lens takes meshes for so many times as far at most, and not beyond where the air hides so much (scattering by the km, times km): there
- * nobody can tell them from pictures, which cost a fifth. */
-const LONGEST = 4.5, HIDDEN = .6;
+/** A long lens takes meshes for farther by this power of its zoom, and not beyond where the air hides so much (scattering by the km, times km):
+ * there nobody can tell them from pictures, which cost a fifth. */
+const ZOOM = .75, HIDDEN = .6;
 
 const PLANT = { arrayStride: PLANT_VERTEX, attributes: [
   { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'snorm8x4' },
@@ -171,7 +171,7 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
   function before(encoder: GPUCommandEncoder, { eye, focus, sky }: FrameView) {
     const { planes } = frustum.setFromProjectionMatrix(matrix.fromArray(data.frame, FRAME.clip), WebGPUCoordinateSystem), { elements: m } = matrix;
     const wide = 1 / (USUAL * Math.hypot(m[1], m[5], m[9])), reach = tier.treeDetail[2] / wide, found: number[] = [];
-    const [whole, simple, seen] = tier.treeDetail, clear = 1000 * HIDDEN / (sky.haze + sky.mist), meshes = Math.min(1, wide * Math.min(LONGEST, Math.max(1, clear / simple)));
+    const [whole, simple, seen] = tier.treeDetail, clear = 1000 * HIDDEN / (sky.haze + sky.mist), meshes = Math.min(1, wide * Math.max(1, Math.min(wide ** -ZOOM, clear / simple)));
     for (let i = 0; i < distances.length; i++) {
       const x = chunks[6 * i + 2], y = chunks[6 * i + 3], z = chunks[6 * i + 4], r = chunks[6 * i + 5], away = distances[i] = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
       if (away - r > reach) continue;
