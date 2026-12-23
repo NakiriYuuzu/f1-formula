@@ -43,8 +43,11 @@ fn behindAll(ray: vec3f, beyond: vec3f) -> vec3f {
 }
 @fragment fn firmament(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let ray = viewRay(pos.xy);
-  var beyond = sunDisc(ray);
-  if (a.lunar > 0) { beyond += (moonDisc(ray) + stars(ray)) * lightThrough(EYE, ray.y); }
+  var beyond = vec3f(0);
+  if (a.overcast < 1) {
+    beyond = sunDisc(ray);
+    if (a.lunar > 0) { beyond += (moonDisc(ray) + stars(ray)) * lightThrough(EYE, ray.y); }
+  }
   return vec4f(behindAll(ray, beyond), 1);
 }
 

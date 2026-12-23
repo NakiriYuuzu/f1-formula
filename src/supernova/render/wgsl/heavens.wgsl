@@ -21,11 +21,16 @@ fn heavens(ray: vec3f, beams: Beams, beyond: vec3f) -> vec3f {
   let sky = openSky(ray) + beyond;
   if (ray.y <= 0) { return sky; }
   let near = distanceToHeight(ray.y, CLOUD_BASE);
-  let c = mix(textureSampleLevel(cloudsA, tileSampler, cloudCoord(ray, near, a.blown.xy), 0),
-    textureSampleLevel(cloudsB, tileSampler, cloudCoord(ray, near, a.blown.zw), 0), a.turnover);
-  let facing = dot(ray, a.light);
-  let once = c.r * c.r * (.6 * lobe(facing, .82) + .4 * lobe(facing, -.18));
-  let lit = beams.sun * (once + c.g * c.g * .22) + mix(beams.below * c.a, beams.above * c.a, c.b / max(c.a, .001)) * .8;
+  // Most of the time only one of the two is on show.
+  var c = vec4f(0);
+  if (a.turnover < 1) { c = textureSampleLevel(cloudsA, tileSampler, cloudCoord(ray, near, a.blown.xy), 0) * (1 - a.turnover); }
+  if (a.turnover > 0) { c += textureSampleLevel(cloudsB, tileSampler, cloudCoord(ray, near, a.blown.zw), 0) * a.turnover; }
+  var lit = vec3f(0);
+  if (a.overcast < 1) {
+    let facing = dot(ray, a.light);
+    let once = c.r * c.r * (.6 * lobe(facing, .82) + .4 * lobe(facing, -.18));
+    lit = beams.sun * (once + c.g * c.g * .22) + mix(beams.below * c.a, beams.above * c.a, c.b / max(c.a, .001)) * .8;
+  }
   // Overcast: three times as bright overhead as at the horizon, as the CIE has it.
   let deck = a.deck * c.b * 2 * (.43 + .86 * ray.y) * vec3f(.97, .99, 1.02) + a.overcast * beams.below * .5;
   let shown = c.a * smoothstep(112, 60, near);
