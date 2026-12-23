@@ -11,6 +11,7 @@ import {
   STEER_RAMP_RATE_HIGH,
   STEER_RAMP_RATE_LOW,
   STEER_RETURN_RATE,
+  STEER_REVERSE_RATE,
   stepDigitalSteer,
   steerRampRate,
 } from '../src/input/smoothing';
@@ -59,8 +60,10 @@ describe('stepDigitalSteer with a ramp rate', () => {
     expect(1 - stepDigitalSteer(1, 0, 0.1, 1, 6)).toBeCloseTo(STEER_RETURN_RATE * 0.1, 9);
   });
 
-  test('reversal snaps through centre and then uses the ramp rate', () => {
-    expect(stepDigitalSteer(0.9, -1, 0.05, 1, 2.5)).toBeCloseTo(-0.125, 9);
+  test('reversal unwinds at STEER_REVERSE_RATE whatever the ramp rate, then uses the ramp rate', () => {
+    expect(stepDigitalSteer(0.9, -1, 0.05, 1, 2.5)).toBeCloseTo(0.9 - STEER_REVERSE_RATE * 0.05, 9);
+    expect(stepDigitalSteer(0.1, -1, 0.05, 1, 2.5)).toBe(0);
+    expect(stepDigitalSteer(0, -1, 0.05, 1, 2.5)).toBeCloseTo(-0.125, 9);
   });
 });
 

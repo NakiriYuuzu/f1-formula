@@ -25,13 +25,18 @@ import { updateTyre, wearGrip } from './tyres';
 /** Fewest chassis sub-steps per simulation step (1/240 s at SIM_DT) for stiff low-speed tyre dynamics. */
 export const SUBSTEPS = 2;
 
+const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
+
 /**
  * Slide help (rad): the rear slip angle it starts at (short of the peak), where it is in full, and the front slip angle
  * against the slide it then steers. Keys give all of the lock or none of it, and too late: a slide got away from them.
  */
 const SLIDE_HELP = { from: 0.08, full: 0.16, counter: 0.06 };
 
-const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
+/** Time constant (s) of a player's hands on the wheel. */
+const HANDS = 0.04;
+/** Steering (rad) against the rate (rad/s) at which the body turns into a slip angle: damps a slide, nothing in a steady corner. */
+const SLIP_DAMPING = 0.15;
 
 /** Grip lost with a bent suspension (share of μ at 0.99). */
 const SUSPENSION_GRIP_LOSS = 0.08;
@@ -91,6 +96,7 @@ function steerTarget(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, steer
     target += clamp(0.6 * Math.sign(ar) * excess, -0.12, 0.12);
   }
   if (body.u > FRONT_SLIP_CAP_SPEED) {
+    if (env.slideHelp) target += clamp(SLIP_DAMPING * (num(car.internal.accelLat) / body.u - body.w), -0.06, 0.06);
     // lock beyond the front tyres' peak slip only scrubs speed: cap it around the zero-slip direction
     const zeroSlip = Math.atan2(body.v + body.w * spec.cgToFront, body.u);
     const cap = FRONT_SLIP_STEER_CAP;
@@ -185,7 +191,8 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   });
 
   const speed0 = Math.hypot(body.u, body.v);
-  car.steerAngle = moveToward(car.steerAngle, steerTarget(car, spec, env, inp.steer, speed0, body), STEER_RATE * h);
+  const wanted = steerTarget(car, spec, env, inp.steer, speed0, body);
+  car.steerAngle = moveToward(car.steerAngle, env.hands ? damp(car.steerAngle, wanted, 1 / HANDS, h) : wanted, STEER_RATE * h);
 
   const mass = spec.mass + car.fuelKg;
   const perf = clamp(num(env.performanceScale, 1), 0.5, 1.5);
