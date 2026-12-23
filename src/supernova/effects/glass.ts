@@ -20,7 +20,7 @@ interface Pane {
 }
 const COVER: Pane = { half: 9, opening: 1, lands: 4, driven: 26, size: .6, blown: 1.9, wiped: 0, out: 4, veil: .07 };
 export const PANES: Record<Glass, Pane> = {
-  lens: { half: 40, opening: 30, lands: .5, driven: 0, size: 5, blown: 0, wiped: 41, out: 14, veil: .05 },
+  lens: { half: 40, opening: 30, lands: .5, driven: 0, size: 3, blown: 0, wiped: 41, out: 14, veil: .05 },
   tcam: COVER,
   nose: { ...COVER, opening: 1.1, driven: 30, veil: .09 },
   visor: { half: 20, opening: 1.3, lands: 9, driven: 60, size: .7, blown: 2.2, wiped: 29, out: 4, veil: .07 },

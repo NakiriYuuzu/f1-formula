@@ -23,8 +23,8 @@ fn scatter(n: u32) -> vec3f {
 fn ahead() -> vec3f { return vec3f(f.clip[0].w, f.clip[1].w, f.clip[2].w); }
 
 // Water `size` metres across that moves by `way` against the eye while the shutter is open and is at `p` in the end.
-// `strength`: how much of what is behind it one such drop at rest would hide. `crown`: see Fall.
-fn streak(vertex: u32, p: vec3f, way: vec3f, size: f32, strength: f32, crown: f32) -> Fall {
+// `strength`: how much of what is behind it one such drop at rest would hide. `light`: what it hands on to the eye. `crown`: see Fall.
+fn streak(vertex: u32, p: vec3f, way: vec3f, size: f32, strength: f32, light: vec3f, crown: f32) -> Fall {
   let toEye = f.eye - p;
   let distance = length(toEye);
   let look = toEye / max(distance, .01);
@@ -38,8 +38,9 @@ fn streak(vertex: u32, p: vec3f, way: vec3f, size: f32, strength: f32, crown: f3
   let end = f32(vertex >> 1u);
   let at = vec2f(f32(vertex & 1u), end) * 2 - 1;
   let cover = min(.9, strength * 1.77 * size * size / (width * (long + width)));
-  return Fall(projectWorld(p - way * end + (side * at.x - along * at.y) * width * .5), at, vec4f(waterLight(p, look, f32(crown > 0)) * cover, cover), crown);
+  return Fall(projectWorld(p - way * end + (side * at.x - along * at.y) * width * .5), at, vec4f(light * cover, cover), crown);
 }
+fn toEye(p: vec3f) -> vec3f { return normalize(f.eye - p); }
 fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall.light * share, fall.crown); }
 
 @vertex fn raindrop(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Fall {
@@ -58,13 +59,12 @@ fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall
     let box = fract(own + (vec3f(fx.wind.x, -FALLS[kind], fx.wind.y) * f.time - centre) / LAMP_BOX) - .5;
     let p = centre + box * LAMP_BOX;
     if (lamp.w <= 0 || dot(p - f.eye, ahead()) < 2 || roofAt(p.xz) > p.y + .3) { return NOTHING; }
-    var fall = streak(vertex, p, way, size, 10 * STANDS_FOR, 0);
-    // So close to the lens the light is far stronger than on the road 12 m below it, even beside the beam.
+    // So close to the lens its light is far stronger than on the road 12 m below, even beside the beam. No other light counts.
     let off = p - lamp.xyz;
     let far = length(off);
-    let near = LAMP_LIGHT * mix(.35, 1, saturate(-2 * off.y / far)) * 144 / max(far * far, 2) * onwards(dot(off / far, normalize(f.eye - p)));
-    fall.light += vec4f(vec3f(.98, .97, .92) * near * fall.light.a, 0);
-    return weaken(fall, lamp.w * (1 - smoothstep(.36, .5, max(abs(box.x), max(abs(box.y), abs(box.z))))));
+    let look = toEye(p);
+    let near = LAMP_LIGHT * mix(.35, 1, saturate(-2 * off.y / far)) * 144 / max(far * far, 2) * onwards(dot(off / far, look));
+    return weaken(streak(vertex, p, way, size, 10 * STANDS_FOR, ambient(-look) + vec3f(.98, .97, .92) * near, 0), lamp.w * (1 - smoothstep(.36, .5, max(abs(box.x), max(abs(box.y), abs(box.z))))));
   }
   // The drops fill a box that goes along with the eye. How far they have moved against it comes from the race time, see fallen().
   let middle = ahead() * fx.middle / BOX;
@@ -74,7 +74,7 @@ fn weaken(fall: Fall, share: f32) -> Fall { return Fall(fall.clip, fall.at, fall
   let distance = length(offset);
   if (distance < .35 || dot(offset, ahead()) < 0 || roofAt(p.xz) > p.y + .3) { return NOTHING; }
   let far = max(abs(local.x), max(abs(local.y), abs(local.z)));
-  return weaken(streak(vertex, p, way, size, STANDS_FOR, 0), (1 - smoothstep(.36, .5, far)) * smoothstep(.35, .9, distance));
+  return weaken(streak(vertex, p, way, size, STANDS_FOR, waterLight(p, toEye(p), 0), 0), (1 - smoothstep(.36, .5, far)) * smoothstep(.35, .9, distance));
 }
 
 // Which splash is this one now, and how old, 0..1.
@@ -105,7 +105,7 @@ const CROWN = .09; // s
   if (dot(off, ahead()) < .4) { return NOTHING; }
   // Grass takes the drops in.
   let soft = smoothstep(.25, .05, ground - road.x) * smoothstep(-.7, -1.6, road.y);
-  return weaken(streak(vertex, p, vec3f(0, high, 0) - fx.motion * SHUTTER, .03 * size * (.5 + .5 * turn.y), .4, own.z + .01), edge * (1 - .85 * soft));
+  return weaken(streak(vertex, p, vec3f(0, high, 0) - fx.motion * SHUTTER, .03 * size * (.5 + .5 * turn.y), .4, waterLight(p, toEye(p), 1), own.z + .01), edge * (1 - .85 * soft));
 }
 
 // The number of a car in `poses` and what one needs of it.
@@ -134,7 +134,7 @@ const MIST = .09; // s
   if (length(p - f.eye) < .5 || roofAt(p.xz) > p.y + .6) { return NOTHING; }
   let velocity = forward * (car.speed - back) + vec3f(0, .5, 0);
   let size = mix(.012 + .012 * own.z, .02 + .035 * turn.y, fast);
-  return weaken(streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, mix(.45, .3, fast), own.z + .01), sin(3.1416 * turn.y));
+  return weaken(streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, mix(.45, .3, fast), waterLight(p, toEye(p), 1), own.z + .01), sin(3.1416 * turn.y));
 }
 
 // Water that gathers at an edge of a car: it hangs, lets go and falls. At speed the air takes it at once.
@@ -159,7 +159,7 @@ var<private> EDGES: array<vec3f, 16> = array(vec3f(-.3, .83, .1), vec3f(-.2, .85
   let p = (car.model * vec4f(local, 1)).xyz;
   if (length(p - f.eye) < .16 || roofAt(p.xz) > p.y + .6) { return NOTHING; }
   let velocity = car.model[2].xyz * (car.speed - push * age) - vec3f(0, GRAVITY * age, 0);
-  return streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, 1.2, 0);
+  return streak(vertex, p, (velocity - fx.motion) * SHUTTER, size, 1.2, waterLight(p, toEye(p), 0), 0);
 }
 
 @fragment fn wetLine(in: Fall) -> @location(0) vec4f {
