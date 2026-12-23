@@ -279,7 +279,7 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   // Laps on this set, how worn it is, and what it picked up: tyreState() in pose.ts.
   let laps = floor(in.car.y / 256) / 8;
   let worn = floor(in.car.y) % 256 / 255;
-  let fresh = 1 - smoothstep(0, .4, laps);
+  let fresh = 1 - smoothstep(0, .25, laps);
   let kind = in.car.z;
   // The side: black, with two fine rings from the mould and the coloured band.
   var base = vec3f(.0095, .0097, .0102);
@@ -299,7 +299,7 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   }
   // The tread: new it has the sheen of the mould, after the first corners it is ground matt and grey.
   var ground = mix(vec3f(.0295, .03, .031), vec3f(.017, .0172, .018), fresh);
-  var matt = mix(.84, .5, fresh);
+  var matt = mix(.92, .5, fresh);
   let edge = smoothstep(half * .72, half, abs(across));
   if (tread > 0) {
     ground *= 1 + .12 * edge * worn;
@@ -329,7 +329,8 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   (*o).relief += vec3f(0, l.yz) / radius * dent;
   (*o).s.base = mix(base, ground, tread);
   (*o).s.rough = mix(rough, matt, tread);
-  (*o).s.dielectric = .045;
+  // The pits of a ground tread swallow half of what it would mirror.
+  (*o).s.dielectric = mix(.045, .02, tread * (1 - fresh));
   // Water on it: a film that the road wipes off again and again.
   (*o).film = Film(.8 * smoothstep(.1, .6, f.wet), .02, mix(.2, .34, tread), (*o).s.face);
 }
