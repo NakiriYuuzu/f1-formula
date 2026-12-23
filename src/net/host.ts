@@ -824,7 +824,7 @@ function openRoad(world: WorldState, car: CarEntry): boolean {
   const phase = world.session.phase;
   if (phase !== 'running' && phase !== 'chequered') return false;
   const r = car.race;
-  return car.playerIndex >= 0 && car.status === 'running' && car.pit.phase === 'none' && !r.parking && !r.formationAuto && !isCarHeld(car.phys);
+  return car.playerIndex >= 0 && car.status === 'running' && car.pit.phase === 'none' && !r.parking && !r.formationAuto && !isCarHeld(car.phys) && !car.phys.internal.wreck;
 }
 
 /**

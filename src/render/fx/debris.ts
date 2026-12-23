@@ -171,7 +171,7 @@ export class DebrisFx {
     this.scale[o] = sx;
     this.scale[o + 1] = sy;
     this.scale[o + 2] = sz;
-    this.floor[i] = y + 0.01;
+    this.floor[i] = y - (c.lift ?? 0) + 0.01;
     this.age[i] = 0;
     this.life[i] = life;
     this.resting[i] = 0;

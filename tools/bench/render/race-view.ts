@@ -14,6 +14,7 @@ import type { CameraMode, ControlInput, GraphicsItemId, RenderFrame, SessionConf
 import { FILM_GRID } from '../../../src/data/filmGrid';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
+import { climbed } from '../../../src/race/wreck';
 import { CameraRig } from '../../../src/render/cameras';
 import { createRaceScene } from '../../../src/supernova/racing';
 // All of it: an older revision behind BENCH_ROOT has no table, and only --sweep needs one.
@@ -29,6 +30,8 @@ const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'tracksid
 const SKYWARD = /^sky(\d+)$/;
 /** From here to there: metres into the lap, metres right of the middle of the road, metres above it. */
 const STAND = /^s(\d+)_(-?[\d.]+)_([\d.]+)_to(\d+)_(-?[\d.]+)_([\d.]+)(?:_(\d+))?$/;
+/** The followed car is turned into the barrier, or its wheel climbs another one, and the picture taken so many seconds later. */
+const THROWN = /^(wall|flip)(\d+(?:\.\d+)?)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. A crash takes as many as it is old. */
 const WARM = 60;
 /** Mistakes the AI does not make, by the real physics without driving aids. They begin at the moment, STUNT seconds before the first frame. */
@@ -85,7 +88,7 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
   assert(CAMERAS.includes(camera) || SKYWARD.test(camera) || STAND.test(camera), `${name}: camera is one of ${CAMERAS}, sky and a compass bearing like sky270, or a place like s1200_8_2_to1230_-4_1`);
-  assert(/^(\d+(\.\d+)?[sm](\+\w+(@[\d.]+)?)?|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  assert(/^(\d+(\.\d+)?[sm](\+\w+(@[\d.]+)?)?|lights|pit)$/.test(moment) || THROWN.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights, pit, wall0.3 or flip0.6`);
   const [, stunt] = moment.split(/[+@]/);
   assert(!stunt || STUNTS[stunt], `${name}: after a + comes one of ${Object.keys(STUNTS)}`);
   return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
@@ -199,7 +202,16 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
   const input = { throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...STUNTS[stunt] };
   const step = () => { stepWorld(world, track, [input], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
-  const value = parseFloat(moment);
+  const value = parseFloat(moment), thrown = THROWN.exec(moment);
+  let wrecked = false;
+  const wreck = () => {
+    wrecked = true;
+    const car = world.cars[target], p = car.phys;
+    if (thrown![1] === 'flip') { climbed(world, car, 0, 3500); return; }
+    p.yaw -= p.lateral >= 0 ? .8 : -.8;
+    p.vx = Math.sin(p.yaw) * p.speed;
+    p.vz = Math.cos(p.yaw) * p.speed;
+  };
   const until = (reached: (frame: RenderFrame) => boolean) => {
     for (let i = 0; !reached(buildRenderFrame(world, track)); i++) {
       assert(i < 900 / SIM_DT, `The race did not reach ${moment} in 900 s`);
@@ -211,7 +223,11 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     requestPit(world, target, 'hard');
     until(({ cars }) => cars.find(car => car.carId === target)?.pitService !== undefined);
   }
-  else if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
+  else if (thrown) {
+    for (let i = 26 / SIM_DT; i > 0; i--) step();
+    until(({ cars }) => cars.find(car => car.carId === target)!.speed > 60);
+    for (let i = 60 * Number(thrown[2]) - WARM; i > 0; i--) { if (!wrecked) wreck(); step(); step(); }
+  } else if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
   else {
     assert(value < track.length, `${id} is ${Math.round(track.length)} m long`);
     until(frame => {
@@ -226,7 +242,9 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     car.assists = { ...car.assists, steering: false, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
     if (!crash) for (let i = Math.round(STUNT / SIM_DT); i > 0; i--) step();
   }
+  const recorded: RenderFrame[] = [];
   const film = () => {
+    if (thrown && !wrecked && WARM - recorded.length <= 60 * Number(thrown[2])) wreck();
     step();
     step();
     const frame = structuredClone(buildRenderFrame(world, track));
@@ -237,7 +255,6 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     if (flags.damage !== '{}') Object.assign(frame.cars.find(c => c.carId === target)!.damage, JSON.parse(flags.damage));
     return frame;
   };
-  const recorded: RenderFrame[] = [];
   if (crash) {
     const hit = (frame: RenderFrame) => frame.cars.find(c => c.carId === target)!.impact > HIT;
     while (!recorded.length || !hit(recorded.at(-1)!)) {

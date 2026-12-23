@@ -113,6 +113,8 @@ export interface CarRaceInternal {
   impactPeak: number;
   /** world time of the last car-vs-car contact above the collision-event impulse (was another car involved in a crash) */
   carContactAt: number | null;
+  /** a front wing broke off in a hit with another car: when, and what it took (N·s). What hits next is the same hit. */
+  wingHit: { at: number; impulse: number } | null;
   /** retired but still visible on / beside the track until the marshals recover it */
   hazard: boolean;
   /** world time the suspension broke (terminal damage, null = intact) and seconds stopped since (damageRules.ts) */

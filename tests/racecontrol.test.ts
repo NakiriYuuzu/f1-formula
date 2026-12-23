@@ -572,13 +572,13 @@ describe('human crashes', () => {
     const { world, track } = race({ laps: 8, safetyCar: 'standard', seed: 1, damage: 'full' });
     const me = world.cars.find((c) => c.playerIndex === 0)!;
     run(world, track, 44.9);
-    // a stationary AI car right in front of the human
+    // a stationary AI car on the human's way, 12 m ahead (it may be crossing the track there)
     const other = world.cars.find((c) => c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none')!;
     const s = wrapS(track, me.phys.s + 12);
     const pose = poseAt(track, s, me.phys.lateral);
     const p = other.phys;
-    p.x = pose.x;
-    p.z = pose.z;
+    p.x = me.phys.x + (12 * me.phys.vx) / me.phys.speed;
+    p.z = me.phys.z + (12 * me.phys.vz) / me.phys.speed;
     p.yaw = pose.yaw;
     p.vx = 0;
     p.vz = 0;
@@ -599,7 +599,7 @@ describe('human crashes', () => {
 
   test('light wall contact, or the safety car setting off: no incident', () => {
     const light = race({ laps: 8, safetyCar: 'standard', seed: 2 });
-    const touch = crash(light.world, light.track, { steer: -1, sec: 0.55, until: 60 });
+    const touch = crash(light.world, light.track, { steer: -1, sec: 0.24, until: 64, at: WALL_S });
     expect(touch.peak).toBeGreaterThan(0);
     expect(touch.peak).toBeLessThan(HEAVY_IMPACT);
     expect(touch.humanIncidents).toBe(0);

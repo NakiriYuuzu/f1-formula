@@ -35,7 +35,7 @@ test('the sky stands still to a fifth of a pixel 2 km from the origin, even for 
 });
 
 test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in the poses', () => {
-  const car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 70, brake: 1, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
+  const car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 70, brake: 1, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft', discs: [910, 900, 640, 650],
     damage: { frontWing: .8, rearWing: 0, suspension: .7, corner: 3 } } as unknown as CarRenderState;
   const camera = new PerspectiveCamera(), scene = new SceneData(new Float32Array());
   const view = { target: car, camera, sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView;
@@ -48,10 +48,8 @@ test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in th
   // The shader compares it with the joint of the vertex.
   const tyre = pack([{ name: 'tyre', geometry: new BoxGeometry(), color: 0, roughness: 1, finish: 'rubber', group: 'wheel', corner: 3 }]);
   expect(flat).toBe(tyre.vertices[12]);
-  const heat = [1, 2, 3, 4].map(joint => data(joint)[0]);
-  expect(heat[0]).toBeGreaterThan(.8);
-  expect(heat[2]).toBeLessThan(heat[0]);
-  expect(heat[3]).toBe(heat[2]);
+  // Degrees C, as the physics says it.
+  [1, 2, 3, 4].forEach((joint, w) => expect(data(joint)[0]).toBeCloseTo([.91, .9, .64, .65][w], 6));
 });
 
 test('the picture from the bar on the roll hoop does not show that bar, only those of other cars', () => {
@@ -82,6 +80,21 @@ test('the load of each wheel reaches the shader: how far its tyre is pressed in,
   }
   // a replay without wheel loads shows a resting car
   for (const { sink } of seen(car)) expect(sink).toBeCloseTo(2000 / 270_000, 6);
+});
+
+test('the shade of a car goes with it on its wheels; off them it lies on the road below, fainter with height, and its wheels stay with it', () => {
+  const scene = new SceneData(new Float32Array(), undefined, 4), car = { x: 7, y: 1.4, z: -3, yaw: .3, pitch: 0, roll: 0, speed: 40, steerAngle: 0, wheelSpin: 0, carId: 9, compound: 'soft',
+    damage: { frontWing: 0, rearWing: 0, suspension: 1, corner: 1 } } as unknown as CarRenderState;
+  const cars = [car, { ...car, lift: 0, y: 0 }, { ...car, lift: 1.4 }];
+  scene.update(cars, { target: car, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+  const shade = (i: number) => scene.poses.subarray((scene.shades + i) * POSE_FLOATS, (scene.shades + i + 1) * POSE_FLOATS);
+  expect([...shade(0)]).toEqual([...scene.poses.subarray(POSE_FLOATS, POSE_FLOATS + 16), 1, 1, 0, 0]);
+  expect(shade(1)[16]).toBeCloseTo(1, 5);
+  for (const i of [1, 2]) expect(shade(i)[13]).toBeCloseTo(.008, 5);
+  expect(shade(2)[16]).toBeLessThan(.3);
+  const gone = [0, 1, 2].map(i => scene.poses[(1 + i * JOINTS + 8) * POSE_FLOATS + 16]);
+  expect(gone).toEqual([brokenOff(harmOf(car), 9), 0, 0]);
+  expect(gone[0]).toBe(1 << (PIECE.wheel + 1));
 });
 
 test('the DRS flap takes .15 s to turn 24 degrees; a car seen for the first time or after a jump has it where it belongs', () => {

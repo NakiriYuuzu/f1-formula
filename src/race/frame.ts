@@ -2,9 +2,11 @@
  * View-model builders: RenderFrame for renderer / audio (cars in world.cars order plus the time-trial ghost,
  * carId -1, interpolated at player 0's current lap time) and best-lap ghost extraction.
  */
-import type { BuiltTrack, CarEntry, CarRenderState, GhostData, RenderFrame, SafetyCarRenderState, WorldState } from '../core/types';
-import { angleDiff, clamp01, wrapAngle } from '../core/math';
+import type { BuiltTrack, CarEntry, CarPhysicsState, CarRenderState, GhostData, RenderFrame, SafetyCarRenderState, WorldState } from '../core/types';
+import { matrixOf, attitudeOf, turned } from '../core/attitude';
+import { TAU, angleDiff, clamp01, wrapAngle } from '../core/math';
 import { sampleAt } from '../track/track';
+import { wheelSlides } from '../supernova/dynamics/race';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
@@ -28,6 +30,13 @@ function pitService(car: CarEntry): number {
   return (elapsed - r.pitHold) / (r.pitStopTotal - r.pitHold);
 }
 
+/** A car off its wheels: its attitude over the road, tilted with the road's grade, and its height. */
+function wreckPose(track: BuiltTrack, p: CarPhysicsState, lift: number, grade: number): Pick<CarRenderState, 'yaw' | 'pitch' | 'roll' | 'lift' | 'groundPitch'> {
+  const tx = track.tx[p.trackIndex], tz = track.tz[p.trackIndex];
+  const groundPitch = grade * (tx * Math.sin(p.yaw) + tz * Math.cos(p.yaw));
+  return { ...attitudeOf(turned(matrixOf(p), -tz * grade, 0, tx * grade)), lift, groundPitch };
+}
+
 function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRenderState {
   const p = car.phys;
   const w = world.weather;
@@ -35,7 +44,8 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   const grade = gradePitch(track, p.s);
   // (online host: a held / extra step of a remote player's car drawn spread out)
   const d = car.race.netDraw;
-  const suspension = p.internal.suspension;
+  const { suspension, wreck } = p.internal;
+  const slides = suspension && (wreck ? suspension.wheels.map((wheel) => (wheel.load > 0 && p.speed > 3 ? 2 : 0)) : wheelSlides(p, car.spec, suspension));
   return {
     carId: car.id,
     x: fin(p.x + (d ? d.x : 0)),
@@ -45,11 +55,14 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     pitch: fin(p.pitch) + grade,
     groundPitch: grade,
     roll: fin(p.roll),
+    ...(wreck ? wreckPose(track, p, wreck.lift, grade) : {}),
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
-    wheelSpin: fin(p.wheelSpin),
-    ...(suspension ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }) =>
-      ({ spin, compression, load, water, slip, spray })) } : {}),
+    wheelSpin: fin(p.wheelSpin) % TAU,
+    ...(suspension && slides ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
+      ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression) })) } : {}),
+    tread: [...p.tire.tread],
+    discs: [...p.discs],
     throttle: fin(p.throttle),
     brake: fin(p.brake),
     rpm: fin(p.rpm),
@@ -65,6 +78,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
       floor: clamp01(fin(p.damage.floor)),
       suspension: clamp01(fin(p.damage.suspension)),
       corner: p.damageCorner,
+      ...(p.torn ? { torn: p.torn } : {}),
     },
     slip: clamp01(Math.max(Math.abs(fin(p.slipAngleRear)) / 0.15, Math.abs(fin(p.slipRatio)) * 3, fin(p.lockup))),
     lockup: clamp01(fin(p.lockup)),
@@ -154,7 +168,10 @@ export function renderFrame(world: WorldState, track: BuiltTrack): RenderFrame {
     time: world.time,
     cars,
     startLights: { lit: s.lightsOn, out: raceStarted },
-    weather: { kind: world.weather.kind, rain: clamp01(fin(world.weather.rain)), wetness: clamp01(fin(world.weather.wetness)) },
+    weather: {
+      kind: world.weather.kind, rain: clamp01(fin(world.weather.rain)),
+      wetness: clamp01(fin(world.weather.wetness)), offLine: clamp01(fin(world.weather.offLine, world.weather.wetness)),
+    },
     safetyCar: safetyCarState(world, track),
     raceControl: s.kind === 'race' ? { mode: s.control.mode, sectorFlags: s.control.sectorFlags.slice(), ...marshalFlags(world) } : undefined,
   };

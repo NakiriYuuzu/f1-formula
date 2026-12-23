@@ -271,14 +271,17 @@ describe('C1 race-time model', () => {
 });
 
 describe('C2 undercut / overcut / cover', () => {
-  /** Two cars on the same worn mediums, `gap` s apart, mid-way through a 30-lap Silverstone race. */
+  /**
+   * Two cars on the same worn mediums, `gap` s apart, mid-way through a 28-lap Silverstone race: a stop now and the
+   * planned one a few laps on both need one more set. A third car runs further back than a stop costs (20 s).
+   */
   function pair(gap: number, wear = 0.5, ids = ['varga', 'marchand'], rate = 0.03): { world: WorldState; track: BuiltTrack; a: CarEntry; b: CarEntry } {
     const third = ['okafor', 'dahl'].find((d) => !ids.includes(d))!;
-    const { world, track } = frozenRace('silverstone', 30, [{ driver: ids[0] }, { driver: ids[1] }, { driver: third }]);
+    const { world, track } = frozenRace('silverstone', 28, [{ driver: ids[0] }, { driver: ids[1] }, { driver: third }]);
     const [a, b, c] = world.cars;
     setup(world, track, a, { lap: 11, wear, rate, position: 1, interval: 0, compound: 'medium' });
     setup(world, track, b, { lap: 11, wear, rate, position: 2, interval: gap, compound: 'medium' });
-    setup(world, track, c, { lap: 11, wear, rate, position: 3, interval: 20, compound: 'medium' });
+    setup(world, track, c, { lap: 11, wear, rate, position: 3, interval: 23, compound: 'medium' });
     return { world, track, a, b };
   }
 
@@ -324,13 +327,13 @@ describe('C2 undercut / overcut / cover', () => {
 
   test('cover: the car behind (within 2 s) has just stopped → follow it in on the next lap', () => {
     const run = (rivalStopped: boolean): CarEntry => {
-      const { world, track, a, b } = pair(21, 0.45);
+      const { world, track, a, b } = pair(23, 0.45);
       a.ai.behindId = b.id;
       a.ai.behindStops = 0;
       a.ai.behindGap = 1.5;
       if (rivalStopped) {
         b.pit.stops = 1;
-        setup(world, track, b, { lap: 11, wear: 0.02, rate: 0.03, position: 2, interval: 21, compound: 'soft' });
+        setup(world, track, b, { lap: 11, wear: 0.02, rate: 0.03, position: 2, interval: 23, compound: 'soft' });
       }
       decide(world, track, a);
       return a;
@@ -347,7 +350,7 @@ describe('C2 undercut / overcut / cover', () => {
    * last evaluation too.
    */
   function heldPair(o: { back?: number; thirdWear?: number; held?: boolean; human?: 'ahead' | 'behind' } = {}) {
-    const { world, track } = frozenRace('silverstone', 30, [
+    const { world, track } = frozenRace('silverstone', 28, [
       { driver: 'marchand', human: o.human === 'ahead' },
       { driver: 'varga', human: o.human === 'behind' },
       { driver: 'okafor' },
@@ -418,7 +421,7 @@ describe('C2 undercut / overcut / cover', () => {
 describe('C3 safety car / VSC', () => {
   test('a stop planned a few laps on is taken now under the SC / VSC; not under green', () => {
     for (const mode of ['green', 'sc', 'vsc'] as const) {
-      const { world, track } = frozenRace('silverstone', 30, [{ driver: 'varga' }, { driver: 'marchand' }]);
+      const { world, track } = frozenRace('silverstone', 28, [{ driver: 'varga' }, { driver: 'marchand' }]);
       const car = world.cars[0];
       setup(world, track, car, { lap: 11, wear: 0.45, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
       world.session.control.mode = mode;
@@ -953,7 +956,7 @@ describe('review fixes', () => {
   });
 
   test('cover: not after a car that has already passed us', () => {
-    const { world, track } = frozenRace('silverstone', 30, [{ driver: 'varga' }, { driver: 'marchand' }, { driver: 'okafor' }]);
+    const { world, track } = frozenRace('silverstone', 28, [{ driver: 'varga' }, { driver: 'marchand' }, { driver: 'okafor' }]);
     const [a, b, c] = world.cars;
     // remembered behind us at the last evaluation; it has since passed and is boxing for softs
     setup(world, track, b, { lap: 11, wear: 0.45, rate: 0.03, position: 1, interval: 0, compound: 'medium' });

@@ -16,26 +16,8 @@ export const GAME_TITLE_ZH = '新星方程式 25';
 /** Simulation fixed timestep (s). App runs stepWorld at this rate (accumulator). */
 export const SIM_DT = 1 / 120;
 
-/**
- * Reference car used for the track speed profile / reference lap time and as the physics calibration
- * target. Physics should land within ~±8 % of these capabilities for a neutral setup on soft tyres.
- */
-export const REFERENCE_CAR = {
-  /** kg incl. driver + 50 kg fuel */
-  mass: 850,
-  /** W total (ICE + ERS) */
-  power: 760_000,
-  dragArea: 1.3,
-  downforceArea: 4.2,
-  /** dry soft-tyre friction coefficient */
-  mu: 1.75,
-  /** max straight-line braking decel at low speed (m/s²), aero adds on top */
-  brakeDecel: 1.75 * 9.81,
-  /** top speed without DRS (m/s) ≈ 330 km/h */
-  topSpeed: 92,
-  /** pit-lane limit (m/s) */
-  pitSpeed: 80 / 3.6,
-} as const;
+/** Pit-lane limit (m/s) of a circuit that sets none of its own. */
+export const PIT_SPEED = 80 / 3.6;
 
 /** Race points: top 10. */
 export const POINTS_TABLE: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
@@ -81,8 +63,8 @@ export const SETUP_RANGES: SetupRange[] = [
   { key: 'rearWing', label: '尾翼角度', min: 0, max: 50, step: 1, description: '提高：後軸抓地與穩定性增加，但極速下降' },
   { key: 'diffOnThrottle', label: '差速器（油門）', min: 10, max: 100, step: 5, description: '提高：出彎牽引力更好，但較易轉向不足' },
   { key: 'brakeBias', label: '煞車平衡（前 %）', min: 50, max: 70, step: 1, description: '提高：前輪較易鎖死，後輪較穩定' },
-  { key: 'suspension', label: '懸吊硬度', min: 1, max: 11, step: 1, description: '提高：反應更直接、空力平台穩定，但壓過路緣石時較不穩' },
-  { key: 'rideHeight', label: '車身高度', min: 1, max: 11, step: 1, description: '提高：下壓力下降，但壓路緣石較不易失控' },
+  { key: 'suspension', label: '懸吊硬度', min: 1, max: 11, step: 1, description: '提高：反應更直接，高速時底板較不會被壓低，但壓過路緣石時較不穩' },
+  { key: 'rideHeight', label: '車身高度', min: 1, max: 11, step: 1, description: '提高：下壓力下降，但壓路緣石較穩。太低時底板在高速會失速、彈跳、磨到路面' },
   { key: 'tyrePressure', label: '胎壓', min: 1, max: 11, step: 1, description: '提高：直線較快、升溫快，但抓地與耐磨下降' },
 ];
 

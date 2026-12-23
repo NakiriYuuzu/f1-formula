@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Matrix4, Vector3 } from 'three';
 import { FILM_GRID } from '../src/data/filmGrid';
-import { DT, WHEEL_RADIUS } from '../src/supernova/contract';
+import { DT, WATER, WHEEL_RADIUS } from '../src/supernova/contract';
 import { HALF_WIDTH, LENGTH, project, sampleRoad } from '../src/supernova/circuit';
 import { assist, createVehicle, stepVehicle } from '../src/supernova/dynamics';
 import { Simulation } from '../src/supernova/simulation';
@@ -119,7 +119,7 @@ test('22 cars fit the storage array and the projection uses the canvas aspect ra
   for (const [width, height] of [[1280, 720], [750, 1334]]) {
     scene.update(sim.cars, view, width, height);
     expect(scene.poses.every(Number.isFinite)).toBe(true);
-    expect(scene.poses.at(-6)).toBeCloseTo(sim.cars.at(-1)!.z - 1.8, 3);
+    expect(scene.poses[20 * scene.shades - 6]).toBeCloseTo(sim.cars.at(-1)!.z - 1.8, 3);
     const clip = new Matrix4().fromArray(scene.frame);
     const a = new Vector3(x, y + .5, z).applyMatrix4(clip);
     const b = new Vector3(x + 1, y + .5, z).applyMatrix4(clip);

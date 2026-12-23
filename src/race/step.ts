@@ -10,7 +10,7 @@ import type { BuiltTrack, CarEntry, ControlInput, TireCompound, WorldState } fro
 import { COMPOUNDS } from '../core/defaults';
 import { clamp, forwardX, forwardZ } from '../core/math';
 import { computeAIInput, decidePitStop, safetyCarCap } from '../ai/index';
-import { isCarHeld, setCarHeld, stepCarPhysics } from '../physics/index';
+import { isCarHeld, setCarHeld, stepCarPhysics, stepHeat } from '../physics/index';
 import { indexAtS, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { updateClassification } from './classification';
 import { barrierContact, carContacts } from './contact';
@@ -28,6 +28,7 @@ import { stepEndurance } from './endurance';
 import { stepParking } from './gridPark';
 import { updateCarTiming } from './timing';
 import { stepWeather } from './weather';
+import { leftWheels, stepWrecked } from './wreck';
 
 /** Input used for a human car without input this step: coast with a light brake. */
 export const COAST_INPUT: Readonly<ControlInput> = Object.freeze({
@@ -70,6 +71,24 @@ function limitToSafetyCar(world: WorldState, track: BuiltTrack, car: CarEntry, i
   };
 }
 
+/** Physics step of a car on its own wheels, then the barrier. `wrecks` false: a guest's prediction. */
+function drive(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput, index: number, dt: number, wrecks = true): void {
+  const p = car.phys;
+  const env = buildEnv(world, track, car);
+  if (env.wake) car.race.wake = env.wake;
+  const kerbs = p.internal.suspension?.wheels.map((w) => w.height) ?? [];
+  stepCarPhysics(p, car.spec, input, env, dt);
+  if (wrecks) leftWheels(world, car, kerbs, dt);
+  const proj = projectToTrack(track, p.x, p.z, index);
+  applyProjection(car, p.internal.wreck ? proj : barrierContact(world, track, car, proj, dt, wrecks));
+}
+
+/** Tyres and brakes of a car moved along by the pit-lane or parking autopilot. */
+function coolDown(world: WorldState, car: CarEntry, dt: number): void {
+  const { trackTemp, airTemp } = world.weather;
+  stepHeat(car.phys, car.spec, { trackTemp, airTemp, speed: car.phys.speed, airflow: car.phys.speed }, dt);
+}
+
 function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: readonly (ControlInput | null)[], dt: number): void {
   const p = car.phys;
   const r = car.race;
@@ -79,6 +98,10 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   r.prevYaw = p.yaw;
   if (r.collisionCooldown > 0) r.collisionCooldown = Math.max(0, r.collisionCooldown - dt);
   if (world.race.sporting && world.session.control.mode === 'red' && car.pit.phase !== 'none') return;
+  if (p.internal.wreck) {
+    stepWrecked(world, track, car, dt);
+    return;
+  }
   if (car.status === 'retired' || inGarage(world, car)) {
     if (!isCarHeld(p)) setCarHeld(p, true);
     return;
@@ -88,11 +111,13 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   if (car.pit.phase !== 'none' && !manualPit) {
     if (p.internal.suspension) delete p.internal.suspension;
     stepPitLane(world, track, car, dt);
+    coolDown(world, car, dt);
     return;
   }
   if (r.parking) {
     if (p.internal.suspension) delete p.internal.suspension;
     stepParking(track, car, dt);
+    coolDown(world, car, dt);
     return;
   }
   const proj = projectToTrack(track, p.x, p.z, p.trackIndex);
@@ -103,11 +128,7 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   let input = human ? (inputs[car.playerIndex] ?? COAST_INPUT) : computeAIInput(world, car, track, dt);
   if (human && car.assists.scLimiter && car.status === 'running') input = limitToSafetyCar(world, track, car, input);
   const gearBefore = p.gear;
-  const env = buildEnv(world, track, car);
-  if (env.wake) r.wake = env.wake;
-  stepCarPhysics(p, car.spec, input, env, dt);
-  const after = barrierContact(world, track, car, projectToTrack(track, p.x, p.z, proj.index));
-  applyProjection(car, after);
+  drive(world, track, car, input, proj.index, dt);
   if (isHuman(car) && p.gear !== gearBefore) emit(world, { type: 'shift', carId: car.id, gear: p.gear });
   if (manualPit) stepManualPit(world, track, car);
 }
@@ -115,9 +136,10 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
 /**
  * Online client prediction: one step of a human car under `input` exactly as stepWorld drives it on the open road —
  * projection, safety-car limiter assist, PhysicsEnv, physics, re-projection and barrier contact — without the pit
- * lane, parking, other cars or timing (the host decides those). Events land in world.events as usual.
+ * lane, parking, other cars or timing (the host decides those). Events land in world.events as usual. `wrecks` false (a
+ * guest): what throws the car off its wheels is left to the host.
  */
-export function predictHumanStep(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput, dt: number): void {
+export function predictHumanStep(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput, dt: number, wrecks = true): void {
   const p = car.phys;
   const r = car.race;
   r.prevX = p.x;
@@ -125,15 +147,15 @@ export function predictHumanStep(world: WorldState, track: BuiltTrack, car: CarE
   r.prevZ = p.z;
   r.prevYaw = p.yaw;
   if (r.collisionCooldown > 0) r.collisionCooldown = Math.max(0, r.collisionCooldown - dt);
+  if (p.internal.wreck) {
+    stepWrecked(world, track, car, dt);
+    return;
+  }
   const proj = projectToTrack(track, p.x, p.z, p.trackIndex);
   applyProjection(car, proj);
   let inp = input;
   if (car.assists.scLimiter && car.status === 'running') inp = limitToSafetyCar(world, track, car, inp);
-  const env = buildEnv(world, track, car);
-  if (env.wake) r.wake = env.wake;
-  stepCarPhysics(p, car.spec, inp, env, dt);
-  const after = barrierContact(world, track, car, projectToTrack(track, p.x, p.z, proj.index));
-  applyProjection(car, after);
+  drive(world, track, car, inp, proj.index, dt, wrecks);
 }
 
 /**
@@ -187,6 +209,9 @@ function resetCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
   p.internal.shiftTimer = 0;
   p.internal.held = false;
   if (p.internal.suspension) delete p.internal.suspension;
+  p.internal.wreck = null;
+  p.pitch = 0;
+  p.roll = 0;
   car.ai.mode = 'race';
   car.ai.stuckTimer = 0;
   car.ai.recoverTimer = 0;
@@ -207,7 +232,8 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
     (car.status === 'running' || car.status === 'finished') &&
     car.pit.phase === 'none' &&
     (ph === 'running' || ph === 'chequered' || ph === 'finished') &&
-    !isCarHeld(car.phys);
+    !isCarHeld(car.phys) &&
+    !car.phys.internal.wreck;
   const progress = car.timing.progress;
   // finished cars no longer accumulate progress: judge them by speed
   const moving = car.status === 'finished' ? car.phys.speed > STUCK_SPEED : progress > r.stuckProgress + STUCK_PROGRESS;
@@ -226,9 +252,10 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
 }
 
 function postCar(world: WorldState, track: BuiltTrack, car: CarEntry, t0: number, dt: number): void {
-  if (car.pit.phase === 'none' && shouldEngagePit(world, track, car, car.race.lastS)) engagePit(world, track, car);
+  const { wreck } = car.phys.internal;
+  if (car.pit.phase === 'none' && !wreck && shouldEngagePit(world, track, car, car.race.lastS)) engagePit(world, track, car);
   updateCarTiming(world, track, car, t0, dt);
-  updateTrackLimits(world, track, car, dt);
+  if (!wreck) updateTrackLimits(world, track, car, dt);
   stuckWatchdog(world, track, car, dt);
 }
 

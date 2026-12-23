@@ -26,7 +26,7 @@ export interface Surface {
   water: number; // metres
   kind: 'asphalt' | 'kerb' | 'grass';
 }
-export const WATER = { asphalt: .0016, kerb: .0008, grass: .002 };
+export const WATER = { asphalt: .0024, kerb: .0008, grass: .0025 }; // depth of a fully wet surface (m)
 export type SampleSurface = (x: number, z: number) => Surface;
 export interface Controls { throttle: number; brake: number; steer: number } // steer +1 right
 export interface Wheel {

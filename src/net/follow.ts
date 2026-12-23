@@ -156,6 +156,11 @@ export class Follower {
     this.offset.z = drawn.z - this.at.z;
   }
 
+  /** … it was drawn facing `yaw` (rad) until now, by something that turned it another way (a tumble): likewise. */
+  face(yaw: number): void {
+    this.offset.yaw = angleDiff(this.at.yaw, yaw);
+  }
+
   /** Shown where the host has it, at once. */
   show(): void {
     const o = this.offset;

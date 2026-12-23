@@ -4,6 +4,7 @@
  * A log of jobs on the race clock, like the wreckage: a flashback undoes them. Only pictures: the race knows nothing of it.
  */
 import type { BuiltTrack, CarRenderState, RenderFrame } from '../../core/types';
+import { blendAttitude, turnBetween } from '../../core/attitude';
 import { angleDiff, smoothstep } from '../../core/math';
 import { forwardDistance, indexAtS, wrapS } from '../../track/loop';
 import { barrierLimits, poseAt, projectToTrack } from '../../track/project';
@@ -40,6 +41,9 @@ export const LOAD = 5.7;
 /** Seconds to lower the hook, and to lift. A car out of the race waits for a vehicle that is this near. */
 const HOOK = 1.6, LIFT = 1.8, WAIT = 12;
 const STEP = .5, FLOATS = 4;
+
+/** What a car turned over from its roof needs more under it when it stands on its edge (m). */
+const ROOM = .7;
 
 /** Seconds for a way of `length` metres from standstill to standstill, and how far it is after `t` of them. */
 function run(length: number, { fast, push }: typeof THERE) {
@@ -184,7 +188,10 @@ export class Recovery {
       const end = job.way.length - FLOATS, relative = angleDiff(job.way[end + 3], car.yaw), square = Math.round(relative / Math.PI) * Math.PI;
       const { turn } = this.back(job), yaw = truck.yaw + relative + (square - relative) * smoothstep(turn, turn + 6, time);
       const x = truck.x + Math.sin(truck.yaw) * LOAD, z = truck.z + Math.cos(truck.yaw) * LOAD, sway = Math.sin(time * 1.9) * .02 * truck.lift;
-      return { ...still, x, y: projectToTrack(this.track, x, z).height + .55 * truck.lift, z, yaw: yaw + sway, pitch: sway, roll: 1.5 * sway, groundPitch: 0 };
+      // One that lies on its side or its roof is turned over on the way up. Its wheels hang.
+      const up = time < turn ? truck.lift : 1, hung = { yaw: yaw + sway, pitch: sway, roll: 1.5 * sway }, pose = blendAttitude(car, hung, up);
+      const lift = .55 * truck.lift + (1 - up) * (car.lift ?? 0) + ROOM * Math.sin(Math.PI * up) * turnBetween(car, hung) / Math.PI;
+      return { ...still, ...pose, x, y: projectToTrack(this.track, x, z).height + lift, z, lift, heave: 0, wheels: undefined, groundPitch: 0 };
     });
   }
 }

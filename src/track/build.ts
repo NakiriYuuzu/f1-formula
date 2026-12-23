@@ -1,10 +1,10 @@
 /**
  * buildTrack: TrackDef → BuiltTrack. Samples the closed centripetal Catmull-Rom spline at uniform arc length,
- * derives frames / curvature / elevation / widths, the minimum-curvature racing line and reference speed
+ * derives frames / curvature / elevation / widths, the racing line and reference speed
  * profile, corners, roadside (kerbs, runoff, surfaces, barrier clamping), pit geometry and lap metadata.
  */
 import type { BuiltTrack, TrackDef } from '../core/types';
-import { REFERENCE_CAR } from '../core/defaults';
+import { PIT_SPEED } from '../core/defaults';
 import { angleDiff } from '../core/math';
 import { detectCorners, smoothedCurvature } from './corners';
 import { detectDeck } from './crossings';
@@ -15,7 +15,7 @@ import { poseAt } from './project';
 import { computeRacingLine } from './racingLine';
 import { computeRoadside } from './roadside';
 import { smoothClosed, wrapIndex } from './signal';
-import { computeSpeedProfile, lapTime, linePath } from './speedProfile';
+import { computeSpeedProfile, lapTime, linePath, referenceCar } from './speedProfile';
 import { sampleClosedSpline, type SplinePoint } from './spline';
 
 const DEFAULT_SPACING = 2;
@@ -76,7 +76,7 @@ export function buildTrack(def: TrackDef, opts?: BuildOptions): BuiltTrack {
   // ── racing line & reference speed
   const racingLine = computeRacingLine(px, pz, rx, rz, halfWidth);
   const path = linePath(px, pz, rx, rz, racingLine);
-  const speedProfile = computeSpeedProfile(path.curvature, path.ds);
+  const speedProfile = computeSpeedProfile(referenceCar(def.id), path.curvature, path.ds);
   const referenceLapTime = lapTime(speedProfile, path.ds);
 
   // ── corners & lap metadata
@@ -166,7 +166,7 @@ export function buildTrack(def: TrackDef, opts?: BuildOptions): BuiltTrack {
       box: toS(frac.pit.box),
       laneOffset,
       wallOffset,
-      speedLimit: def.pit.speedLimitKmh ? def.pit.speedLimitKmh / 3.6 : REFERENCE_CAR.pitSpeed,
+      speedLimit: def.pit.speedLimitKmh ? def.pit.speedLimitKmh / 3.6 : PIT_SPEED,
       laneLength: 0,
     },
     corners: cornerInfo.map((c) => c.corner),

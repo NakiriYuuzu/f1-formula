@@ -6,7 +6,6 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { BuiltTrack, TrackDef } from '../src/core/types';
-import { REFERENCE_CAR } from '../src/core/defaults';
 import { angleDiff, nextRandom } from '../src/core/math';
 import {
   LAYOUTS,
@@ -54,6 +53,8 @@ const LENGTH_RANGE: Record<string, [number, number]> = {
   'koyo-hills': [4900, 5200],
   'isola-verde': [4300, 4600],
 };
+/** Fastest the reference car gets without DRS (m/s, 349 km/h): the low wings of Monza, flat out. */
+const TOP_SPEED = 97;
 const HILLY = new Set(['highland-ridge', 'koyo-hills']);
 
 const tracks: BuiltTrack[] = LAYOUTS.map((l) => getLayout(l.id));
@@ -331,12 +332,12 @@ describe.each([...tracks, ...fixtureTracks].map((t) => [t.id, t] as const))('lay
   });
 
   test('reference lap time, speed profile and racing line', () => {
-    expect(t.referenceLapTime).toBeGreaterThanOrEqual(real ? 60 : 70);
+    expect(t.referenceLapTime).toBeGreaterThanOrEqual(real ? 60 : 65);
     expect(t.referenceLapTime).toBeLessThanOrEqual(real ? 125 : 110);
     for (let i = 0; i < t.count; i++) {
       expect(Math.abs(t.racingLine[i])).toBeLessThanOrEqual(t.halfWidth[i] - RACING_LINE_MARGIN + 1e-9);
       expect(t.speedProfile[i]).toBeGreaterThan(real ? 5 - 1e-9 : 10);
-      expect(t.speedProfile[i]).toBeLessThanOrEqual(REFERENCE_CAR.topSpeed + 1e-9);
+      expect(t.speedProfile[i]).toBeLessThanOrEqual(TOP_SPEED);
     }
     // the line uses the track width (not just the centre line)
     let maxAbs = 0;
@@ -431,7 +432,7 @@ describe.each([...tracks, ...fixtureTracks].map((t) => [t.id, t] as const))('lay
       expect(len).toBeGreaterThan(300);
       expect(len).toBeLessThan(1800);
       for (const c of t.corners) {
-        if (inRangeS(t, c.apexS, z.activation, z.end)) expect(c.minSpeed).toBeGreaterThan(0.75 * REFERENCE_CAR.topSpeed);
+        if (inRangeS(t, c.apexS, z.activation, z.end)) expect(c.minSpeed).toBeGreaterThan(69);
       }
     }
   });

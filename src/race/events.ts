@@ -24,14 +24,14 @@ export const inGarage = (world: WorldState, car: CarEntry): boolean =>
 export const isRacing = (car: CarEntry): boolean =>
   car.status === 'running' || car.status === 'pitting' || car.status === 'grid';
 
-/** Write the runtime-owned projection fields into the physics state. */
+/** Write the runtime-owned projection fields into the physics state (a wreck's height counts from the road). */
 export function applyProjection(car: CarEntry, proj: TrackProjection): void {
   const p = car.phys;
   p.s = proj.s;
   p.lateral = proj.lateral;
   p.trackIndex = proj.index;
   p.surface = proj.surface;
-  p.y = proj.height;
+  p.y = proj.height + (p.internal.wreck?.lift ?? 0);
 }
 
 /** Time at which a linearly moving quantity crossed `boundary` within the step [t0, t0 + dt]. */

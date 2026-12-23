@@ -174,8 +174,9 @@ test('rewind and own-state prediction resume the same wheel motion; missing stat
   const guest = leaves(pred.cars[0].phys);
   for (const [path, value] of leaves(w.cars[0].phys)) {
     if (path === 'internal.suspension.wheels') continue;
-    const near = 1e-6 * Math.max(path.startsWith('internal.fy') ? 1000 : 1, Math.abs(Number(value)));
-    if (typeof value === 'number') expect(Math.abs((guest.get(path) as number) - value)).toBeLessThanOrEqual(near);
+    const near = (got: unknown, want: number) => expect(Math.abs((got as number) - want)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(want)));
+    if (typeof value === 'number') near(guest.get(path), value);
+    else if (Array.isArray(value)) value.forEach((x: number, i: number) => near((guest.get(path) as number[])[i], x)); // tyre and disc heat, per wheel
     else expect(guest.get(path)).toEqual(value);
   }
   const restored = buffer.rewind(w.time)!;

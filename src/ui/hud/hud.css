@@ -1038,20 +1038,24 @@
   height: auto;
   overflow: visible;
 }
-.nvh-car-tyres rect {
+.nvh-car-heat rect {
   fill: var(--nv-ok);
   transition: fill var(--nv-med);
 }
-.nvh-car-tyres[data-band='cold'] rect {
+.nvh-car-heat .nvh-car-disc {
+  stroke: var(--nv-bg);
+  stroke-width: 0.9;
+}
+.nvh-car-heat rect[data-band='cold'] {
   fill: #2f7fe8;
 }
-.nvh-car-tyres[data-band='cool'] rect {
+.nvh-car-heat rect[data-band='cool'] {
   fill: #19d3c5;
 }
-.nvh-car-tyres[data-band='warm'] rect {
+.nvh-car-heat rect[data-band='warm'] {
   fill: var(--nv-warning);
 }
-.nvh-car-tyres[data-band='hot'] rect {
+.nvh-car-heat rect[data-band='hot'] {
   fill: var(--nv-danger);
 }
 .nvh-car-body {
@@ -1137,14 +1141,28 @@
   font-weight: 700;
   fill: var(--nv-text-3);
 }
-/* compound badge on the left, wear / temperature / laps beside it; first in the card (the silhouette comes first in
-   the DOM) */
+/* compound badge and laps on the left, wear and the four wheels' temperatures beside them; first in the card (the
+   silhouette comes first in the DOM) */
 .nvh-tyre {
   order: -1;
   display: flex;
   align-items: center;
   gap: 0.45em;
   min-width: 0;
+}
+.nvh-tyre-set {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+}
+.nvh-tyre-laps {
+  font-size: var(--nvh-xs);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--nv-text-2);
 }
 .nvh-tyre-badge {
   flex: none;
@@ -1174,6 +1192,20 @@
 }
 .nvh-tyre-info .nvh-kv {
   gap: 0.3em;
+}
+/* one tile per wheel, where it is on the car */
+.nvh-tyre-temps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.18em;
+}
+.nvh-temp {
+  border-radius: var(--nv-radius);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .nvh-temp[data-band='cold'] {
   color: #5aa8ff;
@@ -1260,8 +1292,9 @@
   align-items: stretch;
   gap: 0.3em;
 }
-.nvh-view[data-compact] .nvh-tyre-badge {
+.nvh-view[data-compact] .nvh-tyre-set {
   align-self: flex-start;
+  flex-direction: row;
 }
 
 /* ───────────── feeds: toasts, radio, banners ───────────── */
@@ -2545,8 +2578,9 @@ html[data-device='phone'] .nvh-root[data-touch] .nvh-tyre {
   align-items: stretch;
   gap: 0.3em;
 }
-html[data-device='phone'] .nvh-root[data-touch] .nvh-tyre-badge {
+html[data-device='phone'] .nvh-root[data-touch] .nvh-tyre-set {
   align-self: flex-start;
+  flex-direction: row;
 }
 /* the MFD with touch-sized buttons is taller than a phone's free column: its rows wrap and it scrolls */
 html[data-device='phone'] .nvh-root[data-touch] .nvh-mfd {

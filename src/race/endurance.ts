@@ -20,19 +20,19 @@ import { clockLeft, lapsAhead, runClock } from './raceClock';
 
 /**
  * Racing time (s) a full tank lasts at the car's nominal use (physics fuelPerKm) and the reference lap time. In 20-car
- * races a lap takes 1.08–1.14 × the reference lap and burns 0.95–1.17 × the nominal use (15 layouts), so a tank lasts
- * 13–16 min of racing: a 40-minute race needs three tanks — two stops, three for a car that stops once more.
+ * races a lap takes 1.05–1.11 × the reference lap and burns 0.91–1.08 × the nominal use (14 layouts), so a tank lasts
+ * 15–18 min of racing: a 40-minute race needs three tanks — two stops, three for a car that stops once more.
  */
 export const TANK_SECONDS = 960;
 /** Seconds to fill an empty tank; an even share of a 40-minute race (0.8–0.9 of a tank) takes 7–8 s. */
 export const FULL_FILL = 10;
-/** Fuel use a lap against the nominal use when the car's own is not known: the highest measured (Monaco, 1.17). */
+/** Fuel use a lap against the nominal use when the car's own is not known: over the highest an AI car takes (Monaco, 1.09). */
 export const BURN_FACTOR = 1.17;
 /** Fuel planned on top of the laps to go: this share of it, and this many laps for the line after the pit entry and the projection's error. */
 export const FILL_MARGIN = 0.03;
 export const FILL_RESERVE_LAPS = 0.5;
-/** A lap of racing against the reference lap until the leader has a clean lap (measured 1.08–1.14 in 20-car races). */
-const RACE_PACE = 1.1;
+/** A lap of racing against the reference lap until the leader has a clean lap (the fastest of 20 cars: 1.02–1.06). */
+const RACE_PACE = 1.05;
 
 export function enduranceFormat(minutes: number): EnduranceFormat {
   return { kind: 'endurance', duration: minutes * 60 };

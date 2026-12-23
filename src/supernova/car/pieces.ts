@@ -20,25 +20,28 @@ const AT = {
   floor: bits(PIECE.floorEdge, PIECE.floorEdge + 1, PIECE.mirror, PIECE.mirror + 1),
   suspension: bits(PIECE.wheel, PIECE.wheel + 1, PIECE.wheel + 2, PIECE.wheel + 3),
 };
-export type Harm = Required<CarRenderState['damage']>;
+export type Harm = Required<Omit<CarRenderState['damage'], 'torn'>> & {
+  /** it is off its wheels or has torn one: the physics says where each hangs on its tethers (render/car/wreckPose.ts) */
+  tethered?: boolean;
+};
 
 /** The damage that still shows: the crew takes the broken parts off and puts new ones on in the course of its jobs. */
-export function harmOf({ damage: { frontWing, rearWing, floor = 0, suspension = 0, corner = 0 }, pitWork: job }: Pick<CarRenderState, 'damage' | 'pitWork'>): Harm & { front: number; rear: number } {
+export function harmOf({ damage: { frontWing, rearWing, floor = 0, suspension = 0, corner = 0, torn }, pitWork: job, lift }: Pick<CarRenderState, 'damage' | 'pitWork' | 'lift'>): Harm & { front: number; rear: number } {
   const after = (kind: string, ...earlier: string[]) => !job || job.kind === 'penalty' || earlier.includes(job.kind) ? 0 : job.kind === kind ? job.progress : 1;
   const front = after('frontWing'), rear = after('rearWing', 'frontWing'), aligned = after('suspension', 'frontWing', 'rearWing', 'floor');
   return {
     frontWing: frontWing * (1 - smoothstep(.3, .65, front)), rearWing: rearWing * (1 - smoothstep(.3, .65, rear)), floor,
-    suspension: suspension - Math.max(0, suspension - .25) * aligned, corner, front, rear,
+    suspension: suspension - Math.max(0, suspension - .25) * aligned, corner, front, rear, ...((lift !== undefined || torn) && { tethered: true }),
   };
 }
 
-/** From here on a bent suspension has cut the tyre as well, and with `FOLDED` broken ones the wheel stays on its tethers. */
+/** From here on a bent suspension has cut the tyre as well, and with `FOLDED` broken ones the wheel stays on its tethers. So do all of a car that left its wheels. */
 export const PUNCTURE = .5;
 const FOLDED = .35;
 const chance = (id: number, corner: number) => Math.abs(Math.sin((id + 2) * 12.9898 + corner * 78.233) * 43758.5453) % 1;
 
 /** What a car with this damage has lost. The same damage gives the same picture, in a replay as on every screen of an online race. */
-export function brokenOff({ frontWing, rearWing, floor, suspension, corner }: Harm, id: number) {
+export function brokenOff({ frontWing, rearWing, floor, suspension, corner, tethered }: Harm, id: number) {
   const hit = corner % 2, other = 1 - hit;
   let gone = 0;
   if (frontWing >= .3) gone |= bit(PIECE.tip + hit);
@@ -49,7 +52,7 @@ export function brokenOff({ frontWing, rearWing, floor, suspension, corner }: Ha
   if (floor >= .2) gone |= bit(PIECE.mirror + hit);
   if (floor >= .32) gone |= bit(PIECE.floorEdge + hit);
   if (floor >= .75) gone |= AT.floor;
-  if (suspension >= 1 && chance(id, corner) >= FOLDED) gone |= bit(PIECE.wheel + corner);
+  if (suspension >= 1 && !tethered && chance(id, corner) >= FOLDED) gone |= bit(PIECE.wheel + corner);
   return gone;
 }
 /** How far the front wing hangs on the side that was hit, as a slope: near the end of its strength it reaches the road. */

@@ -70,9 +70,9 @@ export function createCars(device: GPUDevice, models: Models) {
         entries.get(car.carId)?.full(pass, 1, i);
       });
     },
-    /** One quad under every solid car. */
-    drawContact(pass: GPURenderPassEncoder, { cars }: FrameView, sees: Sees) {
-      cars.forEach((car, i) => { if (!isHidden(car) && !isGhost(car) && sees(car, CAR_RADIUS)) pass.draw(6, 1, 0, i); });
+    /** One quad under every solid car. `first`: the pose of the first one's shade. */
+    drawContact(pass: GPURenderPassEncoder, { cars }: FrameView, sees: Sees, first: number) {
+      cars.forEach((car, i) => { if (!isHidden(car) && !isGhost(car) && sees(car, CAR_RADIUS)) pass.draw(6, 1, 0, first + i); });
     },
     dispose() {
       for (const team of teams) { team.car.destroy(); for (const number of team.numbers) number.destroy(); }

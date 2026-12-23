@@ -22,6 +22,8 @@ const DT = 1 / TICKS;
 const GAP = .5, FASTEST = 140;
 /** A contact harder than this throws something up (N s). */
 const CONTACT = 300;
+/** Rubber smokes where its surface is this hot (degrees C): that of the tread, and so much more for each kW of sliding. Estimates. A tread not known is so warm. */
+const SMOKES = [115, 465] as const, FLASH = 2, WARM = 85;
 const lastTick = (time: number) => Math.floor(time * TICKS + 1e-6);
 /** No puff and no bit lives longer (s). */
 export const PUFF_LIFE = 5, BIT_LIFE = 2.5, WET_LIFE = 7;
@@ -145,7 +147,7 @@ export class EffectsRecorder {
 
   private step(id: number, trace: Trace, m: Moment, hit: number, lost: number, v: Vec3, turn: number, wet: number, coarse: boolean) {
     const [vx, vy, vz] = v, speed = Math.hypot(vx, vz), born = this.tick * DT;
-    const at: Place = { born, id, ground: m.y, vx, vy, vz, speed, grade: speed > 3 ? vy / speed : m.grade, sin: Math.sin(m.yaw), cos: Math.cos(m.yaw) };
+    const at: Place = { born, id, ground: m.ground, vx, vy, vz, speed, grade: speed > 3 && !m.off ? vy / speed : m.grade, sin: Math.sin(m.yaw), cos: Math.cos(m.yaw) };
     if (!coarse) this.drive(at, trace, m, turn, wet);
     if (id === SAFETY_CAR) return;
     // The impulse of a contact decays: a rise is a new one.
@@ -165,25 +167,26 @@ export class EffectsRecorder {
     let spray = 0;
     const flat = m.harm && m.harm.suspension >= PUNCTURE ? m.harm.corner : -1;
     wheels.forEach((w, i) => {
-      if (m.gone >> (PIECE.wheel + i) & 1) { trace.marks[i] = trace.tracks[i] = undefined; return; }
+      if (!w.down || m.gone >> (PIECE.wheel + i) & 1) { trace.marks[i] = trace.tracks[i] = undefined; return; }
       if (i === flat) this.shred(at, w);
       trace.heat[i] += (w.power * (.3 + w.gross) - trace.heat[i]) * (1 - Math.exp(-DT / .12));
       const soft = w.kind === 'grass' || w.kind === 'gravel';
       if (soft) this.dig(at, w, wet);
       else {
-        this.smoke(at, w, smoothstep(14, 190, trace.heat[i]) * (1 - .85 * wet));
+        this.smoke(at, w, smoothstep(...SMOKES, (m.tread?.[i] ?? WARM) + FLASH * trace.heat[i]) * (1 - .85 * w.wet));
         if (w.kind !== 'pitlane') spray += w.spray / 4;
         this.jet(at, w, i, w.spray);
       }
-      if (i < 2 && m.brake > .4 && wet < .5) this.brakeDust(at, w, m.brake * smoothstep(28, 80, speed));
-      this.mark(trace, i, w, soft, trace.heat[i], speed, wet, born);
+      if (i < 2 && m.brake > .4 && w.wet < .5) this.brakeDust(at, w, m.brake * smoothstep(28, 80, speed) * smoothstep(350, 650, m.discs?.[i] ?? 650));
+      this.mark(trace, i, w, soft, trace.heat[i], speed, born);
     });
     if (spray > .01) this.wake(at, m, spray);
     if (id === SAFETY_CAR) return;
     const { depth, at: skid } = strike(m, wheels.some(w => w.kind === 'kerb'));
-    if (depth > 0 && ahead > 30 && wheels.every(w => w.kind !== 'grass' && w.kind !== 'gravel')) this.sparks(at, m, skid, smoothstep(0, .016, depth) * (1 - .6 * wet));
-    this.drag(at, m, 1 - .6 * wet);
-    this.scrape(at, trace, m, turn, hit);
+    if (depth > 0 && !m.off && ahead > 30 && wheels.every(w => w.kind !== 'grass' && w.kind !== 'gravel')) this.sparks(at, m, skid, smoothstep(0, .016, depth) * (1 - .6 * wet));
+    // In the air it touches neither the road nor a barrier.
+    if (m.y - m.ground < .15) this.drag(at, m, 1 - .6 * wet);
+    this.scrape(at, trace, m, turn, m.y - m.ground < 1 ? hit : undefined);
   }
 
   /** Splinters and dust of what the car ran into. */
@@ -226,7 +229,7 @@ export class EffectsRecorder {
     if (m.gone >> (PIECE.wheel + harm.corner) & 1) ends.push([side * .72, harm.corner < 2 ? 1.05 : -1.5, 1]);
     else if (harm.suspension >= PUNCTURE) ends.push([side * .7, harm.corner < 2 ? .9 : -1.4, .16]);
     for (const [left, ahead, share] of ends) {
-      const x = m.x + at.cos * left + at.sin * ahead, z = m.z + at.cos * ahead - at.sin * left, ground = m.y + m.grade * ahead;
+      const x = m.x + at.cos * left + at.sin * ahead, z = m.z + at.cos * ahead - at.sin * left, ground = m.ground + m.grade * ahead;
       for (let n = this.births(520 * share * amount); n > 0; n--) this.spark(at, x, ground + .02, z, ground, .3 + .55 * this.random(), .4 + 2.8 * this.random() ** 3, 2.6 * this.spread() * this.random());
       if (this.random() < .7 * share * amount) this.bit(at, x, ground + .02, z, ground, .8, 0, 0, .07, { kind: BIT.flash, size: 1.1, drag: 0, bounce: 0 }, [.8, .48, .2]);
     }
@@ -386,31 +389,31 @@ export class EffectsRecorder {
     const vx = (now[0] + before[0]) / 2, vz = (now[2] + before[2]) / 2, into = Math.min(0, vx * away[0] + vz * away[1]) - 1.5;
     const fling = { ...at, vx: vx - into * away[0], vy: now[1], vz: vz - into * away[1] };
     const push = away[0] * at.cos - away[1] * at.sin, aside = (speed: number) => Math.abs(push) > .3 ? Math.sign(push) * speed * this.random() : speed * this.spread();
-    for (let n = Math.min(150, Math.round(impulse / 60)); n > 0; n--) this.spark(fling, x + .4 * this.spread(), m.y + .1 + .5 * this.random(), z + .4 * this.spread(), m.y,
+    for (let n = Math.min(150, Math.round(impulse / 60)); n > 0; n--) this.spark(fling, x + .4 * this.spread(), m.y + .1 + .5 * this.random(), z + .4 * this.spread(), m.ground,
       .15 + .7 * this.random(), 1 + 5 * this.random() ** 2, aside(4.5));
     if (impulse > 900) this.splinters(fling, [x, m.y + .2, z], 5 + 70 * hard, .25, aside);
     // Carbon dust, and the dust of what was hit.
     for (let n = Math.round(4 + 26 * hard); n > 0; n--) {
       const black = this.random() < .45, shade = .8 + .4 * this.random(), base = black ? CARBON : CONCRETE;
-      this.puff(at, x + .5 * this.spread(), m.y + .15 + .6 * this.random(), z + .5 * this.spread(), m.y, .1 + .35 * this.random(), .4 + 2.4 * this.random(), 2.4 * this.spread(),
+      this.puff(at, x + .5 * this.spread(), m.y + .15 + .6 * this.random(), z + .5 * this.spread(), m.ground, .1 + .35 * this.random(), .4 + 2.4 * this.random(), 2.4 * this.spread(),
         { life: 1 + 2.6 * this.random() ** 2, size: .22 + .25 * this.random(), growth: 1.5, drag: 2.6, rise: .25, look: LOOK.billow },
         [base[0] * shade, base[1] * shade, base[2] * shade], (black ? .5 : .75) * hard);
     }
   }
 
   /** Continues, starts or ends what a wheel writes on the ground. */
-  private mark(trace: Trace, i: number, w: WheelWork, soft: boolean, heat: number, speed: number, wet: number, born: number) {
+  private mark(trace: Trace, i: number, w: WheelWork, soft: boolean, heat: number, speed: number, born: number) {
     if (soft) trace.dirt[i] = Math.min(1, trace.dirt[i] + speed * DT / 4);
     else trace.dirt[i] *= Math.exp(-speed * DT / 16);
     const grounded = w.power > 0 || speed > .5;
     // Any tyre at its limit leaves a little: that is how a braking zone turns black.
-    const rubber = clamp01((heat - 5) / 75) * (1 - .75 * wet);
+    const rubber = clamp01((heat - 5) / 75) * (1 - .75 * w.wet);
     let kind: number = MARK.rubber, strength = rubber;
     if (w.kind === 'grass') { kind = MARK.soil; strength = .5 + .5 * w.gross; }
     else if (w.kind === 'gravel') { kind = MARK.gravel; strength = .7 + .3 * w.gross; }
     else if (trace.dirt[i] * .8 > rubber) { kind = MARK.dirt; strength = trace.dirt[i] * .8; }
     trace.marks[i] = this.draw(this.marks, trace.marks[i], w, kind, grounded ? strength : 0, 4, born);
-    trace.tracks[i] = this.draw(this.tracks, trace.tracks[i], w, MARK.wet, soft || !grounded ? 0 : Math.min(1, wet * 1.6) * smoothstep(2, 9, speed), 5, born);
+    trace.tracks[i] = this.draw(this.tracks, trace.tracks[i], w, MARK.wet, soft || !grounded ? 0 : Math.min(1, w.wet * 1.6) * smoothstep(2, 9, speed), 5, born);
   }
   private draw(ring: Ring, last: Point | undefined, w: WheelWork, kind: number, strength: number, step: number, born: number): Point | undefined {
     const ends = strength < .04;

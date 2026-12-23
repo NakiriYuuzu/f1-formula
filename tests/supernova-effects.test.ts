@@ -5,15 +5,16 @@ import { BIT, EffectsRecorder, MARK, PUFF_LIFE } from '../src/supernova/effects/
 import { Ring } from '../src/supernova/effects/ring';
 import { momentOf, strike } from '../src/supernova/effects/work';
 import { fallen } from '../src/supernova/render/layers/weather';
+import { WATER } from '../src/supernova/contract';
 
 const wheel = { spin: 0, compression: 0, load: 4000, water: 0, slip: 0, spray: 0 };
 /** Drives north at `speed` from the origin. `slips` are those of the four tyres. */
-function car(time: number, { speed = 60, slips = [0, 0, 0, 0], spray = 0, surface = 'asphalt' as SurfaceKind, ...rest }: Partial<Omit<CarRenderState, 'wheels'>> & { slips?: number[]; spray?: number } = {}) {
+function car(time: number, { speed = 60, slips = [0, 0, 0, 0], spray = 0, water = 0, surface = 'asphalt' as SurfaceKind, ...rest }: Partial<Omit<CarRenderState, 'wheels'>> & { slips?: number[]; spray?: number; water?: number } = {}) {
   return { carId: 3, x: 5, y: 0, z: speed * time, heave: 0, yaw: 0, pitch: 0, groundPitch: 0, roll: 0, speed, steerAngle: 0, throttle: .5, brake: 0, slip: 0, lockup: 0, impact: 0,
-    visible: true, ghost: false, damage: { frontWing: 0, rearWing: 0 }, surface, wheels: slips.map(slip => ({ ...wheel, slip, spray })), ...rest } as CarRenderState;
+    visible: true, ghost: false, damage: { frontWing: 0, rearWing: 0 }, surface, wheels: slips.map(slip => ({ ...wheel, slip, spray, water })), ...rest } as CarRenderState;
 }
 function run(recorder: EffectsRecorder, from: number, to: number, rate: number, state: Parameters<typeof car>[1], wet = 0) {
-  for (let i = 0; from + i / rate <= to + 1e-9; i++) recorder.record(from + i / rate, [car(from + i / rate, state)], wet);
+  for (let i = 0; from + i / rate <= to + 1e-9; i++) recorder.record(from + i / rate, [car(from + i / rate, { water: wet * WATER.asphalt, ...state })], wet);
 }
 const kinds = (ring: Ring, place: number) => new Set(Array.from({ length: ring.head }, (_, i) => ring.data[ring.at(i) + place]));
 
@@ -86,6 +87,26 @@ test('a gripping tyre leaves no smoke and no rubber; a locked one, a wet road, g
   expect(kinds(grass.bits, 16)).toEqual(new Set([BIT.clod]));
   expect(kinds(grass.marks, 14)).toEqual(new Set([MARK.soil]));
   expect(gravel.puffs.head).toBeGreaterThan(grass.puffs.head);
+});
+
+test('smoke and rubber follow what the physics says of a tyre: how far it slides, how hot it is, how wet it stands, whether it stands at all', () => {
+  const after = (wheels: object, rest: Partial<CarRenderState> = {}) => {
+    const recorder = new EffectsRecorder();
+    for (let i = 0; i <= 60; i++) {
+      const state = car(i / 60, rest);
+      recorder.record(i / 60, [{ ...state, wheels: state.wheels!.map(w => ({ ...w, ...wheels })) } as CarRenderState], 0);
+    }
+    return recorder;
+  };
+  // The way it points against the way it moves says 17 degrees, the physics that it grips.
+  expect(after({ slide: .5 }, { yaw: .3 }).puffs.head).toBe(0);
+  expect(after({ slide: 3 }, { yaw: .3 }).puffs.head).toBeGreaterThan(50);
+  const locked = { slip: -1, slide: 10, load: 1500 };
+  expect(after(locked, { tread: [140, 140, 140, 140] }).puffs.head).toBeGreaterThan(after(locked, { tread: [50, 50, 50, 50] }).puffs.head);
+  expect(after({ ...locked, water: WATER.asphalt }).marks.head).toBeLessThan(after(locked).marks.head);
+  const flying = after({ ...locked, load: 0 }, { lift: 2, y: 2 });
+  expect([flying.puffs.head, flying.marks.head, flying.tracks.head]).toEqual([0, 0, 0]);
+  expect(after(locked, { lift: 0 }).marks.head).toBeGreaterThan(0);
 });
 
 test('the plank strikes when the car is pressed down, not at its ride height', () => {

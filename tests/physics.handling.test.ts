@@ -3,11 +3,14 @@
  * must not snap the car into a spin (the limit balance pushes wide instead). Expert/no-TC power oversteer is allowed.
  */
 import { describe, expect, test } from 'bun:test';
-import { ASSIST_PRESETS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
+import { ASSIST_PRESETS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import type { Assists, ControlInput, PhysicsEnv } from '../src/core/types';
-import { TEAMS } from '../src/data/teams';
-import { stepDigitalSteer } from '../src/input/smoothing';
-import { createCarPhysics, createCarSpec, stepCarPhysics } from '../src/physics/index';
+import { DRIVERS, TEAMS } from '../src/data/teams';
+import { getLayout } from '../src/data/tracks/index';
+import { stepDigitalSteer, steerRampRate } from '../src/input/smoothing';
+import { createCarPhysics, createCarSpec, stepCarPhysics, steerInputForAngle, warmTyres } from '../src/physics/index';
+import { createWorld, stepWorld } from '../src/race/index';
+import { poseAt, sampleAt } from '../src/track/track';
 import { levelRoad } from './wheelRoadFixture';
 
 const team = TEAMS.find((t) => t.id === 'nordlys') ?? TEAMS[0];
@@ -27,10 +30,9 @@ const input = (throttle: number, brake: number, steer: number): ControlInput => 
 function maxBodySlip(kmh: number, throttle: number, brake: number, steer: number, assists: Assists): number {
   const spec = createCarSpec(team, DEFAULT_SETUP);
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'medium', 20, spec);
-  car.tire.temp = 92;
+  warmTyres(car.tire, 92);
   const env: PhysicsEnv = {
     wheelRoad: levelRoad(),
-    wetness: 0,
     rubber: 0.3,
     trackTemp: 30,
     assists,
@@ -65,6 +67,72 @@ describe('keyboard handling stays catchable', () => {
     });
     test(`${preset}: full throttle at full lock never spins`, () => {
       for (const kmh of SPEEDS) expect(maxBodySlip(kmh, 1, 0, 1, assists)).toBeLessThan(SPIN);
+    });
+  }
+});
+
+/**
+ * Two laps of a novice who never lifts: throttle flat, no brake (the braking assist does both), steering at the drawn
+ * line 0.42 s ahead, no nearer the road edge than `margin` m. A stick gives the angle it wants; keys are tapped until
+ * the ramped steering is there.
+ */
+function noviceLaps(layoutId: string, device: 'pad' | 'keys', margin: number) {
+  const track = getLayout(layoutId);
+  const driver = DRIVERS.find((d) => d.teamId !== '')!;
+  const seat = { driverId: driver.id, teamId: driver.teamId, playerIndex: 0 };
+  const world = createWorld(
+    {
+      mode: 'timeTrial', kind: 'timeTrial', layoutId, laps: 2, timeLimit: null, qualifyingLaps: 0, weather: 'clear', dynamicWeather: false,
+      timeOfDay: 'day', aiDifficulty: 90, players: [{ ...seat, setup: { ...DEFAULT_SETUP }, assists: { ...ASSIST_PRESETS.beginner } }],
+      grid: [{ ...seat, startCompound: 'soft' }], teams: TEAMS, drivers: DRIVERS, rules: { ...DEFAULT_RULES }, seed: 3, ghost: null, objective: null,
+    },
+    track,
+  );
+  const car = world.cars[0]!;
+  const p = car.phys;
+  let steer = 0;
+  let key = 0;
+  let spins = 0;
+  let hits = 0;
+  let offRoad = 0;
+  const laps: number[] = [];
+  for (let i = 0; laps.length < 2 && world.time < track.referenceLapTime * 3; i++) {
+    const s = (p.s + 8 + 0.42 * p.speed) % track.length;
+    const edge = sampleAt(track, track.halfWidth, s) - margin;
+    const aim = poseAt(track, s, Math.max(-edge, Math.min(edge, sampleAt(track, track.racingLine, s))));
+    const ahead = (aim.x - p.x) * Math.sin(p.yaw) + (aim.z - p.z) * Math.cos(p.yaw);
+    const right = (aim.z - p.z) * Math.sin(p.yaw) - (aim.x - p.x) * Math.cos(p.yaw);
+    const arc = (2 * right) / (ahead * ahead + right * right);
+    const wanted = Math.max(-1, Math.min(1, steerInputForAngle(car.spec, p.speed, arc * car.spec.wheelbase, true) + arc * p.speed + p.yawRate));
+    if (device === 'pad') steer += Math.max(-6 * SIM_DT, Math.min(6 * SIM_DT, wanted - steer));
+    else {
+      if (i % 6 === 0) key = steer * wanted < 0 || Math.abs(wanted) > Math.abs(steer) + 0.08 ? Math.sign(wanted) : 0;
+      steer = stepDigitalSteer(steer, key, SIM_DT, 1, steerRampRate(p.speed));
+    }
+    stepWorld(world, track, [input(1, 0, steer), null, null, null], SIM_DT);
+    for (const e of world.events) {
+      if (e.type === 'lapComplete') laps.push(car.timing.lastLap!);
+      if (e.type === 'collision') hits++;
+    }
+    world.events.length = 0;
+    if (p.speed > 8 && Math.abs(p.vLat) > Math.tan(SPIN) * Math.abs(p.vLong)) spins++;
+    if (p.surface !== 'asphalt' && p.surface !== 'kerb') offRoad += SIM_DT;
+  }
+  return { laps: laps.length, best: Math.min(...laps) / track.referenceLapTime, spins, hits, offRoad };
+}
+
+describe('a novice with the beginner assists laps flat out: the car is slowed for every bend and turns the tightest', () => {
+  for (const id of ['monza', 'monaco', 'silverstone', 'suzuka']) {
+    test(id, () => {
+      for (const [device, margin] of [['pad', 1.3], ['keys', 2.5]] as const) {
+        const r = noviceLaps(id, device, margin);
+        expect(r.laps).toBe(2);
+        expect(r.spins).toBe(0);
+        // measured 1.066-1.104 of the reference lap, up to 1.1 s of the two laps beside the road with a stick, 3.8 s with keys
+        expect(r.best).toBeLessThan(1.13);
+        expect(r.offRoad).toBeLessThan(device === 'pad' ? 2 : 5);
+        if (device === 'pad') expect(r.hits).toBe(0);
+      }
     });
   }
 });

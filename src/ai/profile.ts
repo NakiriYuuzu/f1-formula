@@ -1,25 +1,18 @@
 /**
  * Speed planning for AI drivers (and the human braking assist): racing-line curvature per track (cached), per-car
- * capability fitted from the physics helpers, and the look-ahead braking target speed at a position.
+ * capability and the look-ahead braking target speed at a position.
  *
- * Capability model (per step, from physics):
- *   lateral  a(v) = latA + latB·v²   (steady-state grip incl. downforce, × latFactor)
- *   braking  d(v) = brkA + brkB·v²   (straight-line ABS braking incl. downforce + drag, × brakeFactor)
- * Corner speed at |κ|: v² = latA / (|κ| − latB) (capped), or less where the steering lock is the limit (lockSpeed). Braking target: backward recurrence over the horizon with
- * the friction circle (braking reduced by the lateral demand of curved samples; a trail-braking driver keeps more of
- * it). Kerb use: a second minimum-curvature line whose box reaches over the kerbs (cached per track); a driver's line
- * and speed plan blend toward it by its kerb use.
+ * Capability model: physics/limits.ts, solved from the forces the car is stepped with. Braking target: backward
+ * recurrence over the horizon with the friction circle (braking reduced by the lateral demand of curved samples; a
+ * trail-braking driver keeps more of it). Kerb use: a second racing line whose box reaches over the kerbs (cached per
+ * track); a driver's line and speed plan blend toward it by its kerb use.
  */
 import type { AeroWake, BuiltTrack, CarSpec } from '../core/types';
 import { angleDiff, clamp, clamp01 } from '../core/math';
-import { maxBrakeDecel, maxLateralAccel } from '../physics/index';
-import { STEER_SPEED_REF } from '../physics/spec';
+import { SPEED_CAP, brakingDecel, carLimits, cornerSpeed, type Capability, type Condition } from '../physics/limits';
 import { RACING_LINE_MARGIN, computeRacingLine, sampleAt } from '../track/track';
 
-/** Speed cap (m/s) used for straights: above any physical top speed. */
-export const SPEED_CAP = 100;
-/** Speed used to fit the quadratic aero terms of the capability model (m/s). */
-const FIT_SPEED = 80;
+export { SPEED_CAP, brakingDecel, brakingLimit, cornerSpeed, lateralLimit, type Capability } from '../physics/limits';
 
 interface LineData {
   /** signed curvature (+ right) of the racing line per sample */
@@ -99,7 +92,7 @@ export function lineData(track: BuiltTrack): LineData {
   return data;
 }
 
-/** Full-kerb-use line of a track: the minimum-curvature line with its box widened over the kerbs (cached). */
+/** Full-kerb-use line of a track: the racing line with its box widened over the kerbs (cached). */
 export function kerbData(track: BuiltTrack): KerbData {
   const cached = kerbCache.get(track);
   if (cached) return cached;
@@ -150,20 +143,9 @@ export function kerbReachAt(
   return out;
 }
 
-export interface Capability {
-  latA: number;
-  latB: number;
-  brkA: number;
-  brkB: number;
-  /** trail braking 0..TRAIL_MAX: how far braking under lateral load follows the true friction circle (brakingDecel) */
-  trail: number;
-  /** steering lock at rest (rad) and wheelbase (m): what a hairpin asks of the car (lockSpeed) */
-  maxSteer: number;
-  wheelbase: number;
-}
-
 /** The spec as the air sees it in a wake: drag and front / rear downforce scaled (downforce balance shifts rearward). */
-function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
+export function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
+  if (wake.drag === 1 && wake.frontDownforce === 1 && wake.rearDownforce === 1) return spec;
   const f = clamp(wake.frontDownforce, 0.5, 1);
   const r = clamp(wake.rearDownforce, 0.5, 1);
   const front = spec.aeroBalance * f;
@@ -179,7 +161,7 @@ function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
 /**
  * Capability of a car right now. `gripScale` = tyre × rubber × performance grip (1 = fresh dry softs),
  * factors = fraction of the physical limit the driver uses, `wake` = the aero wake it runs in (none = clean air),
- * `trail` = trail-braking skill (0 = the conservative friction circle).
+ * `trail` = trail-braking skill (0 = the conservative friction circle), `condition` = water and brake discs (none = dry, warm).
  */
 export function capability(
   baseSpec: CarSpec,
@@ -189,64 +171,22 @@ export function capability(
   brakeFactor: number,
   wake?: AeroWake,
   trail = 0,
+  condition?: Condition,
 ): Capability {
-  const spec = wake && (wake.drag !== 1 || wake.frontDownforce !== 1 || wake.rearDownforce !== 1) ? wakeSpec(baseSpec, wake) : baseSpec;
+  const spec = wake ? wakeSpec(baseSpec, wake) : baseSpec;
   const g = Number.isFinite(gripScale) && gripScale > 0 ? gripScale : 1;
   const fuel = Number.isFinite(fuelKg) ? Math.max(0, fuelKg) : 0;
   const lf = Number.isFinite(latFactor) ? Math.max(0.3, latFactor) : 0.9;
   const bf = Number.isFinite(brakeFactor) ? Math.max(0.3, brakeFactor) : 0.85;
-  const v2 = FIT_SPEED * FIT_SPEED;
-  const lat0 = maxLateralAccel(spec, 0, g, fuel);
-  const lat1 = maxLateralAccel(spec, FIT_SPEED, g, fuel);
-  const brk0 = maxBrakeDecel(spec, 0, g, fuel);
-  const brk1 = maxBrakeDecel(spec, FIT_SPEED, g, fuel);
-  return {
-    latA: Math.max(1, lat0 * lf),
-    latB: Math.max(0, ((lat1 - lat0) / v2) * lf),
-    brkA: Math.max(1, brk0 * bf),
-    brkB: Math.max(0, ((brk1 - brk0) / v2) * bf),
-    trail: Number.isFinite(trail) ? clamp(trail, 0, 1) : 0,
-    maxSteer: spec.maxSteer,
-    wheelbase: spec.wheelbase,
-  };
+  const cap = carLimits(spec, g, fuel, lf, bf, condition);
+  cap.trail = Number.isFinite(trail) ? clamp(trail, 0, 1) : 0;
+  return cap;
 }
 
-/** Line radius (m) below which the steering lock can be what limits the corner speed (Monaco's hairpin). */
-const LOCK_RADIUS = 20;
-/** Wheel angle (rad) the front tyres need beyond the path's own near the limit: their slip less the rear's. */
-const LOCK_UNDERSTEER = 0.02;
-/** Slowest speed (m/s) taken to gain lock: below it hardly any is left to gain, and the car uses the road's width. */
-const LOCK_FLOOR = 13;
-
-/** Highest speed (m/s) at which the speed-scaled steering lock (physics steerSpeedScale) still turns curvature |κ|. */
-function lockSpeed(cap: Capability, k: number): number {
-  const spare = cap.maxSteer / (Math.atan(cap.wheelbase * k) + LOCK_UNDERSTEER) - 1;
-  return spare > 0 ? Math.max(LOCK_FLOOR, STEER_SPEED_REF * Math.sqrt(spare)) : LOCK_FLOOR;
-}
-
-/** Steady-state corner speed (m/s) for curvature κ under a capability. */
-export function cornerSpeed(cap: Capability, curvature: number): number {
-  const k = Math.abs(curvature);
-  const denom = k - cap.latB;
-  if (!(denom > 1e-9)) return SPEED_CAP;
-  const v = Math.min(SPEED_CAP, Math.sqrt(cap.latA / denom));
-  return k * LOCK_RADIUS > 1 ? Math.min(v, lockSpeed(cap, k)) : v;
-}
-
-/**
- * Braking deceleration (m/s², positive) available at speed v on a sample of curvature κ (friction circle). With
- * r = lateral use, the share of braking kept is 1 − r² (conservative: trail-braking at the lateral limit unloads the
- * rear) blended toward the true circle √(1 − r²) by `cap.trail`; at least 0.1.
- */
-export function brakingDecel(cap: Capability, v: number, curvature: number): number {
-  const v2 = v * v;
-  const total = cap.brkA + cap.brkB * v2;
-  const latMax = cap.latA + cap.latB * v2;
-  const r = latMax > 0 ? (v2 * Math.abs(curvature)) / latMax : 1;
-  const q = r >= 1 ? 0 : 1 - r * r;
-  const trail = cap.trail > 0 ? cap.trail : 0;
-  const f = trail > 0 ? q + trail * (Math.sqrt(q) - q) : q;
-  return total * Math.max(0.1, f);
+/** Scale the speed-dependent (aero) part of the lateral limit. */
+export function scaleAero(cap: Capability, k: number): void {
+  cap.latB *= k;
+  cap.latC *= k;
 }
 
 /** Lateral margin (m) between the car centre and the road edge used for driven paths. */

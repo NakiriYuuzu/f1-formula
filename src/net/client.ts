@@ -24,6 +24,9 @@
  *   skipped, is not owed: skipTime); it bounds the target, so a host or this side losing time is
  *   followed within a fraction of a second. The mirror world's other cars (slipstream, minimap) are where the host
  *   most likely has them at the view time (the followers without their fading offsets);
+ * - a car off its wheels (physics/wreck.ts, the host's alone: the own car is hosted then) follows its arc like the
+ *   others; its attitude and its height over the road glide from what is drawn to where the last two snapshots say they
+ *   are when the next one is due (tumbles);
  * - HUD mirror patches update timing, positions, pit, flags, session and weather of the mirror world; events are
  *   queued in order (deduplicated by seq) for the HUD and audio; commands go to the host.
  * Pure logic over NetTransport (tests: loopback).
@@ -45,10 +48,12 @@ import type {
   WorldState,
 } from '../core/types';
 import { SIM_DT } from '../core/defaults';
-import { angleDiff, clamp, rightX, rightZ } from '../core/math';
-import { isCarHeld } from '../physics/index';
+import { blendAttitude, turnBetween, uprightness, type Attitude } from '../core/attitude';
+import { angleDiff, clamp, lerp, rightX, rightZ } from '../core/math';
+import { isCarHeld, seenWork, stepHeat } from '../physics/index';
 import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep } from '../race/index';
 import { marshalFlags } from '../race/frame';
+import { WATER } from '../supernova/contract';
 import { barrierLimits, forwardDistance, projectToTrack } from '../track/track';
 import { Follower, MAX_CARRY, shownTime, type Fix, type Ground, type Pose } from './follow';
 import { applyMirrorPatch, applyMirrorToWorld } from './mirror';
@@ -96,6 +101,18 @@ const MAX_PENDING = 240;
 const HANDOVER_MAX = 30;
 /** With the pit autopilot on and a stop requested, prediction hands over to the host this far (m) before the entry. */
 const PIT_HANDOFF = 150;
+/** Longest step (s) the heat of the other cars is worked out over: after a gap in the snapshots it goes on from there. */
+const MAX_HEAT_STEP = 0.25;
+/** A car this high (m) over the road or tilted past this (cosine) in a snapshot is off its wheels. */
+const FLYING = 0.02;
+const TILTED = 0.97;
+/** Longest time (s) a tumbling car glides to where a snapshot has it, and the furthest it is taken on past that. */
+const MAX_GLIDE = 0.1;
+const MAX_LEAD = 0.15;
+/** … if the snapshot has it within this (rad) of where the two before it said: it tumbles freely and hit nothing. */
+const STEADY = 0.2;
+/** Fastest (rad/s) a tumbling car is drawn turning: a fix that has it elsewhere is caught up with, not jumped to. */
+const TURN_RATE = 20;
 /** The safety car's follower (car ids start at 0). */
 const SAFETY_CAR = -1;
 
@@ -106,9 +123,13 @@ interface PendingInput {
 
 type Vec3 = { x: number; y: number; z: number };
 
+/** How a car off its wheels stands: its attitude and its height (m) over the road. */
+type Tumble = Attitude & { lift: number };
+
 /**
  * Who moves the own car on this side: its prediction from the player's inputs, or the host (pit autopilot and the
- * approach to it, formation, parking, a held or stopped car), which it then follows like any other car.
+ * approach to it, formation, parking, a held or stopped car, one off its wheels), which it then follows like any
+ * other car.
  */
 type Drive = 'predicted' | 'hosted';
 
@@ -157,6 +178,9 @@ export class ClientSession {
   /** the newest snapshot (what the followers do not carry is drawn from it) and a follower per car it holds */
   private newest: Snapshot | null = null;
   private readonly followers = new Map<number, Follower>();
+  /** cars off their wheels: drawn `from` … `to` over `span` s since `at` (local time); `seen`: the snapshot's,
+   * `gap` s after `before` */
+  private readonly tumbles = new Map<number, { from: Tumble; to: Tumble; at: number; span: number; seen: Tumble; before: Tumble; gap: number }>();
   /** estimate of the host's time (s): the newest snapshot's as it arrives with the least delay, one step a step */
   private hostClock: number | null = null;
   /** snapshot arrivals of the last CLOCK_WINDOW s: local time (steps · SIM_DT) and host time − local time */
@@ -351,10 +375,14 @@ export class ClientSession {
     // where each stop is (the pit crews' clock): the snapshot leaves it out, the mirrored pit state has it
     if (frame !== local) {
       if (frame.raceControl) frame.raceControl = { ...frame.raceControl, ...marshalFlags(this.world) };
+      frame.weather = { ...frame.weather, offLine: local.weather.offLine };
       for (const c of frame.cars) {
         const car = local.cars.find((l) => l.carId === c.carId);
         if (car?.pitService !== undefined) c.pitService = car.pitService;
         if (car?.pitWork) c.pitWork = car.pitWork;
+        if (car?.damage.torn) c.damage.torn = car.damage.torn;
+        c.tread = car?.tread;
+        c.discs = car?.discs;
       }
     }
     const car = this.car;
@@ -455,9 +483,52 @@ export class ClientSession {
     return {
       ...s.frame,
       time: shownTime(s.time, this.view),
-      cars: s.frame.cars.map((c) => ({ ...c, ...drawn(c.carId), damage: { ...c.damage } })),
+      cars: s.frame.cars.map((c) => {
+        const at = drawn(c.carId);
+        const off = this.tumbleOf(c.carId);
+        return { ...c, ...at, ...(off && at ? { ...off, y: at.y + off.lift } : {}), damage: { ...c.damage } };
+      }),
       safetyCar: sc ? { ...sc, ...drawn(SAFETY_CAR) } : null,
     };
+  }
+
+  /** How a car off its wheels is drawn now; undefined: it stands on them. */
+  private tumbleOf(id: number): Tumble | undefined {
+    const g = this.tumbles.get(id);
+    if (!g) return undefined;
+    const t = clamp((this.stepCount * SIM_DT - g.at) / g.span, 0, 1);
+    return { ...blendAttitude(g.from, g.to, t), lift: lerp(g.from.lift, g.to.lift, t) };
+  }
+
+  /** A newer snapshot of the cars: those off their wheels glide on from how they are drawn. */
+  private tumble(s: Snapshot, older: Snapshot | null): void {
+    const gap = older ? s.time - older.time : 0;
+    const span = clamp(gap, SIM_DT, MAX_GLIDE);
+    // the view time when the next one is due
+    const lead = clamp((this.view ?? s.time) + span - s.time, -gap, MAX_LEAD);
+    for (const c of s.frame.cars) {
+      const flat = c.pitch - (c.groundPitch ?? 0);
+      const road = projectToTrack(this.track, c.x, c.z, this.world.cars[c.carId]?.phys.trackIndex, c.y).height;
+      const seen = { yaw: c.yaw, pitch: c.pitch, roll: c.roll, lift: Math.max(0, c.y - road) };
+      const from = this.tumbleOf(c.carId), last = this.tumbles.get(c.carId);
+      const at = this.stepCount * SIM_DT;
+      if (seen.lift < FLYING && uprightness({ pitch: flat, roll: c.roll }) > TILTED) {
+        // (back on its wheels, after a last glide down onto them)
+        if (from && from.lift > FLYING) this.tumbles.set(c.carId, { from, to: { ...seen, lift: 0 }, at, span, seen, before: seen, gap });
+        else if (from) {
+          this.followers.get(c.carId)?.face(from.yaw);
+          this.tumbles.delete(c.carId);
+        }
+        continue;
+      }
+      const drawn = older?.frame.cars.find((o) => o.carId === c.carId) ?? c;
+      const before = last?.seen ?? { yaw: drawn.yaw, pitch: drawn.pitch, roll: drawn.roll, lift: 0 };
+      const steady = last && last.gap > 0 && turnBetween(blendAttitude(last.before, last.seen, 1 + gap / last.gap), seen) < STEADY;
+      const share = gap > 0 ? 1 + (steady ? lead : Math.min(0, lead)) / gap : 1;
+      const start = from ?? { ...before, yaw: this.followers.get(c.carId)?.drawn.yaw ?? before.yaw };
+      const to = { ...blendAttitude(before, seen, share), lift: Math.max(0, lerp(before.lift, seen.lift, share)) };
+      this.tumbles.set(c.carId, { from: start, to, at, span: Math.max(span, turnBetween(start, to) / TURN_RATE), seen, before, gap });
+    }
   }
 
   /** Where the own car is drawn now. */
@@ -486,12 +557,13 @@ export class ClientSession {
 
   /**
    * Driving freely, on the track or down the pit lane: the prediction applies. The pit-lane autopilot (and the approach
-   * to it), parking and the formation autopilot are the host's: the own car then follows the snapshots.
+   * to it), parking, the formation autopilot and a car off its wheels are the host's: the own car then follows the
+   * snapshots.
    */
   private canPredict(car: CarEntry): boolean {
     const phase = this.world.session.phase;
     if (phase !== 'running' && phase !== 'chequered') return false;
-    if ((car.status !== 'running' && car.status !== 'pitting') || car.race.parking || car.race.formationAuto || isCarHeld(car.phys)) return false;
+    if ((car.status !== 'running' && car.status !== 'pitting') || car.race.parking || car.race.formationAuto || isCarHeld(car.phys) || car.phys.internal.wreck) return false;
     if (car.pit.phase === 'none') {
       const autopilot = car.assists.pitAssist && car.pit.requested;
       return !(autopilot && forwardDistance(this.track, car.phys.s, this.track.pit.entry) < PIT_HANDOFF);
@@ -500,7 +572,7 @@ export class ClientSession {
   }
 
   private predict(car: CarEntry, input: ControlInput): void {
-    predictHumanStep(this.world, this.track, car, input, SIM_DT);
+    predictHumanStep(this.world, this.track, car, input, SIM_DT, false);
     // the host reports what really happened (contacts, damage): local events would be duplicates
     this.world.events.length = 0;
   }
@@ -598,6 +670,8 @@ export class ClientSession {
 
   private onSnapshot(s: Snapshot): void {
     if (this.newest && s.time <= this.newest.time) return;
+    this.heatOthers(s, this.newest ? Math.min(MAX_HEAT_STEP, s.time - this.newest.time) : 0);
+    this.tumble(s, this.newest);
     this.newest = s;
     // host clock estimate: the earliest arrival of the last CLOCK_WINDOW s — jitter only delays snapshots, so a late
     // one does not pull it back, a window of them all behind it (the host lost time, a slower route) does; jumps
@@ -626,6 +700,24 @@ export class ClientSession {
     if (sc && s.safetyCarMotion) follow(SAFETY_CAR, sc, s.safetyCarMotion);
     else this.followers.delete(SAFETY_CAR);
     this.syncOthers();
+  }
+
+  /**
+   * Tread and disc temperatures of the other cars, worked out over the `h` seconds up to a snapshot from how they are
+   * driven (seenWork): they change too fast to be sent. The carcass is the host's (mirror.ts).
+   */
+  private heatOthers(s: Snapshot, h: number): void {
+    if (!(h > 0)) return;
+    const { trackTemp, airTemp, wetness } = this.world.weather;
+    s.frame.cars.forEach((c, i) => {
+      const car = c.carId === this.carId ? undefined : this.world.cars[c.carId];
+      const motion = s.motion[i];
+      if (!car || !motion) return;
+      const { tire, speed } = car.phys;
+      const carcass = [...tire.carcass] as typeof tire.carcass;
+      stepHeat(car.phys, car.spec, { trackTemp, airTemp, speed, airflow: speed }, h, seenWork(car.phys, car.spec, motion.accel, motion.turn, wetness * WATER.asphalt, h));
+      tire.carcass = carcass;
+    });
   }
 
   /**

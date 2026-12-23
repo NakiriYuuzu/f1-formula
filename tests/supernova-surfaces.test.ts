@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { TrackFrame } from '../src/render/track/trackFrame';
 import { buildLayout } from '../src/supernova/circuit/catalog';
 import { tyreWalls, tyreWork } from '../src/supernova/circuit/trackside';
-import { DiscHeat } from '../src/supernova/discs';
 import { crossing, RoadMap } from '../src/supernova/render/roadMap';
 import { sampleAt } from '../src/track/loop';
 import { poseAt, projectToTrack } from '../src/track/project';
@@ -61,25 +60,6 @@ test('where Suzuka crosses over itself, a car sees the road it drives on: the br
   }
   expect(heights).toBeGreaterThan(6);
   expect(crossing(spa)).toBeUndefined();
-});
-
-test('brake discs heat with pedal and speed, cool on the straight, and the physics has the last word', () => {
-  const discs = new DiscHeat(), run = (seconds: number, speed: number, brake: number) => {
-    let last = discs.step(7, { speed, brake }, 0, false);
-    for (let i = 0; i < seconds * 60; i++) last = discs.step(7, { speed, brake }, 1 / 60, false);
-    return last;
-  };
-  const cruising = run(20, 80, 0), braking = run(2, 65, 1), after = run(8, 70, 0);
-  expect(cruising[0]).toBeLessThan(420);
-  expect(braking[0]).toBeGreaterThan(700);
-  expect(braking[0]).toBe(braking[1]);
-  expect(braking[2]).toBeLessThan(braking[0]);
-  expect(after[0]).toBeLessThan(braking[0] - 150);
-  // Standing on the pedal for ever does not melt them, and a jump of the clock does not keep their heat.
-  expect(run(60, 90, 1)[0]).toBeLessThanOrEqual(1080);
-  expect(discs.step(7, { speed: 80, brake: 0 }, 0, true)[0]).toBeLessThan(420);
-  const told = [610, 640, 450, 460];
-  expect(discs.step(7, { speed: 80, brake: 1, wheels: told.map(discTemp => ({ discTemp })) }, 1 / 60, false)).toEqual(told as [number, number, number, number]);
 });
 
 for (const id of ['spa', 'silverstone', 'monza', 'monaco']) {

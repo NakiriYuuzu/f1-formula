@@ -28,7 +28,10 @@ import {
   encodeMessage,
   encodeOwnState,
   encodeSnapshot,
+  OWN_LISTS,
+  OWN_SINGLES,
   ownStateExtras,
+  stateLeaves,
   quantizeInput,
   recordToInput,
   seqNewer,
@@ -36,6 +39,7 @@ import {
   type Motion,
   type NetMessage,
 } from '../src/net/protocol';
+import { newWreck } from '../src/physics/wreck';
 
 const RACERS = DRIVERS.filter((d) => d.teamId !== '');
 
@@ -247,7 +251,7 @@ describe('snapshots', () => {
     // 14 bytes to spare in the frame: each car's motion (6 bytes) is paid for by its wheel spin in one byte and its impact
     // in two, not four each; the safety car's motion is a car's (6)
     expect(snap.byteLength).toBe(1136);
-    expect(own.byteLength).toBe(562);
+    expect(own.byteLength).toBe(559);
     expect(snap.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     expect(own.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     // both at 30 Hz: well under 50 KB/s (the JSON-and-float32 format took about 110 KB/s)
@@ -295,10 +299,20 @@ describe('snapshots', () => {
     });
     delete g.internal.suspension;
     delete w.internal.suspension;
+    // readouts and the heat of tyres and discs come as float32
+    const leaves = stateLeaves(w as never);
+    for (const path of [...OWN_SINGLES, ...Object.keys(OWN_LISTS)]) {
+      const keys = path.split('.');
+      const last = keys.pop()!;
+      const at = keys.reduce((o, k) => o[k] as Record<string, unknown>, w as unknown as Record<string, unknown>);
+      const x = leaves.get(path);
+      if (Array.isArray(x)) at[last] = x.map(Math.fround);
+      else if (typeof x === 'number') at[last] = Math.fround(x);
+    }
     expect(g).toEqual(w);
   };
 
-  test('own car state: exact (float64) round trip with seq, ack and host time, its wheels within their steps; every leaf of real states in binary', () => {
+  test('own car state: exact (float64, float32 where no step builds on more) round trip with seq, ack and host time, its wheels within their steps; every leaf of real states in binary', () => {
     const { world } = raceWorld();
     const phys = world.cars[1]!.phys;
     const o = decodeOwnState(encodeOwnState({ seq: 65535, ack: 4242, carId: 1, time: 12.25, phys }))!;
@@ -330,6 +344,23 @@ describe('snapshots', () => {
     expectSame(o.phys, phys as never);
     expect('lateral' in o.phys).toBe(false);
     expect(ownStateExtras(phys as never).sort()).toEqual(['extra.list', 'internal.later', 'tire.laps']);
+  });
+
+  test('own car state: off its wheels it says so and which wheels are torn, 4 bytes; how it tumbles stays with the host', () => {
+    const { world } = raceWorld();
+    const phys = structuredClone(world.cars[1]!.phys);
+    const state = { seq: 1, ack: 1, carId: 1, time: 1 };
+    const size = encodeOwnState({ ...state, phys }).byteLength;
+    expect(decodeOwnState(encodeOwnState({ ...state, phys }))!.phys.internal.wreck).toBeNull();
+    phys.internal.wreck = { ...newWreck('wheel'), lift: 1.5, wx: 4, over: true };
+    phys.torn = 0b0101;
+    expect(ownStateExtras(phys)).toEqual([]);
+    const buf = encodeOwnState({ ...state, phys });
+    expect(buf.byteLength).toBe(size + 4);
+    const got = decodeOwnState(buf)!.phys;
+    expect(got.internal.wreck).not.toBeNull();
+    expect(got.torn).toBe(0b0101);
+    expectSame({ ...got, internal: { ...got.internal, wreck: phys.internal.wreck } }, phys);
   });
 
   test('own car state: truncated, unsafe paths and non-finite essentials are dropped', () => {
@@ -409,6 +440,14 @@ describe('HUD mirror', () => {
     // the skipped car keeps its own (predicted) physics; the others take the mirrored one
     expect(client.cars[0]!.phys.fuelKg).toBe(42.125);
     expect(client.cars[1]!.phys.fuelKg).toBeCloseTo(host.cars[1]!.phys.fuelKg, 1);
+    // which wheels a car lost comes the same way, and goes again with a new car
+    for (const torn of [0b0110, 0]) {
+      host.cars[1]!.phys.torn = torn || undefined;
+      const now = mirrorView(host);
+      state = applyMirrorPatch(state, diffMirror(state as ReturnType<typeof mirrorView>, now));
+      applyMirrorToWorld(client, state as Record<string, unknown>, 0);
+      expect(client.cars[1]!.phys.torn ?? 0).toBe(torn);
+    }
   });
 
   test("each receiver's view: its own car's live timing and no physics; the other cars' tower data, not what the snapshots carry", () => {
@@ -436,7 +475,10 @@ describe('HUD mirror', () => {
     expect(other.timing.interval).toBeCloseTo(host2.timing.interval, 3);
     expect(other.phys!.tire.compound).toBe(host2.phys.tire.compound);
     expect(Math.abs((other.phys!.fuelKg as number) - host2.phys.fuelKg)).toBeLessThanOrEqual(0.05 + 1e-9);
-    expect(Math.abs((other.phys!.tire.temp as number) - host2.phys.tire.temp)).toBeLessThanOrEqual(0.5 + 1e-9);
+    (other.phys!.tire.carcass as number[]).forEach((t, i) => expect(Math.abs(t - host2.phys.tire.carcass[i]!)).toBeLessThanOrEqual(2.5 + 1e-9));
+    // the guest works these out itself (ClientSession.heatOthers)
+    for (const k of ['tread', 'graining', 'blistering']) expect(other.phys!.tire[k]).toBeUndefined();
+    expect(other.phys!.discs).toBeUndefined();
     expect(Math.abs((other.phys!.ers.charge as number) - host2.phys.ers.charge)).toBeLessThanOrEqual(0.05 + 1e-9);
   });
 
@@ -459,7 +501,7 @@ describe('HUD mirror', () => {
         prev = view;
       }
       expect(sizes.length).toBeGreaterThan(200);
-      // (measured 517 B on average; the view for every car's own HUD sent 5.7 KB)
+      // (measured 522 B on average; the view for every car's own HUD sent 5.7 KB)
       expect(sizes.reduce((a, b) => a + b, 0) / sizes.length).toBeLessThan(800);
       expect(sizes.filter((n) => n <= ONE_PACKET_BYTES).length / sizes.length).toBeGreaterThan(0.95);
     },

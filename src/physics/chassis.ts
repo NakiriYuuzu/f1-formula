@@ -1,21 +1,22 @@
 /**
  * Chassis force model + integrator for one sub-step: axle loads (static + aero + longitudinal transfer) carried by
- * the four wheels, tyre forces per wheel (simplified Pacejka lateral, tread slip longitudinal, TC / ABS), dynamic
- * integration in the body frame and a smooth kinematic blend below ~3 m/s.
+ * the four wheels, tyre forces per wheel (combined slip: tyreForce.ts), dynamic integration in the body frame and a
+ * smooth kinematic blend below ~3 m/s.
  *
  * Body frame: u = forward speed, v = lateral speed (+ right), w = turn rate (+ = turning RIGHT = -yawRate).
  */
 import type { CarSpec, TractionControl } from '../core/types';
 import { AIR_DENSITY, G, clamp, lerp, moveToward, smoothstep } from '../core/math';
 import { axleForces, suspensionLoads, type RaceContacts } from '../supernova/dynamics/race';
+import { attitudeShare, floorGain, floorLag } from './aero';
 
 const KIN_BLEND_LO = 1.5;
 const KIN_BLEND_HI = 3;
+/** Friction of the plank and its skids on the road. */
+const PLANK_FRICTION = 0.3;
 const MAX_TURN_RATE = 6;
 const MAX_U = 130;
 const MAX_V = 80;
-/** fraction of the "cancel this slip in one sub-step" force a tyre may apply (prevents low-speed overshoot) */
-const NO_OVERSHOOT = 0.9;
 
 export interface BodyState {
   u: number;
@@ -35,78 +36,47 @@ export interface ChassisParams {
   /** total brake force demand (N) incl. assists, and engine braking (N, rear) */
   brakeForce: number;
   engineBrake: number;
+  /** braking power (W) the ERS takes at the rear axle */
+  harvest: number;
   /** other resistive forces (N): regen coasting drag, a broken corner */
   extraResist: number;
   dragArea: number;
+  /** downforce areas (m²) of the axles with the floor at its nominal height */
   clFront: number;
   clRear: number;
-  muFront: number;
-  muRear: number;
-  /** rear longitudinal grip multiplier (differential) */
-  traction: number;
+  /** friction coefficient the wheels share right now, at LOAD_REF (tyreForce.ts); each wheel's own part is in `contacts` */
+  mu: number;
   abs: boolean;
   tc: TractionControl;
   /** filtered longitudinal acceleration (m/s², + forward) for load transfer */
   accelLong: number;
 }
 
-/** Results of the latest sub-step (forces in the wheel frame, slip values). */
+/** Results of the latest sub-step. */
 export interface ChassisOut {
-  fyFront: number;
-  fyRear: number;
   alphaFront: number;
   alphaRear: number;
   slipRatio: number;
   spin: number;
   lockFront: number;
   lockRear: number;
-  /** frictional slip power (W) */
-  slipPower: number;
-  /** applied brake force magnitude (N) */
-  brakeApplied: number;
   /** kinematic blend weight 0..1 */
   kinematic: number;
 }
 
 export function createChassisOut(): ChassisOut {
   return {
-    fyFront: 0,
-    fyRear: 0,
     alphaFront: 0,
     alphaRear: 0,
     slipRatio: 0,
     spin: 0,
     lockFront: 0,
     lockRear: 0,
-    slipPower: 0,
-    brakeApplied: 0,
     kinematic: 1,
   };
 }
 
-/** Normalised simplified-Pacejka lateral characteristic: sin(C·atan(B·α)), peak 1. */
-export function pacejka(alpha: number, b: number, c: number): number {
-  return Math.sin(c * Math.atan(b * alpha));
-}
-
-const TC_CAP: Record<TractionControl, number> = { off: Infinity, medium: 1.04, full: 0.95 };
-
-/** Minimum rear braking (fraction of rear capacity) ABS always allows, even at full cornering demand. */
-const ABS_REAR_FLOOR = 0.12;
-
-/** Fraction of a relative load change (vs the no-transfer load) that is lost as friction coefficient. */
-const LOAD_SENSITIVITY = 0.5;
-
-/** μ multiplier for an axle carrying `fz` instead of its no-transfer load `nominal`. */
-function loadSensitivity(fz: number, nominal: number): number {
-  if (!(nominal > 1)) return 1;
-  return clamp(1 - LOAD_SENSITIVITY * ((fz - nominal) / nominal), 0.8, 1.2);
-}
-
-/**
- * Advance the body state by `h` seconds. TC / ABS limit the longitudinal force to what the friction circle leaves
- * after the lateral DEMAND (full-capacity Pacejka force at the current slip angle). Writes results into `out`.
- */
+/** Advance the body state by `h` seconds. Writes results into `out`. */
 export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams, h: number, out: ChassisOut): void {
   const { u, v, w } = body;
   const m = p.mass;
@@ -114,78 +84,43 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   const b = spec.cgToRear;
   const L = spec.wheelbase;
   const absU = Math.abs(u);
-  const dir = u > 0.05 ? 1 : u < -0.05 ? -1 : 0;
 
   // ── normal loads ──
   const q = 0.5 * AIR_DENSITY * u * u;
-  const dfF = q * p.clFront;
-  const dfR = q * p.clRear;
   const transfer = clamp((m * p.accelLong * spec.cgHeight) / L, -0.35 * m * G, 0.35 * m * G);
-  const fzF = Math.max((0.15 * m * G * b) / L, (m * G * b) / L + dfF - transfer);
-  const fzR = Math.max((0.15 * m * G * a) / L, (m * G * a) / L + dfR + transfer);
-  // tyre load sensitivity: an axle gaining load through longitudinal transfer gains proportionally less grip
-  const nomF = (m * G * b) / L + dfF;
-  const nomR = (m * G * a) / L + dfR;
   const contacts = p.contacts;
+  const { car, state } = contacts;
+  const lag = floorLag(spec, u);
+  const slide = v / Math.max(3, absU);
+  const downforce = (axle: 'front' | 'rear', z: number, area: number): number => {
+    const height = spec.rideHeight + state.heave + z * car.pitch - lag * (state.heaveRate + z * state.pitchRate);
+    return q * area * floorGain(height) * attitudeShare(axle, slide, car.roll);
+  };
+  const fzF = Math.max((0.15 * m * G * b) / L, (m * G * b) / L + downforce('front', a, p.clFront) - transfer);
+  const fzR = Math.max((0.15 * m * G * a) / L, (m * G * a) / L + downforce('rear', -b, p.clRear) + transfer);
   const loads = suspensionLoads(contacts, spec, p, fzF, fzR, h);
-  const sensitivityF = loadSensitivity(fzF, nomF);
-  const sensitivityR = loadSensitivity(fzR, nomR);
-  const gripF = contacts.limits[0] + contacts.limits[1];
-  const gripR = contacts.limits[2] + contacts.limits[3];
-  const fmaxF = Math.max(1, p.muFront * gripF * sensitivityF);
-  const fmaxR = Math.max(1, p.muRear * gripR * sensitivityR);
-  const fmaxRL = fmaxR * p.traction;
 
-  // ── slip angles and full-capacity lateral demand ──
+  // ── tyre forces ──
   const delta = p.steer;
   const cosD = Math.cos(delta);
   const sinD = Math.sin(delta);
-  const vF = v + w * a;
-  const vR = v - w * b;
-  const uWF = cosD * u + sinD * vF;
-  const sF = -sinD * u + cosD * vF;
-  const alphaF = Math.atan2(sF, Math.max(Math.abs(uWF), 0.5));
-  const alphaR = Math.atan2(vR, Math.max(absU, 0.5));
-  const pacF = pacejka(alphaF, spec.tyreB, spec.tyreC);
-  const pacR = pacejka(alphaR, spec.tyreB, spec.tyreC);
-  const demandF = fmaxF * Math.abs(pacF);
-  const demandR = fmaxR * Math.abs(pacR);
-
-  // ── front axle: braking (ABS) ──
-  // the tyres take braking up to fmax × brakeGrip (brakes part; 1 = undeveloped): the ABS caps scale with it
-  const bg = spec.brakeGrip;
-  let brakeF = p.brakeForce * spec.brakeBias;
-  if (p.abs) brakeF = Math.min(brakeF, Math.max(0.4 * fmaxF, 0.95 * Math.sqrt(Math.max(0, fmaxF * fmaxF - demandF * demandF))) * bg);
-
-  // ── rear axle: drive (TC) and braking (ABS) ──
-  let drive = p.drive;
-  const remainR = Math.max(0.15 * fmaxRL, Math.sqrt(Math.max(0, fmaxRL * fmaxRL - demandR * demandR)));
-  const tcCap = TC_CAP[p.tc] * remainR;
-  if (Math.abs(drive) > tcCap) drive = Math.sign(drive) * tcCap;
-  let brakeR = p.brakeForce * (1 - spec.brakeBias) + p.engineBrake;
-  // ABS on the rear keeps the cornering grip first (like brake-force distribution): small floor, no lateral starvation
-  if (p.abs) brakeR = Math.min(brakeR, Math.max(ABS_REAR_FLOOR * fmaxR, 0.95 * remainR) * bg);
-
-  // ── tyre forces per wheel (friction circle), lateral with a no-overshoot clamp ──
-  const killF = (Math.abs(sF) / ((1 / m + (a * cosD) ** 2 / p.iz) * h)) * NO_OVERSHOOT;
-  const killR = (Math.abs(vR) / ((1 / m + (b * b) / p.iz) * h)) * NO_OVERSHOOT;
-  const front = axleForces(contacts, spec, p, body, 0, p.muFront * sensitivityF, 0, brakeF, pacF, h);
-  const rear = axleForces(contacts, spec, p, body, 2, p.muRear * sensitivityR, drive, brakeR, pacR, h);
-  const fyF = clamp(front.fy, -killF, killF);
-  const fyR = clamp(rear.fy, -killR, killR);
+  const front = axleForces(contacts, spec, p, body, 0, 0, p.brakeForce * spec.brakeBias, 0, h);
+  const rear = axleForces(contacts, spec, p, body, 2, p.drive, p.brakeForce * (1 - spec.brakeBias), p.engineBrake, h);
+  const fyF = front.fy;
+  const fyR = rear.fy;
 
   // ── integrate (semi-implicit Euler, resistive forces never reverse the motion) ──
   const rolling = spec.rollingResistance * loads.normal;
   const drag = q * p.dragArea;
   const loose = m * loads.drag * clamp(absU / 20, 0.15, 1);
-  const resist = drag + (absU > 0.05 ? rolling + p.extraResist + loose : 0);
+  const resist = drag + (absU > 0.05 ? rolling + p.extraResist + loose + PLANK_FRICTION * loads.plank : 0);
   const fxFree = rear.fx + front.fx * cosD - fyF * sinD - m * G * contacts.road.grade;
   const steerForce = front.fx * sinD;
   const fyBody = fyF * cosD + fyR + steerForce - m * G * contacts.road.crossGrade;
   const mz = a * fyF * cosD - b * fyR + a * steerForce + front.yaw + rear.yaw;
   let u1 = u + h * (fxFree / m + v * w);
   u1 = moveToward(u1, 0, (h * resist) / m);
-  if (p.brakeForce > 0 && !drive && u1 * u <= 0) u1 = 0;
+  if (p.brakeForce > 0 && !p.drive && u1 * u <= 0) u1 = 0;
   let v1 = v + h * (fyBody / m - u * w);
   let w1 = w + (h * mz) / p.iz;
 
@@ -201,16 +136,13 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   body.w = clamp(w1, -MAX_TURN_RATE, MAX_TURN_RATE);
 
   // ── outputs ──
-  out.fyFront = fyF;
-  out.fyRear = fyR;
-  out.alphaFront = alphaF;
-  out.alphaRear = alphaR;
+  const vF = v + w * a;
+  out.alphaFront = Math.atan2(cosD * vF - sinD * u, Math.max(Math.abs(cosD * u + sinD * vF), 0.5));
+  out.alphaRear = Math.atan2(v - w * b, Math.max(absU, 0.5));
   out.kinematic = kin;
   const [, , rl, rr] = contacts.state.wheels;
   out.slipRatio = clamp((rl.slip + rr.slip) / 2, -1, 1);
   out.spin = rear.spin;
   out.lockFront = front.lock;
   out.lockRear = rear.lock;
-  out.slipPower = Math.abs(fyF * sF) + Math.abs(fyR * vR) + front.slipPower + rear.slipPower;
-  out.brakeApplied = Math.max(0, -dir * front.fx) + Math.max(0, -dir * rear.fx);
 }

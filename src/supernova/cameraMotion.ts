@@ -52,7 +52,7 @@ export class CameraMotion {
       const blow = car.impact - last.impact * Math.exp(-5 * dt);
       if (blow > EDGE) this.strike(Math.min(1, car.impact / HARDEST), step.copy(v).sub(last.v), car.yaw);
       this.swing(dt);
-      const near = 1 - Math.exp(-14 * dt), rolling = smoothstep(3, 22, car.speed);
+      const near = 1 - Math.exp(-14 * dt), rolling = car.lift === undefined ? smoothstep(3, 22, car.speed) : 0;
       this.kerb += ((car.surface === 'kerb' ? rolling : 0) - this.kerb) * near;
       this.rough += ((car.surface === 'gravel' ? 1.35 : car.surface === 'grass' ? 1 : car.surface === 'runoff' ? .12 : 0) * rolling - this.rough) * near;
       this.rib = (this.rib + dt * Math.min(FASTEST, car.speed / RIBS)) % 1000;

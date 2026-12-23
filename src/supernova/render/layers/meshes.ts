@@ -85,7 +85,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
 
   function drawContact(pass: GPURenderPassEncoder, view: FrameView, sees: Sees) {
     begin(pass, contactShade);
-    cars.drawContact(pass, view, sees);
+    cars.drawContact(pass, view, sees, data.shades);
   }
 
   return {

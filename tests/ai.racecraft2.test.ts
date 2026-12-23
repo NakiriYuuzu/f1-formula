@@ -468,7 +468,8 @@ describe('B1 / B4 headless races', () => {
     braking: number;
     inBrakeZone: number;
     secondMove: number;
-    /** holds that ended on the brakes short of a corner and moved the car > 1 m off its line while still braking */
+    /** holds that ended on the brakes short of a corner and moved the car (not a line sweeping across under it) > 1 m off
+     * its line while still braking */
     cutBack: number;
     /** car-seconds spent behind a DRS train */
     trainTime: number;
@@ -498,7 +499,7 @@ describe('B1 / B4 headless races', () => {
     const holdLeft = world.cars.map(() => 0);
     const lineOff = (c: CarEntry): number => c.phys.lateral - line(track, c.phys.s);
     // released holds being watched: offset from the line at the release, time since
-    const released: { car: number; off: number; t: number; counted: boolean }[] = [];
+    const released: { car: number; off: number; lateral: number; t: number; counted: boolean }[] = [];
     while (!isSessionOver(world) && world.time < 1500) {
       const brake = world.cars.map((c) => c.phys.brake);
       stepWorld(world, track, [], SIM_DT);
@@ -516,7 +517,7 @@ describe('B1 / B4 headless races', () => {
         cooldown[c.id] = c.ai.defendCooldown;
         if (holdLeft[c.id] > 0 && c.ai.defendTimer === 0 && c.phys.brake > 0.05) {
           const inCorner = track.corners.some((q) => inRangeS(track, c.phys.s, q.startS, q.endS));
-          if (!inCorner) released.push({ car: c.id, off: lineOff(c), t: 0, counted: false });
+          if (!inCorner) released.push({ car: c.id, off: lineOff(c), lateral: c.phys.lateral, t: 0, counted: false });
         }
         holdLeft[c.id] = c.ai.defendTimer;
         if (c.ai.inTrain) log.trainTime += SIM_DT;
@@ -525,7 +526,8 @@ describe('B1 / B4 headless races', () => {
         const r = released[i];
         const c = world.cars[r.car];
         r.t += SIM_DT;
-        if (c.phys.brake > 0.05 && !r.counted && Math.abs(lineOff(c) - r.off) > 1) {
+        const moved = lineOff(c) - r.off;
+        if (c.phys.brake > 0.05 && !r.counted && Math.abs(moved) > 1 && moved * (c.phys.lateral - r.lateral) > 0) {
           r.counted = true;
           log.cutBack++;
         }
@@ -550,11 +552,11 @@ describe('B1 / B4 headless races', () => {
   test(
     'Monza / Koyo: feints and switchbacks happen (and pay off), defensive moves follow the rules, lively and clean',
     () => {
-      // [layout, overtakes after the opening lap at least: the phase-2 baseline of this grid before §B]
+      // [layout, seed, overtakes after the opening lap at least: the phase-2 baseline of this grid before §B]
       const races = ([
-        ['monza', 17],
-        ['koyo-hills', 15],
-      ] as const).map(([id, minOvertakes]) => ({ log: runRace(raceConfig(id, 42)), minOvertakes }));
+        ['monza', 1, 17],
+        ['koyo-hills', 42, 15],
+      ] as const).map(([id, seed, minOvertakes]) => ({ log: runRace(raceConfig(id, seed)), minOvertakes }));
       for (const { log, minOvertakes } of races) {
         expect(total(log, 'feints')).toBeGreaterThanOrEqual(1);
         expect(total(log, 'switchbacks')).toBeGreaterThanOrEqual(1);

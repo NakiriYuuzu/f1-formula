@@ -42,8 +42,8 @@ const WEAR_PER_METER: Record<TireCompound, number> = {
   soft: 1.15e-5,
   medium: 0.75e-5,
   hard: 0.53e-5,
-  inter: 0.8e-5,
-  wet: 0.75e-5,
+  inter: 1.05e-5,
+  wet: 0.42e-5,
 };
 /** Weather mismatch must persist this long (s) before an AI reacts. */
 const WEATHER_DEBOUNCE = 5;
@@ -71,12 +71,12 @@ const FOLLOW = 0.5;
 const HELD_EDGE = 0.004;
 /**
  * Overcut: the car ahead (within OVERCUT_GAP s) has just pitted, we have clean air (no car within CLEAN_AIR s) and a lap
- * on our old set is no slower than its out-lap (fresh set + OUTLAP_WARMUP s off the blankets): stay out up to
+ * on our old set is no slower than its out-lap (fresh set + its OUTLAP_WARMUP s off the blankets): stay out up to
  * OVERCUT_MAX laps, costing at most OVERCUT_SLACK s a lap over stopping now in the model.
  */
 const OVERCUT_GAP = 3;
 const CLEAN_AIR = 1.5;
-const OUTLAP_WARMUP = 0.3;
+const OUTLAP_WARMUP: Record<TireCompound, number> = { soft: 0.05, medium: 0.3, hard: 0.6, inter: 0, wet: 0 };
 const OVERCUT_MAX = 3;
 const OVERCUT_SLACK = 1;
 /** Cover: the car behind (within COVER_GAP s) has just pitted and its fresh set would take the place — box now if that
@@ -662,7 +662,7 @@ function overcutLaps(world: WorldState, car: CarEntry, track: BuiltTrack, plan: 
   const theirs = newSet(rival);
   if (!isDry(theirs)) return 0;
   const ours = base * tyreLapFactor(car.phys.tire.compound, ev.wearEnd + ev.rate * 0.5);
-  const outLap = basePace(rival, track) * tyreLapFactor(theirs, 0) + OUTLAP_WARMUP;
+  const outLap = basePace(rival, track) * tyreLapFactor(theirs, 0) + OUTLAP_WARMUP[theirs];
   if (ours > outLap) return 0;
   // the longest stay out that the model prices within the slack (a plan's cost is lumpy: one lap more can force an
   // extra stop where two laps more do not)

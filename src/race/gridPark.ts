@@ -75,6 +75,8 @@ export function parkOnSlot(track: BuiltTrack, car: CarEntry): void {
   p.y = pose.y;
   p.z = pose.z;
   p.yaw = pose.yaw;
+  p.internal.wreck = null;
+  delete p.torn;
   setCarHeld(p, true);
   p.gear = 0;
   p.rpm = car.spec.idleRpm;

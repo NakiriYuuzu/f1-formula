@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
+import { turnBetween, uprightness } from '../src/core/attitude';
 import type { CarRenderState, RenderFrame } from '../src/core/types';
 import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { FILM_GRID } from '../src/data/filmGrid';
@@ -325,7 +326,7 @@ test('a marshal keeps the length of the arms, and both hands stay on the pole', 
 test('a stranded car is fetched under a caution, stays to be seen until then, and a flashback puts it back', () => {
   const { t, furniture: { bays } } = place('spa'), recovery = new Recovery(t, bays), bay = bays[3];
   const at = poseAt(t, bay.s + 180, bay.side * (t.halfWidth[0] + 5)), sc = { mode: 'sc' as const, sectorFlags: [1, 1, 1] };
-  const car = { carId: 4, ...at, yaw: at.yaw + 1, speed: 0, surface: 'grass', visible: true, ghost: false, damage: { frontWing: 1, rearWing: 0 } } as unknown as CarRenderState;
+  const car = { carId: 4, ...at, yaw: at.yaw + 1, pitch: 0, roll: 0, speed: 0, surface: 'grass', visible: true, ghost: false, damage: { frontWing: 1, rearWing: 0 } } as unknown as CarRenderState;
   const play = (from: number, to: number, state: CarRenderState, raceControl: RenderFrame['raceControl']) => { for (let time = from; time <= to; time += .25) recovery.update(time, { cars: [state], raceControl }); };
   const busy = (time: number) => recovery.trucks(time).filter(truck => truck.busy);
   play(0, 10, car, { mode: 'green', sectorFlags: [0, 0, 0] });
@@ -354,6 +355,24 @@ test('a stranded car is fetched under a caution, stays to be seen until then, an
   // It drives off again: the vehicle turns round.
   play(20.25, 60, { ...car, speed: 30 }, sc);
   expect(busy(60)).toHaveLength(0);
+});
+
+test('a car on its roof is lifted off the road and turned over on the way up, without a jump', () => {
+  const { t, furniture: { bays } } = place('spa'), recovery = new Recovery(t, bays), bay = bays[3];
+  const at = poseAt(t, bay.s + 180, bay.side * (t.halfWidth[0] + 5)), sc = { mode: 'sc' as const, sectorFlags: [1, 1, 1] };
+  const car = { carId: 4, ...at, y: at.y + .95, lift: .95, yaw: at.yaw + 1, pitch: 0, roll: 3.1, speed: 0, surface: 'grass', visible: true, ghost: false, damage: { frontWing: 1, rearWing: 1, suspension: 1 } } as unknown as CarRenderState;
+  for (let time = 0; time <= 60; time += .25) recovery.update(time, { cars: [{ ...car, visible: time < 40 }], raceControl: sc });
+  let last = recovery.carried(40.5)[0];
+  expect(last.roll).toBe(3.1);
+  for (let time = 40.6; time < 60; time += .1) {
+    const [now] = recovery.carried(time), road = projectToTrack(t, now.x, now.z).height;
+    // Half a turn in the 1.8 s of the lift, eased in and out: 1.5 x pi / 1.8 rad a second at most.
+    expect(turnBetween(last, now)).toBeLessThan(.27);
+    expect(Math.abs(now.lift! - last.lift!)).toBeLessThan(.15);
+    expect(now.y - road).toBeCloseTo(now.lift!, 2);
+    last = now;
+  }
+  expect(uprightness(last)).toBeGreaterThan(.99);
 });
 
 test('a replay knows the flags of its moment', () => {

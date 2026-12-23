@@ -201,8 +201,11 @@ export class CameraRig {
     if (effMode === 'chase' || effMode === 'chaseFar' || effMode === 'back') {
       const far = effMode === 'chaseFar';
       const back = effMode === 'back';
+      // a car off its wheels turns any way: the camera keeps its heading and its height over the road, and looks at it
+      const wreck = back ? undefined : target.lift;
+      const road = ty - (wreck ?? 0);
       if (snap) this.camYaw = yaw;
-      else this.camYaw += angleDiff(this.camYaw, yaw) * (1 - Math.exp(-(far ? 5 : 6.5) * dt));
+      else if (wreck === undefined) this.camYaw += angleDiff(this.camYaw, yaw) * (1 - Math.exp(-(far ? 5 : 6.5) * dt));
       // distance is held in the car frame (no positional lag); the swing comes from the smoothed yaw
       const pull = back ? 0 : 0.6 * smoothstep(30, 90, speed);
       const baseDist = back ? -3.9 : (far ? 11 : 7) + pull;
@@ -219,11 +222,12 @@ export class CameraRig {
       }
       this.pos.x = tx - _f.x * dist;
       this.pos.z = tz - _f.z * dist;
-      this.pos.y = snap ? ty + height : damp(this.pos.y, ty + height, 9, dt);
-      this.pos.y = Math.max(this.pos.y, ty + 0.6);
+      this.pos.y = snap ? road + height : damp(this.pos.y, road + height, 9, dt);
+      this.pos.y = Math.max(this.pos.y, road + 0.6);
       const ahead = back ? -14 : far ? 6 : 5;
       const lookH = back ? 0.8 : far ? 1.2 : 1.0;
-      _w.set(tx + Math.sin(yaw) * ahead, ty + lookH, tz + Math.cos(yaw) * ahead);
+      if (wreck === undefined) _w.set(tx + Math.sin(yaw) * ahead, ty + lookH, tz + Math.cos(yaw) * ahead);
+      else _w.set(tx, ty + 0.4, tz);
       if (snap) this.look.copy(_w);
       else this.look.lerp(_w, 1 - Math.exp(-16 * dt));
       if (back) desiredFov = baseFov;
@@ -231,7 +235,7 @@ export class CameraRig {
     } else if (effMode === 'tcam' || effMode === 'cockpit' || effMode === 'nose') {
       const pitch = Number.isFinite(target.pitch) ? target.pitch : 0;
       const carRoll = Number.isFinite(target.roll) ? target.roll : 0;
-      const k = effMode === 'tcam' ? 0.5 : 1;
+      const k = effMode === 'tcam' && target.lift === undefined ? 0.5 : 1;
       _e.set(-pitch * k, yaw, carRoll * k, 'YXZ');
       _q.setFromEuler(_e);
       const local =

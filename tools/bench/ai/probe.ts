@@ -8,6 +8,7 @@
  * (calibrated by a solo run, cached under /tmp/ai-rc/seatcal); fast = the car's natural pace. mistakes=1 adds scripted
  * errors (a throttle lift on a corner exit, a stab on the brakes before a corner) whenever a car is 0.2-1 s behind the seat. cost = solo run that
  * prints what each scripted error costs in lap time (no race).
+ * SEASON=1 runs the game's own grid (the film season's 22 cars) on its circuits, as the app installs them; default: the 20 fictional cars.
  * SEAT_ROOT=<checkout> drives the seat with that checkout's controller instead of the tree under test (a fixed yardstick while the AI changes).
  */
 const [root, layoutId, lapsS, seedS, mode, diffS, outPath, seatRole = 'none', mistakesS = '0'] = process.argv.slice(2);
@@ -37,8 +38,12 @@ const aiMod = await import(`${SEAT_ROOT}/src/ai/index`);
 const trackMod = await R('track/track');
 const { createWorld, isSessionOver, stepWorld } = race;
 const { DEFAULT_RULES, SIM_DT, AI_ASSISTS } = defaults;
-const { DRIVERS, TEAMS } = teamsMod;
+const SEASON = process.env.SEASON === '1';
+if (SEASON) (await R('supernova/seasonTracks')).installSeasonTracks();
+const { DRIVERS, TEAMS } = SEASON ? await R('data/filmGrid').then((m: any) => ({ DRIVERS: m.FILM_GRID.drivers, TEAMS: m.FILM_GRID.teams })) : teamsMod;
 const RACERS = DRIVERS.filter((d: any) => d.teamId !== '');
+/** cars ahead of the back five */
+const FRONT = RACERS.length - 5;
 
 function hash(text: string): number {
   let h = 2166136261;
@@ -69,7 +74,7 @@ let backScore = -1;
 if (mode !== 'normal') {
   compoundMode = 'medium';
   // paceTime (race form included) depends on the grid slot through the car's seed: hill-climb by swapping a misplaced
-  // fast car with a slow one in the back five until the world's own 5 fastest sit in slots 16-20
+  // fast car with a slow one in the back five until the world's own 5 fastest sit in the last five slots
   const K = mode === 'reverseFull' ? 0 : 5;
   const fastOf = (o: string[]): string[] => {
     const w = createWorld(cfgFor(o, compoundMode), track);
@@ -78,19 +83,19 @@ if (mode !== 'normal') {
   if (K > 0) {
     let rs = (seed * 2654435761) >>> 0;
     const rnd = (): number => { rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0; return rs / 4294967296; };
-    const score = (o: string[]): number => { const f5 = new Set(fastOf(o).slice(0, 5)); return o.slice(15).filter((id) => f5.has(id)).length; };
+    const score = (o: string[]): number => { const f5 = new Set(fastOf(o).slice(0, 5)); return o.slice(FRONT).filter((id) => f5.has(id)).length; };
     let byPace = fastOf(order);
     order = [...byPace.slice(5), ...byPace.slice(0, 5).reverse()];
     let bestScore = score(order);
     for (let it = 0; it < 600 && bestScore < 5; it++) {
       const cand = [...order];
       const m = rnd();
-      if (m < 0.3) { const i = 15 + Math.floor(rnd() * 5), j = 15 + Math.floor(rnd() * 5); [cand[i], cand[j]] = [cand[j], cand[i]]; }
-      else if (m < 0.6) { const i = Math.floor(rnd() * 14); [cand[i], cand[i + 1]] = [cand[i + 1], cand[i]]; }
+      if (m < 0.3) { const i = FRONT + Math.floor(rnd() * 5), j = FRONT + Math.floor(rnd() * 5); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+      else if (m < 0.6) { const i = Math.floor(rnd() * (FRONT - 1)); [cand[i], cand[i + 1]] = [cand[i + 1], cand[i]]; }
       else {
         const f5 = new Set(fastOf(cand).slice(0, 5));
-        const mis = cand.slice(0, 15).filter((id) => f5.has(id));
-        const wrong = cand.slice(15).filter((id) => !f5.has(id));
+        const mis = cand.slice(0, FRONT).filter((id) => f5.has(id));
+        const wrong = cand.slice(FRONT).filter((id) => !f5.has(id));
         if (mis.length && wrong.length) { const i = cand.indexOf(mis[Math.floor(rnd() * mis.length)]), j = cand.indexOf(wrong[Math.floor(rnd() * wrong.length)]); [cand[i], cand[j]] = [cand[j], cand[i]]; }
       }
       const s = score(cand);
@@ -241,7 +246,8 @@ const crossT: number[][] = world.cars.map(() => []);
 const lapAcc = world.cars.map(() => ({ lap: 0, t: 0, near: 0, sumAhead: 0, pit: false, flag: false }));
 const snaps: { leaderLaps: number; time: number; order: number[] }[] = [];
 let prevLeaderLaps = 0;
-let collisions = 0, heavy = 0;
+let collisions = 0, heavy = 0, trackLimits = 0, spins = 0;
+const spinning = new Array(n).fill(false);
 const close = (i: number, reason: string, endPit = false): void => {
   const s = active[i]; if (!s) return;
   s.reason = reason; s.pitSoon = endPit; stints.push(s); active[i] = null; grace[i] = 0;
@@ -305,6 +311,7 @@ while (!isSessionOver(world) && world.time < capTime) {
         held: st ? { b: st.b, t1: st.t1, deltaNow: st.deltaNow } : null, tEntry: -1, tExit: -1, posExit: -1 };
     }
     if (e.type === 'collision' && e.otherCarId !== null) { collisions++; if (e.impulse > 5000) heavy++; }
+    if (e.type === 'trackLimits') trackLimits++;
     if (seat && e.type === 'collision' && e.carId === seat.id && e.otherCarId !== null) {
       const o = cars[e.otherCarId];
       contactRecs.push({ t: world.time, other: e.otherCarId, impulse: e.impulse, ds: trackMod.signedDeltaS(track, seat.phys.s, o.phys.s), dLat: o.phys.lateral - seat.phys.lateral, lap: seat.timing.lapsCompleted, inMistake: activeMistake !== null && activeMistake.rec.t0 >= 0, vSeat: seat.phys.speed, vOther: o.phys.speed });
@@ -345,6 +352,9 @@ while (!isSessionOver(world) && world.time < capTime) {
     }
     prevPhase[c.id] = ph;
     if (c.phys.tire.wear > maxWear[c.id]) maxWear[c.id] = c.phys.tire.wear;
+    const sideways = Math.abs(c.phys.vLat) > 0.55 * Math.abs(c.phys.vLong);
+    if (c.phys.speed > 8 && sideways && !spinning[c.id]) { spins++; spinning[c.id] = true; }
+    if (!sideways) spinning[c.id] = false;
     // lap record
     const acc = lapAcc[c.id];
     if (c.timing.lapsCompleted !== acc.lap) {
@@ -410,7 +420,7 @@ const out = {
   root, layoutId, laps, seed, mode, difficulty, over: isSessionOver(world), simTime: world.time, wall: (Date.now() - t0) / 1000,
   ref: track.referenceLapTime, length: track.length,
   drivers: world.cars.map((c: any) => c.driverId), team: world.cars.map((c: any) => c.teamId), gridPos: world.cars.map((c: any) => c.timing.gridPosition),
-  paceStatic, backFive, backScore, final, snaps, crossT, seg, corners: track.corners.map((c: any) => [c.startS, c.apexS, c.endS]), events, stints, lapRecs, collisions, heavy,
+  paceStatic, backFive, backScore, final, snaps, crossT, seg, corners: track.corners.map((c: any) => [c.startS, c.apexS, c.endS]), events, stints, lapRecs, collisions, heavy, trackLimits, spins,
   retired: world.cars.filter((c: any) => c.status === 'retired').map((c: any) => c.driverId),
   stops: world.cars.map((c: any) => c.pit.stops),
   pits, maxWear, ord, ordT0: ORD_T0, startTime: world.session.startTime, finishTime: world.cars.map((c: any) => c.timing.finishTime),
@@ -421,4 +431,4 @@ const out = {
   seat: seat ? { id: seat.id, driver: SEAT_DRIVER, role: seatRole, mistakes: mistakesOn, slot: SEAT_SLOT, cal: seatCal, pace: paceStatic[seat.id], mistakeRecs, contactRecs, retired: seat.status === 'retired', finalPos: final.indexOf(seat.id) + 1 } : null,
 };
 await Bun.write(outPath, JSON.stringify(out));
-console.log(`${layoutId} s${seed} ${mode} d${difficulty} laps${laps} over=${out.over} sim=${out.simTime.toFixed(0)}s wall=${out.wall.toFixed(1)}s overtakes=${events.length} collisions=${collisions} heavy=${heavy} stints=${stints.length} backScore=${backScore}`);
+console.log(`${layoutId} s${seed} ${mode} d${difficulty} laps${laps} over=${out.over} sim=${out.simTime.toFixed(0)}s wall=${out.wall.toFixed(1)}s overtakes=${events.length} collisions=${collisions} heavy=${heavy} spins=${spins} trackLimits=${trackLimits} retired=${out.retired.length} stints=${stints.length} backScore=${backScore}`);

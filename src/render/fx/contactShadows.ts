@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { CarRenderState, SafetyCarRenderState } from '../../core/types';
 import type { CarDims } from '../car/dims';
+import { shadeOf } from '../car/wreckPose';
 import { SC_AXLE_Z, SC_LENGTH, SC_WHEEL_WIDTH, SC_WHEEL_X, SC_WIDTH } from '../car/safetyCarGeometry';
 import { clamp01, smoothstep } from '../../core/math';
 import type { TimeOfDay } from '../../core/types';
@@ -164,6 +165,17 @@ function place(m: THREE.Matrix4, x: number, y: number, z: number, yaw: number, p
   m.setPosition(x, (Number.isFinite(y) ? y : 0) + CONTACT_LIFT, z);
 }
 
+const _s = new THREE.Vector3();
+
+/** … of a car off its wheels: flat on the road under it, as long and wide as the car is from above; it shrinks as the
+ * car rises (the instances share one opacity). */
+function placeWreck(m: THREE.Matrix4, c: CarRenderState, lift: number): void {
+  const shade = shadeOf(c);
+  const k = Math.sqrt(shade.strength);
+  place(m, c.x + shade.x, c.y - lift, c.z + shade.z, shade.yaw, groundPitchOf(c));
+  m.scale(_s.set(shade.width * k, 1, shade.length * k));
+}
+
 export class ContactShadows {
   readonly group = new THREE.Group();
   private readonly cars: THREE.InstancedMesh;
@@ -184,7 +196,8 @@ export class ContactShadows {
     for (const c of cars) {
       if (n >= max) break;
       if (!c.visible || c.ghost || !Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
-      place(_m, c.x, c.y, c.z, c.yaw, groundPitchOf(c));
+      if (c.lift === undefined) place(_m, c.x, c.y, c.z, c.yaw, groundPitchOf(c));
+      else placeWreck(_m, c, c.lift);
       this.cars.setMatrixAt(n++, _m);
     }
     this.cars.count = n;
