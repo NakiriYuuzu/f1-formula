@@ -41,11 +41,11 @@ function levelLaps(world: WorldState): void {
 }
 
 /**
- * The return is over: who is not back is out of the race (`late`: whoever is still on the way as well), the others stand
- * in running order at the pit exit.
+ * The return is over: who has stayed out on the circuit is out of the race, the others, back in the pit lane or still on
+ * the way, stand in running order at the pit exit.
  */
-export function formQueue(world: WorldState, track: BuiltTrack, late: boolean): void {
-  for (const car of world.cars) if (isRacing(car) && !inPits(car) && (late || !onItsWay(world, car))) retire(world, car, NOT_BACK_REASON);
+export function formQueue(world: WorldState, track: BuiltTrack): void {
+  for (const car of world.cars) if (isRacing(car) && car.pit.phase === 'none' && !onItsWay(world, car)) retire(world, car, NOT_BACK_REASON);
   for (const car of world.cars) car.race.hazard = false;
   levelLaps(world);
   let place = 0;

@@ -49,8 +49,6 @@ const STUCK_PROGRESS = 15;
 const STUCK_RESET = 7;
 /** Seconds continuously below 1 m/s after which an AI car is reset regardless of creeping progress. */
 const SLOW_RESET = 6;
-/** Speed (m/s) below which a finished (cool-down) AI car counts as stuck. */
-const STUCK_SPEED = 2;
 /** Safety-car limiter: throttle per m/s below the cap (as the pit limiter); brake per m/s above it and its maximum (as the
  * 'low' braking assist, so a car without ABS does not lock up). */
 const SC_LIMITER_GAIN = 0.8;
@@ -147,7 +145,7 @@ function resetCar(world: WorldState, track: BuiltTrack, car: CarEntry): void {
     !world.cars.some(
       (o) =>
         o !== car &&
-        o.status !== 'retired' &&
+        (o.status !== 'retired' || o.race.hazard) &&
         o.pit.phase === 'none' &&
         Math.abs(signedDeltaS(track, s, o.phys.s)) < 12 &&
         Math.abs(o.phys.lateral - lat) < 3.2,
@@ -203,7 +201,8 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
   const ph = world.session.phase;
   const red = world.session.control.mode === 'red';
   const watch =
-    !isHuman(car) &&
+    // (red flag: an idle player's car is driven back)
+    (!isHuman(car) || (red && r.formationAuto)) &&
     !car.ai.failing &&
     car.ai.crashTimer <= 0 &&
     (car.status === 'running' || car.status === 'finished') &&
@@ -212,9 +211,10 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
     // red flag: back to the pit lane without help, so only a car held up on the road is freed
     (!red || Math.abs(car.phys.lateral) < sampleAt(track, track.halfWidth, car.phys.s)) &&
     !isCarHeld(car.phys);
-  const progress = car.timing.progress;
-  // finished cars, and any under a red flag, no longer accumulate progress: judge them by speed
-  const moving = car.status === 'finished' || red ? car.phys.speed > STUCK_SPEED : progress > r.stuckProgress + STUCK_PROGRESS;
+  // finished cars, and any under a red flag, no longer accumulate progress: judge them by where they are on the lap
+  const onLap = car.status === 'finished' || red;
+  const progress = onLap ? car.phys.s : car.timing.progress;
+  const moving = (onLap ? signedDeltaS(track, r.stuckProgress, progress) : progress - r.stuckProgress) > STUCK_PROGRESS;
   r.slowTime = watch && car.phys.speed < 1 ? r.slowTime + dt : 0;
   if (!watch || moving) {
     r.stuckTime = 0;
@@ -224,7 +224,7 @@ function stuckWatchdog(world: WorldState, track: BuiltTrack, car: CarEntry, dt: 
   }
   if (r.stuckTime > STUCK_RESET || r.slowTime > SLOW_RESET) {
     resetCar(world, track, car);
-    r.stuckProgress = car.timing.progress;
+    r.stuckProgress = onLap ? car.phys.s : car.timing.progress;
     r.slowTime = 0;
   }
 }

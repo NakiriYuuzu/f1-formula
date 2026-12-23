@@ -118,7 +118,7 @@ const IMPACT_JUDGE_SEC = 6;
 const CONTACT_LOOKBACK_SEC = 3;
 /** Markers broken within this distance (m) of debris already reported belong to it. */
 const SAME_DEBRIS = 80;
-/** Red flag: seconds until a wreck is out of the race, and until a race that is not restarted ends. */
+/** Red flag: seconds until a wreck is out of the race at the latest, and until a race that is not restarted ends. */
 const RED_WITHDRAW_SEC = 8;
 const RED_OVER_SEC = 8;
 /** Seconds the green flag stays shown after a neutralisation / sector clear. */
@@ -947,11 +947,17 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
   }
 }
 
-/** A car that caused the stoppage or broke its suspension is out: it stays where it stands until the clock starts. */
+/**
+ * A car that caused the stoppage or broke its suspension is out: it stays where it comes to rest until the clock starts,
+ * and does not get back on the road in front of the others. Any other wreck is judged first (RED_WITHDRAW_SEC).
+ */
 function withdrawWrecks(world: WorldState): void {
+  const judged = world.time - world.session.control.since >= RED_WITHDRAW_SEC;
   for (const car of world.cars) {
-    if (car.status === 'retired' || car.status === 'finished' || car.pit.phase !== 'none') continue;
-    const wrecked = !isHuman(car) && world.race.incidents.some((i) => i.carId === car.id && (i.kind === 'crash' || i.kind === 'failure'));
+    if (car.status === 'retired' || car.status === 'finished' || car.pit.phase !== 'none' || (!judged && car.phys.speed >= STOP_SPEED)) continue;
+    const wrecked =
+      !isHuman(car) &&
+      world.race.incidents.some((i) => i.carId === car.id && (i.kind === 'crash' || i.kind === 'failure') && (judged || i.response === 'red'));
     if (isBroken(car.phys)) retireAsHazard(world, car, BROKEN_REASON);
     else if (wrecked) retireAsHazard(world, car, '撞車退賽');
   }
@@ -963,7 +969,7 @@ function stepRedFlag(world: WorldState, track: BuiltTrack, dt: number): void {
   const r = world.race;
   const now = world.time;
   if (!red || red.stage === 'lap') return;
-  if (now - world.session.control.since >= RED_WITHDRAW_SEC) withdrawWrecks(world);
+  withdrawWrecks(world);
   if (red.stage === 'over') {
     if (now >= red.until) endUnderRed(world);
     return;
@@ -986,8 +992,7 @@ function stepRedFlag(world: WorldState, track: BuiltTrack, dt: number): void {
   else r.redPlayersIn ??= now;
   const waited = r.redPlayersIn !== null && now - r.redPlayersIn >= RULEBOOK.redFlag.return.value.waitSec;
   if (!waited && now < red.until && racing.some((car) => onItsWay(world, car))) return;
-  withdrawWrecks(world);
-  formQueue(world, track, now >= red.until);
+  formQueue(world, track);
   const { seconds, rate } = RULEBOOK.redFlag.clock.value;
   red.stage = 'work';
   red.until = now + seconds / rate;

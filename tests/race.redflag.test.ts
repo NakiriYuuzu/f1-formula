@@ -13,7 +13,7 @@ import { buildQuickStart } from '../src/meta/sessionBuilder';
 import { setCarHeld } from '../src/physics';
 import { buildSessionResult, createWorld, forceIncident, isSessionOver, requestPit, stepWorld } from '../src/race';
 import { BROKEN_REASON } from '../src/race/damageRules';
-import { forwardDistance } from '../src/track/track';
+import { forwardDistance, poseAt, sampleAt } from '../src/track/track';
 import { installSeasonTracks } from '../src/supernova/seasonTracks';
 import { stripSpec } from '../src/ui/hud/raceControl';
 
@@ -131,6 +131,52 @@ describe('red flag', () => {
     expect(me.phys.tire.compound).toBe('hard');
     expect(me.race.formationAuto).toBe(false);
   }, 120_000);
+
+  test('time is up: who is still driving, on the road or in the pit lane, takes its place in the queue', () => {
+    const w = stopped();
+    run(w, 200, () => racing(w)[0]!.pit.phase === 'lane');
+    const cars = racing(w);
+    expect(cars).toHaveLength(7);
+    expect(cars.at(-1)!.pit.phase).toBe('none');
+    w.session.control.red!.until = w.time;
+    expect(retired(run(w, 1, () => stage(w) === 'work'))).toEqual([]);
+    for (const c of cars) expect([c.pit.phase, c.phys.speed]).toEqual(['lane', 0]);
+  }, 60_000);
+
+  test('a wreck across the racing line: everyone finds the way round it, an idle player too', () => {
+    for (const player of [false, true]) {
+      const w = stopped({ player });
+      const wreck = w.cars[w.race.incidents[0]!.carId]!;
+      const s = racing(w).find((c) => c !== wreck)!.phys.s + 150;
+      const { x, y, z, yaw } = poseAt(track, s, sampleAt(track, track.racingLine, s));
+      Object.assign(wreck.phys, { x, y, z, yaw: yaw + 1 });
+      setCarHeld(wreck.phys, true);
+      const start = w.time;
+      const events = run(w, 300, () => stage(w) === 'work');
+      expect(retired(events).map((e) => e.carId)).toEqual([wreck.id]);
+      expect(w.time - start).toBeLessThan(track.referenceLapTime * (player ? 1.8 : 1.4));
+    }
+  }, 120_000);
+
+  test('a full field: only the car that crashed is out, the others are back with time to spare', () => {
+    for (const [layoutId, seed] of [['monza', 1], ['silverstone', 6]] as const) {
+      const t = getLayout(layoutId);
+      const { config } = buildQuickStart({ kind: 'race', layoutId, laps: 7, seed, weather: 'clear', safetyCar: 'off', redFlags: true, formationLap: false });
+      const w = createWorld(config, t);
+      const me = w.cars.find((c) => c.playerIndex === 0)!;
+      const events: GameEvent[] = [];
+      let start = 0;
+      while (w.time < 600 && (start === 0 || stage(w) === 'return')) {
+        stepWorld(w, t, [computeAIInput(w, me, t, SIM_DT)], SIM_DT);
+        events.push(...w.events);
+        w.events.length = 0;
+        if (start === 0 && w.session.leaderLap === 2 && racing(w)[0]!.phys.s > t.length * 0.4 && forceIncident(w, t, 'red')) start = w.time;
+      }
+      expect(retired(events).map((e) => e.reason)).toEqual(['撞車退賽']);
+      expect(racing(w)).toHaveLength(21);
+      expect(w.time - start).toBeLessThan(t.referenceLapTime * 1.5);
+    }
+  }, 240_000);
 
   test('wet: no grid, the race is on when the leader crosses the line; rain tyres stay the choice', () => {
     const w = stopped({ weather: 'heavyRain' });
