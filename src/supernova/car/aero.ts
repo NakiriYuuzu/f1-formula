@@ -71,7 +71,7 @@ function frontWing({ frontEndplate: end, nose }: CarDesign, p: Paints, q: Detail
   // short pylons under the nose, or the second element carrying it
   const up = nose.lift * 0.6;
   parts.push(...pair('front-nose-stay', plate(0.062 * Math.min(1.1, nose.width), 0.012, nose.tip === 'middle'
-    ? [[3, 0.226], [2.93, 0.3 + up], [2.7, 0.29 + up], [2.93, 0.236]] : [[3.05, 0.22], [3.02, 0.262 + up], [2.84, 0.252 + up], [2.95, 0.236]]), carbon));
+    ? [[2.93, 0.226], [2.82, 0.3 + up], [2.6, 0.29 + up], [2.84, 0.236]] : [[2.97, 0.222], [2.94, 0.25 + up], [2.76, 0.25 + up], [2.87, 0.236]]), carbon));
   if (!q.full) return parts;
   // Bright metal hoops with bolted feet hold the elements apart.
   const row = track(CASCADE.map(c => c[0]), CASCADE.map(c => c.slice(1)));

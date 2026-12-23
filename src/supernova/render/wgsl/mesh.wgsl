@@ -32,7 +32,7 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
     let chassis = poses[1u + v.instance * 9u].model;
     let steer = asin(clamp(dot(normalize(chassis[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
     let axis = vec3f(0, -sin(.3), cos(.3));
-    let d = p - vec3f(0, .6, .5) * point;
+    let d = p - vec3f(0, .625, .61) * point;
     return p - d + d * cos(9 * steer) - cross(axis, d) * sin(9 * steer) + axis * dot(axis, d) * (1 - cos(9 * steer));
   }
   if (kind < FLAP || kind > REAR_WING) { return p; }
