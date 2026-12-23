@@ -41,9 +41,9 @@ test('full of fuel down to Eau Rouge the plank strikes, by a force that the fram
     frames.push(frame);
   }
   expect(struck).toBeGreaterThan(5);
-  // (one frame of 30 s⁻¹ in the replay, in steps of 100 N)
-  const at = replayed(frames.filter((f) => f.cars[0]!.skid || f.time > 39));
-  const hit = frames.find((f) => f.cars[0]!.skid)!;
+  // (in the replay in steps of 100 N; it keeps a second)
+  const first = frames.findIndex((f) => f.cars[0]!.skid), hit = frames[first]!;
+  const at = replayed(frames.slice(first, first + 5));
   const shown = at(hit.time).cars[0]!.skid;
   hit.cars[0]!.skid!.forEach((force, i) => expect(Math.abs((shown?.[i] ?? 0) - force)).toBeLessThanOrEqual(50));
 }, 60_000);
@@ -73,7 +73,7 @@ test('a car thrown on its roof scrapes only while it slides, by no more than it 
   expect(me.phys.internal.wreck?.rubs ?? []).toEqual([]);
   // (those of the frame itself, the one before or the one after)
   const at = frames.findIndex((f) => f.cars[0]!.rubs), near = frames.slice(at, at + 3).map((f) => f.cars[0]!.rubs);
-  expect(near).toContainEqual(replayed(frames)(frames[at + 1]!.time).cars[0]!.rubs);
+  expect(near).toContainEqual(replayed(frames.slice(at, at + 5))(frames[at + 1]!.time).cars[0]!.rubs);
 }, 60_000);
 
 test('online: the planks of the other cars strike at the guest where they do at the host, though nothing of it is sent', () => {
