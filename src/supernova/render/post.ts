@@ -18,7 +18,7 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
   const { device, tier } = gpu;
   const input = bindings(device, 1, 'bloom', { source: 'texture_2d<f32>' });
   const metering = bindings(device, 2, 'exposure', { smallest: 'texture_2d<f32>', exposure: 'read_write array<f32>' });
-  const opened = bindings(device, 1, 'shutter', { scene: 'texture_2d<f32>', sceneDepth: gpu.depthType });
+  const opened = bindings(device, 1, 'shutter', { scene: 'texture_2d<f32>', sceneDepth: gpu.depthType, halfDepth: 'unfilterable texture_2d<f32>' });
   const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', smeared: 'texture_2d<f32>', bloom: 'texture_2d<f32>', lens: 'texture_2d<f32>', exposure: 'read array<f32>',
     sceneDepth: gpu.depthType, halfDepth: 'unfilterable texture_2d<f32>', openness: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   const bloom = gpu.module('bloom', input.wgsl, bloomSource);
@@ -52,7 +52,7 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
     const smeared = half?.createView() ?? clearView;
     return {
-      views, smeared, opened: opened.bind({ scene: inputs.scene, sceneDepth: inputs.sceneDepth }), sources: [inputs.scene, ...views].map(source => input.bind({ source })),
+      views, smeared, opened: opened.bind({ scene: inputs.scene, sceneDepth: inputs.sceneDepth, halfDepth: inputs.halfDepth }), sources: [inputs.scene, ...views].map(source => input.bind({ source })),
       metering: metering.bind({ smallest: views.at(-1)!, exposure: { buffer: exposure } }),
       output(lens = clearView) {
         let group = outputs.get(lens);

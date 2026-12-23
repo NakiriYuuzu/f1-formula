@@ -60,12 +60,13 @@ fn floodlit(ray: vec3f, distance: f32) -> vec3f {
     let off = inverseSqrt(off2);
     // Haze and drops throw light on in the direction it travels, so lamps in front of the eye glow most: cosine^24.
     let c2 = select(0, along * along / square, along > 0);
-    let c8 = c2 * c2 * c2 * c2;
+    let c4 = c2 * c2;
+    let c8 = c4 * c4;
     // The angle the stretch of ray fills, seen from the lamp, by its cosine.
     let rest = distance - along;
-    let cosine = (off2 - along * rest) * inverseSqrt((off2 + along * along) * (off2 + rest * rest));
+    let cosine = (off2 - along * rest) * inverseSqrt(max(square, .16) * (off2 + rest * rest));
     let half = (1.5707963 - .156583 * abs(cosine)) * sqrt(max(0, 1 - abs(cosine)));
-    sum += f.lamps[i].w * (.35 + 1.9 * c8 * c2 * c2 * c2 * c2) * select(half, PI - half, cosine < 0) * off;
+    sum += f.lamps[i].w * (.35 + 1.9 * c8 * c4) * select(half, PI - half, cosine < 0) * off;
   }
   let droplets = mediumAt(0).droplets / 1000;
   return sum * 485 / (4 * PI) * droplets * vec3f(1, .97, .9);

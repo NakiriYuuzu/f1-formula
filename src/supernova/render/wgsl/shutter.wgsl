@@ -2,11 +2,13 @@
 // pixels. Cars stay out of it, so that they neither smear nor leave a rim. Alpha is the share of the looks that met no car.
 @fragment fn shutter(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let uv = pos.xy / vec2f(textureDimensions(scene) / 2);
-  let blur = smear(uv, textureLoad(sceneDepth, vec2i(uv * f.size), 0));
+  var depth: f32;
+  if (OCCLUSION) { depth = textureLoad(halfDepth, vec2i(pos.xy), 0).r; } else { depth = textureLoad(sceneDepth, vec2i(uv * f.size), 0); }
+  let blur = smear(uv, depth);
   let wide = max(length(blur.xy), blur.z);
   if (wide < 1) { return vec4f(0); }
   let seed = hash(pos.xy + 61 * fract(f.time * 7.13));
-  let taps = clamp(u32(wide * .5) + 2, 4, BLUR_TAPS);
+  let taps = clamp(u32(wide * .4) + 2, 4, BLUR_TAPS);
   // Out of focus: a spiral, each look the golden angle on from the last.
   var out = select(vec2f(0), .5 * blur.z * vec2f(cos(6.2832 * seed), sin(6.2832 * seed)), blur.z > 0);
   var sum = vec4f(0);
