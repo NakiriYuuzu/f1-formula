@@ -94,7 +94,7 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   var sum = vec3f(0);
   let each = vec3f(dot(matt, LUMA), dot(f0, LUMA) * under, 1);
   // How bright each lamp is that has a shadow map.
-  var shaded: OfLampMaps;
+  var shaded = vec4f(0);
   let wide = s.rough * s.rough;
   let nv = max(.001, dot(s.n, s.v));
   let over = max(.03, dot(film.n, s.v));
@@ -122,14 +122,15 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     var light = vec3f(strength * nl, shine * (1 - edge), shine * edge * under);
     if (onFilm > 0) { light.z += film.share * mix(rise, 1, film.f0) * noBrighter(strength * lensInFilm(film, onFilm / film.share, over, level, aside, h, far)); }
     sum += light;
-    let bright = dot(light, each);
-    for (var map = 0u; map < LAMP_MAPS; map++) { shaded[map] += bright * f32(f.lampShadows[map] == f32(index)); }
+    // (every slot at once: with a loop over the maps in here two of them cost more than four)
+    shaded += select(vec4f(0), vec4f(dot(light, each)), f.lampShadows == vec4f(f32(index)));
   }
+  shaded *= f.lampStrength;
   let whole = dot(sum, each);
   var lost = 0.;
   var open = 0.;
   for (var map = 0u; map < LAMP_MAPS; map++) {
-    let light = shaded[map] * f.lampStrength[map];
+    let light = shaded[map];
     var shadow = 0.;
     if (light > .02 * whole) { shadow = 1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face); }
     lost += light / max(whole, 1e-6) * shadow;
