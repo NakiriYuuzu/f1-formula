@@ -737,6 +737,9 @@ export type PlayerIndex = 0 | 1 | 2 | 3;
 /** Pit plans of a car (ai/plans.ts). */
 export type PlanId = 'A' | 'B' | 'C';
 
+/** What a driver is asked to do for the team-mate (race/pitWall.ts): let it by, hold the pack up behind it, give a place back. */
+export type TeamOrderKind = 'letBy' | 'holdUp' | 'swapBack';
+
 export interface PlayerSlot {
   playerIndex: PlayerIndex;
   driverId: string;

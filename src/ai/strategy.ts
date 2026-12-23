@@ -18,7 +18,7 @@ import type { BuiltTrack, CarEntry, TireCompound, WeatherKind, WorldState } from
 import type { AIPaceMode, AIPitCall } from './types';
 import { DRY_COMPOUNDS } from '../core/defaults';
 import { RULEBOOK } from '../data/rulebook';
-import { clamp, clamp01 } from '../core/math';
+import { clamp, clamp01, nextRandom } from '../core/math';
 import { COMPOUND_PARAMS, fuelPerKm, wearGrip, wetGrip } from '../physics/index';
 import { predictWetness } from '../race/weather';
 import { freshestSet, setLapsDue, setLapsLeft } from '../race/tyreSets';
@@ -139,13 +139,13 @@ const PUSH_WET = 0.15;
  * last HOLD_LAPS laps (in a short race its last HOLD_SHARE — a 5-lap race is not all "late"), two AI team-mates in the
  * points (top POINTS_PLACES) within HOLD_GAP s of each other.
  */
-const TEAM_GAP = 1.5;
-const TEAM_PACE = 0.35;
-const TEAM_LAPS = 2;
+export const TEAM_GAP = 1.5;
+export const TEAM_PACE = 0.35;
+export const TEAM_LAPS = 2;
 const TEAM_MIN_LAPS = 1;
 const TEAM_CHASE = 2;
 export const YIELD_TIME = RULEBOOK.orders.yieldSec.value;
-const YIELD_HOLD = 3;
+export const YIELD_HOLD = 3;
 const { laps: HOLD_LAPS, share: HOLD_SHARE } = RULEBOOK.orders.hold.value;
 const POINTS_PLACES = RULEBOOK.points.race.value.length;
 const HOLD_GAP = 1.5;
@@ -653,6 +653,23 @@ function cleanAir(world: WorldState, car: CarEntry): boolean {
   return o === null || !(gap > 0) || gap > CLEAN_AIR;
 }
 
+/**
+ * A rival's dummy box call (race/pitWall.ts) right ahead or behind: whether this car goes in with it, less likely with
+ * every one that driver has made. (A draw only while one is on, so other races keep their random stream.)
+ */
+function fallsForBluff(world: WorldState, car: CarEntry): boolean {
+  const { reach, chance } = RULEBOOK.plans.bluff.value;
+  for (const side of [-1, 1] as const) {
+    const o = neighbour(world, car, side);
+    const gap = side < 0 ? car.timing.interval : (o?.timing.interval ?? 0);
+    if (!o?.race.bluff || o.teamId === car.teamId || !(gap > 0) || gap > reach) continue;
+    if (nextRandom(car.ai.rng) >= chance / o.race.bluffs) continue;
+    o.race.bluff.fell = car.id;
+    return true;
+  }
+  return false;
+}
+
 /** What the race-time model needs to know about a car on slicks, from the end of this lap on. */
 function planInput(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext, after: number, toEntry: number): PlanInput {
   const { tire } = car.phys;
@@ -855,6 +872,7 @@ function evaluate(
       if (threat > ai.behindGap) return stop(next, 'cover');
     }
   }
+  if (extra <= RULEBOOK.plans.bluff.value.slack && fallsForBluff(world, car)) return stop(next, 'bluff');
   return ev;
 }
 
@@ -942,6 +960,7 @@ function fuelTargetFor(world: WorldState, car: CarEntry, track: BuiltTrack, ev: 
  */
 function paceModeFor(world: WorldState, car: CarEntry, track: BuiltTrack, ev: Evaluation, after: number): AIPaceMode {
   if (world.session.control.mode !== 'green') return 'standard';
+  if (car.race.teamOrder?.kind === 'holdUp') return 'hold';
   // (an endurance race refuels instead)
   if (!world.session.endurance && fuelShort(world, car, track, after, 1)) return 'conserve';
   const reason = ev.call?.reason;
@@ -962,7 +981,8 @@ function paceModeFor(world: WorldState, car: CarEntry, track: BuiltTrack, ev: Ev
 }
 
 /**
- * C5 team orders (AI cars only; a human is never asked to do anything): let the quicker team-mate right behind by —
+ * C5 team orders to AI cars by themselves (what the pit wall asks of a human, and a human of its team-mate:
+ * race/pitWall.ts): let the quicker team-mate right behind by —
  * it has been quicker by TEAM_PACE s a lap at TEAM_LAPS evaluations in a row and runs another strategy, or a car ahead of
  * us is within reach — and in the last laps two AI team-mates in the points hold position.
  */
@@ -1041,10 +1061,12 @@ function onTheWay(car: CarEntry, track: BuiltTrack): boolean {
   return true;
 }
 
-/** A player's car, once a lap where an AI car decides its stop: the pit wall reviews its plans. */
-export function reviewPlayer(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext): void {
-  if (world.config.kind !== 'race' || world.session.phase !== 'running' || car.status !== 'running' || car.pit.phase !== 'none') return;
-  if (onTheWay(car, track)) updatePlans(world, car, track, ctx);
+/** A player's car, once a lap where an AI car decides its stop (true then): the pit wall reviews its plans. */
+export function reviewPlayer(world: WorldState, car: CarEntry, track: BuiltTrack, ctx: StrategyContext): boolean {
+  if (world.config.kind !== 'race' || world.session.phase !== 'running' || car.status !== 'running' || car.pit.phase !== 'none') return false;
+  if (!onTheWay(car, track)) return false;
+  updatePlans(world, car, track, ctx);
+  return true;
 }
 
 /**

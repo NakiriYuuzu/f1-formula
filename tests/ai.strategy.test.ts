@@ -2,7 +2,7 @@
  * AI race strategy (docs/plans/phase2-ai.md §C): the shared pit-loss estimate and its SC / VSC shares (C0), the
  * race-time model — no / one / two stops, the mandatory different-compound stop, never into the tyre cliff (C1) —,
  * undercut / overcut / cover (C2), stops under a safety car / VSC and not double-stacking team-mates (C3), the weather
- * forecast (C4), team orders — AI → AI, AI → human, never asking the human, hold position (C5) — and the strategy side
+ * forecast (C4), team orders — AI → AI, AI → human, hold position (C5; what a human is asked: race.pitwall.test.ts) — and the strategy side
  * of the pace modes (A3). Constructed scenarios on decidePitStop / planRace / planTraffic, plus short races at Monaco
  * for the team orders.
  */
@@ -596,7 +596,7 @@ describe('C5 team orders', () => {
     expect(far.front.ai.yieldFor).toBe(-1);
   });
 
-  test('AI → human: the AI lets a quicker human team-mate by (and tells it); a human is never asked', () => {
+  test('AI → human: the AI lets a quicker human team-mate by (and tells it); the strategy decides nothing for a human ahead', () => {
     const behind = teamWorld({ humanBehind: true });
     const ref = behind.track.referenceLapTime;
     // the human's measured clean laps are clearly quicker than the AI ahead
@@ -827,7 +827,7 @@ describe('C5 team orders', () => {
   }
 
   test(
-    'in a race: the AI lets its quicker team-mate by on a straight (AI or human); a human ahead is never asked',
+    'in a race: the AI lets its quicker team-mate by on a straight (AI or human); a human ahead is asked, and may ignore it',
     () => {
       const ai = monaco('none');
       expect(ai.radio.some((e) => e.carId === 0 && e.text.includes('讓隊友'))).toBe(true);
@@ -838,7 +838,10 @@ describe('C5 team orders', () => {
       expect(toHuman.passed).toBe(true);
 
       const humanAhead = monaco('front');
-      expect(humanAhead.radio.filter((e) => e.carId === 0 && e.text.includes('車隊指令'))).toHaveLength(0);
+      expect(humanAhead.radio.filter((e) => e.carId === 0 && e.text.includes('讓他過'))).toHaveLength(1);
+      expect(humanAhead.passed).toBe(false);
+      expect(humanAhead.world.cars[0].penalties).toMatchObject({ timeSec: 0, log: [] });
+      expect(humanAhead.world.cars[0].race.teamOrder).toBeNull();
       expect(humanAhead.world.cars[1].ai.yieldFor).toBe(-1);
       expect(humanAhead.world.cars[1].ai.holdFor).toBe(-1);
     },

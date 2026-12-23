@@ -3,7 +3,9 @@
  * reminders, damage, penalties, finish) plus session-wide weather warnings. Rate-limited per car; important
  * messages (penalties, finish, final lap) bypass the cooldown.
  */
-import type { CarEntry, PitFault, WorldState } from '../core/types';
+import type { CarEntry, PitFault, TeamOrderKind, WorldState } from '../core/types';
+import { planText, windowText, type StopPlan } from '../ai/plans';
+import { COMPOUND_INFO } from '../core/defaults';
 import { formatLapTime } from '../core/math';
 import { emit, fin, isHuman } from './events';
 
@@ -118,9 +120,8 @@ export function radioPitSpeeding(world: WorldState, car: CarEntry): void {
 }
 
 /**
- * Team order to an AI car: let its team-mate by on the next straight (a human team-mate is told it is coming). Orders
- * only ever go to AI drivers — a human is never asked to give a place up. AI-only lines carry the AI car's id (no HUD
- * view shows them).
+ * The strategy's own team order to an AI car: let its team-mate by on the next straight (a human team-mate is told it is
+ * coming). AI-only lines carry the AI car's id (no HUD view shows them). What a human is asked: radioOrder.
  */
 export function radioTeamYield(world: WorldState, car: CarEntry, mate: CarEntry | undefined): void {
   if (!mate || isHuman(car)) return;
@@ -132,6 +133,51 @@ export function radioTeamYield(world: WorldState, car: CarEntry, mate: CarEntry 
 export function radioTeamHold(world: WorldState, car: CarEntry, mate: CarEntry | undefined): void {
   if (!mate || isHuman(car)) return;
   emit(world, { type: 'radio', carId: car.id, text: `車隊指令：維持現有名次，不要和 ${mate.abbr} 互相攻擊。` });
+}
+
+const ASK: Readonly<Record<TeamOrderKind, (mate: string) => string>> = {
+  letBy: (mate) => `後面的 ${mate} 節奏比你快，方便的話下一段直線讓他過。`,
+  holdUp: (mate) => `${mate} 快要進站了，幫他壓住後面的車，拉出進站的空檔。`,
+  swapBack: (mate) => `${mate} 剛才讓你過去，前車沒追到，把位置還給他吧。`,
+};
+const REPLY: Readonly<Record<TeamOrderKind, (car: string) => string>> = {
+  letBy: (car) => `${car} 收到，下一段直線會讓你過。`,
+  holdUp: (car) => `${car} 收到，他會放慢速度壓住後面的車。`,
+  swapBack: (car) => `${car} 收到，下一段直線把位置還你。`,
+};
+
+/** `car` is asked something for `mate`: a human decides for itself, an AI car does it and its team-mate is told. */
+export function radioOrder(world: WorldState, car: CarEntry, kind: TeamOrderKind, mate: CarEntry, from: 'wall' | 'player'): void {
+  say(world, car, `${from === 'player' ? `${mate.abbr} 的請求：` : ''}${ASK[kind](mate.abbr)}你自己決定。`, true);
+  say(world, mate, isHuman(car) ? `已經轉告 ${car.abbr}，看他怎麼決定。` : REPLY[kind](car.abbr), true);
+}
+
+/** An order carried out, or taken back by the player who gave it. */
+export function radioOrderDone(world: WorldState, car: CarEntry, kind: TeamOrderKind, mate: CarEntry, how: 'done' | 'off'): void {
+  say(world, car, how === 'done' ? `做得好，${mate.abbr} 謝謝你。照自己的節奏跑。` : `${mate.abbr} 的請求取消了，照自己的節奏跑。`, true);
+  if (how === 'off') say(world, mate, `好，讓 ${car.abbr} 照自己的節奏跑。`, true);
+  else if (kind === 'holdUp' && mate.pit.phase === 'none') say(world, mate, `${car.abbr} 已經幫你拉出進站的空檔，現在進站不會掉到他後面。`, true);
+}
+
+/** The player has changed to this plan. */
+export function radioPlan(world: WorldState, car: CarEntry, plan: StopPlan): void {
+  say(world, car, `收到，改走 ${plan.id} 計畫：${planText(plan, car.pit.stops > 0)}。`, true);
+}
+
+/** A dummy box call: the crew goes out for this lap's entry or the next one's, and what came of it. */
+export function radioBluff(world: WorldState, car: CarEntry, when: 'now' | 'next' | 'over', fell?: CarEntry): void {
+  if (when !== 'over') say(world, car, `維修人員出去做樣子了，${when === 'now' ? '這圈' : '下一圈'}留在賽道上，不要進站。`, true);
+  else say(world, car, fell ? `上當了！${fell.abbr} 跟著進站，前面交給你。` : '這次沒有人上當，照原計畫跑。', true);
+}
+
+/** A player's crew comes out, for a stop or for show: the players right ahead of and behind that car are told the same. */
+export function radioRivalBoxing(world: WorldState, car: CarEntry, reach: number): void {
+  const ahead = car.timing.interval > 0 && car.timing.interval <= reach ? carAhead(world, car) : null;
+  const next = carBehind(world, car);
+  const behind = next && next.timing.interval > 0 && next.timing.interval <= reach ? next : null;
+  for (const o of [ahead, behind]) {
+    if (o && o.teamId !== car.teamId) say(world, o, `${car.abbr} 的維修人員出來了，他可能要進站。`, true);
+  }
 }
 
 /** The stop has gone wrong: said as it shows. */
@@ -152,7 +198,31 @@ export function radioDrsEnabled(world: WorldState): void {
   for (const car of world.cars) if (isHuman(car) && car.status === 'running') say(world, car, text);
 }
 
-/** Periodic checks: cooldowns, tyre wear, damage, weather forecast and crossover, gaps, mandatory stop. */
+/** Reminders of the plan a player runs: its window opens, its last lap, a safety car with a stop to make. Each once. */
+function planReminder(world: WorldState, car: CarEntry): string | null {
+  const r = car.race;
+  const plan = r.plans.find((p) => p.id === r.plan);
+  if (!plan || car.pit.requested || car.pit.phase !== 'none') return null;
+  const { mode } = world.session.control;
+  const { lap } = car.timing;
+  const stop = plan.stops[0];
+  if ((mode === 'sc' || mode === 'vsc') && r.planTold !== mode) {
+    // (a set that has done something, and a stop that was coming anyway or a plan waiting for this)
+    const wanted = plan.chance ? car.phys.tire.wear > 0.15 : stop !== undefined && stop.from - lap <= 5;
+    if (!wanted) return null;
+    r.planTold = mode;
+    const compound = COMPOUND_INFO[plan.chance ?? stop!.compound].label;
+    return `現在進站損失的時間比較少。${plan.id} 計畫：換${compound}，要進站就現在叫。`;
+  }
+  if (mode !== 'green' || !stop || lap < stop.from || lap > stop.to) return null;
+  const key = `${car.pit.stops}${plan.id}${lap === stop.to ? 'last' : stop.from}`;
+  if (r.planTold === key) return null;
+  r.planTold = key;
+  const tyre = COMPOUND_INFO[stop.compound].label;
+  return lap === stop.to ? `${plan.id} 計畫的時段到這圈為止，要換${tyre}就這圈進站。` : `進站時段開了：${plan.id} 計畫，${windowText(stop)}換${tyre}。`;
+}
+
+/** Periodic checks: cooldowns, tyre wear, damage, weather forecast and crossover, gaps, pit plan, mandatory stop. */
 export function stepRadio(world: WorldState, dt: number, mandatoryOpen: (car: CarEntry) => boolean): void {
   const s = world.session;
   forecastWarning(world);
@@ -180,6 +250,13 @@ export function stepRadio(world: WorldState, dt: number, mandatoryOpen: (car: Ca
       r.radioMandatoryWarned = true;
       say(world, car, '提醒：本場必須換上另一種乾地配方，否則會被取消資格，記得安排進站。');
       continue;
+    }
+    if (race && r.radioCooldown <= 0 && s.phase === 'running') {
+      const text = planReminder(world, car);
+      if (text) {
+        say(world, car, text);
+        continue;
+      }
     }
     const wet = world.weather.wetness;
     const c = p.tire.compound;

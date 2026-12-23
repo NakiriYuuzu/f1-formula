@@ -2,9 +2,19 @@
  * Race-runtime-owned internal types (owner: race/AI agent). Plain data only (lives inside WorldState).
  * Other modules must treat these as opaque.
  */
-import type { AeroWake, PitFault, PitWork, PlanId, RaceClock, TireCompound } from '../core/types';
+import type { AeroWake, PitFault, PitWork, PlanId, RaceClock, TeamOrderKind, TireCompound } from '../core/types';
 import type { StopPlan } from '../ai/plans';
 import type { TyreSet } from './tyreSets';
+
+/** An order this car has been given (pitWall.ts): a human may ignore it. */
+export interface TeamOrder {
+  kind: TeamOrderKind;
+  /** the team-mate it is for (car id) */
+  mate: number;
+  from: 'wall' | 'player';
+  /** the last lap it stands */
+  until: number;
+}
 
 export interface CarRaceInternal {
   /** s (m) of the latest projection, used for progress / crossing detection */
@@ -68,6 +78,17 @@ export interface CarRaceInternal {
   /** race: the pit plans A, B and C as they stand (ai/plans.ts; empty: none, the weather decides) and the one it runs */
   plans: StopPlan[];
   plan: PlanId;
+  /** the window (or safety car) the radio last reminded of, so each is said once */
+  planTold: string;
+  /** a dummy box call, until this race distance (m, the pit entry it is for), and the last rival it took in (-1); how many so far */
+  bluff: { until: number; fell: number } | null;
+  bluffs: number;
+  teamOrder: TeamOrder | null;
+  /** the team-mate this car has let by: car id, on which lap, and the position it got */
+  lent: { to: number; lap: number; position: number } | null;
+  /** the lap the pit wall last asked this driver something (-99 never), and has it asked to hold the pack up yet */
+  askedLap: number;
+  askedHold: boolean;
   mandatoryPenaltyApplied: boolean;
   /** AI stuck watchdog: seconds without progress and the progress at the start of that window */
   stuckTime: number;

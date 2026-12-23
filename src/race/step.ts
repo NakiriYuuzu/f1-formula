@@ -9,6 +9,7 @@
 import type { BuiltTrack, CarEntry, ControlInput, TireCompound, WorldState } from '../core/types';
 import { COMPOUNDS } from '../core/defaults';
 import { clamp, forwardX, forwardZ } from '../core/math';
+import { RULEBOOK } from '../data/rulebook';
 import { computeAIInput, decidePitStop, reviewPlayer, safetyCarCap } from '../ai/index';
 import { isCarHeld, setCarHeld, stepCarPhysics } from '../physics/index';
 import { indexAtS, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../track/track';
@@ -19,7 +20,8 @@ import { buildEnv } from './env';
 import { applyProjection, emit, inGarage, isHuman } from './events';
 import { updateTrackLimits } from './limits';
 import { engagePit, estimatePitLoss, gearForSpeed, pitLossFactor, shouldEngagePit, stepManualPit, stepPitLane } from './pitlane';
-import { radioTeamHold, radioTeamYield, stepRadio } from './radio';
+import { stepPitWall, wallOrders } from './pitWall';
+import { radioRivalBoxing, radioTeamHold, radioTeamYield, stepRadio } from './radio';
 import { checkSessionEnd, mandatoryStopOpen, stepSessionClock } from './session';
 import { stepRaceControl } from './control';
 import { stepDamageRules } from './damageRules';
@@ -245,7 +247,10 @@ export function queuePit(world: WorldState, car: CarEntry, compound: TireCompoun
   car.pit.nextCompound = compound;
   if (fuel !== undefined && Number.isFinite(fuel) && world.session.endurance) car.pit.fuelTarget = Math.max(0, fuel);
   else delete car.pit.fuelTarget;
-  if (car.pit.phase === 'none') car.pit.requested = true;
+  if (car.pit.phase === 'none') {
+    if (!car.pit.requested && isHuman(car)) radioRivalBoxing(world, car, RULEBOOK.plans.bluff.value.reach);
+    car.pit.requested = true;
+  }
   emit(world, { type: 'pitRequested', carId: car.id, compound });
 }
 
@@ -260,7 +265,9 @@ function runStrategies(world: WorldState, track: BuiltTrack, dt: number): void {
   const mandatoryFor = (o: CarEntry): boolean => mandatoryStopOpen(world, o);
   for (const car of world.cars) {
     if (car.playerIndex !== -1) {
-      reviewPlayer(world, car, track, { usedCompounds: car.race.usedCompounds, mandatoryOpen: mandatoryStopOpen(world, car), pitLoss, mandatoryFor });
+      if (reviewPlayer(world, car, track, { usedCompounds: car.race.usedCompounds, mandatoryOpen: mandatoryStopOpen(world, car), pitLoss, mandatoryFor })) {
+        wallOrders(world, car, pitLoss);
+      }
       continue;
     }
     const ai = car.ai;
@@ -277,7 +284,12 @@ function runStrategies(world: WorldState, track: BuiltTrack, dt: number): void {
       ai.plannedCompound = compound;
       queuePit(world, car, compound, ai.fuelTarget >= 0 ? ai.fuelTarget : undefined);
     }
-    if (ai.yieldFor >= 0 && ai.yieldFor !== yieldBefore) radioTeamYield(world, car, world.cars[ai.yieldFor]);
+    if (ai.yieldFor >= 0 && ai.yieldFor !== yieldBefore) {
+      const mate = world.cars[ai.yieldFor];
+      // a place a player gets is one the wall may ask back (pitWall.ts)
+      if (isHuman(mate)) car.race.teamOrder = { kind: 'letBy', mate: mate.id, from: 'wall', until: car.timing.lap + 1 };
+      radioTeamYield(world, car, mate);
+    }
     if (ai.holdFor >= 0 && ai.holdFor !== holdBefore) radioTeamHold(world, car, world.cars[ai.holdFor]);
   }
 }
@@ -302,5 +314,6 @@ export function advanceWorld(world: WorldState, track: BuiltTrack, inputs: reado
   updateDrs(world, track, t0);
   checkSessionEnd(world);
   runStrategies(world, track, h);
+  stepPitWall(world, estimatePitLoss(track));
   stepRadio(world, h, (car) => mandatoryStopOpen(world, car));
 }

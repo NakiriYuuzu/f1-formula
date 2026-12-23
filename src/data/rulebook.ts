@@ -139,7 +139,7 @@ export const RULEBOOK = {
     outcome: rule('film', '審查結果', 'racingIncident' as const, () => '通常是賽道事件，不予處分。任何結果都不罰秒。'),
   },
   orders: {
-    human: rule('game', '車隊指令', false, () => '只對 AI 車手下令，不會要求玩家讓車。'),
+    ask: rule('film', '車隊指令', { every: 5, laps: 2, swapAfter: 3, holdLaps: 6 }, () => '車隊可以請車手讓隊友通過、壓住後方車陣或把位置還給隊友，玩家也能這樣要求隊友。玩家不照做沒有處罰。'),
     hold: rule('game', '維持名次', { laps: 5, share: 0.2 }, (v) => `最後 ${v.laps} 圈（短程比賽為最後 ${percent(v.share)}），前 10 名內相鄰的兩位 AI 隊友不互相攻擊。`),
     yieldSec: rule('game', '讓車期限', 60, (v) => `收到讓車指令的 AI 車手在 ${v} 秒內讓隊友通過。`),
   },
@@ -156,6 +156,7 @@ export const RULEBOOK = {
   plans: {
     abc: rule('film', 'A、B、C 計畫', { slack: 2, reach: 0.05, gamble: 4 }, () => '每台車賽前都有三套計畫：A 最快；B 停站次數或用胎不同；C 等安全車，等不到就拉長第一段，最後以較新較軟的胎進攻。每圈依實際磨耗更新。'),
     ai: rule('game', 'AI 的計畫', { share: { b: 0.25, c: 0.2 }, cost: 6 }, (v) => `AI 用同樣的三套計畫。多數跑 A，起跑位置越後面越可能賭 C；比最快的計畫慢 ${v.cost} 秒以上就不選。`),
+    bluff: rule('film', '假進站', { reach: 2.5, chance: 0.6, slack: 6 }, (v) => `玩家可以叫維修人員出來假裝要進站。前後 ${v.reach} 秒內的 AI 車手可能跟著進站，同一場用越多次越沒人信。`),
     stops: rule('game', '進站策略', { max: 4, stopWear: 0.72, finishWear: 0.82 }, (v) => `AI 以自己剩下的胎計算不停到 ${v.max} 停的總時間，磨耗 ${percent(v.stopWear)} 前進站，最後一段可到 ${percent(v.finishWear)}。`),
   },
 } as const;
