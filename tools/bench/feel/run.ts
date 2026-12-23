@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { DEVICES } from './cockpit';
 import { drive, tally, type Drive, type Lap } from './laps';
-import { SPEEDS, UPSETS, laneChange, release, sine, step, straighten, swing, tap, tapped, upsets, weave, type Upset } from './moves';
+import { SPEEDS, UPSETS, laneChange, pull, release, sine, step, straighten, swing, tap, tapped, upsets, weave, type Upset } from './moves';
 import { compare, print, type Report, type Row } from './report';
 import { LEARN_AT, learn } from './skill';
 import { CONDITIONS, DEG, G, PRESETS, loadTree, type Condition, type Preset, type Tree } from './tree';
@@ -87,6 +87,10 @@ async function moves(tree: Tree): Promise<Row[]> {
   row('straight.time', 'Full lock, tapped straight by a player: straight after', 's', 2, gone, avg((x) => x.straight), 'low');
   row('straight.taps', 'Full lock, tapped straight by a player: taps', '', 1, gone, avg((x) => x.taps), 'low');
   row('straight.spins', 'Full lock, tapped straight by a player: spins', '%', 0, gone, avg((x) => (x.spin ? 100 : 0)), 'low');
+
+  const OUT = [90, 120, 150, 185], pulls = OUT.map((v) => pull(tree, preset, skill, v));
+  row('pull.yaw', 'Foot down out of a bend, through the gears: largest blow to the nose in a step', 'rad/s2', 1, at(OUT), pulls.map((x) => x.yaw), 'low');
+  row('pull.along', 'Foot down out of a bend, through the gears: largest blow along in a step', 'm/s2', 1, at(OUT), pulls.map((x) => x.along), 'low');
 
   const run = await upsets(tree), kinds = Object.keys(UPSETS) as Upset[];
   const names: Record<Upset, string> = { lift: 'lift 9816', brake: 'brake 7975', trail: 'trail brake', power: 'power on', kerb: 'kerb', patch: 'wet patch' };

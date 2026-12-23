@@ -9,7 +9,7 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { drive, tally } from '../../tools/bench/feel/laps';
-import { release, sine, step, straighten, upsets, weave, type Upset } from '../../tools/bench/feel/moves';
+import { pull, release, sine, step, straighten, upsets, weave, type Upset } from '../../tools/bench/feel/moves';
 import { learn } from '../../tools/bench/feel/skill';
 import { loadTree } from '../../tools/bench/feel/tree';
 
@@ -36,6 +36,13 @@ describe('no stutter', () => {
   test('a key held down: the turning goes little past where it settles', () => {
     // b0c1758 4 to 18 %, ef4fa75 7 to 41 %
     for (const v of FAST) expect(step(tree, 'intermediate', skill, v, 'keys').yaw.over).toBeLessThan(0.25);
+  });
+});
+
+describe('through the gears', () => {
+  open('foot down out of a bend: a gear change is no blow to the nose', () => {
+    // b0c1758 .7 to 2.5 rad/s2 in one step, 8f25506 3.6 to 8
+    for (const v of [90, 120, 150]) expect(pull(tree, 'intermediate', skill, v).yaw).toBeLessThan(4);
   });
 });
 

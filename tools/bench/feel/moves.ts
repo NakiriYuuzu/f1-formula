@@ -175,6 +175,17 @@ export function straighten(tree: Tree, preset: Preset, skill: Skill, kmh: number
   return { ...sway(log, Math.max(peak, 0.05), DT), straight: straight * DT, taps, spin: spinAt(log) !== null };
 }
 
+/** Foot down out of a bend, up through the gears, the steering held: the largest blows in a single step, along (m/s²) and to the nose (rad/s²). */
+export function pull(tree: Tree, preset: Preset, skill: Skill, kmh: number) {
+  const pad = new tree.Pad(preset, kmh, 'dry', null, 'medium'), { DT } = tree, gas = settle(tree, pad), v = kmh / 3.6, log: Reading[] = [];
+  const steer = skill.steerFor(v, (0.5 * skill.most(v)) / (v * v));
+  for (let i = 0; i < 0.8 / DT; i++) pad.step(control(gas(pad.phys.speed, DT), 0, steer));
+  // (the pedal goes down like a key does, not at a stroke)
+  for (let i = 0; i < 3 / DT; i++) log.push(pad.step(control(Math.min(1, 0.3 + i * DT * 4), 0, steer)));
+  const blow = (xs: number[]) => maxAbs(xs.slice(1).map((x, i) => x - xs[i]));
+  return { along: blow(rate(log.map((x) => x.speed), DT)), yaw: blow(rate(log.map((x) => x.r), DT)), spin: spinAt(log) };
+}
+
 // ───────────── in a turn: ISO 7975 (brake), ISO 9816 (lift off), power on, a kerb, a wet patch ─────────────
 
 export type Upset = 'lift' | 'brake' | 'trail' | 'power' | 'kerb' | 'patch';
