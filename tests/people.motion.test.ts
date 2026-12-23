@@ -12,6 +12,8 @@ import { buildLayout } from '../src/supernova/circuit/catalog';
 import { furnish } from '../src/supernova/circuit/furniture';
 import { plainSky } from '../src/supernova/daylight';
 import { JOINTS as PARTS } from '../src/supernova/mesh';
+import { FILM_GRID } from '../src/data/filmGrid';
+import { buildCar } from '../src/supernova/car';
 import { EXCHANGE } from '../src/supernova/car/pieces';
 import { held } from '../src/supernova/effects/marshal';
 import { Recovery } from '../src/supernova/effects/recovery';
@@ -478,5 +480,11 @@ describe('everybody else', () => {
     const turning = (t: number, f: Figure) => drive(f, 1.95 * Math.sin(2.2 * t), .16 * Math.sin(2.2 * t), { yaw: .3 * Math.sin(2.2 * t) });
     expect(follow('driver', 3, turning, { feet: false })).toEqual([]);
     expect(follow('driver in his box', 2.4, (t, f) => drive(f, 0, 0, { up: handsUp({ pitService: t / 2.4, pitWork: { kind: 'tyres', tyres: 2.4 } as PitWork }) }), { feet: false })).toEqual([]);
+    // His hands stay inside the halo.
+    const f = createFigure(), halo = buildCar({ name: '', livery: FILM_GRID.teams[0].livery }, false, 'full').filter(({ name }) => name.startsWith('halo')).map(({ geometry }) => geometry.attributes.position.array);
+    for (let up = 0; up <= 1; up += .1) {
+      drive(f, 0, 0, { up });
+      for (const joint of FINGERS) for (const points of halo) for (let i = 0; i < points.length; i += 3) if (size(sub(at(f, joint), [points[i], points[i + 1], points[i + 2]])) < .03) throw new Error(`${joint} in the halo at ${up}`);
+    }
   }, 60000);
 });

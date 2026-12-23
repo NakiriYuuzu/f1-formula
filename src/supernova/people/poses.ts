@@ -71,7 +71,7 @@ export type CrowdPose = keyof typeof CROWD;
  * The driver, in the frame of the car (m, +Z ahead). The helmet belongs to the car (car/cockpit.ts): its middle and the wheel are given, and the body
  * goes where they want it. The trunk leans back; the hands stay on the rim at a quarter to three and go round with it, unless he holds them up.
  */
-export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .128, up: -.008 }, raised: [.2, .775, .53], lean: .16 } as const;
+export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .128, up: -.008 }, raised: [.15, .785, .485], lean: .16 } as const;
 /** How far the head leans into a corner, left positive (rad). `pull`: sideways acceleration (m/s2). */
 export const headLean = (pull: number) => DRIVER.lean * Math.max(-1, Math.min(1, pull / 45));
 /** `up`: 0 with the hands on the rim, 1 with both held up. The rest: see motion/driver.ts. */
