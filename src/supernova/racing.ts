@@ -26,6 +26,7 @@ import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
 import { livery } from './car/livery';
 import { furnish } from './circuit/furniture';
 import { startLights } from './circuit/propMeshes';
+import { shelterRoad } from './circuit/shelter';
 import { sites } from './circuit/sites';
 import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
@@ -110,7 +111,9 @@ function trackMesh(track: BuiltTrack, lamps: number[], city?: City, teamColors?:
     light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
     parts.push(light);
   }
-  return pack(parts, true);
+  const mesh = pack(parts, true);
+  shelterRoad(mesh);
+  return mesh;
 }
 
 function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {

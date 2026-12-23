@@ -25,7 +25,7 @@ const LIGHTS = ${LIGHTS}u;
 const LUMA = vec3f(.2126, .7152, .0722);`;
 /** projectWorld(), viewRay(), noise(), ambient()... */
 export const COMMON = `${commonSource}\n${skySource}`;
-/** sky(), visibility(), roofed(), lit(): for modules of the main pass and the air stage, after `gpu.lighting.wgsl` or `gpu.air.wgsl`. */
+/** sky(), visibility(), roofAt(), lit(): for modules of the main pass and the air stage, after `gpu.lighting.wgsl` or `gpu.air.wgsl`. */
 export const LIGHTING = `${reflect}\n${shadows}\n${shelter}\n${lamps}\n${light}`;
 /** castShadow(): for modules of the shadow stage, after `gpu.casting.wgsl`. */
 export const CASTING = cast;

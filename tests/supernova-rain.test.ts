@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
-import { Vector4 } from 'three';
+import { PlaneGeometry, Vector4 } from 'three';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { buildCar } from '../src/supernova/car';
 import { carTop, TOP } from '../src/supernova/effects/carTop';
 import { DROPS, DROP_FLOATS, PANES, WetGlass } from '../src/supernova/effects/glass';
-import { pack } from '../src/supernova/mesh';
+import type { Part } from '../src/supernova/contract';
+import { shelterRoad } from '../src/supernova/circuit/shelter';
+import { finishes, pack, VERTEX_FLOATS } from '../src/supernova/mesh';
 import { fallen, rainfall } from '../src/supernova/render/layers/weather';
 import { shelterClip } from '../src/supernova/render/shadows';
 
@@ -87,4 +89,28 @@ test('a dry glass dries, a jump in the race starts with drops that have been the
   expect(glass.drops.length).toBeGreaterThan(15);
   for (let i = 0; i < 40 * 60; i++) glass.update({ ...weather, rain: 0, speed: 70, time: 500 + i / 60 }, false);
   expect(glass.drops.length).toBe(0);
+});
+
+test('the road under a roof is told so for good, whatever the weather; under a lamp or a fence it is not', () => {
+  const slab = (finish: Part['finish'], wide: number, long: number, x: number, y: number, z: number, pieces = 1): Part =>
+    ({ geometry: new PlaneGeometry(wide, long, pieces, pieces).rotateX(-Math.PI / 2).translate(x, y, z), finish, name: finish!, color: 0x888888, roughness: .9 });
+  const mesh = pack([
+    slab('asphalt', 12, 200, 0, 0, 0, 40), slab('asphalt', 12, 40, 0, 6, 60, 8),
+    slab('facade', 20, 40, 0, 5, -40), slab('lamp', 1, 1, 0, 8, 20), slab('meshFence', 20, 20, 0, 5, 0), slab('barrier', 20, 10, 0, 1, 20),
+  ], true);
+  shelterRoad(mesh);
+  const at = (z: number, y = 0) => {
+    const { vertices } = mesh, shares: number[] = [];
+    for (let v = 0; v < vertices.length; v += VERTEX_FLOATS) if (vertices[v + 11] === finishes.asphalt && Math.hypot(vertices[v + 1] - y, vertices[v + 2] - z) < .01) shares.push(vertices[v + 13]);
+    expect(shares.length).toBeGreaterThan(5);
+    return Math.max(...shares);
+  };
+  expect(at(-40)).toBe(1);
+  expect(at(-20)).toBe(0); // at its edge the wind brings the rain in
+  expect(at(-15)).toBe(0);
+  expect(at(0)).toBe(0);
+  expect(at(20)).toBe(0);
+  // A road under a bridge, and the road on it.
+  expect(at(60)).toBe(1);
+  expect(at(60, 6)).toBe(0);
 });

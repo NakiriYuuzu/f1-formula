@@ -63,8 +63,9 @@
  * indirect draw per box; map.index is that box. Boxes grow by at least 4 times, so draw simpler models into the larger ones.
  *
  * Under a closed sky the maps of the sun are free. While it rains one of them holds the highest thing at every place around each
- * view: map.light 'rain'. It is kept until the eye has moved on, so draw only what stands still, with the ground. roofAt() and
- * roofed() in wgsl/shelter.wgsl (LIGHTING) read it: no rain falls, no road is wet and nothing splashes under a roof.
+ * view: map.light 'rain'. It is kept until the eye has moved on, so draw only what stands still, with the ground. roofAt() in
+ * wgsl/shelter.wgsl (LIGHTING) reads it: no rain falls and nothing splashes under a roof. That the road is drier there does not end
+ * with the rain: circuit/shelter.ts wrote it into the mesh.
  *
  * Mountains are too large for these maps. A layer that knows the land bakes its shadow instead: in its factory it sets
  * gpu.terrainShade to a filterable texture that looks down on the land, and the frame field `terrainShade` (setFrame(data.frame,
