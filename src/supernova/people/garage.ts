@@ -26,7 +26,8 @@ export function engineers(track: BuiltTrack, kits: readonly (Kit | undefined)[])
     let posed = NaN;
     people.push({ x: at.x, y: at.y, z: at.z, yaw: Math.atan2(way * (beyond.x - at.x), way * (beyond.z - at.z)) + turned + .3 * (roll() - .5), scale: .93 + .11 * roll(), outfit: 'engineer', seed, kit,
       // Worked out only for those who are seen.
-      get figure() { if (posed !== now) ENGINEER[pose](own, (posed = now) + seed * 50); return own; } });
+      // 30 times a second, not all in the same frame.
+      get figure() { const tick = Math.floor(now * 30 + seed) / 30; if (posed !== tick) ENGINEER[pose](own, (posed = tick) + seed * 50); return own; } });
   };
   for (let i = 0; i < Math.min(PIT_BOX_COUNT, kits.length); i++) {
     const s = box + (i - (PIT_BOX_COUNT - 1) / 2) * PIT_BOX_SPACING, depth = Math.min(10, frame.garageDepth[indexAtS(track, wrapS(track, s))]), kit = kits[i];

@@ -149,7 +149,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
   const crew = new PitCrew({ ...ctx, disposer, quality: { ...ctx.quality, crewRig: true, crewDrawDistance: 95 } },
     { ...dims, rearAxleZ: -axles.cgToRear }, carBox, true);
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.
-  const liveries = new Map(opts.cars.map(({ carId, livery }) => [carId, kitOf(livery)])), bays = (opts.teamColors ?? []).map((colour, i) => {
+  const liveries = new Map(opts.cars.map(({ carId, livery, teamShort, number }) => [carId, kitOf(livery, teamShort, number)])), bays = (opts.teamColors ?? []).map((colour, i) => {
     const car = opts.cars.find(({ pitBox }) => pitBox === i), kit = car && liveries.get(car.carId), { r, g, b } = new Color(colour);
     return { colour: [r, g, b] as const, kit: kit ?? kitOf({ primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
   });

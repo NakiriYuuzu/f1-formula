@@ -2,7 +2,7 @@ import type { Part } from '../contract';
 import { Batch, frame, type Point } from './geometry';
 import { HALF_WIDTH, LENGTH, pointAt } from './index';
 import { BEVEL, BLOCK, HALF_LAP, KERB_WIDTH, STRAIGHT, kerbHeight } from './profile';
-import type { Seat } from '../people/crowd';
+import { fillRow, type Seat } from '../people/crowd';
 import { BENCH } from '../people/poses';
 
 function materials() {
@@ -255,11 +255,11 @@ function grandstand(m: Kit, x: number, z: number, yaw: number, seats: Seat[]) {
     const u = -row * 0.95, h = 1.5 + 0.52 * row;
     m.concrete.box(...p(u, h - 0.32, 0), 0.96, 0.64, 58, yaw);
     m.seat.box(...p(u - 0.19, h + 0.18, 0), 0.51, 0.36, 58, yaw);
-    for (let col = 0; col < 80; col++) {
-      const n = 80 * row + col + z;
-      if (col % 16 < 2 || noise(n) < 0.22) continue;
-      const [sx, sy, sz] = p(u - .16, h + .36 - BENCH, (col - 40) * .72);
-      seats.push({ x: sx, y: sy, z: sz, yaw: facing, seed: noise(2 * n + 7) });
+    // Steps a metre wide lead up between the blocks.
+    for (let block = 0; block < 5; block++) {
+      const [ax, ay, az] = p(u - .16, h + .36 - BENCH, block * 11.6 - 28.5), [bx, by, bz] = p(u - .16, h + .36 - BENCH, block * 11.6 - 17.9);
+      let n = 900 * row + 180 * block + z;
+      fillRow(seats, { x: ax, y: ay, z: az }, { x: bx, y: by, z: bz }, facing, () => noise(n++));
     }
   }
   m.navy.box(...p(-6.5, 0.6, 0), 13.8, 1.2, 58, yaw);

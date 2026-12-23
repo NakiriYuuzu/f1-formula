@@ -79,24 +79,30 @@ function fingertip(figure: Figure, out: Float32Array, at: number, knuckle: numbe
   store(out, at, bone, times(a, read(c, figure, tip), b), end);
 }
 
-/** Writes PALETTE_FLOATS numbers from `at` on. */
-export function writePalette(figure: Figure, out: Float32Array, at = 0) {
+/** Writes PALETTE_FLOATS numbers from `at` on. Without `fingers` those stay as they are in the hand: for somebody so far away that the hand is a few pixels. */
+export function writePalette(figure: Figure, out: Float32Array, at = 0, fingers = true) {
   for (let j = 0; j < JOINTS.length; j++) store(out, at, j, read(a, figure, j), place(start, figure, j));
-  for (const { arm, first, clavicle, upper, fore, hand, thumb, thumbTip, index, indexTip, fingers, fingersTip, thigh } of SIDES) {
+  for (const { arm, first, clavicle, upper, fore, hand, thumb, thumbTip, index, indexTip, fingers: others, fingersTip, thigh } of SIDES) {
     swung(figure, out, at, clavicle, upper, arm, SHARE.upperArm, first);
     part(twist(local(b, figure, fore, hand), arm), SHARE.foreArm);
     store(out, at, first + 1, times(a, read(c, figure, fore), b), place(start, figure, fore));
     swung(figure, out, at, PARENT[thigh], thigh, DOWN, SHARE.thigh, first + 2);
+    if (!fingers) {
+      const o = at + hand * BONE_FLOATS;
+      for (let bone = thumb; bone <= fingersTip; bone++) out.copyWithin(at + bone * BONE_FLOATS, o, o + BONE_FLOATS);
+      for (let bone = first + 3; bone < first + 14; bone++) out.copyWithin(at + bone * BONE_FLOATS, o, o + BONE_FLOATS);
+      continue;
+    }
     carry(start, thumb, read(a, figure, thumb), place(start, figure, thumb), first + 3);
     store(out, at, first + 3, times(a, a, part(local(b, figure, thumb, thumbTip), .5)), start);
     fingertip(figure, out, at, index, indexTip, place(start, figure, indexTip), indexTip, first + 4);
     // The other three move as one, each from its own knuckle.
     for (let bone = first + 5; bone < first + 14; bone += 3) {
       carry(start, hand, read(a, figure, hand), place(start, figure, hand), bone);
-      store(out, at, bone, read(a, figure, fingers), start);
+      store(out, at, bone, read(a, figure, others), start);
       carry(middle, bone, a, start, bone + 1);
       store(out, at, bone + 1, read(a, figure, fingersTip), middle);
-      fingertip(figure, out, at, fingers, fingersTip, middle, bone + 1, bone + 2);
+      fingertip(figure, out, at, others, fingersTip, middle, bone + 1, bone + 2);
     }
   }
 }

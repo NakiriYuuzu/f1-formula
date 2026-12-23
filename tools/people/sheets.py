@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 root, out = Path(sys.argv[1]) / 'sys', Path(sys.argv[2])
 SIZE = 1024
-CLOTHES = {'overalls': 'clothes/male_casualsuit01/male_casualsuit01', 'tee': 'clothes/male_casualsuit06/male_casualsuit06',
+CLOTHES = {'tee': 'clothes/male_casualsuit06/male_casualsuit06',
            'jacket': 'clothes/male_casualsuit05/male_casualsuit05', 'lady': 'clothes/female_casualsuit01/female_casualsuit01',
            'shoe': 'clothes/shoes04/shoes04', 'hair': 'hair/short02/short02'}
 SKINS = {'face': 'skins/young_caucasian_male/young_lightskinned_male_diffuse.png', 'lady face': 'skins/young_caucasian_female2/young_lightskinned_female_diffuse2.png'}
@@ -47,7 +47,7 @@ def blurred(a, radius):
     return np.asarray(Image.fromarray(np.uint8(np.clip(a, 0, 255))).filter(ImageFilter.GaussianBlur(radius)), dtype=np.float32)
 
 
-for index, name in enumerate(['overalls', 'tee', 'jacket', 'lady', 'shoe', 'face', 'lady face', 'hair']):
+for index, name in enumerate(['tee', 'jacket', 'lady', 'shoe', 'hair', 'face', 'lady face']):
     if name in SKINS:
         used = covered(root.parent / 'base.obj', {'body'})
         a = np.asarray(load(root / SKINS[name]), dtype=np.float32)
@@ -74,3 +74,10 @@ for index, name in enumerate(['overalls', 'tee', 'jacket', 'lady', 'shoe', 'face
     file = out / f"{name.replace(' ', '-')}.webp"
     Image.fromarray(np.uint8(np.clip(sheet, 0, 255))).save(file, quality=82, method=6)
     print(index, name, file.stat().st_size // 1024, 'KB')
+
+# The folds of the overalls as weave.ts has drawn them: red and green the normal across and down the limb, blue how open the place is.
+for index, name in enumerate(['standing', 'bent', 'folded', 'reaching'], 7):
+    drawn = np.frombuffer((root.parent / f'fold-{name}.rgb').read_bytes(), dtype=np.uint8).reshape(SIZE, SIZE, 3)
+    file = out / f'fold-{name}.webp'
+    Image.fromarray(drawn).save(file, quality=90, method=6)
+    print(index, 'fold', name, file.stat().st_size // 1024, 'KB')

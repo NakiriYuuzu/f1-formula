@@ -129,7 +129,7 @@ async function start() {
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
   const tier = renderTier({ quality: 'high', shadows: true, antialias: true });
-  const dressed = { gather: [], kits: new Map(), teams: FILM_GRID.teams.map(({ livery }) => kitOf(livery)) };
+  const dressed = { gather: [], kits: new Map(), teams: FILM_GRID.teams.map(({ livery, shortName }) => kitOf(livery, shortName)) };
   let draw = await createRenderer(device, format, models, tier, undefined, dressed);
   device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或回到主選單。')));
   device.addEventListener('uncapturederror', event => fail(Error(event.error.message)));

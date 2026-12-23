@@ -14,6 +14,8 @@ export interface Piece {
   sheet: number[];
   w: [number, number][][];
   idx: number[];
+  /** how far it moves (rest pose) in each of the four poses in which cloth is draped, 12 numbers a vertex; only for that cloth */
+  f?: number[];
 }
 export const empty = (): Piece => ({ p: [], d: [], n: [], uv: [], mat: [], sheet: [], w: [], idx: [] });
 export function join(...pieces: Piece[]): Piece {
@@ -21,6 +23,7 @@ export function join(...pieces: Piece[]): Piece {
   for (const piece of pieces) {
     const first = out.p.length / 3;
     for (const key of ['p', 'd', 'n', 'uv', 'mat', 'sheet'] as const) for (const x of piece[key]) out[key].push(x);
+    if (piece.f || out.f) { out.f ??= Array(12 * first).fill(0); for (let i = 0; i < 4 * piece.p.length; i++) out.f.push(piece.f?.[i] ?? 0); }
     for (const w of piece.w) out.w.push(w);
     for (const i of piece.idx) out.idx.push(first + i);
   }
@@ -80,6 +83,26 @@ export function tuck(piece: Piece, cloth: Piece, depth: number): Piece {
     if (over > 0 && dot(three(piece.n, v), out[near]) > .5) for (let k = 0; k < 3; k++) piece.p[3 * v + k] -= out[near][k] * over;
   }
   return normals(piece);
+}
+
+/** Four triangles for one, bent to the normals of its corners (Boubekeur and Alexa 2008): a rounder surface through the same points. */
+export function round(piece: Piece, bend = .7): Piece {
+  const { p, n, idx } = piece, out: Piece = { ...piece, p: [...p], d: [...piece.d], n: [...n], uv: [...piece.uv], mat: [...piece.mat], sheet: [...piece.sheet], w: [...piece.w], idx: [] }, made = new Map<string, number>();
+  const half = (a: number, b: number) => {
+    const key = a < b ? `${a}/${b}` : `${b}/${a}`; let v = made.get(key);
+    if (v !== undefined) return v;
+    made.set(key, v = out.p.length / 3);
+    const A = three(p, a), B = three(p, b), m = mul(add(A, B), .5), flat = (at: V3, i: number): V3 => { const N = three(n, i); return add(m, N, -dot(sub(m, at), N)); }, round = mul(add(flat(A, a), flat(B, b)), .5), w = new Map<number, number>();
+    out.p.push(...add(m, sub(round, m), bend)); out.n.push(...unit(add(three(n, a), three(n, b)))); out.mat.push(piece.mat[a]); out.sheet.push(piece.sheet[a]);
+    for (let k = 0; k < 3; k++) out.d.push((piece.d[3 * a + k] + piece.d[3 * b + k]) / 2);
+    for (let k = 0; k < 2; k++) out.uv.push((piece.uv[2 * a + k] + piece.uv[2 * b + k]) / 2);
+    for (const i of [a, b]) for (const [bone, s] of piece.w[i]) w.set(bone, (w.get(bone) ?? 0) + s / 2);
+    const four = [...w].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = four.reduce((s, [, x]) => s + x, 0);
+    out.w.push(four.map(([bone, s]) => [bone, s / sum]));
+    return v;
+  };
+  for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]], x = half(a, b), y = half(b, c), z = half(c, a); out.idx.push(a, x, z, x, b, y, z, y, c, x, y, z); }
+  return normals(out);
 }
 
 /** An average body and a heavy one, both in the rest pose. */

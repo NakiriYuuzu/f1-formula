@@ -1,14 +1,17 @@
+import { Color } from 'three';
 import { gunzip } from '../../../geo/codec';
 import { JOINTS as CAR_JOINTS } from '../../mesh';
 import { POSE_FLOATS } from '../../pose';
 import { BONES } from '../../people/bones';
-import { CAST, CROWD, LOOKS, lookOf, spectators, type Seat } from '../../people/crowd';
-import { GRID, PARTS, readPeople, type PartName } from '../../people/format';
+import { CAST, CROWD, flagsOf, LOOKS, lookOf, spectators, styleOf, type Seat } from '../../people/crowd';
+import { KNOTS, PIECES } from '../../people/folds';
+import { FOLD, GRID, readPeople, type PartName } from '../../people/format';
+import { CELLS, letters } from '../../people/letters';
 import { MATERIALS, SHEETS } from '../../people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../people/palette';
 import { OUTFITS, type Gather, type Kit, type Person } from '../../people/person';
 import { DRIVER, drive, headLean } from '../../people/poses';
-import { createFigure, type Figure } from '../../people/skeleton';
+import { createFigure, JOINT_FLOATS, JOINTS, type Figure } from '../../people/skeleton';
 import { dice, dress, type Look } from '../../people/wardrobe';
 import { bindings } from '../bindings';
 import { FRAME } from '../frame';
@@ -25,6 +28,8 @@ export interface PeopleSource {
   /** more of them, put there for each view by a layer that comes before: marshals, see props.ts */
   readonly beside: Person[];
   readonly seats: readonly Seat[];
+  /** the circuit: how its crowd dresses */
+  readonly circuit?: string;
   /** what the driver of each car wears */
   readonly kits: ReadonlyMap<number, Kit>;
   /** the same in the showroom, by team */
@@ -37,28 +42,51 @@ const SLIDE = .3;
 /** Most bodies in the stands at `people` 1; most people at work; so many moments of each pose of the crowd. */
 const FANS = 150, WORKING = 256, MOMENTS = 3;
 /** Whoever is out of the picture but nearer than this may still throw a shadow into it (m). */
-const AROUND = 45;
+const AROUND = 16;
+/** So large on the picture (pixels) somebody must be for fingers that bend. */
+const FINGERS = 90;
+/** A flag over the stands: a cloth of 10 x 3 fields and its pole. */
+const FLAG_VERTICES = (10 * 3 + 1) * 6;
 const BODY_WORDS = 44, BLOCK = 64;
 // Pictures of the crowd: half their width and height (m), the height of their middle, sides, and heights of the eye (rad).
 const WINDOW = [.77, 1.12] as const, MIDDLE_AT = 1.06, SIDES = 8, HEIGHTS = [-.2, .3, .9];
+/** The moment of a pose that the pictures show (s). */
+const SHOWN = 1.3;
 const COLUMNS = SIDES * HEIGHTS.length, PICTURES = COLUMNS * CAST.length;
 
 const bone = (name: string) => BONES.findIndex(b => b.name === name), vec = (a: readonly number[]) => `vec3f(${a.map(x => x.toFixed(5)).join(', ')})`;
 const hinge = (upper: string, lower: string, along: readonly number[]) => `Hinge(${bone(upper)}u, ${bone(lower)}u, ${vec(BONES[bone(lower)].at)}, ${vec(along)})`;
+/** The part of a picture somebody fills, from the joints of the pose: half its width, its lower and its upper edge from the middle (m), for each of HEIGHTS. */
+function framed(figure: Figure, loose: boolean) {
+  return HEIGHTS.map(height => {
+    let half = .24, low = -MIDDLE_AT, high = 0;
+    for (let j = 0; j < JOINTS.length; j++) {
+      const x = figure[j * JOINT_FLOATS], y = figure[j * JOINT_FLOATS + 1] - MIDDLE_AT, z = figure[j * JOINT_FLOATS + 2], name = JOINTS[j], own = name === 'head' ? .22 : name.startsWith('foot') ? .16 : .14, out = Math.hypot(x, z);
+      half = Math.max(half, out + own); high = Math.max(high, y * Math.cos(height) + out * Math.sin(Math.abs(height)) + own); low = Math.min(low, y * Math.cos(height) - out * Math.sin(Math.abs(height)) - own);
+    }
+    return loose ? [...WINDOW, 0].map((x, i) => i === 1 ? -WINDOW[1] : i ? WINDOW[1] : x) : [Math.min(WINDOW[0], half), Math.max(-WINDOW[1], low), Math.min(WINDOW[1], high)];
+  });
+}
+const boxes = CAST.flatMap(({ pose, wet, holds }) => { const figure = createFigure(); CROWD[pose](figure, SHOWN); return framed(figure, !!wet || holds === 'flag'); });
 const lively = CAST.flatMap(({ pose }, i) => pose === 'cheer' ? [i] : []);
 const CONSTANTS = `const GRID_HALF = ${GRID.half}; const GRID_MIDDLE = ${vec(GRID.middle)}; const GRID_HEAVY = ${GRID.heavy};
 ${MATERIALS.map((name, i) => `const M_${name.toUpperCase()} = ${i}u;`).join('\n')}
+${SHEETS.map((name, i) => `const S_${name.replace(' ', '_').toUpperCase()} = ${i}u;`).join('\n')} const S_LAST = ${SHEETS.length - 1}u; const LETTERS = ${SHEETS.length}u; const CELLS = ${CELLS}u;
+const B_PELVIS = ${bone('pelvis')}u; const B_CHEST = ${bone('chest')}u; const FOLD = ${FOLD}; const SLEEVES = ${PIECES.sleeves}; const CLOTH_SIZE = vec2f(${PIECES.size.join(', ')});
+${Object.entries(KNOTS).map(([name, at]) => `const KNOT_${name.toUpperCase()} = vec${at.length}f(${at.map(x => x.toFixed(4)).join(', ')});`).join(' ')}
 struct Hinge { upper: u32, lower: u32, at: vec3f, along: vec3f }
 const HINGES = array<Hinge, 4>(${[hinge('upperArmL', 'foreArmL', [Math.SQRT1_2, -Math.SQRT1_2, 0]), hinge('upperArmR', 'foreArmR', [-Math.SQRT1_2, -Math.SQRT1_2, 0]), hinge('thighL', 'shinL', [0, -1, 0]), hinge('thighR', 'shinR', [0, -1, 0])].join(', ')});
 struct Contact { bone: u32, at: vec3f, height: f32, half: vec2f }
 const CONTACTS = array<Contact, 4>(${(['L', 'R'] as const).flatMap((s, i) => [`Contact(${bone(`foot${s}`)}u, ${vec([i ? -.098 : .098, 0, .045])}, 0, vec2f(.056, .15))`, `Contact(${bone(`shin${s}`)}u, ${vec([i ? -.095 : .095, .47, .07])}, .01, vec2f(.075, .1))`]).join(', ')});
 const WINDOW = vec2f(${WINDOW.join(', ')}); const WINDOW_MIDDLE = ${MIDDLE_AT}; const SIDES = ${SIDES}.; const COLUMNS = ${COLUMNS}u; const ROWS = ${CAST.length}u;
+const BOXES = array<vec3f, ${boxes.length}>(${boxes.map(vec).join(', ')});
 const LIVELY_FROM = ${lively[0]}u; const LIVELY_TO = ${lively[lively.length - 1] + 1}u;`;
 
 interface Body { look: Look; record: number; x: number; y: number; z: number; radius: number; pixels: number; driver: boolean }
 
 /** Mechanics, marshals, engineers, drivers and spectators: bodies from people/, near ones in full, the far rows of the stands as pictures of them. */
 export const people: LayerFactory = async (gpu, { data, lap, people: source = { gather: [], beside: [], seats: [], kits: new Map() } }) => {
+  const style = styleOf(source.circuit), flags = flagsOf(source.seats);
   const { device, tier } = gpu, share = tier.people, sheetSize = share < 1 ? 512 : 1024, cell = share < .75 ? [64, 96] : [72, 104];
   const response = await fetch('./supernova/people/people.bin');
   if (!response.ok) throw Error('無法載入人物模型');
@@ -68,14 +96,14 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
   const storage = (label: string, size: number, usage = GPUBufferUsage.STORAGE) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
   const buffers = {
     verts: storage('people', model.words.byteLength), index: storage('people indices', model.index.byteLength, GPUBufferUsage.INDEX), bones: storage('people bones', palettesMost * PALETTE_FLOATS * 4),
-    bodies: storage('people bodies', bodiesMost * BODY_WORDS * 4), who: storage('people drawn', whoMost * 4), seats: storage('seats', Math.max(1, source.seats.length) * 16),
-    crowd: storage('crowd', 16, GPUBufferUsage.UNIFORM),
+    bodies: storage('people bodies', bodiesMost * BODY_WORDS * 4), who: storage('people drawn', whoMost * 4), seats: storage('seats', Math.max(1, source.seats.length + flags.length) * 16),
+    crowd: storage('crowd', 32, GPUBufferUsage.UNIFORM),
   };
   device.queue.writeBuffer(buffers.verts, 0, model.words);
   device.queue.writeBuffer(buffers.index, 0, model.index);
 
   const levels = Math.log2(sheetSize) - 2, usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
-  const sheets = device.createTexture({ label: 'people sheets', size: [sheetSize, sheetSize, SHEETS.length], mipLevelCount: levels, format: 'rgba8unorm', usage });
+  const sheets = device.createTexture({ label: 'people sheets', size: [sheetSize, sheetSize, SHEETS.length + 1], mipLevelCount: levels, format: 'rgba8unorm', usage });
   const pictures = device.createTexture({ label: 'crowd', size: [cell[0] * COLUMNS, cell[1] * CAST.length, 2], mipLevelCount: 5, format: 'rgba8unorm',
     usage: usage | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING });
   const nothing = device.createTexture({ label: 'no crowd', size: [1, 1, 2], format: 'rgba8unorm', usage });
@@ -84,16 +112,18 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     sheets: 'texture_2d_array<f32>', pictures: 'texture_2d_array<f32>' });
   const unlit = bindings(device, 1, 'unlit', {});
   const shrinking = bindings(device, 2, 'shrink', { source: 'texture_2d<f32>', written: 'texture_storage_2d<rgba8unorm, write>' });
-  const module = gpu.module('people', gpu.lighting.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, seen.wgsl, lap.wgsl, CONSTANTS, LIGHTING, CASTING, roadMap, peopleSource);
+  const module = gpu.module('people', gpu.lighting.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, seen.wgsl, lap.wgsl, CONSTANTS, `const VERTICES = ${model.vertices}u; const CLOTH_VERTICES = ${model.folds}u;`, LIGHTING, CASTING, roadMap, peopleSource);
   const groups = [seen.layout, lap.layout], shared = { module, groups };
-  const under = tier.occlusionSlices && tier.shadowSize ? 'occlusion' : 'transparent';
-  const [shaded, mirrored, solid, touching, fans, fansMirrored, posing, shrink] = await Promise.all([
+  const occluded = !!(tier.occlusionSlices && tier.shadowSize);
+  const [shaded, mirrored, solid, touching, hidden, fans, fansMirrored, flying, posing, shrink] = await Promise.all([
     gpu.pipeline('shadow', { ...shared, label: 'people shadows', vertex: 'personShadow' }),
     gpu.pipeline('mirror', { ...shared, label: 'people mirrored', vertex: 'personMirrored', fragment: 'mirroredPeople' }),
     gpu.litPipelines('opaque', { ...shared, label: 'people', vertex: 'person', fragment: 'people' }),
-    gpu.pipeline(under, { ...shared, label: 'people contact', vertex: 'touching', fragment: under === 'occlusion' ? 'touchOcclusion' : 'touchShade' }),
+    gpu.pipeline('transparent', { ...shared, label: 'people contact', vertex: 'touching', fragment: occluded ? 'touchSole' : 'touchShade' }),
+    occluded ? gpu.pipeline('occlusion', { ...shared, label: 'people occlusion', vertex: 'touching', fragment: 'touchOcclusion' }) : undefined,
     gpu.litPipelines('cutout', { ...shared, label: 'crowd', vertex: 'fan', fragment: 'watching' }),
     gpu.pipeline('mirror', { ...shared, label: 'crowd mirrored', vertex: 'fanMirrored', fragment: 'mirroredFan' }),
+    gpu.litPipelines('opaque', { ...shared, label: 'flags', vertex: 'flying', fragment: 'flown' }),
     device.createRenderPipelineAsync({ label: 'crowd pictures', layout: gpu.layout('crowd pictures', unlit.layout, ...groups), vertex: { module, entryPoint: 'posing' },
       fragment: { module, entryPoint: 'pictured', targets: [{ format: 'rgba8unorm' }, { format: 'rgba8unorm' }] },
       depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' } }),
@@ -122,32 +152,55 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     return o;
   }
   // The looks of the crowd stand first and do not change.
-  const audience = spectators();
+  const audience = spectators(style);
   audience.forEach((look, i) => record(i, look, 0, look.scale, look.cast));
 
   let used = 0;
-  /** Puts bodies into the draw list: neighbours that share a part and a level become one draw. */
+  /** Stretches of the index buffer. Parts that are worn together lie beside each other there: a mechanic is one stretch a level. */
+  const runs: { first: number; count: number; entries: number[]; used: number }[] = [], known = new Map<string, number>(), sets = new WeakMap<readonly PartName[], number[][]>();
+  function runsOf(parts: readonly PartName[]) {
+    let set = sets.get(parts);
+    if (!set) sets.set(parts, set = [0, 1, 2].map(level => {
+      const own: { first: number; count: number }[] = [];
+      for (const { first, count } of parts.map(part => model.parts[part][level]).sort((a, b) => a.first - b.first)) { const last = own[own.length - 1]; if (last && last.first + last.count === first) last.count += count; else own.push({ first, count }); }
+      return own.map(({ first, count }) => { const key = `${first}/${count}`; let run = known.get(key); if (run === undefined) { known.set(key, run = runs.length); runs.push({ first, count, entries: [], used: 0 }); } return run; });
+    }));
+    return set;
+  }
+  const close = CLOSE / share, middle = MIDDLE / share;
+  /** Puts bodies into the draw list: all that share a stretch become one draw. */
   function list(all: readonly Body[], sees: (body: Body) => boolean, coarser: number) {
-    const drawn: { part: number; level: number; first: number; count: number }[] = [], buckets = new Map<number, number[]>(), close = CLOSE / share, middle = MIDDLE / share;
+    const drawn: { run: number; first: number; count: number }[] = [], touched: number[] = [];
     for (const body of all) {
       if (!sees(body)) continue;
       const { pixels } = body, own = pixels >= close ? 0 : pixels >= middle ? 1 : 2, level = Math.min(2, own + coarser);
       const edge = level ? middle : close, slide = coarser || level === 2 ? 0 : Math.min(1, Math.max(0, 1 - (pixels / edge - 1) / SLIDE));
       const entry = body.record | Math.round(slide * 255) << 16 | level << 24;
-      for (const name of body.look.parts) {
-        const key = PARTS.indexOf(name) * 3 + level, bucket = buckets.get(key);
-        if (bucket) bucket.push(entry); else buckets.set(key, [entry]);
-      }
+      for (const run of runsOf(body.look.parts)[level]) { const own = runs[run]; if (!own.used) touched.push(run); own.entries[own.used++] = entry; }
     }
     const first = used;
-    for (const [key, entries] of buckets) {
-      if (used + entries.length > whoMost) break;
-      who.set(entries, used);
-      drawn.push({ part: Math.floor(key / 3), level: key % 3, first: used, count: entries.length });
-      used += entries.length;
+    for (const run of touched) {
+      const { entries, used: count } = runs[run];
+      runs[run].used = 0;
+      if (used + count > whoMost) continue;
+      for (let i = 0; i < count; i++) who[used + i] = entries[i];
+      drawn.push({ run, first: used, count });
+      used += count;
     }
     if (used > first) device.queue.writeBuffer(buffers.who, first * 4, who, first, used - first);
     return drawn;
+  }
+  /** Where feet and knees touch the ground. */
+  function contacts(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, sees: Sees) {
+    const feet = bodies.filter(({ driver, pixels, record: at, ...sphere }) => !driver && pixels > 40 && at >= FIRST && sees(sphere, 1.35));
+    if (!feet.length || used + feet.length > whoMost) return;
+    feet.forEach((body, i) => { who[used + i] = body.record; });
+    device.queue.writeBuffer(buffers.who, used * 4, who, used, feet.length);
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(2, group);
+    pass.setBindGroup(3, lap.group);
+    pass.draw(24, feet.length, 0, used);
+    used += feet.length;
   }
   function draw(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, drawn: ReturnType<typeof list>, bind = group) {
     if (!drawn.length) return;
@@ -155,10 +208,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     pass.setBindGroup(2, bind);
     pass.setBindGroup(3, lap.group);
     pass.setIndexBuffer(buffers.index, 'uint16');
-    for (const { part, level, first, count } of drawn) {
-      const range = model.parts[PARTS[part] as PartName][level];
-      pass.drawIndexed(range.count, count, range.first, 0, first);
-    }
+    for (const { run, first, count } of drawn) pass.drawIndexed(runs[run].count, count, runs[run].first, 0, first);
   }
 
   // Take the pictures of the crowd once.
@@ -168,7 +218,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
       return { to, right, up: [to[1] * right[2] - to[2] * right[1], to[2] * right[0] - to[0] * right[2], to[0] * right[1] - to[1] * right[0]] };
     }));
     const bodies = CAST.flatMap(({ pose }, row) => {
-      CROWD[pose](figure, 1.3);
+      CROWD[pose](figure, SHOWN);
       writePalette(figure, palettes, row * PALETTE_FLOATS);
       // The one who shows it: with a cap or without, as most who sit like this.
       const look = audience.find(one => one.cast === row)!;
@@ -204,32 +254,65 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
   // The seats, in blocks that are culled as one.
   // Nobody sits quite in line.
   const seats = source.seats.map(({ x, y, z, yaw, seed }) => { const roll = dice(seed + .71), a = .1 * (roll() - .5), b = .16 * (roll() - .5), c = Math.cos(yaw), s = Math.sin(yaw); return { x: x + a * c + b * s, y, z: z - a * s + b * c, yaw: yaw + .5 * (roll() - .5), seed }; });
-  const packed = new ArrayBuffer(Math.max(1, seats.length) * 16), places = new Float32Array(packed), bits = new Uint32Array(packed), TURN = 2 * Math.PI;
-  let before = -1;
-  seats.forEach(({ x, y, z, yaw, seed }, i) => {
-    before = lookOf(seed, before);
+  const packed = new ArrayBuffer(Math.max(1, seats.length + flags.length) * 16), places = new Float32Array(packed), bits = new Uint32Array(packed), TURN = 2 * Math.PI;
+  const before: number[] = [];
+  [...seats, ...flags].forEach(({ x, y, z, yaw, seed }, i) => {
+    const look = lookOf(seed, before);
+    before.push(look);
+    if (before.length > 24) before.shift();
     places.set([x, y, z], i * 4);
-    bits[i * 4 + 3] = Math.round((yaw % TURN + TURN) % TURN / TURN * 65535) | before << 16 | Math.floor(seed * 977.3 % 1 * 255.99) << 24;
+    bits[i * 4 + 3] = Math.round((yaw % TURN + TURN) % TURN / TURN * 65535) | look << 16 | Math.floor(seed * 977.3 % 1 * 255.99) << 24;
   });
+  /** A picture and its body change places a little earlier for some than for others, as wgsl/people.wgsl does: no line runs through the stand. */
+  const early = (chance: number) => .82 + .18 * chance / 255;
+  /** The same clothes, washed more or less often. */
+  const faded = (chance: number) => .72 + .5 * (chance * 7.31 / 255 % 1);
   device.queue.writeBuffer(buffers.seats, 0, packed);
+  const favourite = new Color(style.colour), uniform = new ArrayBuffer(32);
+  new Uint32Array(uniform)[2] = LOOKS;
+  new Float32Array(uniform).set([...favourite, .5 + style.share], 4);
+  device.queue.writeBuffer(buffers.crowd, 0, uniform);
   const blocks = Array.from({ length: Math.ceil(seats.length / BLOCK) }, (_, n) => {
     const some = seats.slice(n * BLOCK, (n + 1) * BLOCK), middle = (key: 'x' | 'y' | 'z') => (Math.min(...some.map(s => s[key])) + Math.max(...some.map(s => s[key]))) / 2;
     const centre = { x: middle('x'), y: middle('y') + 1, z: middle('z') };
     return { first: n * BLOCK, count: some.length, ...centre, radius: Math.max(...some.map(s => Math.hypot(s.x - centre.x, s.y + 1 - centre.y, s.z - centre.z))) + 1.4 };
   });
 
+  // The names on the suits: one cell for each kit, smaller by halves.
+  const named = [...new Set([...source.kits.values(), ...source.teams ?? []])].filter(({ name }) => name).slice(0, CELLS * CELLS);
+  for (let level = 0; level < levels; level++) {
+    const size = sheetSize >> level, drawn = letters(named, size), rgba = new Uint8Array(size * size * 4);
+    drawn.forEach((x, i) => { rgba[4 * i] = x; });
+    device.queue.writeTexture({ texture: sheets, mipLevel: level, origin: [0, 0, SHEETS.length] }, rgba, { bytesPerRow: size * 4 }, [size, size]);
+  }
   const looks = new Map<number, Look>(), kits = new Map<Kit | undefined, number>(), sorts = [...OUTFITS, 'driver'];
   function lookFor(outfit: Person['outfit'] | 'driver', seed: number, kit?: Kit) {
     if (!kits.has(kit)) kits.set(kit, kits.size);
-    const key = seed + sorts.indexOf(outfit) + sorts.length * kits.get(kit)!, look = looks.get(key) ?? dress(outfit, seed, kit);
+    const key = seed + sorts.indexOf(outfit) + sorts.length * kits.get(kit)!, known = looks.get(key);
+    if (known) return known;
+    const look = dress(outfit, seed, kit);
+    look.colours[23] = kit ? named.indexOf(kit) + 1 : 0;
     looks.set(key, look);
     return look;
   }
+  const own = new Map<Look, Look>();
+  function unhooded(look: Look) { let without = own.get(look); if (!without) own.set(look, without = { ...look, parts: look.parts.filter(part => part !== 'yoke') }); return without; }
   const FIRST = LOOKS * 2;
+  const ticks = new Float64Array(CAST.length * MOMENTS).fill(NaN);
   let everybody: Person[] = [], bodies: Body[] = [], count = 0, palette = 0;
+  /** The bones of those who have not moved since the last frame, as far as their figures are arrays of their own. */
+  const still = new WeakMap<Figure, { figure: Figure; bones: Float32Array; fingers: boolean }>();
+  function bend(from: Figure, at: number, fingers: boolean) {
+    let kept = still.get(from);
+    if (!kept) still.set(from, kept = { figure: createFigure(), bones: new Float32Array(PALETTE_FLOATS), fingers: !fingers });
+    let same = kept.fingers === fingers;
+    for (let i = 0; same && i < from.length; i++) same = kept.figure[i] === from[i];
+    if (!same) { writePalette(from, kept.bones, 0, fingers); kept.figure.set(from); kept.fingers = fingers; }
+    palettes.set(kept.bones, at);
+  }
   function add(look: Look, from: Figure | number, scale: number, at: { x: number; y: number; z: number }, radius: number, pixels: number, driver = false) {
     const number = typeof from === 'number' ? from : palette;
-    if (typeof from !== 'number') writePalette(from, palettes, palette++ * PALETTE_FLOATS);
+    if (typeof from !== 'number') bend(from, palette++ * PALETTE_FLOATS, pixels * share > FINGERS);
     const index = FIRST + count++;
     bodies.push({ look, record: index, ...at, radius, pixels, driver });
     return record(index, look, number, scale);
@@ -265,7 +348,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
       // The camera at the driver's eyes is inside the hood.
       const inside = Math.hypot(head[0] - ex, head[1] - ey, head[2] - ez) < .3;
       drive(figure, -9 * steer, headLean(speed * speed * steer / (3.6 * (1 + (speed / 45) ** 2))));
-      numbers.set(poses.subarray(o, o + 16), add(inside ? { ...look, parts: look.parts.filter(part => part !== 'yoke') } : look, figure, 1, { x, y, z }, 1.1, pixels, true));
+      numbers.set(poses.subarray(o, o + 16), add(inside ? unhooded(look) : look, figure, 1, { x, y, z }, 1.1, pixels, true));
     });
     // The stands: whoever is large enough on the picture is a body, the nearest first when there are too many.
     const rain = 'rain' in view.view ? view.view.rain : 0, wet = .82 * Math.min(1, Math.max(rain, frame[FRAME.wet] * .6) * 3), most = Math.round(FANS * share);
@@ -274,19 +357,25 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     for (const block of blocks) {
       if (Math.hypot(block.x - ex, block.y - ey, block.z - ez) > reach + block.radius || !shows(block.x, block.y, block.z, block.radius)) continue;
       for (let i = block.first; i < block.first + block.count; i++) {
-        const { x, y, z } = seats[i], size = audience[(bits[i * 4 + 3] >>> 16 & 255) + ((bits[i * 4 + 3] >>> 24) / 255 < wet ? LOOKS : 0)].scale, far = Math.hypot(x - ex, y + MIDDLE_AT * size - ey, z - ez);
+        const { x, y, z } = seats[i], size = audience[(bits[i * 4 + 3] >>> 16 & 255) + ((bits[i * 4 + 3] >>> 24) / 255 < wet ? LOOKS : 0)].scale, far = Math.hypot(x - ex, y + MIDDLE_AT * size - ey, z - ez) / early(bits[i * 4 + 3] >>> 24);
         if (far < reach && shows(x, y + .8, z, 1)) near.push({ i, far });
       }
     }
     if (near.length > most) { near.sort((a, b) => a.far - b.far); reach = near[most].far; near.length = most; }
-    const posed = new Set<number>(), time = view.view.time;
+    const { time } = view.view, posed = new Set<number>();
     for (const { i, far } of near) {
       const word = bits[i * 4 + 3], chance = word >>> 24, look = audience[(word >>> 16 & 255) + (chance / 255 < wet ? LOOKS : 0)], at = look.cast * MOMENTS + chance % MOMENTS, { x, y, z } = seats[i];
-      if (!posed.has(at)) { posed.add(at); CROWD[CAST[look.cast].pose](figure, time + (chance % MOMENTS) * 2.1 + look.cast); writePalette(figure, palettes, at * PALETTE_FLOATS); }
-      standing(add(look, at, look.scale, { x, y: y + .8, z }, 1.2, perMetre * 1.78 * look.scale / far), seats[i], look.scale);
+      if (!posed.has(at)) {
+        posed.add(at);
+        // 30 times a second, half of them in each frame.
+        const tick = Math.floor(time * 30 + at * .5);
+        if (ticks[at] !== tick) { ticks[at] = tick; (CROWD[CAST[look.cast].pose] as (f: Figure, t: number, k: number) => void)(figure, tick / 30 + (chance % MOMENTS) * 2.1 + look.cast, chance % MOMENTS); writePalette(figure, palettes, at * PALETTE_FLOATS, perMetre * share / far > 110); }
+      }
+      const o = add(look, at, look.scale, { x, y: y + .8, z }, 1.2, perMetre * 1.78 * look.scale / far), fade = faded(chance);
+      for (let k = 16; k < 19; k++) numbers[o + k] *= fade;
+      standing(o, seats[i], look.scale);
     }
-    device.queue.writeBuffer(buffers.crowd, 0, new Float32Array([source.seats.length ? reach : 0, wet, 0, 0]));
-    device.queue.writeBuffer(buffers.crowd, 8, new Uint32Array([LOOKS]));
+    device.queue.writeBuffer(buffers.crowd, 0, new Float32Array([source.seats.length ? reach : 0, wet]));
     if (count) device.queue.writeBuffer(buffers.bodies, FIRST * BODY_WORDS * 4, words, FIRST * BODY_WORDS * 4, count * BODY_WORDS * 4);
     device.queue.writeBuffer(buffers.bones, 0, palettes, 0, palette * PALETTE_FLOATS);
   }
@@ -310,19 +399,17 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
       // What is not two texels large leaves no shadow to see. Larger boxes take simpler bodies.
       shadow(pass, _, sees, { texel }) { draw(pass, shaded, list(bodies, body => .5 > 2 * texel && sees(body, body.radius), texel > .02 ? 2 : 1)); },
       mirror(pass, _, sees) { draw(pass, mirrored, list(bodies, body => sees(body, body.radius), 1)); drawFans(pass, fansMirrored, sees); },
-      opaque(pass, view, sees) { draw(pass, solid[+view.floodlit], list(bodies, body => sees(body, body.radius), 0)); },
-      cutout(pass, view, sees) { drawFans(pass, fans[+view.floodlit], sees); },
-      [under](pass: GPURenderPassEncoder, _: FrameView, sees: Sees) {
-        const feet = bodies.filter(({ driver, pixels, record: at, ...sphere }) => !driver && pixels > 40 && at < FIRST + WORKING && sees(sphere, 1.35));
-        if (!feet.length || used + feet.length > whoMost) return;
-        feet.forEach((body, i) => { who[used + i] = body.record; });
-        device.queue.writeBuffer(buffers.who, used * 4, who, used, feet.length);
-        pass.setPipeline(touching);
+      opaque(pass, view, sees) {
+        draw(pass, solid[+view.floodlit], list(bodies, body => sees(body, body.radius), 0));
+        if (!flags.length) return;
+        pass.setPipeline(flying[+view.floodlit]);
         pass.setBindGroup(2, group);
         pass.setBindGroup(3, lap.group);
-        pass.draw(24, feet.length, 0, used);
-        used += feet.length;
+        pass.draw(FLAG_VERTICES, flags.length, 0, seats.length);
       },
+      cutout(pass, view, sees) { drawFans(pass, fans[+view.floodlit], sees); },
+      transparent(pass, _, sees) { contacts(pass, touching, sees); },
+      occlusion(pass, _, sees) { if (hidden) contacts(pass, hidden, sees); },
     },
     dispose() {
       for (const buffer of Object.values(buffers)) buffer.destroy();
