@@ -84,7 +84,8 @@ fn density(p: vec3f, grown: f32, fine: bool) -> f32 {
   let warp = (folds.gb - .5) * 1.7;
   let thick = .45 * textureSampleLevel(shape, wrap, vec3f((deck + warp) / 13, .52), 0).a + .33 * textureSampleLevel(shape, wrap, vec3f((deck + warp) / 4.6, .21), 0).r
     + .22 * textureSampleLevel(shape, wrap, vec3f(deck / 1.9, .68), 0).g;
-  let pattern = clamp(.5 + 1.15 * (.52 - thick), .12, .95);
+  // Half on average, so that the deck lights the ground as much as skyAt() says.
+  let pattern = clamp(.5 + .85 * (.78 - thick), .12, .95);
   let hidden = 1 - through;
   textureStore(written, id, vec4f(sqrt(vec2f(once, often)), mix(open, pattern, b.overcast), mix(hidden, 1, b.overcast)));
 }

@@ -75,7 +75,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const gpu: SceneGpu = {
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(), lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
-      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
+      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};\nconst BLUR_TAPS = ${tier.blurTaps}u;`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
       const { inputs, targets, multisample, depthStencil } = stages[stage];
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),

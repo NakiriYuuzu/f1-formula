@@ -29,6 +29,17 @@ export interface RigContext {
   tunnels?: { s0: number; s1: number }[];
   /** the camera is shaken elsewhere (supernova/cameraMotion.ts) */
   steady?: boolean;
+  /** cameras bolted to another car model than the one of car/dims.ts, each with a lens of its own */
+  mounts?: Record<'tcam' | 'cockpit' | 'nose', Mount>;
+  /** who films for tv, instead of `tvSpots`: from where, and how many metres of the car's place the picture is high */
+  shoot?: (car: CarRenderState, snap: boolean, dt: number) => { position: THREE.Vector3; tall: number } | undefined;
+}
+
+/** A camera on the car: where it is, what it looks at (m, +X left, +Z ahead), and its angle of view (degrees) while the setting is at 68. */
+export interface Mount {
+  at: readonly [number, number, number];
+  to: readonly [number, number, number];
+  fov: number;
 }
 
 // ───────────── tunables: driving feel ─────────────
@@ -234,8 +245,9 @@ export class CameraRig {
       const k = effMode === 'tcam' ? 0.5 : 1;
       _e.set(-pitch * k, yaw, carRoll * k, 'YXZ');
       _q.setFromEuler(_e);
+      const mount = ctx.mounts?.[effMode];
       const local =
-        effMode === 'cockpit' ? _w.set(0, d.eyeY, d.eyeZ) : effMode === 'nose' ? _w.set(0, NOSE_CAM_Y, Math.min(1.25, d.frontAxleZ - 0.5)) : _w.set(0, 1.2, -0.62);
+        mount ? _w.set(...mount.at) : effMode === 'cockpit' ? _w.set(0, d.eyeY, d.eyeZ) : effMode === 'nose' ? _w.set(0, NOSE_CAM_Y, Math.min(1.25, d.frontAxleZ - 0.5)) : _w.set(0, 1.2, -0.62);
       if (inCar) {
         // head pushed back under acceleration / forward under braking, to the outside in corners (local +X = car's left)
         const hx = saturate(this.gLat.x, HEAD_OFFSET_PER_G, HEAD_MAX_OFFSET);
@@ -247,17 +259,20 @@ export class CameraRig {
         roll = -saturate(this.gLat.x, HEAD_ANGLE_PER_G * DEG, HEAD_MAX_ANGLE_DEG * DEG);
       }
       this.pos.copy(local.applyQuaternion(_q)).add(_v.set(tx, ty, tz));
-      const lookLocal = effMode === 'cockpit' ? _w.set(0, d.eyeY - 0.12, 12) : effMode === 'nose' ? _w.set(0, 0.45, 14) : _w.set(0, 0.95, 14);
+      const lookLocal = mount ? _w.set(...mount.to) : effMode === 'cockpit' ? _w.set(0, d.eyeY - 0.12, 12) : effMode === 'nose' ? _w.set(0, 0.45, 14) : _w.set(0, 0.95, 14);
       this.look.copy(lookLocal.applyQuaternion(_q)).add(_v.set(tx, ty, tz));
       cam.up.copy(_up.set(0, 1, 0).applyQuaternion(_q));
-      if (effMode === 'cockpit') desiredFov += 2;
+      if (mount) desiredFov = (mount.fov * baseFov) / 68;
+      else if (effMode === 'cockpit') desiredFov += 2;
       this.camYaw = yaw;
     } else {
       // tv: trackside cameras
       const covered = this.inTunnel(tx, tz, ctx);
-      const spot = covered ? null : this.pickTvSpot(tx, tz, ctx, snap);
+      const shot = covered ? undefined : ctx.shoot?.(target, snap, dt);
+      const spot = shot ?? (covered ? null : this.pickTvSpot(tx, tz, ctx, snap));
       if (spot) {
-        if (this.pos.distanceToSquared(spot.position) > 1) snap = true;
+        // a helicopter moves with the car, no more than a few metres between two pictures
+        if (this.pos.distanceToSquared(spot.position) > (shot ? 25 : 1)) snap = true;
         this.pos.copy(spot.position);
       } else if (covered) {
         // inside the tunnel box (ceiling ≈ 7 m): low, close follow position
@@ -270,7 +285,8 @@ export class CameraRig {
       if (snap) this.look.copy(_w);
       else this.look.lerp(_w, 1 - Math.exp(-12 * dt));
       const dist = Math.max(1, this.pos.distanceTo(this.look));
-      desiredFov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(5.5 / dist)), 5, 55);
+      if (shot) this.fov = desiredFov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(shot.tall / 2 / dist)), 2.2, 50);
+      else desiredFov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(5.5 / dist)), 5, 55);
       cam.up.set(0, 1, 0);
       this.camYaw = yaw;
     }

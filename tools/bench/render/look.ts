@@ -70,7 +70,8 @@ function places({ width, height, data }: PNG, { parts, frame: f, car, weather }:
   for (let y = 0; y < depth.height; y++) for (let x = 0; x < depth.width; x++) {
     const u = (2 * x + .5) / width * 2 - 1, v = 1 - (2 * y + .5) / height * 2, d = near[y * depth.width + x];
     const [dx, dy, dz] = [0, 1, 2].map(i => m[i] * u + m[4 + i] * v + m[8 + i] + m[12 + i]);
-    if (d <= 0) { if (dy / Math.hypot(dx, dy, dz) > .05) sky.push(pixel(x, y)); continue; }
+    // The sky low over the land, 3 to 9 degrees up: the photographs that show road and sky were taken with 280 mm. A closed deck is three times as bright overhead.
+    if (d <= 0) { const up = dy / Math.hypot(dx, dy, dz); if (up > .05 && up < .16) sky.push(pixel(x, y)); continue; }
     const s = f.near[0] / d, px = f.eye[0] + dx * s, py = f.eye[1] + dy * s, pz = f.eye[2] + dz * s;
     if (Math.abs(nx * px + ny * py + nz * pz + nw) > .04) continue;
     const ox = px - car.x, oz = pz - car.z, left = ox * cos - oz * sin, ahead = ox * sin + oz * cos, far = Math.hypot(left, ahead);

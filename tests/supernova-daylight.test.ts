@@ -89,3 +89,15 @@ test('a closed deck hides the sun and is darker than a clear sky', () => {
   expect(closed.overcast).toBe(1);
   expect(closed.solar).toBeLessThan(clear.solar);
 });
+
+test('the white balance is set for the afternoon sun and left there until a closed sky, which is bluer, or floodlights take over', () => {
+  const at = (id: string, time: 'day' | 'dusk' | 'night', cover = .3) => skyAt(siteOf(id), startHour(siteOf(id), time), { cover, rain: 0, wet: 0 }).balance;
+  const [red, green, blue] = at('silverstone', 'day');
+  expect(red).toBeWithin(.92, .97);
+  expect(green).toBe(1);
+  expect(blue).toBeWithin(1.03, 1.1);
+  for (const [k, v] of at('monaco', 'dusk').entries()) expect(v).toBeCloseTo([red, green, blue][k], 1);
+  expect(at('bahrain', 'night')).toEqual([1, 1, 1]);
+  const [red1, , blue1] = at('spa', 'day', 1);
+  expect(red1 / blue1).toBeWithin(1.05, 1.15);
+});

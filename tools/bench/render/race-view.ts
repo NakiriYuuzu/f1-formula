@@ -94,6 +94,8 @@ mkdirSync(dir, { recursive: true });
 
 // Cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
 const update = CameraRig.prototype.update;
+/** The followed car in the picture that is taken. */
+let photographed: { x: number; y: number; z: number } | undefined;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
   const bearing = SKYWARD.exec(mode)?.[1], stand = STAND.exec(mode);
   const extra = ['aerial', 'trackside', 'close'].includes(mode) || bearing || stand;
@@ -124,8 +126,8 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
     camera.lookAt(target.x + .15 * cos + .6 * sin, target.y + .42, target.z - .15 * sin + .6 * cos);
     camera.near = .1;
   } else {
-    // Eye level inside the right-hand barrier, 16 m ahead of the car and looking back at it.
-    const { s, index } = projectToTrack(track, target.x, target.z, undefined, target.y);
+    // Eye level inside the right-hand barrier, 16 m ahead of where the car is in the picture. The photographer stands and turns with it.
+    const { x, y, z } = photographed ?? target, { s, index } = projectToTrack(track, x, z, undefined, y);
     const stand = poseAt(track, s + 16, track.halfWidth[index] + Math.min(4, track.runoffRight[index] - 1));
     camera.position.set(stand.x, stand.y + 1.8, stand.z);
     camera.lookAt(target.x, target.y + 1.5, target.z);
@@ -145,7 +147,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gp
 Object.assign(globalThis, { devicePixelRatio: 1 });
 
 /** What the finish of a picture is made of. For --linear every new texture or buffer with one of these labels can be read. */
-const LINEAR: Record<string, number> = { scene: 8, bloom: 8, occlusion: 0, exposure: 4 };
+const LINEAR: Record<string, number> = { scene: 8, bloom: 8, occlusion: 0, exposure: 4, skylight: 4 };
 const made = new Map<string, (GPUTexture | GPUBuffer)[]>();
 let frameUniform: Float32Array | undefined;
 function keepLinear(device: GPUDevice) {
@@ -177,15 +179,18 @@ async function writeLinear(path: string, { x, y, z, yaw }: RenderFrame['cars'][n
     writeFileSync(file, rows);
     parts.push({ label: texture.label, format, width, height, file });
   }
-  const exposure = made.get('exposure')!.at(-1) as GPUBuffer, copy = device.createBuffer({ size: exposure.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-  const encoder = device.createCommandEncoder();
-  encoder.copyBufferToBuffer(exposure, 0, copy, 0, exposure.size);
-  device.queue.submit([encoder.finish()]);
-  await copy.mapAsync(GPUMapMode.READ);
-  const values = [...new Float32Array(copy.getMappedRange())];
-  copy.destroy();
+  const numbers = async (label: string) => {
+    const from = made.get(label)!.at(-1) as GPUBuffer, copy = device.createBuffer({ size: from.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(from, 0, copy, 0, from.size);
+    device.queue.submit([encoder.finish()]);
+    await copy.mapAsync(GPUMapMode.READ);
+    const values = [...new Float32Array(copy.getMappedRange())];
+    copy.destroy();
+    return values;
+  };
   const frame = Object.fromEntries(Object.entries(FRAME).map(([name, at], i, all) => [name, [...frameUniform!.slice(at, all[i + 1]?.[1] ?? FRAME_FLOATS)]]));
-  writeFileSync(`${path}.json`, JSON.stringify({ parts, exposure: values, frame, car: { x, y, z, yaw }, weather }));
+  writeFileSync(`${path}.json`, JSON.stringify({ parts, exposure: await numbers('exposure'), skylight: await numbers('skylight'), frame, car: { x, y, z, yaw }, weather }));
 }
 
 /** A canvas whose WebGPU context hands out one texture that can be read back. */
@@ -327,6 +332,7 @@ async function measure(job: typeof jobs[number], first: boolean) {
   const list: ViewSpec[] = race.followed.map((carId, i) => ({
     carId, camera: job.camera as CameraMode, lookBack: false, viewport: views === 4 ? { x: i % 2 / 2, y: (i >> 1) / 2, w: .5, h: .5 } : { x: i / views, y: 0, w: 1 / views, h: 1 },
   }));
+  photographed = views === 1 ? race.recorded[race.warm - 1].cars.find(c => c.carId === race.followed[0]) : undefined;
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
   const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;

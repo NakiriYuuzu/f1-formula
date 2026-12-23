@@ -260,4 +260,9 @@ fn carLight(in: Fragment) -> vec4f {
   let all = (fall.around + under) * (1 - clear) + fall.light + over + emission(in) * select(1, lenses(in.local, footprint).y, kind == RAIN_LIGHT);
   return leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
 }
-@fragment fn car(in: Fragment) -> @location(0) vec4f { return carLight(in); }
+// Alpha is the share of its light that comes from all around, and below zero, by half more: cars stay sharp where the picture is
+// blurred, see composite.wgsl.
+@fragment fn car(in: Fragment) -> @location(0) vec4f {
+  let light = carLight(in);
+  return vec4f(light.rgb, -.5 - light.a);
+}
