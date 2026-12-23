@@ -197,7 +197,7 @@ export function flight(netSeed = 9, at = 20, impulse = 1500, own = false) {
 
 /**
  * Every other car's drawn height against the host's, from 12 s to `secs`, and against the road's under the drawn place
- * (a car floating or sunk in the road; the host takes a car's height from there).
+ * (a car floating or sunk in the road; the host takes a car's height from there). One off its wheels is flight()'s.
  */
 export function height(layout = 'spa', netSeed = 9, secs = 70, weather = 'clear') {
   const s = session({ layout, weather, netSeed });
@@ -210,7 +210,7 @@ export function height(layout = 'spa', netSeed = 9, secs = 70, weather = 'clear'
   let float = 0;
   for (const fr of frames) {
     for (const [id, c] of fr.cars) {
-      if (id === s.guest.carId || !c.visible) continue;
+      if (id === s.guest.carId || !c.visible || c.lift !== undefined) continue;
       float = Math.max(float, Math.abs(c.y - T.projectToTrack(s.track, c.x, c.z, undefined, c.y).height));
       const h = s.truth(fr.time, id);
       if (h) dy.push(Math.abs(c.y - h.y));

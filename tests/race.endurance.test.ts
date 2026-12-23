@@ -255,7 +255,8 @@ describe('the finish rule', () => {
 
 describe('refuelling', () => {
   test('the fill is limited by the tank; the stop lasts the longer of the tyre change and the fill', () => {
-    const r = start({ cars: 4, minutes: 8 });
+    // (seed 4: nobody touches anybody, so no stop has a repair in it)
+    const r = start({ cars: 4, minutes: 8, seed: 4 });
     const w = r.world;
     const tank = (id: number): number => fuelTank(w.cars[id]!.spec, r.track);
     // on lap 2: car 0 asks for more than the tank holds, car 1 for no fuel, car 2 for a top-up shorter than any tyre change

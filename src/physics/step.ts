@@ -8,7 +8,7 @@ import { G, clamp, clamp01, damp, forwardX, forwardZ, rightX, rightZ, wrapAngle 
 import { PIT_SPEED } from '../core/defaults';
 import { WATER, type Four } from '../supernova/contract';
 import { moveCar, pressOfAir, sprayOf, SUBSTEPS, type Hold, type Motion } from './body';
-import { PEAK_SLIP_RATIO } from './carcass';
+import { PEAK_SLIP_RATIO, loadGrip } from './carcass';
 import { refreshDerived } from './collision';
 import { contactShare, filmLift, filmUnder } from './film';
 import { discBite, stepHeat, tyrePressure, type Surroundings } from './heat';
@@ -124,14 +124,14 @@ function axleAreas({ damage, drs }: CarPhysicsState, spec: CarSpec, wake: Physic
 }
 
 /** What road, rubber, water, discs and air give the car in this step, at `speed` (m/s, forward). */
-function whatHolds(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, speed: number, performance: number, wakeDrag: number): Hold {
+function whatHolds(car: CarPhysicsState, spec: CarSpec, env: Pick<PhysicsEnv, 'wheelRoad' | 'wake'> & { rubber?: number }, speed: number, performance: number, wakeDrag: number): Hold {
   const { tire, damage, drs } = car;
   const { patches } = env.wheelRoad;
   const mu =
     spec.baseMu *
     spec.tyreGripScale *
     wearGrip(tire.wear) *
-    (1 + 0.03 * clamp01(num(env.rubber))) *
+    (1 + 0.03 * clamp01(num(env.rubber ?? 0))) *
     (1 + (performance - 1) * 0.6) *
     (1 - SUSPENSION_GRIP_LOSS * clamp01(num(damage.suspension)));
   const four = (of: (i: number) => number): Four<number> => [of(0), of(1), of(2), of(3)];
@@ -276,19 +276,25 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   if (!isStateFinite(car)) restoreSafe(car, saved);
 }
 
+/** How fast (1/s) the push sideways on a car that somebody else drives follows the turn it is told. */
+const PATH_RATE = 10;
+
 /**
  * The up and down alone of a car that somebody else drives (online: every other one), from its place, speed and motion: how its
  * body, wheels and plank meet the road here. `accel` (m/s²) along its way, `turn` (rad/s) of its course to the left.
  */
 export function rideAlong(car: CarPhysicsState, spec: CarSpec, { wheelRoad, wake }: Pick<PhysicsEnv, 'wheelRoad' | 'wake'>, accel: number, turn: number, dt: number): void {
   const { speed, internal } = car;
-  internal.accelLat = -speed * turn;
   const rode = startRide(car, spec, wheelRoad, speed, dt);
   const { mass } = rode;
-  const areas = axleAreas(car, spec, wake);
+  const holds = whatHolds(car, spec, { wheelRoad, wake }, speed, 1, 1);
+  // Its tyres push it sideways, so by no more than the load on them lets them: a car on two wheels comes down again. (The host
+  // tells the turn of the car itself, which twitches on the bumps of the road: its path does not.)
+  const most = rode.state.wheels.reduce((sum, { load }, i) => sum + holds.mu[i] * loadGrip(load) * contactShare(load, holds.lift[i]), 0) / mass;
+  internal.accelLat = clamp(damp(internal.accelLat, -speed * turn, PATH_RATE, dt), -most, most);
   const h = dt / SUBSTEPS;
   for (let n = 0; n < SUBSTEPS; n++) {
-    const [front, rear] = pressOfAir(rode, spec, areas, speed, 0);
+    const [front, rear] = pressOfAir(rode, spec, holds, speed, 0);
     press(rode, front, rear, h);
     // (the forces at the road hold it on a slope, too)
     ride(rode, spec, front, rear, mass * (accel + G * wheelRoad.grade), mass * (internal.accelLat + G * wheelRoad.crossGrade), h);
