@@ -18,7 +18,7 @@ export interface TyreSet {
 export function raceSets(config: SessionConfig, gridPosition: number): TyreSet[] {
   const { sets, extraSoft, usedSoft, endurance } = RULEBOOK.tyres;
   const times = config.raceFormat?.kind === 'endurance' ? endurance.value : 1;
-  const missedTopTen = gridPosition > RULEBOOK.qualifying.topTen.value;
+  const missedTopTen = (config.grid[gridPosition - 1]?.qualified ?? gridPosition) > RULEBOOK.qualifying.topTen.value;
   const out: TyreSet[] = [];
   const add = (count: number, compound: TireCompound, wear = 0, laps = 0): void => {
     for (let i = 0; i < count; i++) out.push({ compound, wear, laps });

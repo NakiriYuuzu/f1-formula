@@ -22,6 +22,7 @@ import type {
   StoryObjective,
   TeamDef,
   TireCompound,
+  WeatherChange,
   WeatherKind,
   PlayerIndex,
   RaceFormat,
@@ -98,6 +99,10 @@ export interface SessionRequest {
   development?: Record<string, CarPartGains>;
   /** how the plan's race is decided (absent = standard: its laps); a sprint is always a standard race */
   raceFormat?: RaceFormat;
+  /** race: the weather to come after `weather` */
+  forecast?: WeatherChange[];
+  /** race: these drivers start behind everyone else, in the order they qualified */
+  backOfGrid?: string[];
 }
 
 /** Rules forced in time trial: no wear / fuel / damage / collisions. */
@@ -309,6 +314,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
 
   // ── grid order
   let order: string[];
+  let qualified: string[] = [];
   if (kind === 'race') {
     // season modes: part development counts like rating (developmentStrength)
     const dev = req.development;
@@ -326,6 +332,11 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
       order = order.filter((id) => id !== p0.driverId);
       order.splice(target, 0, p0.driverId);
     }
+    if (req.backOfGrid) {
+      const back = req.backOfGrid;
+      qualified = order;
+      order = [...order.filter((id) => !back.includes(id)), ...order.filter((id) => back.includes(id))];
+    }
   } else {
     order = fieldIds;
   }
@@ -338,11 +349,13 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     const driver = roster.drivers.find((d) => d.id === id);
     if (!driver) continue;
     const player = players.find((p) => p.driverId === id);
+    const before = qualified.indexOf(id);
     grid.push({
       driverId: id,
       teamId: driver.teamId,
       playerIndex: player ? player.playerIndex : -1,
       startCompound: required ?? (player ? (player.startCompound ?? autoCompound(weather, kind)) : aiCompound(weather, kind, rng)),
+      ...(before >= 0 && before !== grid.length ? { qualified: before + 1 } : {}),
     });
   }
 
@@ -379,6 +392,7 @@ export function buildSessionConfig(req: SessionRequest, layout: LayoutMeta = lay
     qualifyingLaps,
     weather,
     dynamicWeather: dynamic,
+    ...(kind === 'race' && req.forecast ? { forecast: req.forecast.map((change) => ({ ...change })) } : {}),
     timeOfDay,
     aiDifficulty: Number.isFinite(req.aiDifficulty)
       ? clamp(Math.round(req.aiDifficulty), AI_DIFFICULTY_MIN, AI_DIFFICULTY_MAX)
@@ -530,6 +544,7 @@ export function requestFromConfig(config: SessionConfig): SessionRequest {
     ...(config.sprint ? { sprint: true } : {}),
     ...(config.development ? { development: cloneDevelopment(config.development) } : {}),
     ...(config.raceFormat ? { raceFormat: { ...config.raceFormat } } : {}),
+    ...(config.forecast ? { forecast: config.forecast.map((change) => ({ ...change })) } : {}),
   };
 }
 

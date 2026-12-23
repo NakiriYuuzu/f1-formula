@@ -122,6 +122,8 @@ export interface TeamDef {
   rating: { aero: number; power: number; chassis: number; reliability: number };
   /** how much of the field's normal downforce loss the car takes in another car's wake; 1 when missing, above 1 loses more */
   dirtyAir?: number;
+  /** drag of the bodywork against the ratings' own; 1 when missing */
+  drag?: number;
   driverIds: [string, string];
 }
 
@@ -755,6 +757,14 @@ export interface GridEntry {
   teamId: string;
   playerIndex: -1 | PlayerIndex;
   startCompound: TireCompound;
+  /** 1-based qualifying position where the car starts from another one (tyre sets follow it) */
+  qualified?: number;
+}
+
+/** The weather turns to `kind` from this share of the session (0..1) on. */
+export interface WeatherChange {
+  at: number;
+  kind: WeatherKind;
 }
 
 export interface SessionRules {
@@ -811,6 +821,8 @@ export interface SessionConfig {
   qualifyingLaps: number;
   weather: WeatherKind;
   dynamicWeather: boolean;
+  /** race kind only: the changes to come, instead of a random forecast */
+  forecast?: WeatherChange[];
   timeOfDay: TimeOfDay;
   /** 0..110 */
   aiDifficulty: number;
@@ -1188,5 +1200,13 @@ export interface SessionResult {
   /** sprint race (points per SPRINT_POINTS) */
   sprint?: boolean;
   /** what race control did: neutralisations, whether the race ended behind the safety car, contacts the stewards looked at */
-  control?: { sc: number; vsc: number; red: number; finish: 'green' | 'safetyCar' | 'redFlag'; stewards: StewardCase[] };
+  control?: {
+    sc: number;
+    vsc: number;
+    red: number;
+    finish: 'green' | 'safetyCar' | 'redFlag';
+    stewards: StewardCase[];
+    /** safety cars and red flags a contact brought out, by the team at fault (absent = none) */
+    blame?: Record<string, number>;
+  };
 }

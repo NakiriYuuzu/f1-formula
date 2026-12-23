@@ -125,7 +125,7 @@ export function createCarSpec(team: TeamDef, setup: CarSetup, parts: CarPartGain
     icePower: BASE.icePower * powerScale * (1 + 0.012 * g('powerUnit')),
     ersPower: BASE.ersPower * (0.97 + 0.03 * power) * (1 + 0.03 * g('ers')),
     batteryCapacity: BASE.batteryCapacity,
-    dragArea,
+    dragArea: dragArea * clamp(finiteOr(team.drag ?? 1, 1), 0.8, 1.2),
     downforceArea,
     aeroBalance: clamp(frontDf / wingDf, 0.3, 0.6),
     fuelCapacity: BASE.fuelCapacity,

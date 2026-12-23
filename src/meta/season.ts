@@ -12,6 +12,7 @@ import type {
   SessionResult,
   SessionRules,
   TireCompound,
+  WeatherChange,
   WeatherKind,
 } from '../core/types';
 import { DEFAULT_RULES, POINTS_TABLE, SPRINT_POINTS } from '../core/defaults';
@@ -62,6 +63,9 @@ export interface CalendarRound {
   layoutId: string;
   /** forecast chosen when the calendar is created */
   weather: WeatherChoice;
+  /** the championship: what the weather turns to in the race, and the local start */
+  changes?: readonly WeatherChange[];
+  start?: string;
 }
 
 /** What a calendar needs to know of a layout (`real` marks real-world circuits). */
@@ -186,6 +190,8 @@ export interface RoundRecord {
   fastestLapDriverId: string | null;
   /** sprint race of the weekend (points only count towards the standings; no win / podium credit) */
   sprint?: RoundEntry[];
+  /** safety cars each team's contacts brought out (SessionResult.control.blame) */
+  safetyCars?: Record<string, number>;
 }
 
 /** A sprint already raced for `round` whose race is still to come (stored in the career / My Team save). */
@@ -254,6 +260,7 @@ export function recordRace(result: SessionResult): RoundRecord {
       ...(r.disqualified === true ? { disqualified: true } : {}),
     })),
     fastestLapDriverId: fastest ? fastest.driverId : null,
+    ...(result.control?.blame ? { safetyCars: { ...result.control.blame } } : {}),
   };
 }
 
@@ -394,18 +401,26 @@ function sanitizeEntries(v: unknown): RoundEntry[] {
   return out;
 }
 
+function sanitizeSafetyCars(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [teamId, n] of Object.entries(asRecord(v)).slice(0, 20)) if (int(n, 0, 20, 0) > 0) out[teamId] = int(n, 0, 20, 0);
+  return out;
+}
+
 export function sanitizeRoundRecords(v: unknown, maxRounds: number): RoundRecord[] {
   if (!Array.isArray(v)) return [];
   const out: RoundRecord[] = [];
   for (const item of v.slice(0, maxRounds)) {
     if (!isRecord(item) || !Array.isArray(item.classification)) break;
     const sprint = sanitizeEntries(item.sprint);
+    const safetyCars = sanitizeSafetyCars(item.safetyCars);
     out.push({
       layoutId: str(item.layoutId, '', 64),
       weather: oneOf(item.weather, WEATHER_KINDS, 'clear'),
       classification: sanitizeEntries(item.classification),
       fastestLapDriverId: typeof item.fastestLapDriverId === 'string' ? item.fastestLapDriverId : null,
       ...(sprint.length > 0 ? { sprint } : {}),
+      ...(Object.keys(safetyCars).length > 0 ? { safetyCars } : {}),
     });
   }
   return out;

@@ -6,7 +6,7 @@
  * game's own choice, a simplification or a decision of its owner. Tuning of the AI and of the picture is not a rule and
  * stays with its code.
  */
-import type { PitFault, SafetyCarSetting, TireCompound } from '../core/types';
+import type { CarPartGains, PitFault, SafetyCarSetting, TireCompound } from '../core/types';
 
 export type RuleSource = 'film' | '2023' | 'game';
 
@@ -84,6 +84,9 @@ export const RULEBOOK = {
     short: rule('2023', '紅旗結束時的配方規則', 30, (v) => `比賽在紅旗下結束、來不及用到第二種乾地配方的車手加 ${v} 秒，不取消資格。`),
     setLaps: rule<Readonly<Record<string, number>>>('2023', '單套圈數上限', { lusail: 18 }, (v) => `只有卡達站（盧賽爾）：每套胎最多跑 ${v.lusail} 圈，排位的圈數也算，超過取消資格。摩納哥沒有特別規定。`),
   },
+  start: {
+    formation: rule('film', '暖胎圈落後', { gap: 400, warn: 200 }, (v) => `暖胎圈落後前車超過 ${v.gap} 公尺的車（玩家或 AI）改從維修道起跑，等全場通過出口才放行，發車格空著。落後 ${v.warn} 公尺時先提醒。`),
+  },
   penalties: {
     speeding: rule('2023', '維修道超速', 5, (v) => `限速線之間超速罰 ${v} 秒。`),
     trackLimits: rule('2023', '賽道界線', { warnings: 3, seconds: 5 }, (v) => `四輪全部越過白線記 1 次並取消該圈成績；前 ${v.warnings} 次警告，之後每次罰 ${v.seconds} 秒。`),
@@ -159,6 +162,20 @@ export const RULEBOOK = {
     bluff: rule('film', '假進站', { reach: 2.5, chance: 0.6, slack: 6 }, (v) => `玩家可以叫維修人員出來假裝要進站。前後 ${v.reach} 秒內、快到進站時段的 AI 車手可能跟著進站，同一場用越多次越沒人信。`),
     stops: rule('game', '進站策略', { max: 4, stopWear: 0.72, finishWear: 0.82 }, (v) => `AI 以自己剩下的胎計算不停到 ${v.max} 停的總時間，磨耗 ${percent(v.stopWear)} 前進站，最後一段可到 ${percent(v.finishWear)}。`),
   },
+  season: {
+    objective: rule('film', '賽季目標', 1, (v) => `APXGP 的兩台車在九站內要贏得 ${v} 場正賽，否則車隊遭出售。駕駛其他車隊時，目標是車手冠軍。`),
+    weather: rule('2023', '各站天氣與時間', true, () => '每站的天氣與當地起跑時間依 2023 年那一站的正賽。阿布達比從日落跑到入夜，拉斯維加斯是夜賽。'),
+    package: rule<{ from: number; parts: CarPartGains }>(
+      'film',
+      '升級套件',
+      { from: 1, parts: { frontWing: 2, rearWing: 2, floor: 2, suspension: 1 } },
+      (v) => `第 ${v.from} 站起，APXGP 裝上新的前翼、尾翼、底板與懸吊。`,
+    ),
+    combatFloor: rule('film', '戰鬥底板', { from: 4, dirtyAir: 0.75, drag: 1.015 }, (v) => `第 ${v.from} 站起 APXGP 改用戰鬥底板：跟車時的下壓力損失從一般的 1.25 倍降到 ${v.dirtyAir} 倍，風阻多 ${((v.drag - 1) * 100).toFixed(1)}%。`),
+    floorBan: rule('film', '底板停用', 8, (v) => `第 ${v} 站賽前有人檢舉，APXGP 必須裝回先前核准的舊底板；下一站查明後恢復使用。`),
+    sanction: rule('film', '車隊處分', { safetyCars: 3, rounds: 3 }, (v) => `任何車隊在最近 ${v.rounds} 站因碰撞造成 ${v.safetyCars} 次安全車，下一站兩台車都從最後起跑。只罰一站，之後重新計算。`),
+    substitute: rule('film', '臨時換人', true, () => 'APXGP 有三位車手、兩個車位。排位前可以自由調整；排位後還能換一位車手，那台車從最後起跑。'),
+  },
 } as const;
 
 export type RuleGroup = keyof typeof RULEBOOK;
@@ -167,6 +184,7 @@ export const RULE_GROUPS: readonly { id: RuleGroup; title: string }[] = [
   { id: 'points', title: '積分與距離' },
   { id: 'qualifying', title: '排位' },
   { id: 'tyres', title: '輪胎' },
+  { id: 'start', title: '起跑' },
   { id: 'penalties', title: '罰則' },
   { id: 'flags', title: '旗號與 DRS' },
   { id: 'vsc', title: '虛擬安全車' },
@@ -177,6 +195,7 @@ export const RULE_GROUPS: readonly { id: RuleGroup; title: string }[] = [
   { id: 'orders', title: '車隊指令' },
   { id: 'pitStop', title: '進站' },
   { id: 'plans', title: '策略' },
+  { id: 'season', title: '錦標賽' },
 ];
 
 export const SOURCE_LABEL: Readonly<Record<RuleSource, string>> = { film: '電影', '2023': '2023 規則', game: '本作' };
