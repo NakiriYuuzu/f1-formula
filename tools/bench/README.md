@@ -61,6 +61,14 @@ bun run tools/bench/wrecks/races.ts <races> <laps> [firstSeed] [full|reduced] [d
 
 Whole races of the film grid with random incidents on, one after another on the nine circuits. One line a race, one a car that left its wheels, and the rates over all of them. A `hop` lands on its wheels and drives on; a `wreck` is broken or on its roof. `terminal` counts every car with a broken corner, so it also reads revisions from before the wrecks. A 10-lap race takes 80 s to four minutes.
 
+## Ground: do the drawn tyres stand on the drawn road
+
+```sh
+bun run tools/bench/ground/gaps.ts [layouts|season|all] [seconds] [race,grid,jacks,replay,guest]
+```
+
+The lowest point of every drawn tyre, pressed flat as the shader does it, over the pavement mesh under it. One line per circuit, mode and ground, in mm. `race` is drawn between two steps, `replay` between two recorded frames, `guest` is what an online guest sees on a link of 100 ms. Wheels without load are counted apart (`no load`): only they may be in the air. The aim is the 1st to 99th percentile within 5 mm. Five circuits of 75 s take two and a half minutes.
+
 ## Pit: loss, handover, lane traffic
 
 ```sh
