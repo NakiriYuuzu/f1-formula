@@ -108,12 +108,12 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { sharpen: 0 }, low: { sharpen: .2 }, medium: { sharpen: .4 }, high: { sharpen: .5 }, ultra: { sharpen: .8 } },
   },
   motionBlur: {
-    group: 'image', label: '動態模糊', note: '速度越快，近處路面與追拍的背景越模糊；50% 接近電視轉播',
+    group: 'image', label: '動態模糊', note: '速度越快，近處路面與追拍的背景越模糊；50% 接近電視轉播', cost: 'light',
     presets: ['50%', '50%', '50%', '50%', '50%'],
     levels: percentLevels(0, 5, motionBlur => ({ motionBlur })),
   },
   blur: {
-    group: 'image', label: '模糊的細緻度', note: '動態模糊與電視長鏡頭的景深有多平滑；關閉時兩者都沒有',
+    group: 'image', label: '模糊的細緻度', note: '動態模糊與電視長鏡頭的景深有多平滑；關閉時兩者都沒有', cost: 'light',
     presets: ['off', 'medium', 'high', 'ultra', 'extreme'],
     levels: { off: { blurTaps: 0 }, medium: { blurTaps: 6 }, high: { blurTaps: 8 }, ultra: { blurTaps: 14 }, extreme: { blurTaps: 20 } },
   },
@@ -209,7 +209,7 @@ export const WEBGPU_GRAPHICS = {
     },
   },
   puffMirror: {
-    group: 'effects', label: '水霧的倒影', note: '濕路面的倒影裡看得到多少水霧',
+    group: 'effects', label: '水霧的倒影', note: '濕路面的倒影裡看得到多少水霧', cost: 'light',
     presets: ['off', 'low', 'medium', 'high', 'ultra'],
     levels: { off: { puffMirror: 0 }, low: { puffMirror: .2 }, medium: { puffMirror: .25 }, high: { puffMirror: .4 }, ultra: { puffMirror: .6 } },
   },
