@@ -81,7 +81,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { frameRate: 0 }, '30 FPS': { frameRate: 30 }, '60 FPS': { frameRate: 60 }, '120 FPS': { frameRate: 120 } },
   },
   antialias: {
-    group: 'image', label: '反鋸齒', note: '讓車身、圍欄與電線的邊緣平順', cost: 'heavy',
+    group: 'image', label: '反鋸齒', note: '讓車身、圍欄與電線的邊緣平順', cost: 'medium',
     presets: ['4x', '4x', '4x', '4x', '4x'],
     levels: { off: { samples: 1 }, '4x': { samples: 4 } },
   },
@@ -145,7 +145,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { low: { cloudWidth: 2048 }, medium: { cloudWidth: 3072 }, high: { cloudWidth: 4096 }, ultra: { cloudWidth: 6144 }, extreme: { cloudWidth: 8192 } },
   },
   materials: {
-    group: 'scene', label: '材質細節與過濾', note: '近看的漆片、碳纖紋與柏油石粒，遠處路面的清晰度', cost: 'medium',
+    group: 'scene', label: '材質細節與過濾', note: '近看的漆片、碳纖紋與柏油石粒，遠處路面的清晰度', cost: 'light',
     presets: ['low', 'medium', 'high', 'ultra', 'ultra'],
     levels: {
       low: { fineSurfaces: false, anisotropy: 2 },

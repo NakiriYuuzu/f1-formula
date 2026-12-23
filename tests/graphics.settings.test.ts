@@ -47,7 +47,14 @@ describe.each(TABLES)('the %s table', (_, table) => {
       for (const knob of Object.keys(knobs[0]!)) {
         const values = knobs.map((k) => k[knob]);
         expect([id, knob, values.includes(undefined)]).toEqual([id, knob, false]);
-        if (!FREE.includes(knob)) expect([id, knob, values.map(Number)]).toEqual([id, knob, values.map(Number).toSorted((a, b) => a - b)]);
+        if (FREE.includes(knob)) continue;
+        // a knob may be a list of numbers: none of them may fall
+        const parts = values.map((value) => [value].flat().map(Number));
+        for (const i of parts[0]!.keys()) {
+          const numbers = parts.map((part) => part[i]!);
+          expect([id, knob, numbers.some(Number.isNaN)]).toEqual([id, knob, false]);
+          expect([id, knob, numbers]).toEqual([id, knob, numbers.toSorted((a, b) => a - b)]);
+        }
       }
     }
   });
