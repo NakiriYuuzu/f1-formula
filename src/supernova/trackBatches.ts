@@ -1,10 +1,11 @@
 import { Box3, Sphere, Vector3 } from 'three';
 import { VERTEX_FLOATS, finishes, type Mesh } from './mesh';
 
-/** Finishes with holes go through their own pipelines. Everything else is solid. */
-const groups = { solid: -1, leaves: finishes.leaves, fence: finishes.meshFence, crowd: finishes.spectator };
+/** Finishes with holes go through their own pipelines, and so does the road. It and the ground throw no shadow. Everything else is solid. */
+const groups = { solid: [], ground: [finishes.grass, finishes.terrain], road: [finishes.asphalt, finishes.kerb, finishes.roadPaint], leaves: [finishes.leaves], fence: [finishes.meshFence], crowd: [finishes.spectator] };
 export type BatchGroup = keyof typeof groups;
 const names = Object.keys(groups) as BatchGroup[];
+const groupOf = new Map(names.flatMap(name => groups[name].map((finish): [number, BatchGroup] => [finish, name])));
 
 // Bin whole triangles once, by group and then by 160 m cell. Bounds include all three corners, even for long bridges across cells.
 export function batchTrack({ vertices, indices }: Mesh) {
@@ -12,7 +13,7 @@ export function batchTrack({ vertices, indices }: Mesh) {
   const point = new Vector3();
   for (let i = 0; i < indices.length; i += 3) {
     const v = indices[i] * VERTEX_FLOATS;
-    const group = names.find(name => groups[name] === vertices[v + 11]) ?? 'solid';
+    const group = groupOf.get(vertices[v + 11]) ?? 'solid';
     const cell = Math.floor(vertices[v] / 160) * 65536 + Math.floor(vertices[v + 2] / 160);
     const key = cell * names.length + names.indexOf(group);
     let bin = bins.get(key);

@@ -9,16 +9,22 @@
  * One view is encoded like this. A layer implements the hooks it needs:
  *
  *   before(encoder)       compute work and buffer copies: simulation, culling, look-up tables
- *   draw.probe            map of the sky-facing surroundings, for the car paint
- *   draw.shadow           depth from the sun, into the map visibility() reads. Not with shadows switched off
- *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only
+ *   draw.probe            map of what stands and drives around the followed car, for car paint. probe.ts blurs it into levels
+ *   draw.shadow           depth into one shadow map of the sun or of a floodlight, several times a view. See Shadows below
+ *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only. Turn things over with mirrorHeight()
+ *                         (roadMap.wgsl), which follows the hills, and put 1 / distance into alpha: mirror.ts then adds the sky
+ *                         and blurred levels, and wet.wgsl takes the more blur the farther a thing is from the road
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
- *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds. With tier.samples 1 alpha does nothing: discard
+ *   draw.cutout           main pass, alpha to coverage: leaves, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
- *   draw.transparent      main pass, blended over, depth tested but not written
- *   after(encoder, depth) own passes that need the depth of the main pass: occlusion, froxels, reflections
- *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, soft particles,
- *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0)
+ *   draw.transparent      main pass, blended over, depth tested but not written. The haze takes it for as far away as what is behind it,
+ *                         so this is only for what lies on a surface
+ *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
+ *   after(encoder, depth) own passes that need the depth of the main pass: froxels, reflections
+ *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, wire mesh, soft particles,
+ *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0). The haze comes first
+ *                         (layers/index.ts): what stands in front of something compares its depth with sceneDepth and mixes in
+ *                         skylight.horizon by hazeOver(distance) itself, like `fence` in barriers.wgsl
  *
  * Then post.ts makes the glow, the exposure and the canvas. Every colour before that is linear light, unbounded: 1 is
  * white paper in the sun, lamps are 5 to 10. Do not tone-map, do not add fog: the atmosphere layer does it once for all.
@@ -30,14 +36,45 @@
  *   2  the layer's own, from bindings()
  *   3  the layer's own, for what changes between draws
  *
+ * Textures. A shader stage may read 16, on every device, and all of a pipeline's groups count, used or not. Group 1 takes 6 in the main
+ * pass, 7 in the air stage and 1 in the occlusion stage. That leaves the groups 2 and 3 of a layer together
+ *   10  opaque, cutout, sky, transparent
+ *    9  air: also for a layer that shares one table of materials between the air stage and others
+ *   15  occlusion
+ *   16  probe, shadow, mirror and compute
+ * tests/supernova-textures.test.ts counts them for every pipeline. Maps of one size and format go into one array texture.
+ *
  * Shaders. gpu.module() puts the shared declarations and wgsl/common.wgsl in front of the given sources; anything a
  * module names must be among them. To light a surface like the rest of the scene, give it gpu.lighting.wgsl and LIGHTING
- * (shaders.ts), fill a Surface and return vec4f(shade(s), 1). Position vertices with projectWorld(), which keeps
+ * (shaders.ts), fill a Surface, return lit(s), and build the pipeline with gpu.litPipelines(). Position vertices with projectWorld(), which keeps
  * millimetres apart kilometres from the origin and reverses depth (near 1, far 0). In the air stage, gpu.air.wgsl and AIR
  * give distanceAt().
  *
+ * What the meshes are made of is in wgsl/: surface.wgsl for the land and the buildings, barriers.wgsl for what lines the lap,
+ * road.wgsl for the lap and car.wgsl for the cars. The last two have pipelines of their own, because they carry a clear layer
+ * (varnish, water) with its own reflection: a Film over the Surface, see light.wgsl. Meshes of the lap tell their shader where
+ * they lie, by the attributes roadUV and roadState (mesh.ts).
+ *
+ * Shadows. draw.shadow() is called once for each map that must be drawn: two or three boxes around the view for the sun or the
+ * moon, and at night one map for each of the strongest floodlights near the car. `sees` culls against the map in hand, whose
+ * `texel` says what is too small to show. Under a closed sky, and with shadows switched off, there are no maps of the sun. The
+ * vertex shader returns castShadow(world), from gpu.casting.wgsl and CASTING (shaders.ts); a fragment shader is only for holes. An
+ * instanced layer that culls on the GPU does it in before(), with reachesBox(centre, radius, box) in wgsl/common.wgsl and one
+ * indirect draw per box; map.index is that box. Boxes grow by at least 4 times, so draw simpler models into the larger ones.
+ *
+ * Mountains are too large for these maps. A layer that knows the land bakes its shadow instead: in its factory it sets
+ * gpu.terrainShade to a filterable texture that looks down on the land, and the frame field `terrainShade` (setFrame(data.frame,
+ * ...)) to the middle XZ of that map and 1 / its edge in metres. Red is the height (world Y, metres) up to which the land hides the
+ * middle of the sun, green half the height over which the light then comes in. visibility() multiplies it in for every surface.
+ * It belongs to one direction of the sun: bake it again when view.sky.light has turned.
+ *
+ * Ambient occlusion (occlusion.ts) darkens only light that comes from all around, and only at the end, in composite.wgsl. The
+ * alpha of the opaque stage tells how much of a colour that is, so return lit(s) as it is: 0 is for what gives off light. The
+ * cutout stage spends its alpha on coverage and takes no occlusion. The occlusion stage draws at half size without a depth test,
+ * returns the share of that light which is left, and the darkest of all that is drawn there counts.
+ *
  * Light comes from ../daylight.ts: one Sky per frame, from place, date, hour and weather, with the camera's exposure for that
- * hour in it. layers/atmosphere.ts turns it into the uniform `skylight` (skylight.ts, group 0) and the texture `dome`. Do not
+ * hour in it. layers/atmosphere.ts turns it into the uniform `skylight` (skylight.ts, group 0) and the first layer of `surroundings`. Do not
  * invent sky colours. A shader that does its own lighting takes the sun's from skylight.sun.rgb, diffuse sky light from
  * ambient(n), what a surface mirrors from sky(ray, roughness) (reflect.wgsl, in LIGHTING), and for blended things
  * hazeOver(distance) with skylight.horizon. `f.night` is the share of the floodlights, for lamps and windows only.
@@ -60,7 +97,7 @@ import type { DrawCar, RaceView, SceneData, View } from '../pose';
 import type { Bindings } from './bindings';
 import type { RenderTier } from './quality';
 
-export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'air';
+export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
 export type Sees = (center: { x: number; y: number; z: number }, radius: number) => boolean;
 
@@ -76,6 +113,8 @@ export interface FrameView {
   /** pixels the scene is drawn at */
   readonly width: number;
   readonly height: number;
+  /** the floodlights are on */
+  readonly floodlit: boolean;
   readonly cars: readonly DrawCar[];
   /** the followed car */
   readonly focus: DrawCar;
@@ -85,11 +124,22 @@ export interface FrameView {
   readonly view: View | RaceView;
 }
 
+/** One shadow map, as draw.shadow() gets it. */
+export interface ShadowMap {
+  /** the sun or the moon, or a floodlight seen from its lens */
+  readonly light: 'sun' | 'lamp';
+  /** which box of the sun, smallest first; which lamp */
+  readonly index: number;
+  /** metres on the ground that one texel covers */
+  readonly texel: number;
+}
+type Draw = (pass: GPURenderPassEncoder, view: FrameView, sees: Sees) => void;
+
 export interface SceneLayer {
   before?(encoder: GPUCommandEncoder, view: FrameView): void;
   /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. */
   after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView): void;
-  readonly draw: Partial<Record<Stage, (pass: GPURenderPassEncoder, view: FrameView, sees: Sees) => void>>;
+  readonly draw: Partial<Record<Exclude<Stage, 'shadow'>, Draw>> & { shadow?(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, map: ShadowMap): void };
   dispose(): void;
 }
 
@@ -99,6 +149,8 @@ export interface SceneSource {
   readonly data: SceneData;
   readonly crew?: ReturnType<typeof crewInstances>;
 }
+/** A pipeline of the main pass without and with floodlights, by the constant FLOODLIT of LIGHTING: by day their code costs time, even unused. */
+export type LitPipelines = readonly [day: GPURenderPipeline, night: GPURenderPipeline];
 export type LayerFactory = (gpu: SceneGpu, source: SceneSource) => Promise<SceneLayer>;
 
 export interface PipelineOptions {
@@ -110,6 +162,8 @@ export interface PipelineOptions {
   buffers?: GPUVertexBufferLayout[];
   /** bind groups 2 and 3 */
   groups?: GPUBindGroupLayout[];
+  /** values for WGSL's `override` declarations */
+  constants?: Record<string, number>;
   primitive?: GPUPrimitiveState;
 }
 
@@ -118,24 +172,37 @@ export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' 
   fragment: string;
   input: GPUBindGroupLayout;
 }
-export type LightingInput = 'shadowMap' | 'reflection' | 'surroundings' | 'dome';
+export type LightingInput = 'shadowMap' | 'lampShadow' | 'shadowBlocks' | 'floodlights' | 'terrainShade' | 'reflection' | 'surroundings';
 
 /** The device with everything the layers share. */
 export interface SceneGpu {
   readonly device: GPUDevice;
   readonly tier: RenderTier;
+  /** WGSL type of the depth of the main pass: multisampled at tier.samples 4 */
+  readonly depthType: string;
   /** group 1 of the main pass */
   readonly lighting: Bindings<LightingInput>;
   /** group 1 of the air stage: the same, and the depth of the main pass */
   readonly air: Bindings<LightingInput | 'sceneDepth'>;
+  /** group 1 of the shadow stage: the map being drawn */
+  readonly casting: Bindings<'caster'>;
+  /** group 1 of the occlusion stage: the raw depth of every other pixel, see fromEye() */
+  readonly occlusion: Bindings<'halfDepth'>;
   /** Joint transforms, POSE_FLOATS each. The cars' come first, see pose.ts. */
   readonly poses: GPUBuffer;
-  /** What the sky gives to surfaces, see skylight.ts, and the sky they reflect. layers/atmosphere.ts writes both. */
+  /** What the sky gives to surfaces, see skylight.ts. layers/atmosphere.ts writes it, and the first layer of `surroundings`. */
   readonly skylight: GPUBuffer;
-  readonly dome: GPUTexture;
+  /** What surfaces mirror, blurred level by level: the sky, and what stands around the followed car (probe.ts). */
+  readonly surroundings: GPUTexture;
+  /** The land's own shadow. The layer that bakes it sets this in its factory, see Shadows above. */
+  terrainShade: GPUTextureView;
   module(label: string, ...sources: string[]): GPUShaderModule;
+  /** Group 0 and the given ones: for pipelines that no function here makes. */
+  layout(label: string, ...groups: GPUBindGroupLayout[]): GPUPipelineLayout;
   /** A render pipeline with the targets, depth test and sample count of the stage. */
   pipeline(stage: Stage, options: PipelineOptions): Promise<GPURenderPipeline>;
+  /** The same twice, for shaders that call lit(). Draw with [+view.floodlit]. */
+  litPipelines(stage: Stage, options: PipelineOptions): Promise<LitPipelines>;
   /** Bind groups as in a render stage: group 0 is shared, group 1 empty, `groups` follow. */
   compute(options: Pick<PipelineOptions, 'label' | 'module' | 'groups'> & { entry: string }): Promise<GPUComputePipeline>;
   /** Begins a labelled compute pass with groups 0 and 1 set. */

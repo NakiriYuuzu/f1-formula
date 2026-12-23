@@ -10,13 +10,15 @@ function entry(type: string): Omit<GPUBindGroupLayoutEntry, 'binding'> {
   if (type.startsWith('read ')) return { visibility, buffer: { type: 'read-only-storage' } };
   if (type.startsWith('read_write ')) return { visibility: FRAGMENT | COMPUTE, buffer: { type: 'storage' } };
   if (type === 'sampler') return { visibility, sampler: {} };
+  if (type === 'nearest sampler') return { visibility, sampler: { type: 'non-filtering' } };
   if (type === 'sampler_comparison') return { visibility, sampler: { type: 'comparison' } };
   const storage = /^texture_storage_\w+<(\w+), write>$/.exec(type);
   if (storage) return { visibility: FRAGMENT | COMPUTE, storageTexture: { format: storage[1] as GPUTextureFormat, viewDimension: dimension(type) } };
   if (/^texture_depth_/.test(type)) {
     return { visibility, texture: { sampleType: 'depth', viewDimension: dimension(type), multisampled: type.includes('multisampled') } };
   }
-  if (/^texture_(2d|2d_array|3d|cube)<f32>$/.test(type)) return { visibility, texture: { viewDimension: dimension(type) } };
+  const sampled = /^(unfilterable )?texture_(2d|2d_array|3d|cube)<f32>$/.exec(type);
+  if (sampled) return { visibility, texture: { viewDimension: dimension(type), ...(sampled[1] && { sampleType: 'unfilterable-float' }) } };
   throw Error(`Unknown binding type ${type}`);
 }
 
@@ -24,7 +26,7 @@ function declaration(type: string) {
   const [access, ...rest] = type.split(' ');
   if (access === 'uniform') return ['var<uniform>', rest.join(' ')];
   if (access === 'read' || access === 'read_write') return [`var<storage, ${access}>`, rest.join(' ')];
-  return ['var', type];
+  return ['var', access === 'nearest' || access === 'unfilterable' ? rest.join(' ') : type];
 }
 
 export interface Bindings<Name extends string> {
@@ -36,6 +38,7 @@ export interface Bindings<Name extends string> {
 
 /**
  * Types are WGSL's: `texture_2d<f32>` (filterable), `texture_depth_2d`, `texture_storage_2d<rgba16float, write>`, `sampler`.
+ * An `unfilterable texture_2d<f32>` takes 32-bit floats too. Those and depth can only be gathered with a `nearest sampler`.
  * A buffer names its access first: `uniform Frame`, `read array<Pose>`, `read_write array<Drop>`.
  */
 export function bindings<Name extends string>(device: GPUDevice, group: number, label: string, table: Record<Name, string>): Bindings<Name> {

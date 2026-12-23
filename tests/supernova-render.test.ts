@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { bindings } from '../src/supernova/render/bindings';
 import { FRAME, FRAME_FLOATS, FRAME_WGSL, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
+import { LAYERS } from '../src/supernova/render/layers';
+import { atmosphere } from '../src/supernova/render/layers/atmosphere';
 import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
 import { VERTEX_FLOATS, finishes } from '../src/supernova/mesh';
 import { batchTrack } from '../src/supernova/trackBatches';
@@ -11,8 +13,9 @@ test('Frame offsets follow the WGSL uniform rules, and the struct names every fi
   expect(FRAME.unproject).toBe(32);
   expect([FRAME.eye, FRAME.time, FRAME.sun, FRAME.night]).toEqual([48, 51, 52, 55]);
   expect([FRAME.size, FRAME.wet, FRAME.dt, FRAME.cars]).toEqual([56, 58, 59, 60]);
-  expect([FRAME.lamps, FRAME.roadPlane]).toEqual([64, 96]);
-  for (const field of ['eye', 'sun', 'probe', 'earth', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
+  expect([FRAME.cars, FRAME.near, FRAME.sunDepth, FRAME.cascades, FRAME.terrainShade]).toEqual([60, 61, 62, 64, 76]);
+  expect([FRAME.lamps, FRAME.lampShadows, FRAME.roadPlane]).toEqual([80, 112, 116]);
+  for (const field of ['eye', 'sun', 'probe', 'earth', 'cascades', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
   expect(FRAME_FLOATS % 4).toBe(0);
   for (const name of Object.keys(FRAME)) expect(FRAME_WGSL).toContain(`  ${name}: `);
   const data = new Float32Array(FRAME_FLOATS);
@@ -27,7 +30,8 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
     createBindGroup: (d: GPUBindGroupDescriptor) => d,
   } as unknown as GPUDevice;
   const own = bindings(device, 2, 'own', { height: 'texture_2d<f32>', depth: 'texture_depth_multisampled_2d', trees: 'read array<Tree>',
-    seen: 'read_write array<u32>', output: 'texture_storage_3d<rgba16float, write>', wind: 'uniform Wind' });
+    seen: 'read_write array<u32>', output: 'texture_storage_3d<rgba16float, write>', wind: 'uniform Wind',
+    distances: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   expect(own.wgsl.split('\n')).toEqual([
     '@group(2) @binding(0) var height: texture_2d<f32>;',
     '@group(2) @binding(1) var depth: texture_depth_multisampled_2d;',
@@ -35,20 +39,23 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
     '@group(2) @binding(3) var<storage, read_write> seen: array<u32>;',
     '@group(2) @binding(4) var output: texture_storage_3d<rgba16float, write>;',
     '@group(2) @binding(5) var<uniform> wind: Wind;',
+    '@group(2) @binding(6) var distances: texture_2d<f32>;',
+    '@group(2) @binding(7) var nearest: sampler;',
   ]);
   expect(made).toMatchObject([
     { binding: 0, texture: { viewDimension: '2d' } }, { binding: 1, texture: { sampleType: 'depth', multisampled: true } },
     { binding: 2, visibility: 7, buffer: { type: 'read-only-storage' } }, { binding: 3, visibility: 6, buffer: { type: 'storage' } },
     { binding: 4, storageTexture: { format: 'rgba16float', viewDimension: '3d' } }, { binding: 5, buffer: { type: 'uniform' } },
+    { binding: 6, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } }, { binding: 7, sampler: { type: 'non-filtering' } },
   ]);
   const resource = {} as GPUTextureView;
-  const group = own.bind({ height: resource, depth: resource, trees: resource, seen: resource, output: resource, wind: resource });
-  expect((group as unknown as GPUBindGroupDescriptor).entries).toHaveLength(6);
+  const group = own.bind({ height: resource, depth: resource, trees: resource, seen: resource, output: resource, wind: resource, distances: resource, nearest: resource });
+  expect((group as unknown as GPUBindGroupDescriptor).entries).toHaveLength(8);
   expect(() => bindings(device, 2, 'wrong', { height: 'texture_2d<i32>' })).toThrow('texture_2d<i32>');
 });
 
-test('track batches keep every triangle once and never mix solid with cut-out finishes', () => {
-  const kinds = [finishes.asphalt, finishes.leaves, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.leaves];
+test('track batches keep every triangle once and never mix solid, road, ground and cut-out finishes', () => {
+  const kinds = [finishes.asphalt, finishes.leaves, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.leaves, finishes.grass, finishes.roadPaint];
   const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
   kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 5 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
   const mesh = batchTrack({ vertices, indices: Uint32Array.from({ length: kinds.length * 3 }, (_, i) => i) });
@@ -56,19 +63,21 @@ test('track batches keep every triangle once and never mix solid with cut-out fi
   const drawn = mesh.batches.map(({ group, start, count }) => ({ group,
     kinds: [...new Set(Array.from(mesh.indices.subarray(start, start + count), v => vertices[v * VERTEX_FLOATS + 11]))] }));
   expect(drawn).toEqual([
-    { group: 'solid', kinds: [finishes.asphalt, finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
-    { group: 'fence', kinds: [finishes.meshFence] }, { group: 'crowd', kinds: [finishes.spectator] }, { group: 'leaves', kinds: [finishes.leaves] },
+    { group: 'road', kinds: [finishes.asphalt] }, { group: 'leaves', kinds: [finishes.leaves] }, { group: 'fence', kinds: [finishes.meshFence] },
+    { group: 'crowd', kinds: [finishes.spectator] }, { group: 'solid', kinds: [finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
+    { group: 'ground', kinds: [finishes.grass] }, { group: 'road', kinds: [finishes.roadPaint] },
   ]);
 });
 
 test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {
   const tiers = (['low', 'medium', 'high', 'ultra'] as const).map(quality => renderTier({ quality, shadows: true, antialias: true }));
-  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen'] as const) {
+  for (const key of ['maxPixels', 'pixelRatio', 'shadowSize', 'mirrorScale', 'probeSize', 'anisotropy', 'bloomLevels', 'sharpen', 'lampShadows', 'occlusionSlices'] as const) {
     const values = tiers.map(tier => tier[key]);
     expect(values).toEqual(values.toSorted((a, b) => a - b));
   }
   expect(tiers.every(tier => tier.samples === 4 && tier.shadowSize > 0)).toBe(true);
-  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, samples: 1 });
+  expect(tiers.map(tier => tier.shadowReach.length)).toEqual([2, 3, 3, 3]);
+  expect(renderTier({ quality: 'ultra', shadows: false, antialias: false })).toEqual({ ...tiers[3], shadowSize: 0, lampShadows: 0, samples: 1 });
 });
 
 test('dynamic resolution settles inside the budget, returns when the load is gone and never passes its limits', () => {
@@ -104,4 +113,8 @@ test('a view size is kept while a frame uses it, and freed one frame later', () 
   expect(freed).toEqual(['8x4']);
   sized.dispose();
   expect(freed).toEqual(['8x4', '4x4']);
+});
+
+test('the haze is drawn before the layers that bring their own: over the wire fence it would count a second time', () => {
+  expect(LAYERS[0]).toBe(atmosphere);
 });

@@ -5,17 +5,23 @@ import { uniformStruct } from './uniform';
  * struct and the offsets TypeScript writes to, so a new field is one line here and a setFrame() call in pose.ts.
  */
 export const LIGHTS = 8;
+/** Most boxes of the sun's shadow around a view, see cascades.ts. */
+export const CASCADES = 3;
 
 const FIELDS = {
   clip: 'mat4x4f', // world to clip space, for culling. Rasterise with projectWorld()
-  lightClip: 'mat4x4f', // world to the sun's shadow map
+  sunView: 'mat4x4f', // world to the frame of the sun's shadow: metres across the light, and 0..1 along it, away from the sun
   unproject: 'mat4x4f', // clip space to the direction from the eye, see viewRay()
   eye: 'vec3f', time: 'f32', // metres, race seconds
   sun: 'vec3f', night: 'f32', // towards the sun, at night the moon; share of the floodlights in the light, 0..1
   size: 'vec2f', wet: 'f32', dt: 'f32', // pixels of this view; standing water 0..1; seconds, 0 while paused
   cars: 'f32', near: 'f32', // depth = near / w: 1 at the near plane, 0 infinitely far
-  shadowBias: 'f32', // in the depth of the shadow map
+  sunDepth: 'f32', // metres from 0 to 1 along the light
+  bridge: 'f32', // 1: where the lap crosses over itself, this view sees the upper road. See roadMap.ts
+  cascades: `array<vec4f, ${CASCADES}>`, // each box in the frame of sunView: middle XY, half its edge (0: not in use), size of a texel
+  terrainShade: 'vec4f', // place of the map `terrainShade` in the world: middle XZ, 1 / edge (0: there is none), see layer.ts
   lamps: `array<vec4f, ${LIGHTS}>`, // nearest floodlights at night: position, strength
+  lampShadows: 'vec4f', // which floodlight (index in `floodlights`, or -1) the first shadow map belongs to and how strong it is; the second
   roadPlane: 'vec4f', // plane of the wet-road mirror, under the followed car
   slot: 'f32', cut: 'f32', // which view of a split screen 0..3; 1 when the camera or the clock jumped
   startLights: 'f32', rain: 'f32', // lit start lights 0..5; 0..1

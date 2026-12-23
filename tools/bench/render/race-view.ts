@@ -22,7 +22,7 @@ import { meter, type PassSample } from './meter';
 
 const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
-const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'aerial'];
+const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'close', 'aerial'];
 const SKYWARD = /^sky(\d+)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
 const WARM = 60;
@@ -51,7 +51,7 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
 const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
@@ -81,7 +81,7 @@ mkdirSync(dir, { recursive: true });
 const update = CameraRig.prototype.update;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
   const bearing = SKYWARD.exec(mode)?.[1];
-  const extra = (mode as string) === 'aerial' || (mode as string) === 'trackside' || bearing;
+  const extra = ['aerial', 'trackside', 'close'].includes(mode) || bearing;
   update.call(this, extra ? 'chase' : mode, lookBack, carId, target, aspect, dt, context);
   const { camera } = this, { track } = context;
   if (!extra || !target || !track) return;
@@ -97,6 +97,12 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
     camera.position.set(target.x - 230 * sin + 90 * cos, target.y + 130, target.z - 230 * cos - 90 * sin);
     camera.lookAt(target.x + 120 * sin, target.y, target.z + 120 * cos);
     camera.near = 2;
+  } else if ((mode as string) === 'close') {
+    // A photographer's look at the paint: 3.4 m from the left front of the car.
+    const sin = Math.sin(target.yaw), cos = Math.cos(target.yaw);
+    camera.position.set(target.x + 2.1 * cos + 3.9 * sin, target.y + 1.15, target.z - 2.1 * sin + 3.9 * cos);
+    camera.lookAt(target.x + .15 * cos + .6 * sin, target.y + .42, target.z - .15 * sin + .6 * cos);
+    camera.near = .1;
   } else {
     // Eye level inside the right-hand barrier, 16 m ahead of the car and looking back at it.
     const { s, index } = projectToTrack(track, target.x, target.z, undefined, target.y);
@@ -196,6 +202,8 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
     step();
     const frame = structuredClone(buildRenderFrame(world, track));
     if (flags.guests) invite(frame, track, target);
+    // The rain has stopped, and this much of the water is left.
+    if (flags.wetness) Object.assign(frame.weather, { kind: 'overcast', rain: 0, wetness: Number(flags.wetness) });
     return frame;
   });
   const others = world.cars.filter(c => c.id !== target).map(c => c.id);

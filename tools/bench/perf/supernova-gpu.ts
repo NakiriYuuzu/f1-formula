@@ -120,7 +120,7 @@ try {
     assert(difference(field, wet) > width * height * .1, 'Wet pass missing');
     if (count === 22) {
       let changes = 0;
-      sabotage = code => code.replace('image.a * s.wet', () => { changes++; return 'image.a * s.wet * 0.0'; });
+      sabotage = code => code.replace('film.rough) * clear; }', () => { changes++; return 'film.rough) * clear * 0.0; }'; });
       const noMirror = await createRenderer(device, format, models, tier);
       assert(changes, 'The reflection term was not found');
       sabotage = code => code;

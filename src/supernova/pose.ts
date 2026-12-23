@@ -10,8 +10,11 @@ import { FILM_GRID } from '../data/filmGrid';
 import type { axleGeometry } from '../physics/spec';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
+import { DiscHeat } from './discs';
+import { Floodlights } from './lamps';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
+import { crossing, RoadMap } from './render/roadMap';
 import earth from './circuit/earth.json';
 
 export const FLEET = FILM_GRID.teams.length * 2;
@@ -59,6 +62,8 @@ const cameraRig = {
 };
 /** The floodlights reach the road once the day is this dark. LAMPS_ON in wgsl/light.wgsl. */
 export const LAMPS_ON = .12;
+/** Grooves in the tread, for wgsl/car.wgsl. */
+const TREADS = { inter: 1, wet: 2 } as Partial<Record<CarRenderState['compound'], number>>;
 const up = new Vector3(0, 1, 0);
 const hiddenWheel = new Vector3(0, 0, 0);
 
@@ -69,12 +74,16 @@ export class SceneData {
   readonly ground = new Plane(new Vector3(0, 1, 0), 0);
   readonly poses: Float32Array<ArrayBuffer>;
   private readonly compound = new Color();
+  private readonly discs = new DiscHeat();
+  private heights?: RoadMap;
+  private readonly crossing: ReturnType<typeof crossing>;
   private readonly transform = new Matrix4();
   private readonly rotation = new Matrix4();
-  private readonly nearest = new Float32Array(LIGHTS);
+  readonly floodlights: Floodlights;
 
-  /** `shadowSize` is the edge of the sun's shadow map in texels. */
-  constructor(private readonly lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET, private readonly shadowSize = 2048) {
+  constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET) {
+    this.floodlights = new Floodlights(lamps, layout);
+    this.crossing = layout && crossing(layout);
     this.poses = new Float32Array((1 + capacity * JOINTS) * POSE_FLOATS);
     this.transform.toArray(this.poses, 0);
     if (layout && Object.hasOwn(earth, layout.def.id)) {
@@ -85,9 +94,13 @@ export class SceneData {
     }
   }
 
+  /** Built when a renderer first asks for it. */
+  get road(): RoadMap { return this.heights ??= new RoadMap(this.layout); }
+
   update(cars: readonly DrawCar[], view: View | RaceView, width: number, height: number): Sky {
     const { frame, poses, transform, rotation } = this;
     const sky = 'target' in view ? view.sky : plainSky(view.night, view.wet);
+    const [heating, jumped] = 'target' in view ? [view.first ? view.dt : 0, view.seek] : [view.dt, false];
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
       const start = (1 + i * JOINTS) * POSE_FLOATS;
@@ -118,11 +131,14 @@ export class SceneData {
       poses[lights + 1] = Number(state?.ghost ?? false);
       poses[lights + 2] = safety ? 1 + (lightBarPhase(view.time, car.lightsOn) ?? -1) : 0;
       poses[lights + 3] = state?.brake ?? 0;
+      if (state) poses.set(this.discs.step(state.carId, state, heating, jumped).map(temp => temp / 1000), lights + 3 * POSE_FLOATS);
+      poses[start + 7 * POSE_FLOATS + 18] = car.y;
       const service = serviceClock(state?.pitService ?? 0);
       const wheelsOff = service >= CREW_SERVICE.tyreOff && service < CREW_SERVICE.tyreOn;
       if (state) {
         const compound = service >= CREW_SERVICE.tyreOn && state.pitWork ? state.pitWork.compound : state.compound;
         this.compound.set(COMPOUND_INFO[compound].color).toArray(poses, lights + POSE_FLOATS);
+        poses[lights + POSE_FLOATS + 3] = TREADS[compound] ?? 0;
       }
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
       for (let w = 0; w < 4; w++) {
@@ -157,11 +173,13 @@ export class SceneData {
     const clip = new Matrix4();
     const eye = aim.clone();
     const t = this.layout;
+    let bridge = 0;
     if (t) {
       const { index: k, height } = projectToTrack(t, car.x, car.z, undefined, car.y);
       const slope = (t.py[(k + 1) % t.count] - t.py[(k + t.count - 1) % t.count]) / (2 * t.spacing);
       this.ground.setComponents(-slope * t.tx[k], 1, -slope * t.tz[k],
         slope * (car.x * t.tx[k] + car.z * t.tz[k]) - height).normalize();
+      bridge = this.crossing?.over[k] ?? 0;
     }
     if ('target' in view) {
       eye.copy(view.camera.position);
@@ -189,46 +207,16 @@ export class SceneData {
     // Without the place of the eye: 32-bit floats would lose pixels of the direction a kilometre from the origin.
     clip.clone().multiply(rotation.extractRotation(inverse)).invert().toArray(frame, FRAME.unproject);
     clip.multiply(inverse).toArray(frame, FRAME.clip);
-    const sun = new Vector3(...sky.light);
-    const center = aim.clone().addScaledVector(forward, 28);
-    const aerial = view.camera === 'aerial';
-    const [radius, before, behind] = aerial ? [490, 850, 850] : [68, 160, 170];
-    // Under a low sun the same box covers ground much farther away, and things 30 m high throw shadows into it from afar.
-    const ahead = Math.max(before, 30 / sun.y), depth = ahead + Math.max(behind, radius / sun.y);
-    const source = center.clone().addScaledVector(sun, ahead);
-    const shadow = new Matrix4().makeOrthographic(-radius, radius, radius, -radius, 1, depth, WebGPUCoordinateSystem);
-    shadow.multiply(transform.lookAt(source, center, up).setPosition(source).invert());
-    // Lock world-space shadows to whole texels as the light map follows the car.
-    const half = this.shadowSize / 2;
-    for (const i of [12, 13]) shadow.elements[i] = Math.round(shadow.elements[i] * half) / half;
-    shadow.toArray(frame, FRAME.lightClip);
     const race = 'target' in view ? view : undefined;
     setFrame(frame, { // the renderer sets what depends on the split screen and the quality tier
-      eye: eye.toArray(), time: view.time, sun: sun.toArray(), night: sky.night,
-      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near, shadowBias: .00028 * (before + behind) / depth,
+      eye: eye.toArray(), time: view.time, sun: sky.light, night: sky.night,
+      size: [width, height], wet: +view.wet, dt: view.dt, cars: cars.length, near, bridge,
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);
-    if (sky.night < LAMPS_ON) return sky;
-    this.nearest.fill(Infinity);
-    let cutoff = 125 ** 2;
-    for (let j = 0; j < this.lamps.length; j += 3) {
-      const d = (this.lamps[j] - eye.x) ** 2 + (this.lamps[j + 2] - eye.z) ** 2;
-      if (d >= cutoff) continue;
-      let index = 0;
-      for (let k = 1; k < LIGHTS; k++) if (this.nearest[k] > this.nearest[index]) index = k;
-      // Fade against the closest excluded light, so exchanging two slots doesn't flash the road.
-      cutoff = Math.min(cutoff, Math.max(d, this.nearest[index]));
-      if (d >= this.nearest[index]) continue;
-      this.nearest[index] = d;
-      frame.set(this.lamps.subarray(j, j + 3), FRAME.lamps + index * 4);
-    }
-    const reach = Math.sqrt(cutoff);
-    for (let i = 0; i < LIGHTS; i++) {
-      frame[FRAME.lamps + 3 + i * 4] = 1 - smoothstep(reach * .78, reach, Math.sqrt(this.nearest[i]));
-    }
+    if (sky.night > LAMPS_ON) this.floodlights.glowing(eye.x, eye.z).forEach(({ x, y, z, strength }, i) => frame.set([x, y, z, strength], FRAME.lamps + 4 * i));
     return sky;
   }
 }

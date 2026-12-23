@@ -1020,7 +1020,7 @@ export interface CarRenderState {
   steerAngle: number;
   wheelSpin: number;
   /** FL, FR, RL, RR. Radians, metres, newtons, metres, signed slip ratio and spray intensity. */
-  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number }[];
+  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number; /** brake disc, degrees C */ discTemp?: number }[];
   throttle: number;
   brake: number;
   rpm: number;

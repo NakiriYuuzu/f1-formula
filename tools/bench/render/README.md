@@ -19,7 +19,7 @@ A job is `circuit[:time[:weather[:camera[:moment]]]]`.
 | circuit | any layout id | |
 | time | `day`, `dusk`, `night`, or a local clock time such as `20h45`, which moves the sun there | the circuit's own |
 | weather | `clear`, `overcast`, `lightRain`, `heavyRain` | `clear` |
-| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `aerial` (130 m up) and `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car) | `chase` |
+| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `close` (3 m from the left front of the car), `aerial` (130 m up) and `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car) | `chase` |
 | moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop) | `28s` |
 
 The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at night, yas-marina at dusk, suzuka and zandvoort, each clear and in heavy rain, from `chase`, `trackside` and `aerial`: 48 jobs.
@@ -32,6 +32,7 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--views` | `2` or `4` for split screen | `1` |
 | `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","antialias":false}'` | `{}` |
 | `--guests` | adds a ghost beside the followed car and the safety car ahead of it | |
+| `--wetness` | a drying road: no rain falls, and this share (0 to 1) of the water is left on it | |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
 
@@ -49,7 +50,7 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 
 Quote the fastest frame of all runs. Other processes add time, and the recorded frames are the same in every run. On an M2 Pro at load 27 to 62, eight baseline jobs of 3 runs each were repeated with the same sources: the fastest frame moved by 5% or less in seven of them and by 11% in one, while the medians of single runs were up to 94% apart. So a change under about 10% needs more runs.
 
-The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `spray` (compute), `probe`, `shadow`, `mirror` (wet), `scene`, `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
+The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `spray` (compute), `probe` (with the compute passes that blur it, like `mirror`), `shadow sun 0` to `2` (smallest box first), `shadow lamp 0` and `1` (floodlit), `shadow blocks`, `mirror` (wet), `scene`, `occlusion`, `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
 
 ## compare: before and after
 

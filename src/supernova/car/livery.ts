@@ -1,6 +1,6 @@
 import type { Livery, TeamDef } from '../../core/types';
 import { designForTeam } from '../../render/car/designs';
-import { area, carbon, matte, track, type Block, type Field, type Finish } from './geometry';
+import { area, carbon, track, type Block, type Field, type Finish } from './geometry';
 
 export type Surface = 'nose' | 'chassis' | 'cover' | 'fin' | 'pod' | 'mainplane' | 'flap' | 'endplate' | 'rearFlap';
 type Layout = Partial<Record<Surface, Block[]>>;
@@ -158,7 +158,7 @@ export function livery(team: TeamDef) {
     primary: palette.primary, secondary: palette.secondary, accent: palette.accent,
     nose: metal(tint(parts?.nose)), engineCover: tint(parts?.engineCover), sidepods: tint(parts?.sidepods),
     lower: parts?.lower ? tint(parts.lower) : undefined,
-    halo: parts?.halo ? tint(parts.halo) : film || team.id === 'mercedes' ? matte : tint(), frontWing: tint(parts?.frontWing), wingLower: carbon,
+    halo: parts?.halo ? tint(parts.halo) : film || team.id === 'mercedes' ? carbon : tint(), frontWing: tint(parts?.frontWing), wingLower: carbon,
     rearWing: tint(parts?.rearWing), rearMain: carbon, rearFlap: tint(parts?.rearFlap ?? secondary), beam: carbon,
     airbox: team.id === 'red-bull' ? tint('#ffc400') : tint(parts?.engineCover), mirrors: tint(), wheels: { ...carbon, color: 0x101114, roughness: 0.46 } as Finish,
     // race suits: APXGP's are silvery white
