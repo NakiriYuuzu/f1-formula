@@ -17,7 +17,7 @@ import { REST } from '../src/physics/wreck';
 import { buildRenderFrame, createWorld, stepWorld } from '../src/race/index';
 import { BROKEN_REASON } from '../src/race/damageRules';
 import { climbed } from '../src/race/wreck';
-import { barrierLimits, projectToTrack } from '../src/track/track';
+import { barrierLimits, poseAt, projectToTrack } from '../src/track/track';
 import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { useFictionalRoster } from './rosterFixture';
 
@@ -144,6 +144,48 @@ describe('a hard hit on a barrier', () => {
     }
   }, 60_000);
 });
+
+/** Car 1 runs into the back of car 0 on a straight, `closing` m/s faster, `gap` m behind it and `aside` m to its left. */
+function runInto(damage: SessionRules['damage'], closing: number, gap: number, aside: number, across: number): { world: WorldState; behind: CarEntry } {
+  const { world, me } = racing({ damage, safetyCar: 'off' }, 'race', 2);
+  const behind = world.cars[1]!;
+  const s = me.phys.s;
+  const put = (car: CarEntry, at: number, lateral: number, speed: number, yaw: number): void => {
+    const p = car.phys;
+    const pose = poseAt(track, at, lateral);
+    Object.assign(p, { x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw + yaw, speed, vLong: speed, vLat: 0, yawRate: 0 });
+    p.vx = Math.sin(p.yaw) * speed;
+    p.vz = Math.cos(p.yaw) * speed;
+    p.trackIndex = projectToTrack(track, p.x, p.z).index;
+  };
+  put(me, s, 0, 50, 0);
+  put(behind, s - gap, aside, 50 + closing, Math.atan(across / (50 + closing)));
+  return { world, behind };
+}
+
+test('a front wing broken off is reported as gone, not as bent by the last hit', () => {
+  const { world, behind } = runInto('full', 30, 5.8, 1.6, 0);
+  const told: number[] = [];
+  const events = step(world, 2, () => behind.phys.damage.frontWing >= 1);
+  for (const e of events) if (e.type === 'damage' && e.part === 'frontWing' && e.carId === behind.id) told.push(e.level);
+  expect(behind.phys.damage.frontWing).toBe(1);
+  expect(told.at(-1)).toBe(1);
+}, 60_000);
+
+test('no damage: wheel against wheel is a hop on the springs, at any speed', () => {
+  for (const [closing, gap, aside, across] of [[30, 3.8, 1.6, 10], [30, 4.4, 0.5, 3], [20, 3.8, 1.6, 0], [8, 3.2, 2.2, 10]] as const) {
+    const { world } = runInto('off', closing, gap, aside, across);
+    let tilt = 0, lift = 0;
+    step(world, 2.5, () => {
+      for (const { phys: p } of world.cars) {
+        tilt = Math.max(tilt, Math.abs(p.pitch), Math.abs(p.roll));
+        lift = Math.max(lift, p.internal.suspension?.heave ?? 0);
+      }
+    });
+    expect(tilt).toBeLessThan(0.25);
+    expect(lift).toBeLessThan(0.25);
+  }
+}, 60_000);
 
 describe('thrown up by another tyre', () => {
   test('a light touch hops on the springs, a hard one flies; landed on its wheels and sound it drives on', () => {

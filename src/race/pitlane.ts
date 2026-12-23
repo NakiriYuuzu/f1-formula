@@ -34,7 +34,7 @@ import {
   sampleAt,
   wrapS,
 } from '../track/track';
-import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance } from '../ai/index';
+import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance, pitExitSpeed, rejoinSpeed } from '../ai/index';
 import { linePath, pathSpeeds, pathTime, referenceCar } from '../track/speedProfile';
 import { applyProjection, emit, fin, inGarage, isHuman } from './events';
 import type { CarRaceInternal } from './types';
@@ -132,8 +132,9 @@ const pitLossCache = new WeakMap<BuiltTrack, number>();
 /**
  * Estimated time lost by a stop under green, against racing past: lining up on the pit side over the last PIT_LINE_UP
  * before the entry, the autopilot's drive through the zone (entry road, the lane at the limit with the box stop, exit
- * road) and the stop, then getting back up to racing speed after the exit: within 0.7 s of one AI car's simulated stop
- * on 12 of 14 layouts, 1.1 s short at Silverstone and 0.9 s over at Monaco (tools/bench/pit/loss.ts).
+ * road) and the stop, then getting back up to racing speed after the exit: within 0.9 s of one AI car's simulated stop
+ * on 30 of 36 layouts, 0.9-1.5 s short on the others (Silverstone, Yas Marina, COTA reversed, Sepang;
+ * tools/bench/pit/loss.ts).
  * Shared by the HUD (MFD) and the AI strategy; cached per track.
  */
 export function estimatePitLoss(track: BuiltTrack): number {
@@ -188,8 +189,10 @@ function computePitLoss(track: BuiltTrack): number {
   const brake = (vIn * vIn - limit * limit) / (2 * ENTRY_DECEL);
   const entryRoad = brake <= ramp ? (ramp - brake) / vIn + (vIn - limit) / ENTRY_DECEL : (2 * ramp) / (vIn + limit);
   const lane = (zone - 2 * ramp) / limit + limit / (2 * BOX_DECEL) + limit / (2 * LANE_ACCEL);
-  const vOut = Math.sqrt(limit * limit + 2 * EXIT_ACCEL * ramp);
-  const exitRoad = (vOut - limit) / EXIT_ACCEL;
+  // (up to `peak`, down again where the corners after the exit ask for less than the road lets it reach)
+  const vOut = Math.min(Math.sqrt(limit * limit + 2 * EXIT_ACCEL * ramp), rejoinSpeed(track, car.cap));
+  const peak = Math.sqrt((2 * EXIT_ACCEL * ENTRY_DECEL * ramp + ENTRY_DECEL * limit * limit + EXIT_ACCEL * vOut * vOut) / (EXIT_ACCEL + ENTRY_DECEL));
+  const exitRoad = (peak - limit) / EXIT_ACCEL + (peak - vOut) / ENTRY_DECEL;
   const inZone = racing(index(pit.entry), Math.round(zone / track.spacing) + 1);
 
   // after the exit: from vOut back up to racing speed on the line
@@ -448,7 +451,8 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
     }
     case 'exit': {
       p.limiter = false;
-      nv = nextSpeed(v, dt, EXIT_ACCEL, Infinity, traffic);
+      // back up to speed, but no faster at the exit than the corners after it allow
+      nv = nextSpeed(v, dt, EXIT_ACCEL, Infinity, [{ x: zone - d, u: pitExitSpeed(world, track, car), decel: ENTRY_DECEL }, ...traffic]);
       break;
     }
     default:

@@ -11,7 +11,7 @@ import { AIR_DENSITY, angleDiff, clamp, clamp01, moveToward, nextRandom, worldTo
 import { MID_STOP, brakeBite, dampGrip, filmUnder, isCarHeld, rubberGrip, steerInputForAngle, tyrePressure } from '../physics/index';
 import { forwardDistance, inRangeS, pitLaneOffsetAt, pitRampLength, pitZoneLength, poseAt, sampleAt } from '../track/track';
 import { PACE_MODE_FACTOR, difficulty01, highSpeedMargin, limitShare, wetBrakeFactor, wetMistakeFactor, wetPaceFactor, wetTechnique } from './pace';
-import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, targetSpeedAt, wakeSpec, type SpeedProbe } from './profile';
+import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, rejoinSpeed, targetSpeedAt, wakeSpec, type SpeedProbe } from './profile';
 import { dragUse, understeer, type Condition } from '../physics/limits';
 import { slipForUse } from '../physics/tyreForce';
 import { neutralPlan } from './neutral';
@@ -398,14 +398,24 @@ function takingPitRoad(world: WorldState, car: CarEntry, track: BuiltTrack): boo
 const MANUAL_PIT_MARGIN = 1;
 const MANUAL_PIT_DECEL = 14;
 const MANUAL_PIT_LOOK = 14;
-function manualPitInput(car: CarEntry, track: BuiltTrack, input: ControlInput): void {
+/** Share of its limits a car leaving the pits plans its first corners with: it starts them off the line, on new tyres. */
+const REJOIN_USE = 0.85;
+
+/** How fast (m/s) this car may come out of the pits: rejoinSpeed for its tyres, fuel and the water on the road. */
+export function pitExitSpeed(world: WorldState, track: BuiltTrack, car: CarEntry): number {
+  const wetness = wetnessAt(track, world.weather, track.pit.exit, track.pit.side * sampleAt(track, track.halfWidth, track.pit.exit));
+  const grip = carGripScale(car, wetness, world.weather.rubber, 1);
+  return rejoinSpeed(track, capability(car.spec, grip, car.phys.fuelKg, REJOIN_USE, REJOIN_USE, undefined, 0, carCondition(car, wetness)));
+}
+
+function manualPitInput(world: WorldState, car: CarEntry, track: BuiltTrack, input: ControlInput): void {
   const p = car.phys;
   const ramp = pitRampLength(track);
   const zone = pitZoneLength(track);
   const d = forwardDistance(track, track.pit.entry, p.s);
   const lane = Math.max(5, track.pit.speedLimit - MANUAL_PIT_MARGIN);
   const target =
-    d < ramp ? Math.max(lane, Math.sqrt(lane * lane + 2 * MANUAL_PIT_DECEL * Math.max(0, ramp - d - 8))) : d < zone - ramp ? lane : 60;
+    d < ramp ? Math.max(lane, Math.sqrt(lane * lane + 2 * MANUAL_PIT_DECEL * Math.max(0, ramp - d - 8))) : d < zone - ramp ? lane : Math.min(60, pitExitSpeed(world, track, car));
   const lat = pitLaneOffsetAt(track, p.s + MANUAL_PIT_LOOK) ?? p.lateral;
   const err = target - p.speed;
   input.steer = clamp(steerToward(car, track, lat, MANUAL_PIT_LOOK), -1, 1);
@@ -449,7 +459,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   // a driver-driven pit visit (a human car on the AI controller: autopilot): onto the pit road (the visit starts there),
   // the lane at the limit, limiter on
   if ((car.pit.phase !== 'none' && car.race.pitManual && !car.race.pitAuto) || takingPitRoad(world, car, track)) {
-    manualPitInput(car, track, input);
+    manualPitInput(world, car, track, input);
     return input;
   }
 
@@ -542,6 +552,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
       const share = tuckedIn(world, car, wake);
       return brakingLimit({ ...cap, brkB: cap.brkB * share, brkC: cap.brkC * share }, Math.sqrt((v * v + speed * speed) / 2));
     },
+    laneSpeed: (lat) => targetSpeedAt(track, cap, p.s + v * h * 2, v, 1, lat - sampleAt(track, track.racingLine, p.s), kerbUse, undefined, Infinity, true),
     dt: h,
     openingLap: world.config.kind === 'race' && car.timing.lapsCompleted === 0,
     noOvertake: neutral.noOvertake,

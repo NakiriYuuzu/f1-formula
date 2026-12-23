@@ -599,7 +599,8 @@ describe('human crashes', () => {
 
   test('light wall contact, or the safety car setting off: no incident', () => {
     const light = race({ laps: 8, safetyCar: 'standard', seed: 2 });
-    const touch = crash(light.world, light.track, { steer: -1, sec: 0.24, until: 64, at: WALL_S });
+    // (0.24 s did it before the slide help caught the tail of a player's car: now that one misses the wall)
+    const touch = crash(light.world, light.track, { steer: -1, sec: 0.32, until: 64, at: WALL_S });
     expect(touch.peak).toBeGreaterThan(0);
     expect(touch.peak).toBeLessThan(HEAVY_IMPACT);
     expect(touch.humanIncidents).toBe(0);

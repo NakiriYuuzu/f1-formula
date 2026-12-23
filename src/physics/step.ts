@@ -4,7 +4,7 @@
  * (g-forces, rpm, wheel spin, slip, pitch/roll, tyres, fuel, battery). Never leaves NaN/Infinity behind.
  */
 import type { CarPhysicsState, CarSpec, ControlInput, PhysicsEnv } from '../core/types';
-import { G, clamp, clamp01, damp, forwardX, forwardZ, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
+import { G, clamp, clamp01, damp, forwardX, forwardZ, lerp, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
 import { PIT_SPEED } from '../core/defaults';
 import { initialSuspension, raceContacts, sprayOf } from '../supernova/dynamics/race';
 import { type BodyState, type ChassisParams, chassisSubstep, createChassisOut, rideSubstep } from './chassis';
@@ -24,6 +24,12 @@ import { updateTyre, wearGrip } from './tyres';
 
 /** Fewest chassis sub-steps per simulation step (1/240 s at SIM_DT) for stiff low-speed tyre dynamics. */
 export const SUBSTEPS = 2;
+
+/**
+ * Slide help (rad): the rear slip angle it starts at (short of the peak), where it is in full, and the front slip angle
+ * against the slide it then steers. Keys give all of the lock or none of it, and too late: a slide got away from them.
+ */
+const SLIDE_HELP = { from: 0.08, full: 0.16, counter: 0.06 };
 
 const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
 
@@ -87,7 +93,11 @@ function steerTarget(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, steer
   if (body.u > FRONT_SLIP_CAP_SPEED) {
     // lock beyond the front tyres' peak slip only scrubs speed: cap it around the zero-slip direction
     const zeroSlip = Math.atan2(body.v + body.w * spec.cgToFront, body.u);
-    target = clamp(target, zeroSlip - FRONT_SLIP_STEER_CAP, zeroSlip + FRONT_SLIP_STEER_CAP);
+    const cap = FRONT_SLIP_STEER_CAP;
+    // the slide help lets the front pull the nose further into a slide of the rear less and less, down to opposite lock
+    const slide = num(car.slipAngleRear);
+    const into = env.slideHelp ? lerp(cap, -SLIDE_HELP.counter, clamp01((Math.abs(slide) - SLIDE_HELP.from) / (SLIDE_HELP.full - SLIDE_HELP.from))) : cap;
+    target = clamp(target, zeroSlip - (slide > 0 ? into : cap), zeroSlip + (slide < 0 ? into : cap));
   }
   return clamp(target, -spec.maxSteer, spec.maxSteer);
 }

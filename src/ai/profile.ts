@@ -10,7 +10,7 @@
 import type { AeroWake, BuiltTrack, CarSpec } from '../core/types';
 import { angleDiff, clamp, clamp01 } from '../core/math';
 import { SPEED_CAP, brakingDecel, carLimits, cornerSpeed, type Capability, type Condition } from '../physics/limits';
-import { RACING_LINE_MARGIN, computeRacingLine, sampleAt } from '../track/track';
+import { RACING_LINE_MARGIN, computeRacingLine, pitLaneOffsetAt, sampleAt } from '../track/track';
 
 export { SPEED_CAP, brakingDecel, brakingLimit, cornerSpeed, lateralLimit, type Capability } from '../physics/limits';
 
@@ -222,6 +222,8 @@ const SWEEP_RADIUS = 250;
  * swept on to the apex with the offset still added.)
  */
 export const REJOIN_RATE = 3;
+/** Speed (m/s) an exit road is long enough to reach: how far rejoinSpeed has to look for corners. */
+const REJOIN_FROM = 60;
 
 function pathLateral(track: BuiltTrack, i: number, offset: number): number {
   const edge = Math.max(0.5, track.halfWidth[i] - PATH_EDGE_MARGIN);
@@ -428,6 +430,16 @@ function plannedOffsets(track: BuiltTrack, i0: number, frac: number, steps: numb
     planOffsets[step] = o;
   }
   return planOffsets;
+}
+
+/**
+ * Highest speed (m/s) at the pit exit from which a car with these limits still slows down for the corners after it, on
+ * its way from the road edge, where the lane ends, back to the racing line.
+ */
+export function rejoinSpeed(track: BuiltTrack, cap: Capability): number {
+  const { exit } = track.pit;
+  const lane = pitLaneOffsetAt(track, exit - 0.01) ?? 0;
+  return targetSpeedAt(track, cap, exit, REJOIN_FROM, 1, lane - sampleAt(track, track.racingLine, exit), 0, undefined, 0);
 }
 
 /** Signed racing-line curvature (+ right) at distance s (nearest sample); `kerbUse` blends toward the kerb-use line. */
