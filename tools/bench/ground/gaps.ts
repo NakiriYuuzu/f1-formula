@@ -71,6 +71,9 @@ const treads: Float32Array[] = [0, 1, 2, 3].map(corner => {
   const { geometry } = corners(undefined, undefined, DETAILS.full).find((p: any) => p.corner === corner && p.group === 'wheel' && p.finish === 'rubber');
   const p = geometry.getAttribute('position').array as Float32Array, out: number[] = [];
   for (let i = 0; i < p.length; i += 3) if (Math.hypot(p[i + 1], p[i + 2]) > .349) out.push(p[i], p[i + 1], p[i + 2]);
+  // Its middle is flat over 20 cm and more, and the ridge of a kerb fits under that: points between the two edges of it as well.
+  const rows = out.filter((_, i) => i % 3 === 0 && Math.hypot(out[i + 1], out[i + 2]) > .3595), left = Math.max(...rows), right = Math.min(...rows);
+  for (let i = 0, n = out.length; i < n; i += 3) if (out[i] === left && Math.hypot(out[i + 1], out[i + 2]) > .3595) for (let k = 1; k < 8; k++) out.push(left + (right - left) * k / 8, out[i + 1], out[i + 2]);
   return new Float32Array(out);
 });
 

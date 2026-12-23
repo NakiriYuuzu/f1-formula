@@ -1030,11 +1030,13 @@ export interface CarRenderState {
   yaw: number;
   /** body pitch (rad, nose up) incl. the road grade */
   pitch: number;
-  /** road grade alone as a nose-up angle (rad): the renderer seats the wheels and contact shadow on it */
+  /** the road under it alone, as the pitch and roll (rad) of a car that stands on it: both are part of `pitch` and `roll` */
   groundPitch?: number;
+  groundRoll?: number;
   /** a car off its wheels (it flies, tumbles or lies there): how high (m) `y` is over the road. Yaw, pitch and roll are
    * then its whole attitude, any way up, and the wheels go with the body. Absent: it stands on its wheels */
   lift?: number;
+  /** body roll (rad, right side down) incl. the road's slope across the car */
   roll: number;
   speed: number;
   steerAngle: number;
@@ -1042,9 +1044,9 @@ export interface CarRenderState {
   /**
    * FL, FR, RL, RR: turned angle (rad), suspension travel (m), load (N), water under the tyre (m), signed slip ratio,
    * spray 0..1, sliding (combined slip over its peak: 1 = the limit, above it the tyre slides, smokes and marks the
-   * road) and the height of the floor over the road there (m)
+   * road), the height of the floor over the road there (m) and how far the tyre is off the ground (m, only without load)
    */
-  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number; slide: number; ride: number }[];
+  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number; slide: number; ride: number; gap?: number }[];
   /** surface temperature (°C) of each tread and brake disc, FL, FR, RL, RR (a disc glows from about 600) */
   tread?: number[];
   discs?: number[];

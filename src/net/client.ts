@@ -50,10 +50,12 @@ import type {
 import { SIM_DT } from '../core/defaults';
 import { blendAttitude, turnBetween, uprightness, type Attitude } from '../core/attitude';
 import { angleDiff, clamp, lerp, rightX, rightZ } from '../core/math';
+import { axleGeometry } from '../physics/spec';
 import { isCarHeld, seenWork, stepHeat } from '../physics/index';
 import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep } from '../race/index';
 import { marshalFlags } from '../race/frame';
 import { WATER } from '../supernova/contract';
+import { lieOf, roadUnder } from '../track/road';
 import { barrierLimits, forwardDistance, projectToTrack } from '../track/track';
 import { Follower, MAX_CARRY, shownTime, type Fix, type Ground, type Pose } from './follow';
 import { applyMirrorPatch, applyMirrorToWorld } from './mirror';
@@ -486,10 +488,17 @@ export class ClientSession {
       cars: s.frame.cars.map((c) => {
         const at = drawn(c.carId);
         const off = this.tumbleOf(c.carId);
-        return { ...c, ...at, ...(off && at ? { ...off, y: at.y + off.lift } : {}), damage: { ...c.damage } };
+        return { ...c, ...at, ...(at && (off ? { ...off, y: at.y + off.lift } : this.lie(c, at))), damage: { ...c.damage } };
       }),
       safetyCar: sc ? { ...sc, ...drawn(SAFETY_CAR) } : null,
     };
+  }
+
+  /** How a car leans that the host had at `c` and that is drawn at `at`: as it did there, on the road that is here. */
+  private lie(c: CarRenderState, at: Vec3 & { yaw: number }): Pick<CarRenderState, 'pitch' | 'roll' | 'groundPitch' | 'groundRoll'> {
+    const car = this.world.cars[c.carId], axles = car?.spec ?? axleGeometry();
+    const [was, now] = [c, at].map(({ x, y, z, yaw }) => lieOf(roadUnder(this.track, axles, x, z, yaw, car?.phys.trackIndex, y)));
+    return { pitch: c.pitch - was.pitch + now.pitch, roll: c.roll - was.roll + now.roll, groundPitch: now.pitch, groundRoll: now.roll };
   }
 
   /** How a car off its wheels is drawn now; undefined: it stands on them. */

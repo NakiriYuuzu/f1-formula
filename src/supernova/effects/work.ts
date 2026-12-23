@@ -15,6 +15,7 @@ import type { BuiltTrack, SurfaceKind } from '../../core/types';
 import { angleDiff, clamp, clamp01, lerp, smoothstep } from '../../core/math';
 import { PEAK_SLIP_RATIO } from '../../physics/tyreForce';
 import { projectToTrack } from '../../track/project';
+import { footings } from '../../track/road';
 import { brokenOff, harmOf, type Harm } from '../car/pieces';
 import { CORNERS, TYRES, WATER, type Wheel } from '../contract';
 import { SAFETY_CAR, type DrawCar } from '../pose';
@@ -25,7 +26,7 @@ export interface Moment {
   x: number; y: number; z: number; yaw: number;
   /** height of the road under it, and whether it is off its wheels */
   ground: number; off: boolean;
-  /** nose up against the road, and the road itself (rad) */
+  /** nose up against the road, and the road itself (rad); right side down against the road */
   pitch: number; grade: number;
   roll: number; heave: number; steer: number; throttle: number; brake: number;
   slip: number; lockup: number; impact: number;
@@ -49,7 +50,7 @@ export function momentOf(car: DrawCar, coarse = false): Moment | undefined {
   return {
     harm, gone: state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0,
     ground: car.y - (state?.lift ?? 0), off: state?.lift !== undefined, tread: state?.tread, discs: state?.discs,
-    x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch - grade, grade, roll: car.roll, heave: state?.heave ?? 0, steer: car.steerAngle,
+    x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch - grade, grade, roll: car.roll - (state?.groundRoll ?? 0), heave: state?.heave ?? 0, steer: car.steerAngle,
     throttle: state?.throttle ?? 0, brake: state?.brake ?? 0, slip: state?.slip ?? 0, lockup: state?.lockup ?? 0, impact: state?.impact ?? 0,
     surface: state?.surface,
     wheels: wheels?.map(({ slip, load, spray, compression, water, slide }: Contact) => ({ slip, load, spray, compression, water, slide })),
@@ -104,6 +105,10 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
   const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
   const ahead = vx * sin + vz * cos, right = vz * sin - vx * cos;
   const hit = track && projectToTrack(track, m.x, m.z, hint, m.ground);
+  const under = track && !m.off ? footings(track, { x: m.x, y: m.ground, z: m.z, yaw: m.yaw }, CORNERS.map((corner, i) => {
+    const { half, middle } = TREAD[+(i > 1)];
+    return { left: corner.x * axles.width / 2 + Math.sign(corner.x) * middle, ahead: i < 2 ? axles.cgToFront : -axles.cgToRear, half };
+  }), hit?.index) : undefined;
   const wheels = CORNERS.map((corner, i): WheelWork => {
     const front = i < 2;
     const { half, middle } = TREAD[+!front], left = corner.x * axles.width / 2 + Math.sign(corner.x) * middle, z = front ? axles.cgToFront : -axles.cgToRear;
@@ -128,7 +133,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
     const sliding = Math.hypot(along, across), film = contact ? clamp01(contact.water / WATER.asphalt) : wet;
     return {
       down: !m.off || load > 0, wet: film,
-      x, z: depth, y: m.ground + m.grade * z + (contact && !m.off ? m.heave + m.pitch * z + m.roll * left + contact.compression : 0), half, kind,
+      x, z: depth, y: m.ground + (under ? under[i].height : m.grade * z), half, kind,
       dx: sin * c - cos * s, dz: cos * c + sin * s, along, across,
       power: load * GRIP[kind] * (1 - .45 * film) * sliding / 1000, gross: smoothstep(.12, .5, sliding / Math.max(6, Math.abs(rolling))) * +(load > 0),
       spray: contact?.spray ?? wet / (wet + .625) * clamp01((Math.abs(ahead) - 1) / 25),

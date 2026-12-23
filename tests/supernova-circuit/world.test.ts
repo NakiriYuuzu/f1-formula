@@ -35,6 +35,21 @@ test('practice scenery keeps the park lakes, marina and both Madrid footbridges 
   expect(parts('suzuka').some(n => n.endsWith('-ferris-wheel'))).toBe(true);
 });
 
+test('the tarmac lies where the lap has it, also where a steep road bends', () => {
+  for (const [id, from, to] of [['monaco', 1280, 1440], ['spa', 100, 400]] as const) {
+    const track = buildLayout(id), p = buildWorld(track, 'practice').find(part => part.name === 'Asphalt')!.geometry.toNonIndexed().getAttribute('position');
+    let worst = 0, seen = 0;
+    for (let i = 0; i < p.count; i += 3) {
+      const [x, y, z] = [0, 1, 2].map(axis => (p.array[3 * i + axis] + p.array[3 * i + 3 + axis] + p.array[3 * i + 6 + axis]) / 3), hit = projectToTrack(track, x, z);
+      if (hit.s < from || hit.s > to) continue;
+      seen++;
+      worst = Math.max(worst, Math.abs(hit.height - y));
+    }
+    expect(seen).toBeGreaterThan(500);
+    expect(worst).toBeLessThan(.01);
+  }
+});
+
 for (const { id } of circuits) {
   test(`${id}: closed course, elevation and an unassisted dry and wet lap`, () => {
     const track = buildLayout(id);

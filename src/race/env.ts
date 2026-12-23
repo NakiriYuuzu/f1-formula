@@ -6,11 +6,11 @@
 import type { BuiltTrack, CarEntry, PhysicsEnv, WeatherState, WorldState } from '../core/types';
 import { capability, carCondition, carGripScale, targetSpeedAt } from '../ai/index';
 import { fuelPerKm } from '../physics/index';
+import { tyreHalf } from '../physics/hull';
 import type { WheelRoad } from '../physics/types';
 import { SIM_DT } from '../core/defaults';
-import { TAU, clamp01, forwardX, forwardZ } from '../core/math';
-import { projectToTrack, sampleAt } from '../track/track';
-import { kerbRise } from '../supernova/circuit/route';
+import { TAU, clamp01 } from '../core/math';
+import { kerbUnder, roadUnder } from '../track/road';
 import { WATER } from '../supernova/contract';
 import { damageMultiplier } from './contact';
 import { fin, isHuman } from './events';
@@ -54,25 +54,16 @@ export function kerbTeeth(s: number, step: number): number {
 
 /** Resolve the road plane separately from kerb height so riding a kerb deflects the spring, not gravity. */
 function wheelRoad(track: BuiltTrack, car: CarEntry, weather: WeatherState): WheelRoad {
-  const { phys: p, spec } = car;
-  const sin = forwardX(p.yaw), cos = forwardZ(p.yaw);
-  const half = spec.trackWidth / 2;
+  const p = car.phys;
   const step = Math.max(1e-3, p.speed * SIM_DT);
-  const patch = (x: number, z: number) => {
-    const hit = projectToTrack(track, p.x + x * cos + z * sin, p.z - x * sin + z * cos, p.trackIndex, p.y);
-    const { surface, height, s, lateral } = hit;
-    const rise = surface === 'kerb'
-      ? kerbRise(Math.abs(lateral) - hit.halfWidth, sampleAt(track, lateral > 0 ? track.kerbRight : track.kerbLeft, s)) * (1 + kerbTeeth(s, step)) : 0;
+  const { hits, grade, crossGrade } = roadUnder(track, car.spec, p.x, p.z, p.yaw, p.trackIndex, p.y);
+  const patch = (i: number) => {
+    const { surface, s, lateral } = hits[i];
+    const { rise } = kerbUnder(track, hits[i], p.yaw, tyreHalf(i));
     const depth = surface === 'kerb' ? WATER.kerb : surface === 'grass' || surface === 'gravel' ? WATER.grass : WATER.asphalt;
-    return { surface, height: rise, water: wetnessAt(track, weather, s, lateral) * depth, elevation: height };
+    return { surface, height: rise && rise * (1 + kerbTeeth(s, step)), water: wetnessAt(track, weather, s, lateral) * depth };
   };
-  const fl = patch(half, spec.cgToFront), fr = patch(-half, spec.cgToFront);
-  const rl = patch(half, -spec.cgToRear), rr = patch(-half, -spec.cgToRear);
-  return {
-    grade: (fl.elevation + fr.elevation - rl.elevation - rr.elevation) / (2 * spec.wheelbase),
-    crossGrade: (fr.elevation + rr.elevation - fl.elevation - rl.elevation) / (2 * spec.trackWidth),
-    patches: [fl, fr, rl, rr],
-  };
+  return { grade, crossGrade, patches: [patch(0), patch(1), patch(2), patch(3)] };
 }
 
 export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): PhysicsEnv {
