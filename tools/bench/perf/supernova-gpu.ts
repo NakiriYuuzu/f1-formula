@@ -140,7 +140,8 @@ try {
     render(1, 'front', true);
     render(1, 'chase', true);
     const settled = await capture();
-    const late = await createRenderer(device, format, models, tier);
+    // (what has happened belongs to the models: a renderer built anew for other settings goes on with it)
+    const late = await createRenderer(device, format, { ...models }, tier);
     late(target, simulation.cars, { team: 1, camera: 'chase', night: true, wet: true, dt: 0, time: simulation.ticks / 120 });
     const changed = difference(settled, await capture(`no-spray-${count}`));
     console.log(`${count} cars: pixels changed by spray alone`, changed);
