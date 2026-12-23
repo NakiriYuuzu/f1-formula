@@ -20,6 +20,7 @@ import {
 } from './powertrain';
 import { FRONT_SLIP_CAP_SPEED, FRONT_SLIP_STEER_CAP, NOMINAL_FUEL_KG, STEER_RATE, steerAngleForInput } from './spec';
 import { stepHeat, type Surroundings } from './heat';
+import { loadGrip } from './tyreForce';
 import { updateTyre, wearGrip } from './tyres';
 
 /** Fewest chassis sub-steps per simulation step (1/240 s at SIM_DT) for stiff low-speed tyre dynamics. */
@@ -297,15 +298,23 @@ function axleAreas({ damage, drs }: CarPhysicsState, spec: CarSpec, wake: Physic
   };
 }
 
+/** How fast (1/s) the push sideways on a car that somebody else drives follows the turn it is told. */
+const PATH_RATE = 10;
+
 /**
  * The up and down alone of a car that somebody else drives (online: every other one), from its place, speed and motion: how its
  * body, wheels and plank meet the road here. `accel` (m/s²) along its way, `turn` (rad/s) of its course to the left.
  */
 export function rideAlong(car: CarPhysicsState, spec: CarSpec, { wheelRoad, wake }: Pick<PhysicsEnv, 'wheelRoad' | 'wake'>, accel: number, turn: number, dt: number): void {
   const { speed, internal } = car;
-  internal.accelLat = -speed * turn;
   const contacts = raceContacts(car, spec, wheelRoad, speed, dt);
-  const params = { contacts, mass: spec.mass + car.fuelKg, accelLong: accel, ...axleAreas(car, spec, wake) };
+  const mass = spec.mass + car.fuelKg;
+  // Its tyres push it sideways, so by no more than the load on them lets them: a car on two wheels comes down again. (The host
+  // tells the turn of the car itself, which twitches on the bumps of the road: its path does not.)
+  const grip = contacts.state.wheels.reduce((sum, w, i) => sum + loadGrip(w.load) * contacts.grip[i], 0);
+  const hold = (spec.baseMu * spec.tyreGripScale * wearGrip(car.tire.wear) * grip) / mass;
+  internal.accelLat = clamp(damp(internal.accelLat, -speed * turn, PATH_RATE, dt), -hold, hold);
+  const params = { contacts, mass, accelLong: accel, ...axleAreas(car, spec, wake) };
   for (let i = 0; i < SUBSTEPS; i++) rideSubstep(spec, params, speed, 0, dt / SUBSTEPS);
   const { state, skid } = contacts;
   state.skid = [skid[0] / dt, skid[1] / dt];

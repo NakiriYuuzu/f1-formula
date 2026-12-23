@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import type { ControlInput, PhysicsEnv } from '../src/core/types';
 import { G } from '../src/core/math';
-import { createCarPhysics, createCarSpec, stepCarPhysics } from '../src/physics/index';
+import { createCarPhysics, createCarSpec, rideAlong, stepCarPhysics } from '../src/physics/index';
 import type { WheelRoad } from '../src/physics/types';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { UNSPRUNG } from '../src/supernova/dynamics/race';
@@ -119,4 +119,20 @@ describe('gravity', () => {
     expect(longest).toBeGreaterThan(.005);
     expect(gaps(car)[1]).toBeCloseTo(0, 6);
   });
+});
+
+test('a car seen online leans no further than its tyres can push it, whatever turn is told of it', () => {
+  // 58 m/s over a kerb with its inside wheels. The host tells the turn of the car's nose: here 6 g for half a second, as after a kerb
+  const car = standing();
+  car.speed = 58;
+  let leant = 0, high = 0;
+  for (let i = 0; i < 240; i++) {
+    const road = levelRoad(), patches = road.patches.map((patch, wheel) => ({ ...patch, height: wheel % 2 && i > 100 && i < 112 ? .05 : 0 })) as unknown as WheelRoad['patches'];
+    rideAlong(car, spec, { wheelRoad: { ...road, patches } }, 0, i > 100 && i < 160 ? 1 : .62, SIM_DT);
+    leant = Math.max(leant, Math.abs(car.roll));
+    high = Math.max(high, ...gaps(car));
+  }
+  expect(leant).toBeLessThan(.08);
+  expect(high).toBeLessThan(.1);
+  expect(Math.max(...gaps(car))).toBeLessThan(1e-3);
 });
