@@ -187,11 +187,13 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   var slope = rings((*s).p.xz, g.footprint) * open * (.05 + .13 * pool);
   if (pool > 0 && g.footprint < .1) {
     let uv = (*s).p.xz;
+    // So shallow a pool holds longer waves down.
     let wind = vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5;
-    slope += wind * .034 * pool * (1 - smoothstep(.02, .1, g.footprint));
+    slope += wind * .01 * pool * (1 - smoothstep(.02, .1, g.footprint));
   }
-  // Between the stones the water climbs up to them. A pool is level.
-  let n = normalize(mix(level, (*s).n, .42 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
+  // Between the stones the water climbs up to them. A pool is level. From afar their mean would tear the outlines of what is mirrored.
+  let climbs = .42 * (1 - pool) * mix(1, .15, smoothstep(.003, .012, g.footprint));
+  let n = normalize(mix(level, (*s).n, climbs) + vec3f(slope.x, 0, slope.y));
   // Rings too small to see still roughen the picture.
   let rough = filmRough(film, pool, rain * smoothstep(.003, .012, g.footprint));
   // Ground that is only damp has no surface that mirrors.

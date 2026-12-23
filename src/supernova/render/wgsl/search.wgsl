@@ -66,13 +66,21 @@ fn throughMist(light: vec3f, uv: vec2f) -> vec3f {
   let mist = textureSampleLevel(mist, linearSampler, uv, 0);
   return light * (1 - mist.a) + mist.rgb;
 }
+// A pixel of the scene without the red lamp of a car.
+fn unlit(here: vec4f) -> vec3f {
+  let grey = max(here.g, here.b);
+  return mix(here.rgb, vec3f(grey), select(0., smoothstep(1, 2, here.r - grey), here.a < 0));
+}
 // The light of a place in the picture that is so many metres from the road. Lamps are brighter than they look, the red ones of the cars too.
-fn lightAt(uv: vec2f, far: f32) -> vec3f {
-  var light = textureSampleLevel(scene, linearSampler, uv, 0).rgb;
+// Those shine only backwards, and on the road without flashing: with the mean of their light. Alpha tells where they are.
+fn lightAt(uv: vec2f, far: f32, behind: f32) -> vec3f {
+  let here = textureSampleLevel(scene, linearSampler, uv, 0);
+  let lamp = rearLamp(here.a);
+  var light = mix(unlit(here), RAIN_LIGHT_COLOUR * (RAIN_LIGHT_LUMINANCE * f.candela), lamp);
   let white = min(light.r, min(light.g, light.b));
   if (f.night > 0) { light *= mix(1, lensBeyond(far), smoothstep(1.5, 3.5, white)); }
   let colour = max(light.r, max(light.g, light.b)) - white;
-  return throughMist(light * mix(1, clamp(LENS_TRUTH * 5 / colour, 1, LENS_TRUTH), smoothstep(1.5, 4, colour)), uv);
+  return throughMist(light * mix(1, clamp(LENS_TRUTH * 5 / colour, 1, LENS_TRUTH), smoothstep(4, 8, colour)) * (1 - lamp * mix(.5, 1, behind)), uv);
 }
 
 @compute @workgroup_size(8, 8) fn search(@builtin(global_invocation_id) id: vec3u) {
@@ -88,7 +96,7 @@ fn lightAt(uv: vec2f, far: f32) -> vec3f {
   if (wet > 0) {
     shown = vec4f(sky(normalize(place * vec3f(1, -1, 1)), .1), 0);
   } else {
-    shown = vec4f(textureSampleLevel(scene, linearSampler, uv, 0).rgb, 1 / length(place));
+    shown = vec4f(unlit(textureSampleLevel(scene, linearSampler, uv, 0)), 1 / length(place));
   }
   if (wet > .005) {
     let on = ((place.xz + f.eye.xz - roadMap.corner) * roadMap.step + .5) / vec2f(textureDimensions(tilts));
@@ -108,9 +116,10 @@ fn lightAt(uv: vec2f, far: f32) -> vec3f {
       let hit = found.at.xy / (f.size * .5);
       let far = length(fromEye(found.at.xy * 2, found.at.z) - place);
       // Two looks over the rows that this one stands for, or a thin stripe comes and goes. None lower: there the road begins.
-      var light = .5 * (lightAt(hit, far) + lightAt(hit - vec2f(0, .5 / f32(size.y)), far));
+      let behind = smoothstep(.1, .5, found.behind);
+      var light = .5 * (lightAt(hit, far, behind) + lightAt(hit - vec2f(0, .5 / f32(size.y)), far, behind));
       // From behind it meets the side that the view does not show, mostly the dark one under a car.
-      light *= mix(1, .25, smoothstep(.1, .5, found.behind));
+      light *= mix(1, .25, behind);
       light = mix(light, skylight.horizon.rgb, hazeOver(far));
       // Things fade out where the picture ends.
       let sure = smoothstep(0, .03, hit.y) * (1 - smoothstep(.25, 1, max(-hit.x, hit.x - 1) / BESIDE));
