@@ -57,7 +57,7 @@ const LAYOUTS: Record<string, (c: Palette) => Layout> = {
     endplate: [block(accent, (_x, y) => 0.5 - y)],
   }),
   mercedes: ({ secondary, accent }) => ({
-    nose: [block(accent, ...line([[3.08, 0.265], [2.3, 0.34], [1.42, 0.42]], 0.02)), block(secondary, within(0.03), ahead(1.78), behind(2.165))],
+    nose: [block(accent, ...line([[3.08, 0.265], [2.3, 0.34], [1.42, 0.42]], 0.02)), block(secondary, within(0.03), ahead(1.87), behind(2.165))],
     pod: [block(accent, ...line(SHOULDER, 0.026)), block(secondary, above(SHOULDER, 0.045), below(SHOULDER, 0.054))],
     cover: [block(accent, above(HIP, -0.05), below(HIP, 0.0), behind(-0.9, 1.2)), block(accent, behind(-1.86, 0.5))],
     flap: [block(accent, beyond(0.62))],
@@ -162,7 +162,7 @@ export function livery(team: TeamDef) {
     primary: palette.primary, secondary: palette.secondary, accent: palette.accent,
     nose: metal(tint(parts?.nose)), engineCover: tint(parts?.engineCover), sidepods: tint(parts?.sidepods),
     lower: parts?.lower ? tint(parts.lower) : undefined,
-    halo: parts?.halo ? tint(parts.halo) : film || team.id === 'mercedes' ? carbon : tint(), frontWing: tint(parts?.frontWing), wingLower: carbon,
+    halo: parts?.halo ? tint(parts.halo) : film || team.id === 'mercedes' ? enamel(primary, 0.3) : tint(), frontWing: tint(parts?.frontWing), wingLower: carbon,
     rearWing: tint(parts?.rearWing), rearMain: carbon, rearFlap: tint(parts?.rearFlap ?? secondary), beam: carbon,
     airbox: team.id === 'red-bull' ? tint('#ffc400') : tint(parts?.engineCover), mirrors: tint(), wheels: { ...carbon, color: 0x101114, roughness: 0.46 } as Finish,
     // the shoulder of the wheel covers and the free edge of the sheets over the front tyres: colours of the team, where it has them there

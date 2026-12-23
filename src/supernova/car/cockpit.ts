@@ -139,7 +139,7 @@ export function cockpit(p: Paints, q: Detail): Part[] {
     [0.205, 0.862, 0.585], [0.11, 0.88, 0.655], [0, 0.885, 0.68]];
   const parts = [
     ...driver(p, q), ...(q.far ? [] : steeringWheel(p, q)),
-    part('halo', tube([...hoop, ...hoop.slice(0, -1).reverse().map(([x, y, z]): Point => [-x, y, z])], [0.03, 0.0235], { steps: q.n(5, 2, 1), sides: q.n(12, 6, 4) }), p.halo),
+    part('halo', tube([...hoop, ...hoop.slice(0, -1).reverse().map(([x, y, z]): Point => [-x, y, z])], [0.03, 0.0235], { steps: q.n(5, 2, 1), sides: q.n(20, 6, 4) }), p.halo),
     part('halo-pillar', foil([
       { le: [0, 0.903, 0.7], te: [0, 0.876, 0.655], t: 0.03 }, { le: [0, 0.868, 0.8], te: [0, 0.842, 0.725], t: 0.026 },
       { le: [0, 0.79, 0.895], te: [0, 0.765, 0.79], t: 0.026 }, { le: [0, 0.715, 0.985], te: [0, 0.69, 0.835], t: 0.03 }, { le: [0, 0.63, 1.07], te: [0, 0.63, 0.86], t: 0.04 },
