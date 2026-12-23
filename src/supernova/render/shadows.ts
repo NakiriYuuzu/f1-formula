@@ -80,7 +80,7 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
       }
       // Lamp and strength for each of the two maps.
       const owners = [-1, 0, -1, 0];
-      if (floodlit) data.floodlights.casting(focus.x, focus.z, lampShadows).forEach(({ lamp, index: owner, strength }, index) => {
+      if (floodlit) data.floodlights.casting(focus, lampShadows).forEach(({ lamp, index: owner, strength }, index) => {
         owners.splice(2 * index, 2, owner, strength);
         const clip = lampClip(lamp), frustum = new Frustum().setFromProjectionMatrix(clip, WebGPUCoordinateSystem), bounds = new Sphere();
         passes.push(drawn({ light: 'lamp', index, texel: 2 * LAMP_REACH / size }, lamps.layers[index], clip,

@@ -80,7 +80,7 @@ fn glowing(heat: f32) -> vec3f {
 }
 fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {
-    case LAMP: { return vec3f(1, .88, .66) * (.15 + f.night * 6); }
+    case LAMP: { return LENS_GLOW * mix(.025, 1., f.night); }
     case BRAKE: { return glowing(in.car.y); }
     case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * step(.38, fract(f.time * 3.2)); }
     case LINE: { return in.color * 1.5; }

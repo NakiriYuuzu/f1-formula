@@ -6,17 +6,21 @@ const LAMP_LIGHT = 2.6;
 const LENS = vec2f(4.16, 1.65);
 // Half the edge of a square lens as large, halved again: a mirror turns light by twice its own turn.
 const LENS_SIZE = .65;
+// How bright a lens looks. A mirror never shows it brighter, however narrow its highlight is: noBrighter() scales what LAMP_LIGHT will multiply.
+const LENS_GLOW = vec3f(6.15, 5.41, 4.06);
 
-// The heads are made to light the road evenly from mast to mast. The beam ends in soft edges, along the road, behind the mast
-// and on the far verge. `slopes`: metres along and across the road for each metre below the lens.
-fn lampBeam(slopes: vec2f) -> f32 {
-  return smoothstep(BEAM_ALONG, BEAM_ALONG * .3, abs(slopes.x)) * smoothstep(-BEAM_BEHIND, 0, slopes.y) * smoothstep(BEAM_ACROSS, BEAM_ACROSS * .5, slopes.y);
+// The heads are made to light the road evenly from mast to mast. The beam ends in soft edges, along the road, behind the mast,
+// on the far verge and some way below the road. `slopes`: metres along and across the road for each metre below the lens.
+fn lampBeam(slopes: vec2f, below: f32) -> f32 {
+  return smoothstep(BEAM_ALONG, BEAM_ALONG * .3, abs(slopes.x)) * smoothstep(-BEAM_BEHIND, 0, slopes.y) * smoothstep(BEAM_ACROSS, BEAM_ACROSS * .5, slopes.y)
+    * smoothstep(LAMP_FAR, LAMP_FAR * .7, below);
 }
-// The four lamps that may reach a place, as bytes. 255: none.
-fn lampsAt(p: vec3f) -> u32 {
+// All lamps that may light a place: the first and the end of their list in `cells`.
+fn lampsAt(p: vec3f) -> vec2u {
   let cell = vec2i(floor((p.xz - floodlights.corner) / LAMP_CELL));
-  if (any(cell < vec2i(0)) || cell.x >= i32(floodlights.width) || cell.y >= i32(floodlights.depth)) { return 0xffffffffu; }
-  return floodlights.cells[u32(cell.y) * floodlights.width + u32(cell.x)];
+  if (any(cell < vec2i(0)) || cell.x >= i32(floodlights.width) || cell.y >= i32(floodlights.depth)) { return vec2u(0); }
+  let list = floodlights.cells[u32(cell.y) * floodlights.width + u32(cell.x)];
+  return (list >> 8) + vec2u(0, list & 255);
 }
 // The share of the lens that a point sees. A lens 4 m long and 12 m up throws no sharp shadows.
 fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
@@ -59,11 +63,10 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   }
   return light / 8;
 }
-// The highlight of a lens on a clear layer, for light of strength 1 and a layer of this reflectance: a rough mirror (Beckmann) made rougher by the size of the
-// lens. Seen from low above a road it is narrow and long, and so is this.
-fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, far: f32, rough: f32, f0: f32) -> f32 {
-  let h = normalize(v + l);
-  let mirrors = schlick(f0, dot(h, v));
+fn noBrighter(highlight: f32) -> f32 { return highlight / (1 + highlight * LAMP_LIGHT / dot(LENS_GLOW, LUMA)); }
+// The highlight of a lens on a clear layer that mirrors everything, for light of strength 1: a rough mirror (Beckmann) made rougher by the size of the lens.
+// Seen from low above a road it is narrow and long, and so is this.
+fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, h: vec3f, far: f32, rough: f32) -> f32 {
   let nv = max(dot(n, v), .03);
   let nl = dot(n, l);
   let up = max(dot(n, h), .05);
@@ -72,7 +75,7 @@ fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, far: f32, rough: f32, f0: f32) -> f3
   let off = vec2f(dot(h, level), dot(h, cross(n, level))) / up;
   let size = LENS_SIZE / far;
   let wide = pow(rough, 4) + size * size * vec2f(1, 1 / (nv * nv));
-  return select(0., mirrors * nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
+  return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
 }
 // All of them on one surface. `face`: its normal without bumps.
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
@@ -82,19 +85,24 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   // The light of the two lamps that have a shadow map.
   var first = vec3f(0);
   var second = vec3f(0);
-  var list = lampsAt(p);
-  for (var k = 0; k < 4 && (list & 255) != 255; k++) {
-    let index = list & 255;
-    list >>= 8;
+  let list = lampsAt(p);
+  for (var k = list.x; k < list.y; k++) {
+    let index = floodlights.cells[k];
     let lamp = floodlights.lamps[index];
     let off = lamp.at.xyz - p;
     let slopes = -vec2f(off.z * lamp.aim.x - off.x * lamp.aim.y, dot(off.xz, lamp.aim.xy)) / max(off.y, .8);
-    let power = lampBeam(slopes);
+    let power = lampBeam(slopes, off.y);
     if (power <= 0 || off.y < .8) { continue; }
     // The same light on every metre of level road: a head shines the brighter to a side, the farther it has to reach.
     let far = length(off);
     let dir = off / far;
-    let light = (direct(s.n, s.v, dir, diffuse, f0, s.rough) * (1 - seen) + film.share * lensInFilm(film.n, s.v, dir, far, film.rough, film.f0)) * power * sqrt(1 + dot(slopes, slopes));
+    let strength = power * sqrt(1 + dot(slopes, slopes));
+    let h = normalize(s.v + dir);
+    let nl = saturate(dot(s.n, dir));
+    let fr = fresnel(f0, dot(h, s.v));
+    let shine = noBrighter(strength * nl * microfacets(nl, max(.001, dot(s.n, s.v)), saturate(dot(s.n, h)), s.rough));
+    var light = (strength * nl * .31831 * (1 - fr) * diffuse + shine * fr) * (1 - seen);
+    if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
     sum += light;
     first += light * f32(f.lampShadows.x == f32(index));
     second += light * f32(f.lampShadows.z == f32(index));

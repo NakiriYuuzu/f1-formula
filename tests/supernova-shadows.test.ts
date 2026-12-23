@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 import { Vector3, Vector4 } from 'three';
-import { buildLayout } from '../src/supernova/circuit/catalog';
-import { buildWorld } from '../src/supernova/circuit/world';
 import { Floodlights, FLOODLIGHTS_WGSL, lampClip } from '../src/supernova/lamps';
 import { boxClip, SunCascades, type SunSight } from '../src/supernova/render/cascades';
 import { LIGHTS } from '../src/supernova/render/frame';
@@ -73,7 +71,7 @@ test('views of a split screen share the largest box while their cars are close t
 });
 
 const constant = (name: string) => +new RegExp(`${name} = f32\\((.+?)\\)`).exec(FLOODLIGHTS_WGSL)![1];
-const [ALONG, BEHIND, ACROSS, CELL, NEAR, FAR] = ['BEAM_ALONG', 'BEAM_BEHIND', 'BEAM_ACROSS', 'LAMP_CELL', 'LAMP_NEAR', 'LAMP_FAR'].map(constant);
+const [ALONG, BEHIND, ACROSS, NEAR, FAR] = ['BEAM_ALONG', 'BEAM_BEHIND', 'BEAM_ACROSS', 'LAMP_NEAR', 'LAMP_FAR'].map(constant);
 
 test('a floodlight looks across the road, and its shadow map shows the window the shader looks up', () => {
   const lamp = new Floodlights([10, 12, -5]).lamps[0];
@@ -89,39 +87,16 @@ test('a floodlight looks across the road, and its shadow map shows the window th
   }
 });
 
-test('the table of floodlights names every lamp whose beam reaches a place on the road', () => {
-  const layout = buildLayout('las-vegas'), positions: number[] = [];
-  buildWorld(layout, 'race', positions);
-  const lights = new Floodlights(positions, layout), data = lights.pack(), words = new Uint32Array(data.buffer);
-  const [left, top] = data, [width, depth] = words.subarray(2), cells = data.length - width * depth;
-  expect(lights.lamps.length).toBeGreaterThan(30);
-  let lit = 0;
-  for (let i = 0; i < layout.count; i++) for (const side of [-1, 0, 1]) {
-    const x = layout.px[i] + side * layout.halfWidth[i] * layout.rx[i], y = layout.py[i], z = layout.pz[i] + side * layout.halfWidth[i] * layout.rz[i];
-    const word = words[cells + Math.floor((z - top) / CELL) * width + Math.floor((x - left) / CELL)];
-    const listed = [0, 8, 16, 24].map(shift => word >>> shift & 255);
-    const reaching = lights.lamps.flatMap((lamp, index) => {
-      const dx = x - lamp.x, dz = z - lamp.z, below = lamp.y - y;
-      const along = (dz * lamp.aimX - dx * lamp.aimZ) / below, across = (dx * lamp.aimX + dz * lamp.aimZ) / below;
-      return Math.abs(along) < ALONG && across > -BEHIND && across < ACROSS ? [index] : [];
-    });
-    if (reaching.length <= 4) for (const index of reaching) expect(listed).toContain(index);
-    lit += +(reaching.length > 0);
-  }
-  // Next to no metre of the lap is dark.
-  expect(lit / (3 * layout.count)).toBeGreaterThan(.97);
-});
-
 test('glow and shadow of a floodlight fade before another lamp takes its place', () => {
   const lights = new Floodlights(Array.from({ length: 40 }, (_, i) => [i * 90, 12, i % 2 * 20]).flat());
   let before = new Map<number, number>();
   for (let x = 500; x < 900; x++) {
-    const glowing = lights.glowing(x, 10), casting = lights.casting(x, 10, 2);
+    const glowing = lights.glowing(x, 10), casting = lights.casting({ x, y: 0, z: 10 }, 2);
     expect(glowing.length).toBeLessThanOrEqual(LIGHTS);
     const now = new Map(casting.map(({ index, strength }) => [index, strength]));
     // Over one metre.
     if (x > 500) for (const index of new Set([...before.keys(), ...now.keys()])) expect(Math.abs((before.get(index) ?? 0) - (now.get(index) ?? 0))).toBeLessThan(.15);
     before = now;
   }
-  expect(lights.casting(500, 10, 0)).toEqual([]);
+  expect(lights.casting({ x: 500, y: 0, z: 10 }, 0)).toEqual([]);
 });

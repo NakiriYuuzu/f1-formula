@@ -14,12 +14,12 @@ export interface Floodlight { x: number; y: number; z: number; aimX: number; aim
  * texels are squares on the road.
  */
 const BEAM = { along: 4.4, behind: .9, across: 2.7 };
-/** Nearest and farthest things below a lamp that it lights or that cast shadows (m). */
-const NEAR = .6, FAR = 45;
+/** Nearest and farthest things below a lens that cast shadows (m). Light ends at FAR: a mast up on a hill does not light the road at its foot. */
+const NEAR = .6, FAR = 20;
 /** Length of road under one shadow map (m), below a lens at its usual height. */
 export const LAMP_REACH = 2 * BEAM.along * 12;
-/** The lamps are looked up by the square of ground a point stands on (m), at most four each. */
-const CELL = 16, PER_CELL = 4, NONE = 255;
+/** The lamps are looked up by the square of ground a point stands on (m). */
+const CELL = 16, MOST = 255;
 /** The glow of lamps in the air ends at this distance (m). */
 const GLOW = 260;
 
@@ -41,8 +41,9 @@ export class Floodlights {
     }
   }
 
-  private nearest(x: number, z: number) {
-    return this.lamps.map((lamp, index) => ({ lamp, index, far: Math.hypot(lamp.x - x, lamp.z - z) })).sort((a, b) => a.far - b.far);
+  /** With `y`, lamps so far above it that they do not light it come late. */
+  private nearest(x: number, z: number, y = Infinity) {
+    return this.lamps.map((lamp, index) => ({ lamp, index, far: Math.hypot(lamp.x - x, lamp.z - z) + 4 * Math.max(0, lamp.y - y - .7 * FAR) })).sort((a, b) => a.far - b.far);
   }
 
   /** The LIGHTS nearest lamps with their strength. None of them switches on or off: each fades with the distance of the first one left out. */
@@ -51,9 +52,9 @@ export class Floodlights {
     return near.slice(0, LIGHTS).map(({ lamp, far }) => ({ ...lamp, strength: 1 - smoothstep(end * .7, end, far) }));
   }
 
-  /** The lamps that cast shadows, likewise. */
-  casting(x: number, z: number, count: number) {
-    const near = this.nearest(x, z), end = near[count]?.far ?? Infinity;
+  /** The lamps that cast shadows around a car, likewise. */
+  casting({ x, y, z }: { x: number; y: number; z: number }, count: number) {
+    const near = this.nearest(x, z, y), end = near[count]?.far ?? Infinity;
     return near.slice(0, count).map(({ lamp, index, far }) => ({ lamp, index, strength: 1 - (end < Infinity ? smoothstep(end * .8, end, far) : 0) }))
       .filter(({ strength }) => strength > 0);
   }
@@ -61,35 +62,36 @@ export class Floodlights {
   /** The buffer that `floodlights` in wgsl/lamps.wgsl reads. */
   pack(): Float32Array<ArrayBuffer> {
     const { lamps } = this;
-    if (lamps.length >= NONE) throw Error('Too many floodlights');
-    // A box around what each lamp lights on ground that lies up to 6 m lower than the road.
-    const boxes = lamps.map(({ x, y, z, aimX, aimZ }) => {
-      const deep = 19, corners = [-BEAM.along, BEAM.along].flatMap(u => [-BEAM.behind, BEAM.across].map(v =>
-        [x + deep * (v * aimX - u * aimZ), z + deep * (v * aimZ + u * aimX)]));
+    if (lamps.length > MOST) throw Error('Too many floodlights');
+    // A box around all that each lamp lights.
+    const boxes = lamps.map(({ x, z, aimX, aimZ }) => {
+      const corners = [-BEAM.along, BEAM.along].flatMap(u => [-BEAM.behind, BEAM.across].map(v =>
+        [x + FAR * (v * aimX - u * aimZ), z + FAR * (v * aimZ + u * aimX)]));
       const xs = corners.map(c => c[0]), zs = corners.map(c => c[1]);
-      return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y };
+      return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
     });
     const left = Math.min(0, ...boxes.map(b => b.x0)), top = Math.min(0, ...boxes.map(b => b.z0));
     const width = Math.ceil((Math.max(1, ...boxes.map(b => b.x1)) - left) / CELL), depth = Math.ceil((Math.max(1, ...boxes.map(b => b.z1)) - top) / CELL);
-    const HEAD = 4 + 8 * NONE;
-    const data = new Float32Array(HEAD + width * depth), words = new Uint32Array(data.buffer);
-    data.set([left, top]);
-    words.set([width, depth], 2);
-    lamps.forEach(({ x, y, z, aimX, aimZ }, i) => data.set([x, y, z, 0, aimX, aimZ], 4 + 8 * i));
-    words.fill(0xffffffff, HEAD);
+    // Each cell tells how many lamps may light its ground and where their list starts. The lists follow the cells.
+    const cells: number[] = new Array(width * depth), slack = Math.SQRT1_2 * CELL;
     const { along, behind, across } = BEAM;
     for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
       const x = left + (i + .5) * CELL, z = top + (j + .5) * CELL;
-      // How far beyond the edge of the beam the middle of the cell lies, as a slope.
-      const reaching = lamps.map((lamp, index) => {
+      const start = cells.length;
+      lamps.forEach((lamp, index) => {
+        const { x0, x1, z0, z1 } = boxes[index];
+        if (Math.max(x0 - x, x - x1, z0 - z, z - z1) >= CELL / 2) return;
         const u = (x - lamp.x) * -lamp.aimZ + (z - lamp.z) * lamp.aimX, v = (x - lamp.x) * lamp.aimX + (z - lamp.z) * lamp.aimZ;
-        const slack = .71 * CELL, off = Math.max(Math.abs(u) - slack - along * 19, v - slack - across * 19, -v - slack - behind * 19);
-        return { index, off, far: Math.hypot(u, v) };
-      }).filter(({ off }) => off < 0).sort((a, b) => a.far - b.far).slice(0, PER_CELL);
-      let word = 0;
-      for (let k = 0; k < PER_CELL; k++) word |= (reaching[k]?.index ?? NONE) << (8 * k);
-      words[HEAD + j * width + i] = word >>> 0;
+        if (Math.max(Math.abs(u) - along * FAR, v - across * FAR, -v - behind * FAR) < slack) cells.push(index);
+      });
+      cells[j * width + i] = start * 256 + cells.length - start;
     }
+    const HEAD = 4 + 8 * MOST;
+    const data = new Float32Array(HEAD + cells.length), words = new Uint32Array(data.buffer);
+    data.set([left, top]);
+    words.set([width, depth], 2);
+    lamps.forEach(({ x, y, z, aimX, aimZ }, i) => data.set([x, y, z, 0, aimX, aimZ], 4 + 8 * i));
+    words.set(cells, HEAD);
     return data;
   }
 }
@@ -108,7 +110,7 @@ export function lampClip({ x, y, z, aimX, aimZ }: Floodlight): Matrix4 {
 
 /** What wgsl/lamps.wgsl shares with this file. */
 export const FLOODLIGHTS_WGSL = `struct Floodlight { at: vec4f, aim: vec4f }
-struct Floodlights { corner: vec2f, width: u32, depth: u32, lamps: array<Floodlight, ${NONE}>, cells: array<u32> }
+struct Floodlights { corner: vec2f, width: u32, depth: u32, lamps: array<Floodlight, ${MOST}>, cells: array<u32> }
 const LAMP_CELL = f32(${CELL});
 const BEAM_ALONG = f32(${BEAM.along});
 const BEAM_BEHIND = f32(${BEAM.behind});
