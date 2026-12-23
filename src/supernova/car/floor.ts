@@ -1,7 +1,7 @@
 import type { CarDesign } from '../../render/car/designs';
 import type { Part } from '../contract';
 import {
-  box, carbon, dark, foil, gunmetal, lamp, lerp, loft, matte, oval, pair, part, rod, sheet, smooth, track, type Detail, type Point,
+  alloy, box, carbon, dark, foil, lamp, lerp, loft, matte, pair, part, plate, sheet, smooth, track, type Detail, type Point, type Station,
 } from './geometry';
 import type { Paints } from './livery';
 
@@ -12,8 +12,16 @@ const edge = track([-2.3, -1.52, -1.4, -1.28, -1.16, -1.02, -0.8, 0.5, 0.72, 0.8
 const roof = track([-2.32, -2.05, -1.75, -1.45, -1.1, 0.35, 0.62, 0.85, 1.05],
   [0.345, 0.27, 0.175, 0.108, 0.088, 0.088, 0.128, 0.198, 0.235].map(v => [v]));
 
+/** Gearbox and rear impact structure, behind and below the engine cover. */
+export const CONE: Station[] = [
+  { z: -2.44, poly: [[0, 0.405], [0.048, 0.405], [0.056, 0.36], [0.048, 0.318], [0, 0.318]] },
+  { z: -2.25, poly: [[0, 0.425], [0.062, 0.425], [0.078, 0.35], [0.062, 0.27], [0, 0.27]] },
+  { z: -1.95, poly: [[0, 0.45], [0.09, 0.45], [0.12, 0.33], [0.09, 0.2], [0, 0.2]] },
+  { z: -1.6, poly: [[0, 0.46], [0.13, 0.46], [0.18, 0.3], [0.14, 0.1], [0, 0.1]] },
+];
+
 export function floor(design: CarDesign, p: Paints, q: Detail): Part[] {
-  const rows = q.n(38, 14, 7), across = q.n(15, 7, 4);
+  const rows = q.n(30, 14, 7), across = q.n(12, 7, 4);
   const plan = Array.from({ length: rows + 1 }, (_, i) => Array.from({ length: across + 1 }, (_, j): Point => {
     const v = j / across, s = i / rows;
     const lead = 1.05 - 0.1 * v ** 3;
@@ -27,19 +35,18 @@ export function floor(design: CarDesign, p: Paints, q: Detail): Part[] {
   }));
   const parts = [
     ...pair('venturi-floor', sheet(plan, 0.011), carbon),
-    part('floor-plank', box([0, 0.05, -0.25], [0.3, 0.02, 2.3]), matte),
+    // 250 mm wide from XF 430 to XR -600, 150 mm at its front (3.5.9), 10 mm thick under the reference plane
+    part('floor-plank', sheet([[1.37, 0.075], [1.2, 0.09], [0.85, 0.125], [-1.2, 0.125]].map(([z, w]) => [-w, w].map((x): Point => [x, 0.055, z])), 0.01), matte),
+    part('floor-bib', sheet([[1.4, 0.07], [1.32, 0.1], [0.95, 0.15]].map(([z, w]) => [-w, w].map((x): Point => [x, 0.0665, z])), 0.013), carbon),
     ...pair('diffuser-wall', sheet([0, 0.35, 0.6, 0.75, 0.88, 1].map(t => {
       const z = lerp(-1.5, -2.32, t), r = roof(z)[0];
       return [r + 0.012, (r + 0.05) / 2, 0.052 + 0.075 * smooth((t - 0.55) / 0.45)].map((y): Point => [0.532, y, z - 0.03 * (r + 0.012 - y)]);
     }), 0.01), carbon),
-    part('rear-impact-cone', loft([
-      { z: -2.44, poly: [[0, 0.405], [0.048, 0.405], [0.056, 0.36], [0.048, 0.318], [0, 0.318]] },
-      { z: -2.25, poly: [[0, 0.425], [0.062, 0.425], [0.078, 0.35], [0.062, 0.27], [0, 0.27]] },
-      { z: -1.95, poly: [[0, 0.45], [0.09, 0.45], [0.12, 0.33], [0.09, 0.2], [0, 0.2]] },
-      { z: -1.6, poly: [[0, 0.46], [0.13, 0.46], [0.18, 0.3], [0.14, 0.1], [0, 0.1]] },
-    ], { along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true }), carbon),
+    part('rear-impact-cone', loft(CONE, { along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true }), carbon),
   ];
-  if (q.far) return [...parts, part('rain-light', box([0, 0.362, -2.446], [0.07, 0.07, 0.012]), lamp)];
+  // One panel, 105 by 140 mm: mesh.wgsl draws its fifteen lenses (14.3).
+  parts.push(part('rain-light', box([0, 0.36, -2.447], [0.105, 0.14, 0.018]), lamp));
+  if (q.far) return parts;
   // tunnel fences, curving outwards from the keel
   const fence = (x: number, sweep: number, back: number, low = 0.05): Point[][] => Array.from({ length: q.n(7, 4, 2) }, (_, i) => {
     const t = i / (q.n(7, 4, 2) - 1), z = lerp(1.04 - 0.1 * (x / 0.75) ** 3, back, t);
@@ -63,21 +70,20 @@ export function floor(design: CarDesign, p: Paints, q: Detail): Part[] {
       return [0, 0.5, 1].map((k): Point => [x - 0.075 * (1 - k), 0.098 + 0.014 * k + kick * 0.085 * k * k, z]);
     }), 0.006), carbon),
   );
-  if (!q.full) return [...parts, part('rain-light', box([0, 0.362, -2.446], [0.068, 0.072, 0.012]), lamp)];
-  for (let i = 0; i < 4; i++) {
-    const z = -0.08 - i * 0.28;
-    parts.push(...pair(`floor-edge-stay-${i + 1}`, rod([0.745, 0.066, z], [0.752, 0.1, z], 0.004), gunmetal));
+  if (!q.full) return parts;
+  for (let i = 0; i < 6; i++) {
+    const z = 0.12 - i * 0.2, x = Math.min(0.8, edge(z)[0] + 0.012) - 0.04;
+    parts.push(...pair(`floor-edge-stay-${i + 1}`, box([x, 0.084, z], [0.058, 0.034, 0.005]), alloy));
   }
   parts.push(
     ...pair('floor-rear-vane', foil([
       { le: [0.6, 0.1, -1.18], te: [0.59, 0.1, -1.34], t: 0.006 }, { le: [0.655, 0.16, -1.16], te: [0.64, 0.175, -1.31], t: 0.006 },
     ]), carbon),
     ...pair('diffuser-gurney', sheet([[[0.12, 0.352, -2.316], [0.12, 0.368, -2.32]], [[0.522, 0.352, -2.316], [0.522, 0.368, -2.32]]], 0.004), carbon),
-    part('rain-light-bezel', box([0, 0.362, -2.44], [0.086, 0.092, 0.018]), dark),
+    part('rain-light-bezel', box([0, 0.36, -2.442], [0.117, 0.152, 0.016]), dark),
+    // the keel that carries the front of the floor
+    part('floor-keel', plate(0, 0.02, [[1.37, 0.07], [1.3, 0.22], [0.95, 0.22], [0.95, 0.07]]), carbon),
   );
-  for (let i = 0; i < 15; i++) {
-    parts.push(part(`rain-light-${i}`, oval([(i % 3 - 1) * 0.024, 0.33 + Math.floor(i / 3) * 0.016, -2.449], [0.0095, 0.0066, 0.005], 8), lamp));
-  }
   return parts;
 }
 

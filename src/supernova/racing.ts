@@ -19,7 +19,7 @@ import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
 import { buildCar, type Lod } from './car';
 import { rearNumber } from './car/aero';
-import { noseNumber } from './car/body';
+import { cameraBar, noseNumber } from './car/body';
 import { buildHelmet } from './car/cockpit';
 import { DETAILS } from './car/geometry';
 import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
@@ -69,7 +69,7 @@ function bodywork(team: TeamDef, lod: Lod): Mesh {
     if (name.includes('-compound-')) part.finish = 'compound';
     else if (name.startsWith('rear-swept-flap')) part.finish = 'flap';
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
-    else if (/^rear-(cranked|scroll|tip-slot)/.test(name)) part.finish = 'rearWing';
+    else if (/^rear-(cranked|scroll)/.test(name)) part.finish = 'rearWing';
   }
   return pack(breakable(parts));
 }
@@ -90,7 +90,8 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
     const number = rearNumber(entry.number, paint);
     number.finish = 'flap';
     number.piece = PIECE.rearWing;
-    const decals = pack([noseNumber(entry.number, paint), number, ...buildHelmet(entry.helmet, DETAILS.full)]);
+    const second = opts.cars.find(car => car.teamShort === entry.teamShort && car.teamId === entry.teamId) !== entry;
+    const decals = pack([noseNumber(entry.number, paint), number, ...cameraBar(second), ...buildHelmet(entry.helmet, DETAILS.full)]);
     cars.set(entry.carId, { ...body, decals });
   }
   if (opts.ghost) {
@@ -293,7 +294,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           cam.updateMatrixWorld();
         } else if (opts.settings.cameraShake && !opts.settings.reduceMotion) (motions[index] ??= new CameraMotion()).apply(camera.camera, car, view.camera, frame.time);
         draw(target, cars, {
-          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', rect, slot: index, first: i === 0,
+          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', hoop: view.camera === 'tcam' && !view.lookBack, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
           sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history, recall,

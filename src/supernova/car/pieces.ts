@@ -5,8 +5,9 @@ import { VERTEX_FLOATS, type Mesh } from '../mesh';
 import { cut, type Field } from './geometry';
 
 /** What can come off a car, by its bit in the mask of what is gone. The left of a pair is even, the right one more; wheels are in the order FL, FR, RL, RR. */
-export const PIECE = { tip: 2, wing: 4, floorEdge: 6, mirror: 8, wheel: 10, endplate: 14, rearWing: 16 } as const;
-/** Every piece there is. */
+export const PIECE = { tip: 2, wing: 4, floorEdge: 6, mirror: 8, wheel: 10, endplate: 14, rearWing: 16,
+  /** the bar on the roll hoop: never breaks off, but the picture it films does not show it */ camera: 17 } as const;
+/** Every piece that can break off. */
 export const PIECES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 export const isWheel = (piece: number) => piece >= PIECE.wheel && piece < PIECE.wheel + 4;
 const bit = (piece: number) => 1 << piece;
@@ -105,7 +106,7 @@ export function breakable(parts: Part[]): Part[] {
     if (corner !== undefined && group !== 'body') out.push({ ...part, piece: PIECE.wheel + corner });
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) {
       divide(part, [torn(1, TIP), PIECE.tip], [torn(-1, TIP), PIECE.tip + 1], [torn(1, MIDDLE), PIECE.wing], [torn(-1, MIDDLE), PIECE.wing + 1]);
-    } else if (/^rear-(scroll|marker|tip-slot)/.test(name)) out.push({ ...part, piece: PIECE.endplate + right });
+    } else if (/^rear-(scroll|marker)/.test(name)) out.push({ ...part, piece: PIECE.endplate + right });
     else if (/^rear-(cranked|swept|flight)|^flap-/.test(name)) out.push({ ...part, piece: PIECE.rearWing });
     else if (/^floor-(edge|bargeboard)/.test(name)) out.push({ ...part, piece: PIECE.floorEdge + right });
     else if (name.startsWith('venturi-floor')) divide(part, [strip(side), PIECE.floorEdge + right]);

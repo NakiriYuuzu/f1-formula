@@ -10,7 +10,7 @@ export const finishes = {
   paint: 1, asphalt: 2, grass: 3, kerb: 4, lamp: 5, rubber: 6, brake: 7, rainLight: 8, glass: 9,
   line: 10, start: 11, podLeft: 12, podRight: 13, centre: 14, headlight: 15, compound: 16,
   flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, facade: 22, barrier: 23, meshFence: 24, crew: 25, spectator: 26, steering: 27,
-  carbon: 30, visor: 31, roadPaint: 32, tyreWall: 33, guardRail: 34, panel: 35, cloth: 36, // 28 and 29 belong to the land
+  carbon: 30, visor: 31, roadPaint: 32, tyreWall: 33, guardRail: 34, panel: 35, cloth: 36, display: 37, // 28 and 29 belong to the land
 };
 export interface Mesh {
   vertices: Float32Array<ArrayBuffer>;

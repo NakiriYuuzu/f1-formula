@@ -1,10 +1,12 @@
 import type { CarDesign } from '../../render/car/designs';
 import type { Part } from '../contract';
 import {
-  alloy, carbon, dark, glass, grid, gunmetal, loft, matte, oval, paint, pair, part, plate, raceNumber, rod,
-  seam, section, sheet, smooth, topAt, tube, turn, type Corner, type Detail, type Point, type Station,
+  alloy, carbon, dark, foil, glass, grid, gunmetal, loft, matte, paint, pair, part, plate, raceNumber, rod,
+  seam, section, sheet, sideAt, smooth, topAt, tube, turn, type Corner, type Detail, type Finish, type Point, type Station,
 } from './geometry';
+import { CONE } from './floor';
 import { ink, type Paints } from './livery';
+import { PIECE } from './pieces';
 
 /** Where the nose cone bolts to the survival cell. */
 export const BULKHEAD = 1.42;
@@ -14,19 +16,20 @@ const TUB: [number, number, number, number, number, number, number][] = [
   [-0.45, 0.668, 0.25, 0.36, 0.5, 0.33, 0.08], [-0.1, 0.664, 0.246, 0.364, 0.5, 0.335, 0.08],
   [0.3, 0.654, 0.236, 0.352, 0.48, 0.315, 0.09], [0.65, 0.64, 0.214, 0.32, 0.45, 0.275, 0.115],
   [0.95, 0.616, 0.184, 0.268, 0.425, 0.215, 0.15], [1.3, 0.58, 0.152, 0.218, 0.405, 0.165, 0.18],
-  [1.65, 0.53, 0.126, 0.182, 0.38, 0.13, 0.202], [1.95, 0.472, 0.112, 0.156, 0.342, 0.112, 0.206],
-  [2.25, 0.405, 0.102, 0.136, 0.292, 0.096, 0.186], [2.55, 0.34, 0.093, 0.119, 0.24, 0.086, 0.157],
-  [2.76, 0.29, 0.08, 0.102, 0.212, 0.073, 0.145], [2.85, 0.264, 0.064, 0.085, 0.203, 0.059, 0.149],
-  [2.885, 0.244, 0.046, 0.064, 0.198, 0.042, 0.157], [2.9, 0.216, 0.018, 0.026, 0.194, 0.016, 0.175],
+  [1.65, 0.53, 0.126, 0.182, 0.38, 0.13, 0.202], [2, 0.478, 0.112, 0.156, 0.35, 0.112, 0.216],
+  [2.34, 0.425, 0.102, 0.136, 0.32, 0.096, 0.226], [2.68, 0.373, 0.093, 0.119, 0.293, 0.086, 0.232],
+  [2.92, 0.333, 0.082, 0.104, 0.276, 0.075, 0.238], [3.03, 0.311, 0.068, 0.089, 0.27, 0.062, 0.243],
+  [3.066, 0.294, 0.05, 0.068, 0.268, 0.045, 0.25], [3.08, 0.272, 0.02, 0.028, 0.267, 0.018, 0.262],
 ];
-const NOSE_END = 2.9;
+/** Tip of the long nose, over the leading edge of the wing 1.32 m ahead of the axle. */
+const NOSE_END = 3.08;
 
 /** Survival cell and nose as one skin; the design changes how wide, high and long its front is. */
 function tub({ nose }: CarDesign): Station[] {
   const reach = nose.tip === 'middle' ? 0.13 : 0;
   return TUB.map(([z, top, wt, ws, ym, wb, low]) => {
     const front = smooth((z - 1.1) / 1.2), k = 1 + (nose.width - 1) * front;
-    const up = (nose.lift + reach * 0.32) * smooth((z - 1.2) / 1.6);
+    const up = (nose.lift + reach * 0.32) * smooth((z - 1.2) / 1.8);
     return {
       z: z <= 1.65 ? z : 1.65 + (z - 1.65) * (NOSE_END - reach - 1.65) / (NOSE_END - 1.65),
       poly: [[0, top + up], [wt * k, top + up, 0.86], [ws * k, ym + up], [wb * k, low + up, 0.72], [0, low + up]],
@@ -34,12 +37,24 @@ function tub({ nose }: CarDesign): Station[] {
   });
 }
 
-const tubShape = (q: Detail) => ({ along: q.n(4, 1, 1), around: q.n(6, 2, 1), symmetric: true });
+const tubShape = (q: Detail) => ({ along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true });
 
 /** Height of the bodywork ahead of the driver. */
 export function tubTop(design: CarDesign): (x: number, z: number) => number {
   const at = section(tub(design), { along: 1, around: 8, symmetric: true });
   return (x, z) => topAt(at(z), x);
+}
+
+/** Half width of the bodywork that the front suspension goes into. */
+export function tubSide(design: CarDesign): (y: number, z: number) => number {
+  const at = section(tub(design), { along: 1, around: 6, symmetric: true });
+  return (y, z) => sideAt(at(z), y);
+}
+
+/** The same for the rear suspension: engine cover or gearbox, whichever is wider. */
+export function tailSide(design: CarDesign): (y: number, z: number) => number {
+  const shape = { along: 1, around: 4, symmetric: true }, over = section(cover(design), shape), box = section(CONE, shape);
+  return (y, z) => Math.max(sideAt(over(z), y), z < CONE[CONE.length - 1].z ? sideAt(box(z), y) : -Infinity);
 }
 
 /** The far mesh needs every second station only. */
@@ -73,7 +88,7 @@ function survivalCell(design: CarDesign, p: Paints, q: Detail): Part[] {
     ]),
     paint('nose', skin, p.nose, [
       { within: [(x, y, z) => -cone(x, y, z)], finish: null }, ...p.blocks('nose'),
-      { within: [(x, y, z) => belly(x, y, z) - 0.028], finish: carbon },
+      { within: [(_x, y, z) => 0.204 + 0.031 * (z - BULKHEAD) - y], finish: carbon },
       ...(q.full ? [seam(2.36, p.nose)] : []),
     ]),
   ];
@@ -95,10 +110,13 @@ function survivalCell(design: CarDesign, p: Paints, q: Detail): Part[] {
     return [x, top(x, z), z];
   });
   parts.push(
-    part('cockpit-lip', sheet([lip, lip.map(([x, y, z]): Point => [x * 0.97, y + 0.024, z - 0.02])], 0.004), carbon),
+    // A clear strip stands in front of the opening (3.12.1): its foot, and the upper edge that catches the light. One looks through the rest.
+    part('cockpit-lip', sheet([lip, lip.map(([x, y, z]): Point => [x * 0.99, y + 0.013, z - 0.006])], 0.004), carbon),
+    part('cockpit-screen-edge', sheet([0.0415, 0.044].map(up => lip.map(([x, y, z]): Point => [x * 0.98, y + up, z - 0.012])), 0.003), glass),
     part('nose-pitot', rod([0, top(0, 1.12) - 0.01, 1.12], [0, top(0, 1.12) + 0.052, 1.14], 0.005, 0.003), carbon),
     part('nose-pitot-head', rod([0, top(0, 1.12) + 0.05, 1.118], [0, top(0, 1.12) + 0.054, 1.17], 0.004, 0.003), gunmetal),
-    ...pair('nose-camera', oval([0.118 * design.nose.width + 0.018, 0.312 + design.nose.lift, 2.36], [0.022, 0.015, 0.05], 12), carbon),
+    part('nose-antenna', rod([0, top(0, 0.9) - 0.01, 0.9], [0, top(0, 0.9) + 0.13, 0.885], 0.002, 0.002), dark),
+    ...pair('nose-camera', foil([0.1, 0.262].map(x => ({ le: [x, 0.372 + design.nose.lift, 2.165 - 0.1 * x], te: [x, 0.366 + design.nose.lift, 2.085 - 0.1 * x], t: 0.045 })), { chord: 5 }), carbon),
   );
   return parts;
 }
@@ -108,12 +126,12 @@ const COVER: [z: number, ...outline: Corner[]][] = [
   [-2.26, [0, 0.592], [0.036, 0.59], [0.066, 0.55], [0.08, 0.5], [0.088, 0.45], [0.09, 0.39], [0.07, 0.335], [0, 0.32]],
   [-2.12, [0, 0.628], [0.032, 0.625], [0.064, 0.573], [0.083, 0.515], [0.097, 0.455], [0.106, 0.39], [0.09, 0.32], [0, 0.29]],
   [-1.85, [0, 0.704], [0.028, 0.699], [0.062, 0.628], [0.09, 0.555], [0.118, 0.48], [0.142, 0.4], [0.135, 0.3], [0, 0.26]],
-  [-1.5, [0, 0.8], [0.03, 0.794], [0.074, 0.705], [0.114, 0.615], [0.162, 0.525], [0.212, 0.42], [0.205, 0.29], [0, 0.24]],
-  [-1.15, [0, 0.893], [0.038, 0.886], [0.088, 0.788], [0.138, 0.695], [0.214, 0.607], [0.29, 0.5], [0.285, 0.34], [0, 0.28]],
-  [-0.8, [0, 0.957], [0.05, 0.952], [0.1, 0.848], [0.146, 0.757], [0.248, 0.684], [0.352, 0.587], [0.347, 0.4], [0, 0.34]],
-  [-0.48, [0, 0.978], [0.066, 0.976], [0.11, 0.886], [0.128, 0.79], [0.24, 0.718], [0.364, 0.642], [0.372, 0.45], [0, 0.4]],
-  [-0.31, [0, 0.974], [0.07, 0.973], [0.108, 0.888], [0.114, 0.792], [0.215, 0.716], [0.35, 0.652], [0.366, 0.455], [0, 0.41]],
-  [-0.19, [0, 0.966], [0.07, 0.966], [0.104, 0.89], [0.102, 0.795], [0.14, 0.7], [0.235, 0.622], [0.29, 0.46], [0, 0.42]],
+  [-1.5, [0, 0.82], [0.03, 0.814], [0.074, 0.725], [0.114, 0.625], [0.162, 0.525], [0.212, 0.42], [0.205, 0.29], [0, 0.24]],
+  [-1.15, [0, 0.928], [0.038, 0.921], [0.088, 0.823], [0.138, 0.712], [0.214, 0.607], [0.29, 0.5], [0.285, 0.34], [0, 0.28]],
+  [-0.8, [0, 1.002], [0.05, 0.997], [0.1, 0.893], [0.146, 0.779], [0.248, 0.684], [0.352, 0.587], [0.347, 0.4], [0, 0.34]],
+  [-0.48, [0, 1.028], [0.066, 1.026], [0.11, 0.936], [0.128, 0.815], [0.24, 0.718], [0.364, 0.642], [0.372, 0.45], [0, 0.4]],
+  [-0.31, [0, 1.024], [0.07, 1.023], [0.108, 0.938], [0.114, 0.817], [0.215, 0.716], [0.35, 0.652], [0.366, 0.455], [0, 0.41]],
+  [-0.19, [0, 1.016], [0.07, 1.016], [0.104, 0.94], [0.102, 0.82], [0.14, 0.7], [0.235, 0.622], [0.29, 0.46], [0, 0.42]],
 ];
 
 function cover({ cover: { saddle } }: CarDesign): Station[] {
@@ -124,8 +142,8 @@ function cover({ cover: { saddle } }: CarDesign): Station[] {
   });
 }
 
-/** Centre height of the tailpipe. */
-const EXHAUST = 0.503;
+/** Centre height of the intake, whose lip reaches y 1.03 as on the cars of 2023, and of the tailpipe. */
+const INTAKE = 0.936, EXHAUST = 0.503;
 
 function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   const { cover: { serrated }, airbox: size } = design;
@@ -134,43 +152,33 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   const ring = (z: number, k: number, back = 0): Point[] => Array.from({ length: q.n(32, 14, 8) }, (_, i): Point => {
     const a = 2 * Math.PI * i / q.n(32, 14, 8), s = Math.sin(a), c = Math.cos(a);
     const round = (v: number) => Math.sign(v) * Math.abs(v) ** 0.82;
-    const y = 0.886 + k * 0.088 * round(s);
-    return [size * k * 0.108 * round(c) * (1 - 0.13 * s), y, z + back * (y - 0.886)];
+    const y = INTAKE + k * 0.088 * round(s);
+    return [size * k * 0.108 * round(c) * (1 - 0.13 * s), y, z + back * (y - INTAKE)];
   });
   const outer = [ring(-0.38, 0.8), ring(-0.31, 0.97), ring(-0.24, 1.035), ring(-0.17, 1.035, 0.16), ring(-0.135, 1, 0.2), ring(-0.127, 0.95, 0.2), ring(-0.132, 0.9, 0.2)];
   const duct = [ring(-0.132, 0.9, 0.2), ring(-0.19, 0.76), ring(-0.36, 0.5), ring(-0.36, 0)];
   // the front face lets the duct in; at a distance the tailpipe is a stub on the closed tail
   const tail = q.full ? Array.from({ length: 24 }, (_, i): Point => [0.066 * Math.cos(Math.PI * i / 12), EXHAUST + 0.066 * Math.sin(Math.PI * i / 12), -2.26]) : null;
-  const skin = loft(sparse(stations, q), { along: q.n(4, 2, 1), around: q.n(4, 2, 1), symmetric: true, caps: [tail, ring(-0.19, 0.78)] });
+  const skin = loft(sparse(stations, q), { along: q.n(3, 2, 1), around: q.n(3, 2, 1), symmetric: true, caps: [tail, ring(-0.19, 0.78)] });
   const pipe = q.n(24, 12, 6);
   const parts = [
     ...paint('power-cover', skin, p.engineCover, [
       ...p.blocks('cover'), ...(q.full ? [seam(-0.62, p.engineCover), seam(-1.72, p.engineCover)] : []),
     ]),
-    ...paint('ram-scoop', grid(outer, { ring: true, facing: ([x, y]) => [x, y - 0.886, 0] }), p.airbox, []),
-    part('airbox', grid(duct, { ring: true, facing: ([x, y]) => [-x, 0.886 - y, 0] }), dark),
+    ...paint('ram-scoop', grid(outer, { ring: true, facing: ([x, y]) => [x, y - INTAKE, 0] }), p.airbox, []),
+    part('airbox', grid(duct, { ring: true, facing: ([x, y]) => [-x, INTAKE - y, 0] }), dark),
     part('exhaust-throat', turnZ(q.full ? [[0.062, -2.33], [0.058, -2.14], [0, -2.12]] : [[0.062, -2.33], [0, -2.28]], pipe), dark),
     part('exhaust-lip', turnZ(q.full ? [[0.072, -2.2], [0.07, -2.33], [0.066, -2.336], [0.062, -2.33]] : [[0.072, -2.2], [0.062, -2.33]], pipe), alloy),
   ];
   // shark fin
   const crest = design.cover.fin;
-  const edge: [number, number][] = [[-0.62, 0.968], [-0.9, 0.958], [-1.3, 0.944], [-1.7, 0.93], [-1.95, 0.916], [-2.06, 0.89], [-2.1, 0.84], [-2.11, 0.62]];
+  const edge: [number, number][] = [[-0.62, 1.018], [-0.9, 1.002], [-1.3, 0.965], [-1.6, 0.935], [-1.8, 0.912], [-1.87, 0.885], [-1.895, 0.84], [-1.905, 0.66]];
   const spine = (z: number) => topAt(section(stations, { along: 1, around: 2, symmetric: true })(z), 0);
   const line = edge.map(([z, y]): [number, number] => [z, Math.max(spine(z) - 0.004, spine(z) + (y - spine(z)) * crest)]);
-  parts.push(...paint('dorsal-sail', plate(0, 0.009, [...line, [-2.0, 0.6], [-1.4, 0.78], [-0.62, 0.9]]), p.engineCover, p.blocks('fin')));
+  parts.push(...paint('dorsal-sail', plate(0, 0.009, [...line, [-1.8, 0.66], [-1.4, 0.78], [-0.62, 0.94]]), p.engineCover, p.blocks('fin')));
   if (q.far) return parts;
-  parts.push(
-    part('camera-mast', plate(0, 0.02, [[-0.37, 0.95], [-0.35, 1.012], [-0.25, 1.012], [-0.23, 0.95]]), carbon),
-    part('camera-pod', loft([
-      { z: -0.375, poly: [[0, 1.025], [0.05, 1.025], [0.075, 1.016], [0.05, 1.008], [0, 1.008]] },
-      { z: -0.3, poly: [[0, 1.036], [0.085, 1.036], [0.112, 1.016], [0.085, 0.998], [0, 0.998]] },
-      { z: -0.235, poly: [[0, 1.034], [0.08, 1.034], [0.103, 1.016], [0.08, 1], [0, 1]] },
-      { z: -0.222, poly: [[0, 1.028], [0.07, 1.028], [0.088, 1.016], [0.07, 1.006], [0, 1.006]] },
-    ], { along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true }), carbon),
-  );
   if (!q.full) return parts;
   parts.push(
-    ...pair('camera-lens', oval([0.066, 1.017, -0.224], [0.011, 0.009, 0.006], 10), glass),
     ...pair('wastegate', turnZ([[0.027, -2.22], [0.026, -2.3], [0.022, -2.3], [0.02, -2.24]], pipe, 0.086, 0.44), gunmetal),
   );
   if (serrated) {
@@ -200,10 +208,24 @@ export function body(design: CarDesign, p: Paints, q: Detail): Part[] {
   return [...survivalCell(design, p, q), ...powerCover(design, p, q)];
 }
 
+/** The bar with the cameras on the roll hoop: black on a team's first car, yellow on its second. */
+export function cameraBar(second: boolean): Part[] {
+  const finish: Finish = { color: second ? 0xd8f20a : 0x0e0f11, roughness: 0.42 };
+  return [
+    part('camera-mast', plate(0, 0.036, [[-0.36, 0.99], [-0.315, 1.12], [-0.225, 1.12], [-0.19, 0.99]]), carbon),
+    part('camera-bar', foil([-0.1125, 0.1125].map(x => ({ le: [x, 1.13, -0.19], te: [x, 1.124, -0.29], t: 0.035 })), { chord: 6 }), finish),
+    ...pair('camera-fin', plate(0.111, 0.003, [[-0.195, 1.13], [-0.23, 1.165], [-0.3, 1.165], [-0.292, 1.12]]), finish),
+    ...pair('camera-lens', rod([0.08, 1.129, -0.198], [0.08, 1.129, -0.186], 0.011, 0.01, 10), glass),
+  ].map(p => ({ ...p, piece: PIECE.camera }));
+}
+
 export function noseNumber(number: number, p: Paints): Part {
-  const top = tubTop(p.design);
+  // Between the front arms, in whatever stands out from the paint there. One digit is 135 mm wide; two share the width of the nose.
+  const front = 1.735, top = tubTop(p.design), side = Math.max(...section(tub(p.design), { along: 1, around: 6, symmetric: true })(front).map(([x]) => x));
+  const width = number > 9 ? Math.min(0.25, 1.45 * side) : 0.3, z0 = front - 0.11, y0 = top(0, z0);
+  const under = p.blocks('nose').reduce((paint, { within, finish }) => (finish && within.every(field => field(0, y0, z0) > 0) ? finish : paint), p.nose);
   return part(`nose-flight-number-${number}`, raceNumber(number, (u, v) => {
-    const x = (u - 0.5) * 0.15, z = 2.3 - 0.2 * v;
+    const x = (u - 0.5) * width, z = front - 0.215 * v;
     return [x, top(x, z) + 0.003, z];
-  }), ink(p.nose));
+  }), p.number ?? ink(under));
 }

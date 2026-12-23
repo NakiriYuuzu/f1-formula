@@ -2,11 +2,13 @@ import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import type { Livery } from '../../core/types';
 import { STEERING, type Part } from '../contract';
 import {
-  arm, box, carbon, foil, glass, grid, loft, matte, mirrorGlass, oval, paint, pair, part, rod, tube, track, visor,
+  arm, box, carbon, dark, foil, grid, loft, matte, mirrorGlass, oval, paint, pair, part, rod, tube, track, visor,
   type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { enamel, type Paints } from './livery';
 
+/** Dark glass until something is drawn on it. */
+const DISPLAY: Finish = { color: 0x06080b, roughness: 0.12, finish: 'display' };
 const HEAD: Point = [0, 0.712, 0.095];
 // height from the centre, half width, reach forward, reach back
 const SHELL = [
@@ -81,24 +83,49 @@ function driver(p: Paints, q: Detail): Part[] {
 /** Built facing the driver, then tilted onto its column. The shader turns it with the front wheels. */
 function steeringWheel(p: Paints, q: Detail): Part[] {
   const place = new Matrix4().makeRotationX(-STEERING.tilt).setPosition(new Vector3(0, STEERING.y, STEERING.z));
-  const on = (name: string, g: BufferGeometry, finish: Finish): Part => part(`steering-${name}`, g.applyMatrix4(place), { ...finish, finish: 'steering' });
+  const on = (name: string, g: BufferGeometry, finish: Finish): Part => part(`steering-${name}`, g.applyMatrix4(place), { ...finish, finish: finish.finish === 'display' ? 'display' : 'steering' });
+  const hands = (name: string, g: BufferGeometry, finish: Finish) => pair(name, g, finish).map(({ name, geometry, ...f }) => on(name, geometry, f));
   const parts = [
+    // face plate 280 mm wide with the grips
     on('body', loft([
-      { z: -0.012, poly: [[0, 0.058], [0.085, 0.06], [0.112, 0.01], [0.075, -0.075], [0, -0.078]] },
-      { z: 0.014, poly: [[0, 0.054], [0.08, 0.056], [0.106, 0.01], [0.07, -0.07], [0, -0.073]] },
-    ], { along: 1, around: q.n(5, 2, 1), symmetric: true }), carbon),
-    ...pair('grip', tube([[0.082, 0.05, 0], [0.114, 0.058, -0.004], [0.134, 0.034, -0.012], [0.134, -0.022, -0.012], [0.11, -0.058, -0.004], [0.072, -0.058, 0]], [0.0145, 0.018], { steps: q.n(4, 1, 1), sides: q.n(9, 5, 4) }), matte)
-      .map(({ name, geometry, ...f }) => on(name, geometry, f)),
-    ...pair('glove', oval([0.137, 0.004, 0.004], [0.027, 0.04, 0.03], q.n(14, 8, 6)), p.suit).map(({ name, geometry, ...f }) => on(name, geometry, f)),
+      { z: -0.012, poly: [[0, 0.07, 0.3], [0.108, 0.066, 0.4], [0.126, 0.03, 0.5], [0.094, -0.018, 0.6], [0.076, -0.078, 0.3], [0, -0.084, 0.3]] },
+      { z: 0.016, poly: [[0, 0.067, 0.3], [0.104, 0.063, 0.4], [0.121, 0.03, 0.5], [0.09, -0.018, 0.6], [0.072, -0.074, 0.3], [0, -0.08, 0.3]] },
+    ], { along: 1, around: q.n(3, 1, 1), symmetric: true }), carbon),
+    ...hands('grip', tube([[0.098, 0.054, 0.002], [0.12, 0.052, 0], [0.13, 0.03, -0.006], [0.127, -0.024, -0.008], [0.118, -0.062, 0], [0.108, -0.082, 0.006]], [0.0135, 0.017], { steps: q.n(4, 1, 1), sides: q.n(10, 5, 4) }), matte),
+    ...hands('glove', oval([0.148, 0.002, -0.004], [0.017, 0.042, 0.024], q.n(12, 8, 6)), p.suit),
   ];
   if (!q.full) return parts;
-  parts.push(on('screen', box([0, 0.018, -0.0135], [0.088, 0.05, 0.004]), { ...glass, finish: undefined }), on('hub', rod([0, -0.012, 0.01], [0, -0.012, 0.06], 0.022, 0.018, 12), matte));
-  const colors = [0xd8d8d8, 0x2f9e44, 0xe03131, 0xf2c230, 0x1c7ed6, 0xd8d8d8];
-  for (let i = 0; i < 6; i++) {
-    const side = i % 2 ? -1 : 1, y = [0.036, 0.008, -0.024][i >> 1], x = side * [0.066, 0.074, 0.062][i >> 1];
-    parts.push(on(`button-${i}`, rod([x, y, -0.011], [x, y, -0.02], 0.0068, 0.0058, 8), { color: colors[i], roughness: 0.45 }));
+  // The display: 95 by 54 mm (4.3 inches) under a row of shift lights, in one frame. A finish of its own, for what it shows.
+  const face = (name: string, [x, y]: [number, number], [w, h]: [number, number], z: number, finish: Finish) =>
+    on(name, grid([[[x - w, y - h, z], [x + w, y - h, z]], [[x - w, y + h, z], [x + w, y + h, z]]], { facing: [0, 0, -1] }), finish);
+  parts.push(
+    on('screen-frame', box([0, 0.0165, -0.0135], [0.116, 0.084, 0.005]), dark),
+    face('screen', [0, 0.01], [0.0475, 0.027], -0.0164, DISPLAY), face('shift-lights', [0, 0.0475], [0.05, 0.0045], -0.0164, DISPLAY),
+    on('hub', rod([0, -0.012, 0.01], [0, -0.012, 0.06], 0.022, 0.018, 12), matte),
+    ...hands('paddle', box([0.088, 0.018, 0.024], [0.07, 0.034, 0.003]), carbon),
+  );
+  // round caps in dark collars: ten buttons, then three rotaries with a wider printed ring
+  const knob = (name: string, x: number, y: number, profile: [radius: number, height: number][], collar: Finish, cap: Finish) => {
+    const ring = ([r, up]: [number, number]) => Array.from({ length: 18 }, (_, j): Point => [x + r * Math.cos(j * Math.PI / 9), y + r * Math.sin(j * Math.PI / 9), -0.012 - up]);
+    const facing = ([a, b]: Point): Point => [a - x, b - y, -0.006];
+    parts.push(on(`${name}-collar`, grid(profile.slice(0, 3).map(ring), { ring: true, facing }), collar), on(name, grid([...profile.slice(2).map(ring), ring([0, profile[4][1]])], { ring: true, facing }), cap));
+  };
+  const buttons: [x: number, y: number, color: number][] = [
+    [0.104, 0.05, 0xd8d8d8], [0.078, 0.053, 0x1c7ed6], [0.075, 0.03, 0xf2c230], [0.074, 0.002, 0x2f9e44], [0.074, -0.026, 0xe03131],
+    [-0.104, 0.05, 0xd8d8d8], [-0.078, 0.053, 0x202226], [-0.075, 0.03, 0xf2c230], [-0.074, 0.002, 0xd8d8d8], [-0.074, -0.026, 0x1c7ed6],
+  ];
+  for (const [i, [x, y, color]] of buttons.entries()) {
+    knob(`button-${i}`, x, y, [[0.0092, 0], [0.0088, 0.004], [0.0066, 0.004], [0.0064, 0.0085], [0.005, 0.0095]], dark, { color, roughness: 0.45 });
   }
-  for (let i = 0; i < 3; i++) parts.push(on(`rotary-${i}`, rod([(i - 1) * 0.034, -0.046, -0.011], [(i - 1) * 0.034, -0.046, -0.022], 0.0105, 0.009, 10), { color: [0xe03131, 0xd8d8d8, 0x1c7ed6][i], roughness: 0.5 }));
+  for (const [i, color] of [0xe03131, 0xd8d8d8, 0x1c7ed6].entries()) {
+    knob(`rotary-${i}`, (i - 1) * 0.042, -0.054, [[0.0172, 0], [0.0165, 0.002], [0.0105, 0.002], [0.0098, 0.012], [0.0085, 0.013]], matte, { color, roughness: 0.5 });
+  }
+  // four fingers around each grip and a thumb on the face
+  for (let i = 0; i < 4; i++) {
+    const y = 0.031 - i * 0.0195, r = [0.0088, 0.0092, 0.0088, 0.0076][i];
+    parts.push(...hands(`finger-${i + 1}`, tube([[0.151, y, -0.008], [0.157, y - 0.001, 0.008], [0.143, y - 0.002, 0.021], [0.122, y - 0.003, 0.021]], r, { steps: 2, sides: 6, round: true }), p.suit));
+  }
+  parts.push(...hands('thumb', tube([[0.15, 0.022, -0.02], [0.136, 0.034, -0.028], [0.115, 0.041, -0.024]], 0.0095, { steps: 3, sides: 10, round: true }), p.suit));
   return parts;
 }
 
@@ -109,21 +136,22 @@ export function cockpit(p: Paints, q: Detail): Part[] {
     ...driver(p, q), ...(q.far ? [] : steeringWheel(p, q)),
     part('halo', tube([...hoop, ...hoop.slice(0, -1).reverse().map(([x, y, z]): Point => [-x, y, z])], [0.03, 0.0235], { steps: q.n(5, 2, 1), sides: q.n(12, 6, 4) }), p.halo),
     part('halo-pillar', foil([
-      { le: [0, 0.9, 0.6], te: [0, 0.888, 0.545], t: 0.03 }, { le: [0, 0.85, 0.642], te: [0, 0.838, 0.572], t: 0.026 },
-      { le: [0, 0.76, 0.7], te: [0, 0.745, 0.618], t: 0.026 }, { le: [0, 0.68, 0.752], te: [0, 0.67, 0.65], t: 0.03 }, { le: [0, 0.618, 0.8], te: [0, 0.615, 0.675], t: 0.04 },
+      { le: [0, 0.902, 0.602], te: [0, 0.888, 0.545], t: 0.03 }, { le: [0, 0.868, 0.7], te: [0, 0.842, 0.618], t: 0.026 },
+      { le: [0, 0.793, 0.82], te: [0, 0.762, 0.714], t: 0.026 }, { le: [0, 0.7, 0.93], te: [0, 0.68, 0.79], t: 0.03 }, { le: [0, 0.6, 1.03], te: [0, 0.612, 0.83], t: 0.04 },
     ], { steps: q.n(3, 1, 1), chord: q.n(7, 4, 2), up: [1, 0, 0] }), p.halo),
+    // a box out to x 0.68 and from y 0.70 to 0.78 (14.2), its glass 1.15 m behind the front axle
     ...pair('mirror-housing', loft([
-      { z: 0.5, poly: [[0.462, 0.767, 0.6], [0.63, 0.763, 0.6], [0.634, 0.712, 0.6], [0.466, 0.708, 0.6]] },
-      { z: 0.545, poly: [[0.46, 0.77, 0.7], [0.63, 0.766, 0.7], [0.634, 0.71, 0.7], [0.464, 0.706, 0.7]] },
-      { z: 0.585, poly: [[0.48, 0.758, 1], [0.61, 0.754, 1], [0.614, 0.72, 1], [0.482, 0.716, 1]] },
-      { z: 0.6, poly: [[0.51, 0.744, 1], [0.58, 0.742, 1], [0.582, 0.73, 1], [0.512, 0.728, 1]] },
-    ], { along: q.n(3, 1, 1), around: q.n(4, 2, 1) }), p.mirrors),
+      { z: 0.65, poly: [[0.466, 0.777, 0.28], [0.68, 0.774, 0.28], [0.68, 0.706, 0.28], [0.466, 0.703, 0.28]] },
+      { z: 0.695, poly: [[0.466, 0.779, 0.32], [0.679, 0.776, 0.32], [0.679, 0.704, 0.32], [0.466, 0.701, 0.32]] },
+      { z: 0.728, poly: [[0.474, 0.77, 0.5], [0.668, 0.767, 0.5], [0.668, 0.712, 0.5], [0.474, 0.71, 0.5]] },
+      { z: 0.744, poly: [[0.492, 0.754, 0.8], [0.645, 0.752, 0.8], [0.645, 0.727, 0.8], [0.492, 0.725, 0.8]] },
+    ], { along: q.n(2, 1, 1), around: q.n(3, 1, 1) }), p.mirrors),
   ];
   if (q.far) return parts;
   parts.push(
-    ...pair('mirror-glass', box([0.548, 0.7375, 0.499], [0.148, 0.043, 0.003]), mirrorGlass),
-    ...pair('mirror-stalk', arm([0.3, 0.616, 0.52], [0.476, 0.73, 0.55], 0.05, 0.008, q.n(4, 2, 2), 0.04), carbon),
-    ...pair('mirror-brace', arm([0.575, 0.63, 0.5], [0.585, 0.715, 0.545], 0.045, 0.007, q.n(4, 2, 2), 0.036), carbon),
+    ...pair('mirror-glass', box([0.573, 0.74, 0.649], [0.2, 0.05, 0.003]), mirrorGlass),
+    ...pair('mirror-stalk', arm([0.27, 0.605, 0.66], [0.48, 0.708, 0.695], 0.05, 0.009, q.n(4, 2, 2), 0.046), carbon),
+    ...pair('mirror-brace', arm([0.585, 0.62, 0.52], [0.63, 0.71, 0.68], 0.046, 0.008, q.n(4, 2, 2), 0.042), carbon),
   );
   if (!q.full) return parts;
   parts.push(

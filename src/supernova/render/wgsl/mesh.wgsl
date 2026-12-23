@@ -18,6 +18,7 @@ struct Fragment {
   @location(6) local: vec3f,
   @location(7) @interpolate(flat) vehicle: u32,
   // Of a car: height of the road below it, disc temperature at this wheel (1000 degrees C), kind of tread (0 slick, 1 inter, 2 wet), speed.
+  // Of a wheel, the speed of its tread instead: that of a locked one is 0.
   @location(8) @interpolate(flat) car: vec4f,
 }
 fn poseIndex(v: Vertex) -> u32 {
@@ -26,7 +27,7 @@ fn poseIndex(v: Vertex) -> u32 {
 }
 fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let kind = u32(v.material.z);
-  if (kind == STEERING) {
+  if (kind == STEERING || kind == DISPLAY) {
     // Turns about its tilted column with the left front upright.
     let chassis = poses[1u + v.instance * 9u].model;
     let steer = asin(clamp(dot(normalize(chassis[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
@@ -37,10 +38,10 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   if (kind < FLAP || kind > REAR_WING) { return p; }
   let state = poses[1u + v.instance * 9u].data;
   var yz = p.yz;
-  if (kind == FLAP && state.z > .5) {
-    let hinge = vec2f(.955, -2.505) * point;
+  if (kind == FLAP) {
+    let hinge = vec2f(.962, -2.352) * point;
     let d = yz - hinge;
-    yz = hinge + vec2f(.8 * d.x + .6 * d.y, -.6 * d.x + .8 * d.y);
+    yz = hinge + vec2f(cos(state.z) * d.x + sin(state.z) * d.y, cos(state.z) * d.y - sin(state.z) * d.x);
   }
   let repair = poses[8u + v.instance * 9u].data.xy;
   yz += select(vec2f(.11, -.08) * repair.y, vec2f(.16, .33) * repair.x, kind == FRONT_WING) * point;
@@ -54,15 +55,22 @@ fn missing(v: Vertex) -> bool {
   return ((u32(poses[9u + v.instance * 9u].data.x) >> u32(v.waterMM)) & 1u) == 1u;
 }
 const NOWHERE = vec4f(2, 2, 2, 1);
-// Where a vertex of the car stands in the world. A flat tyre lies on the road under its rim and bulges.
+// Where a vertex of the car stands in the world. Its load presses a tyre flat on the road and its walls out above that; one
+// without air lies there under its rim.
 fn placed(v: Vertex) -> vec3f {
-  let model = poses[poseIndex(v)].model;
-  var p = (model * vec4f(articulated(v, v.p, 1), 1)).xyz;
-  if (u32(v.material.z) == RUBBER && v.material.w > 0 && poses[9u + v.instance * 9u].data.y == v.material.w) {
-    let below = model[3].y - .285 - p.y;
-    if (below > 0) { p += normalize(model[0].xyz) * sign(v.p.x) * below * .9 + vec3f(0, below, 0); }
-  }
-  return p;
+  let joint = poseIndex(v);
+  let model = poses[joint].model;
+  let p = (model * vec4f(articulated(v, v.p, 1), 1)).xyz;
+  let kind = u32(v.material.z);
+  let tyre = poses[joint].data; // y: how far it is pressed in, z: slope of the road along the car
+  if ((kind != RUBBER && kind != COMPOUND) || v.material.w < 2 || v.material.w > 5 || tyre.y <= 0) { return p; }
+  let flat = poses[9u + v.instance * 9u].data.y == v.material.w;
+  let d = p - model[3].xyz;
+  let ahead = normalize(poses[1u + v.instance * 9u].model[2].xz);
+  let below = max(0, dot(d.xz, ahead) * tan(tyre.z) - (.36 - tyre.y) - d.y);
+  let r = length(v.p.yz);
+  let bulge = .5 * tyre.y * smoothstep(.82, 1, -d.y / r) * smoothstep(.25, .3, r) * (1 - smoothstep(.315, .36, r));
+  return p + normalize(model[0].xyz) * sign(v.p.x) * select(bulge + .3 * below, .9 * below, flat) + vec3f(0, below, 0);
 }
 fn transform(v: Vertex) -> Fragment {
   let model = poses[poseIndex(v)].model;
@@ -78,6 +86,7 @@ fn transform(v: Vertex) -> Fragment {
     let first = v.instance * 9u;
     signals = poses[6u + first].data;
     car = vec4f(poses[8u + first].data.z, poses[2u + first + ((u32(v.material.w) + 2u) & 3u)].data.x, poses[7u + first].data.w, poses[1u + first].data.w);
+    if (v.material.w >= 2 && v.material.w <= 5) { car.w = poses[poseIndex(v)].data.w; }
     if (u32(v.material.z) == COMPOUND) { color = poses[7u + v.instance * 9u].data.xyz; }
   }
   var normal = articulated(v, v.normal, 0);
@@ -99,7 +108,7 @@ fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {
     case LAMP: { return LENS_GLOW * mix(.025, 1., f.night); }
     case BRAKE: { return glowing(in.car.y); }
-    case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * step(.38, fract(f.time * 3.2)); }
+    case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * flash(); }
     case LINE: { return in.color * 1.5; }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
     case POD_LEFT, POD_RIGHT: { return vec3f(8, 2.1, .01) * select(0., 1., u32(in.signals.z) == in.kind - 11u); }

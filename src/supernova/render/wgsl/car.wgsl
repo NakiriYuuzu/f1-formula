@@ -114,14 +114,16 @@ fn groove(x: f32, around: f32, wet: bool) -> f32 {
 }
 fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   let radius = length(in.local.yz);
+  // From the middle of the tread, which stands inboard of the hub: TYRES in contract.ts. The wheels on the left have even numbers.
+  let across = in.local.x + select(-1., 1., (in.vehicle & 1) == 0) * select(.025, .0275, in.vehicle < 4);
   let speed = abs(in.car.w);
   // What turns with the wheel blurs into rings.
   let still = 1 - smoothstep(2, 9, speed);
   let around = atan2(in.local.y, in.local.z) / 6.2832;
   let tread = smoothstep(.347, .356, radius);
   let near = 1 - smoothstep(.0015, .006, footprint);
-  let rings = noise(vec2f(in.local.x * 420, 3.)) - .5;
-  let grain = mix(.5, noise(vec2f(in.local.x * 260, around * 900)), still * near);
+  let rings = noise(vec2f(across * 420, 3.)) - .5;
+  let grain = mix(.5, noise(vec2f(across * 260, around * 900)), still * near);
   var base = vec3f(.0135, .0138, .0145);
   var rough = .66;
   // Side: moulded rings, and a serrated band by the rim.
@@ -133,7 +135,7 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   rough = mix(rough, .8 - .12 * grain, tread);
   let kind = in.car.z;
   if (kind > .5) {
-    let cut = groove(in.local.x, around, kind > 1.5) * tread * (1 - smoothstep(.004, .02, footprint));
+    let cut = groove(across, around, kind > 1.5) * tread * (1 - smoothstep(.004, .02, footprint));
     base *= 1 - .8 * mix(select(.24, .34, kind > 1.5) * tread, cut, still);
   }
   (*o).s.base = base;
@@ -156,7 +158,7 @@ fn soil(o: ptr<function, Finish>, in: Fragment) {
     let specks = smoothstep(.72, .95, noise(l.zy * 61 + l.x * 47)) * .8;
     settled = low * (.25 + .75 * streaks) + behind * (.2 * streaks + specks * .5) + specks * .16;
   } else {
-    // Wheels: dark dust around the slots of the cover.
+    // Wheels: dark dust in every corner.
     let still = 1 - smoothstep(3, 12, abs(in.car.w));
     settled = .35 + .5 * mix(.5 * noise(vec2f(length(l.yz) * 60, 7.)) + .25, noise(vec2f(length(l.yz) * 60, atan2(l.y, l.z) * 3)), still);
   }
@@ -181,14 +183,17 @@ fn beads(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   (*o).film.n = normalize((*o).film.n + vec3f(lean.x, 0, lean.y));
   (*o).film.rough = mix((*o).film.rough, .05, inside * seen);
 }
-
-// Light of the disc through the nine slots of the wheel cover, which run together into a ring once the wheel turns fast.
-fn throughSlots(in: Fragment) -> vec3f {
-  if (in.vehicle < 2 || in.vehicle > 5 || in.kind == RUBBER || in.kind == COMPOUND) { return vec3f(0); }
-  let still = 1 - smoothstep(3, 12, abs(in.car.w));
-  let radius = length(in.local.yz);
-  let ring = smoothstep(.139, .158, radius) * smoothstep(.198, .176, radius);
-  return glowing(in.car.y) * select(ring * .29 * (1 - still), mix(.29, 1, still), in.kind == BRAKE);
+// The lenses of the rear lights: how much of one lies here, and its light with a bright core. Fifteen round ones of 25 mm make up
+// the panel in the middle, a row of short bars each strip on an endplate. From afar one sees their mean, which is 1.
+fn lenses(l: vec3f, footprint: f32) -> vec2f {
+  let pitch = vec2f(.032, .0265);
+  let at = vec2f(l.x, l.y - .36);
+  let round = length(at - clamp(floor(at / pitch + .5), vec2f(-1, -2), vec2f(1, 2)) * pitch);
+  let r = select(abs(fract(l.y / .025) - .5) * .034, round, abs(l.x) < .1) / .0125;
+  let soft = .1 + 80 * footprint;
+  let lens = 1 - smoothstep(1 - soft, 1 + soft, r);
+  let core = saturate(1 - r);
+  return mix(vec2f(lens, lens * (1.2 + 4.8 * core * core)), vec2f(.5, 1), smoothstep(.003, .01, footprint));
 }
 // The floor and the parts by the axles lie between wheels, pods and wings. Those are what they mirror, not the sky or a lamp.
 fn nestled(l: vec3f) -> f32 {
@@ -208,11 +213,15 @@ fn carLight(in: Fragment) -> vec4f {
       if (abs(in.material.y - .12) < .005) { carbonFibre(&o, in, slant, footprint); } else { paint(&o, in, footprint); }
     }
     case RUBBER: { rubber(&o, in, footprint); }
-    case BRAKE: { if (abs(in.car.w) > 8) { carbonFibre(&o, in, slant, footprint); } }
     case GLASS: {
       o.s.metal = 0;
       o.s.base *= .3;
       o.film = varnish(1, .045, o.s.n);
+    }
+    case RAIN_LIGHT: {
+      // Dark between the lenses, all of it behind one clear cover.
+      o.s.base = mix(vec3f(.012), o.s.base, lenses(in.local, footprint).x);
+      o.film = varnish(1, .06, o.s.n);
     }
     case VISOR: {
       // Thin layers of metal give each angle its colour.
@@ -248,8 +257,7 @@ fn carLight(in: Fragment) -> vec4f {
   let clear = film.share * schlick(film.f0, saturate(dot(film.n, s.v))) * (1 - .4 * film.rough);
   var over = vec3f(0);
   if (clear > .004) { over = about(s.p, reflect(-s.v, film.n), film.rough, road) * clear; }
-  let glow = select(emission(in), vec3f(0), kind == BRAKE) + throughSlots(in);
-  let all = (fall.around + under) * (1 - clear) + fall.light + over + glow;
+  let all = (fall.around + under) * (1 - clear) + fall.light + over + emission(in) * select(1, lenses(in.local, footprint).y, kind == RAIN_LIGHT);
   return leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
 }
 @fragment fn car(in: Fragment) -> @location(0) vec4f { return carLight(in); }

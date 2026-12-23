@@ -20,7 +20,10 @@ test('wet right-front contact drives the corresponding wheel and upright in the 
   // WGSL Pose: mat4x4f then vec4f. Slot 0 is track, 1 chassis, 2..5 wheels, 6..9 hubs.
   const read = (slot: number, byte: number) => gpu.getFloat32(80 * slot + byte, true);
   expect(car.wheels.map(w => w.height > .05)).toEqual([false, true, false, false]);
-  expect(read(3, 52)).toBeCloseTo(WHEEL_RADIUS + .06, 5);
+  // The load presses the tyre in: 270 N per mm, 38 mm at most.
+  const sink = Math.min(.038, car.wheels[1].load / 270_000);
+  expect(sink).toBeGreaterThan(0);
+  expect(read(3, 52)).toBeCloseTo(WHEEL_RADIUS + .06 - sink, 5);
   expect(read(7, 52)).toBeCloseTo(read(3, 52), 6);
   expect(read(3, 20)).not.toBeCloseTo(1);
   expect(read(7, 20)).toBeCloseTo(1);

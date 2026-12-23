@@ -341,6 +341,11 @@ export function topAt(ring: Point[], x: number): number {
   return y;
 }
 
+/** How far a section ring reaches to the side at height y; -Infinity above and below it. */
+export function sideAt(ring: Point[], y: number): number {
+  return topAt(ring.map(([x, h, z]): Point => [h, x, z]), y);
+}
+
 // ── wings, arms and vanes ──
 /** One aerofoil section: leading and trailing edge, thickness, camber depth towards the lower side. */
 export interface Blade { le: Point; te: Point; t: number; bow?: number }
@@ -393,8 +398,8 @@ export function arm(from: Point, to: Point, chord: number, t: number, sides = 4,
 }
 
 // ── tubes and turned parts ──
-/** Tube along a smooth path; `radius` may give a flattened section [across, up]. */
-export function tube(points: Point[], radius: number | [number, number], { steps = 4, sides = 8, closed = false } = {}): BufferGeometry {
+/** Tube along a smooth path; `radius` may give a flattened section [across, up]. `round`: its ends taper like a fingertip. */
+export function tube(points: Point[], radius: number | [number, number], { steps = 4, sides = 8, closed = false, round = false } = {}): BufferGeometry {
   const caps = !closed;
   const n = points.length, path: Point[] = [];
   const at = (i: number) => closed ? points[(i + n) % n] : points[Math.min(n - 1, Math.max(0, i))];
@@ -416,9 +421,10 @@ export function tube(points: Point[], radius: number | [number, number], { steps
     if (Math.abs(dot(up, d)) > 0.97) up = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
     const side = unit(cross(up, d)), top = unit(cross(d, side));
     up = top;
+    const k = round && (i === 0 || i === path.length - 1) ? 0.55 : 1;
     return Array.from({ length: sides }, (_, j): Point => {
       const a = 2 * Math.PI * j / sides;
-      return add(add(p, side, ra * Math.cos(a)), top, rb * Math.sin(a));
+      return add(add(p, side, k * ra * Math.cos(a)), top, k * rb * Math.sin(a));
     });
   });
   return grid(rows, { ring: true, caps, loop: closed, crease: sides < 7 ? 0.2 : undefined });
@@ -543,7 +549,7 @@ export function cut(geometry: BufferGeometry, field: Field): [inside: BufferGeom
   return [done(sides[0]), done(sides[1])];
 }
 
-function join(list: BufferGeometry[]): BufferGeometry {
+export function join(list: BufferGeometry[]): BufferGeometry {
   if (list.length === 1) return list[0];
   const count = list.reduce((n, g) => n + g.getAttribute('position').count, 0);
   const p = new Float32Array(count * 3), n = new Float32Array(count * 3);
@@ -607,43 +613,43 @@ export function area(view: 'side' | 'plan', outline: [number, number][]): Field[
   });
 }
 
-/** Painted digits, sliced finely enough to lie on a curved panel. */
-export function raceNumber(number: number, place: (u: number, v: number) => Point): BufferGeometry {
-  const digits = String(number);
-  const segments = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
-  const points: Point[] = [];
-  const indices: number[] = [];
+/** Points of an ellipse from one angle to another, in degrees anticlockwise from the right. */
+const bow = (x: number, y: number, rx: number, ry: number, from: number, to: number): [number, number][] => {
+  const steps = Math.ceil(Math.abs(to - from) / 30);
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (from + (to - from) * i / steps) * Math.PI / 180;
+    return [x + rx * Math.cos(a), y + ry * Math.sin(a)];
+  });
+};
+const loop = (x: number, y: number, rx: number, ry: number) => bow(x, y, rx, ry, 0, 360).slice(1);
+const SIX = [[...bow(5, 8, 5, 8, 42, 270), ...bow(5, 5.1, 5, 5.1, -90, 112).slice(1), ...bow(5, 8, 2, 5, 158, 42)], loop(5, 5.1, 2, 2.1)];
+/** Outlines of the digits 0 to 9 on a field of 10 by 16, each followed by its holes. */
+const DIGITS: [number, number][][][] = [
+  [loop(5, 8, 5, 8), loop(5, 8, 2, 5)],
+  [[[2.1, 10.6], [2.1, 13.5], [4.9, 16], [7.6, 16], [7.6, 0], [4.5, 0], [4.5, 12.2]]],
+  [[...bow(5, 11, 5, 5, 172, -38), [4.7, 3], [10, 3], [10, 0], [0, 0], [0, 2.8], ...bow(5, 11, 2, 2, -38, 172)]],
+  [[...bow(5, 11.2, 4.7, 4.8, 165, -43), ...bow(5, 4.65, 5, 4.65, 44, -166), ...bow(5, 4.65, 2, 1.75, -166, 90), [3.4, 6.4], [3.4, 9.3], ...bow(5, 11.2, 1.8, 1.9, -90, 165)]],
+  [[[4.6, 16], [8.7, 16], [8.7, 6.1], [10, 6.1], [10, 3.2], [8.7, 3.2], [8.7, 0], [5.7, 0], [5.7, 3.2], [0, 3.2], [0, 6.2]], [[5.7, 6.1], [5.7, 12.6], [2.8, 6.1]]],
+  [[[1, 16], [9.3, 16], [9.3, 13.1], [3.8, 13.1], [3.6, 9.8], ...bow(4.9, 5.1, 5.1, 5.1, 98, -166), ...bow(4.9, 5.1, 2.1, 2.1, -166, 128), [0.4, 6.9]]],
+  SIX,
+  [[[0, 16], [10, 16], [10, 13.3], [5.7, 0], [2.4, 0], [6.6, 13], [0, 13]]],
+  [[...bow(5, 11.2, 4.7, 4.8, -43, 223), ...bow(5, 4.65, 5, 4.65, 136, 404)], loop(5, 11.2, 1.8, 1.9), loop(5, 4.65, 2, 1.75)],
+  SIX.map(shape => shape.map(([x, y]): [number, number] => [10 - x, 16 - y])),
+];
+/** Painted digits, sliced into so many `bands` that they lie on a curved panel. */
+export function raceNumber(number: number, place: (u: number, v: number) => Point, bands = 5): BufferGeometry {
+  const digits = String(number), points: Point[] = [], indices: number[] = [];
   for (let i = 0; i < digits.length; i++) {
-    const glyph = Number(digits[i]);
-    const draw = (poly: number[][]) => {
-      const outline = poly.map(([x, y]) => new Vector2(
-        0.5 + (i - (digits.length - 1) / 2) * 0.539 + (x - 5) * 0.045 + (y - 8) * 0.007, y / 16,
-      ));
-      for (const face of ShapeUtils.triangulateShape(outline, [])) {
-        indices.push(...face.map(j => points.length + j));
-      }
-      points.push(...outline.map((p): Point => [p.x, p.y, 0]));
-    };
-    if (glyph === 1) {
-      draw([[1, 10], [1, 13], [4, 16], [7, 16], [7, 0], [3.5, 0], [3.5, 12]]);
-      continue;
-    }
-    for (const stroke of segments[glyph]) {
-      if (stroke === 'a' || stroke === 'g' || stroke === 'd') {
-        const y = { a: 13, g: 6.5, d: 0 }[stroke];
-        draw([[0.2, y + 1.5], [1.7, y], [8.3, y], [9.8, y + 1.5], [8.3, y + 3], [1.7, y + 3]]);
-      } else {
-        const right = stroke === 'b' || stroke === 'c';
-        const y = stroke === 'e' || stroke === 'c' ? 1.7 : 8.2;
-        const outer = right ? 10 : 0, inner = right ? 7 : 3;
-        draw([[outer, y], [inner, y + 1.5], [inner, y + 4.6], [outer, y + 6.1]]);
-      }
-    }
+    const [outline, ...holes] = DIGITS[Number(digits[i])].map(shape => shape.map(([x, y]) => new Vector2(
+      0.5 + (i - (digits.length - 1) / 2) * 0.539 + (x - 5) * 0.045 + (y - 8) * 0.007, y / 16,
+    )));
+    for (const face of ShapeUtils.triangulateShape(outline, holes)) indices.push(...face.map(j => points.length + j));
+    points.push(...[outline, ...holes].flat().map((p): Point => [p.x, p.y, 0]));
   }
   let rest: BufferGeometry | null = smoothMesh(points, indices);
   const strips: BufferGeometry[] = [];
-  for (let k = 1; k <= 8 && rest; k++) {
-    const [low, high]: (BufferGeometry | null)[] = k < 8 ? cut(rest, (_x, y) => k / 8 - y) : [rest, null];
+  for (let k = 1; k <= bands && rest; k++) {
+    const [low, high]: (BufferGeometry | null)[] = k < bands ? cut(rest, (_x, y) => k / bands - y) : [rest, null];
     if (low) strips.push(low);
     rest = high;
   }

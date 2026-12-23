@@ -2,7 +2,7 @@ import type { TeamDef } from '../../core/types';
 import { FILM_GRID } from '../../data/filmGrid';
 import type { Part } from '../contract';
 import { aero, rearNumber } from './aero';
-import { body, noseNumber } from './body';
+import { body, cameraBar, noseNumber } from './body';
 import { buildHelmet, cockpit } from './cockpit';
 import { corners } from './corners';
 import { floor } from './floor';
@@ -20,11 +20,12 @@ export function lodAt(distance: number, fov: number): Lod {
   return d < LOD_DISTANCE.mid ? 'full' : d < LOD_DISTANCE.far ? 'mid' : 'far';
 }
 
+/** What tells the two cars of a team apart: the numbers and the colour of the camera on the roll hoop. */
 export function buildNumbers(team: TeamDef, seat: 0 | 1): Part[] {
   const driver = FILM_GRID.drivers.find(d => d.id === team.driverIds[seat]);
   const number = driver?.number ?? 27 + seat;
   const paint = livery(team);
-  return [noseNumber(number, paint), rearNumber(number, paint)];
+  return [noseNumber(number, paint), rearNumber(number, paint), ...cameraBar(seat === 1)];
 }
 
 export function buildCar(team: TeamDef = FILM_GRID.teams[0], includeNumbers = true, lod: Lod = 'full'): Part[] {

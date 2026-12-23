@@ -1,6 +1,7 @@
 /**
  * Car dimensions (model space: +Z nose, +Y up, +X = car's LEFT, origin on the ground midway between the axles).
- * A ground-effect car with DRS (2022-2025 rules): 2.0 m wide on a 3.6 m wheelbase with 305 / 405 mm tyres. Shared by the
+ * A ground-effect car with DRS (2022-2025 rules): 2.0 m wide on a 3.6 m wheelbase with tyres 360 / 455 mm wide over the sidewalls
+ * (305 / 405 mm of tread), and the wings where the rules put them (front 3.9, rear 3.10). Shared by the
  * geometry builder, livery painter, cameras and effects.
  */
 export interface CarDims {
@@ -57,25 +58,25 @@ export interface CarDims {
 }
 
 const DIMS: CarDims = {
-  length: 5.7,
+  length: 5.6,
   width: 2,
   wheelbase: 3.6,
   frontAxleZ: 1.8,
   rearAxleZ: -1.8,
-  frontHalfTrack: 0.8475,
-  rearHalfTrack: 0.7975,
+  frontHalfTrack: 0.82,
+  rearHalfTrack: 0.7725,
   wheelRadius: 0.36,
   frontWheelRadius: 0.36,
   rearWheelRadius: 0.36,
-  frontTyreWidth: 0.305,
-  rearTyreWidth: 0.405,
+  frontTyreWidth: 0.36,
+  rearTyreWidth: 0.455,
   frontWingHalfSpan: 1,
-  frontWingZ0: 2.24,
-  frontWingZ1: 2.84,
+  frontWingZ0: 2.52,
+  frontWingZ1: 3.12,
   rearWingHalfSpan: 0.49,
-  rearWingZ0: -2.62,
-  rearWingZ1: -2.16,
-  noseTipZ: 2.68,
+  rearWingZ0: -2.47,
+  rearWingZ1: -2.01,
+  noseTipZ: 3.04,
   bulkheadZ: 1.42,
   cockpitZ0: -0.32,
   cockpitZ1: 0.54,
@@ -86,14 +87,14 @@ const DIMS: CarDims = {
   eyeZ: -0.06,
   wheelHubY: 0.6,
   wheelHubZ: 0.35,
-  finZ0: -2.18,
+  finZ0: -2.03,
   finZ1: -0.82,
   noseNumberZ: 2.05,
   sidepodTextZ: -0.25,
-  rainLightZ: -2.52,
+  rainLightZ: -2.45,
   rainLightY: 0.34,
   wrapZMin: -2.95,
-  wrapZMax: 2.95,
+  wrapZMax: 3.12,
 };
 
 export function carDims(): CarDims {

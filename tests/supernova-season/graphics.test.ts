@@ -155,8 +155,10 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   expect(projected.z).toBeGreaterThan(0);
   expect(projected.z).toBeLessThan(1);
   const value = (car: number, joint: number, field: number) => scene.poses[(1 + car * JOINTS + joint) * 20 + field];
-  expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 + .03 * 1.8 + .04, 4);
-  expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 + .01 * 1.8, 4);
+  // The load presses a tyre in: 270 N per mm; where none is known 2 kN stand on a wheel.
+  expect(value(23, 1, 17)).toBeCloseTo(2300 / 270_000, 6);
+  expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 - 2300 / 270_000 + .03 * 1.8 + .04, 4);
+  expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 - 2000 / 270_000 + .01 * 1.8, 4);
   expect(value(23, 2, 5)).toBeCloseTo(0);
   expect(value(25, 4, 13)).toBeCloseTo(cars[25].y + .34, 4);
   expect(value(25, 5, 18)).toBe(2);
@@ -165,9 +167,12 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   const spec = createCarSpec(FILM_GRID.teams[0], DEFAULT_SETUP);
   const level = { ...target, yaw: 0, x: 0, z: 0, pitch: 0 };
   scene.update([level], { ...view, axles: axleGeometry() }, 600, 600);
-  // the drawn tyres reach the car's full width on both axles
-  expect(value(0, 1, 12)).toBeCloseTo(CORNERS[0].x * axleGeometry().width / 2);
-  expect(value(0, 3, 12)).toBeCloseTo(CORNERS[2].x * axleGeometry().width / 2);
+  // the drawn tyres stand at the car's full width on both axles, the front ones leaning in by 3 degrees, the rear ones by 1.75
+  for (const [w, camber] of [3, 3, 1.75, 1.75].entries()) {
+    const lean = -value(0, 5 + w, 4) * Math.sign(CORNERS[w].x), height = .36 - 2000 / 270_000;
+    expect(Math.asin(lean) * 180 / Math.PI).toBeCloseTo(camber, 3);
+    expect(value(0, 5 + w, 12) + Math.sign(CORNERS[w].x) * lean * height).toBeCloseTo(CORNERS[w].x * axleGeometry().width / 2, 4);
+  }
   expect(value(0, 1, 14)).toBeCloseTo(spec.cgToFront);
   expect(value(0, 3, 14)).toBeCloseTo(-spec.cgToRear);
   expect(value(0, 0, 10) * 3.6).toBeCloseTo(spec.wheelbase);
