@@ -69,8 +69,8 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     device, tier, lighting, air, poses, skylight, dome, horizon, tiles, tileRelief,
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};`, shared.wgsl, COMMON, ...sources].join('\n') }),
-    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive }: PipelineOptions) {
-      const { inputs, targets, multisample, depthStencil } = stages[stage];
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], primitive, solid }: PipelineOptions) {
+      const { inputs, targets, multisample, depthStencil: depth } = stages[stage], depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
         vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets } : undefined });
     },

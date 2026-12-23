@@ -11,7 +11,7 @@
  *   before(encoder)       compute work and buffer copies: simulation, culling, look-up tables
  *   draw.probe            map of the sky-facing surroundings, for the car paint
  *   draw.shadow           depth from the sun, into the map visibility() reads. Not with shadows switched off
- *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only
+ *   draw.mirror           the scene mirrored in the wet road, or in the water a dry view sees: about f.roadPlane, reduced size
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
  *   draw.cutout           main pass, alpha to coverage: leaves, wire mesh, crowds. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
@@ -91,6 +91,8 @@ export interface SceneLayer {
   before?(encoder: GPUCommandEncoder, view: FrameView): void;
   /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. */
   after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView): void;
+  /** Height of the still water this view should mirror the scene in. Asked while the road is dry and needs no mirror itself. */
+  mirrorLevel?(view: FrameView, sees: Sees): number | undefined;
   readonly draw: Partial<Record<Stage, (pass: GPURenderPassEncoder, view: FrameView, sees: Sees) => void>>;
   dispose(): void;
 }
@@ -113,6 +115,8 @@ export interface PipelineOptions {
   /** bind groups 2 and 3 */
   groups?: GPUBindGroupLayout[];
   primitive?: GPUPrimitiveState;
+  /** write the depth in the transparent stage too: the air and what is drawn later end here */
+  solid?: boolean;
 }
 
 /** A pass that fills its target from textures: groups 0 and `input`, no depth. */

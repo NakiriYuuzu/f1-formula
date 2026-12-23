@@ -12,6 +12,7 @@ import { buildCity } from './city';
 import { Batch, frame, type Point } from './geometry';
 import { CANOPY_FROM, type Ground } from './ground';
 import { CLIMATES, TILES } from './landMaps';
+import { buildQuays } from './quays';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
 import { siteOf, standAt } from './site';
@@ -248,6 +249,6 @@ export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: 
   const { ctx, plan } = siteOf(track, teamColors);
   const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
-  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildCity(ctx, ground),
+  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildCity(ctx, ground), ...buildQuays(ground),
     ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing), ...(racing ? raceDetails(ctx) : [])];
 }

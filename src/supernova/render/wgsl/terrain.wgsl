@@ -30,6 +30,8 @@ fn groundPoint(id: u32, piece: vec3f) -> vec3f {
   if (dot(f.roadPlane, vec4f(in.p, 1)) < .025) { discard; }
   let near = abs((in.p.xz - land.rings[0].xy) * land.rings[0].z - .498);
   let lie = lieOf(select(1u, 0u, max(near.x, near.y) < .49), in.p.xz, vec2f(0), dpdx(in.p.xz), dpdy(in.p.xz));
+  // Other water may lie higher than the one that mirrors.
+  if (lie.shore < -1) { discard; }
   let kinds = array<f32, 8>(lie.low.x, lie.low.y, lie.low.z, lie.low.w, lie.high.x, lie.high.y, lie.high.z, lie.high.w);
   var total = vec3f(0);
   var sum = 0.;
@@ -43,7 +45,7 @@ fn upright(lean: vec2f) -> vec3f {
   let xz = sign(v) * v * v;
   return vec3f(xz.x, sqrt(max(.01, 1 - dot(xz, xz))), xz.y);
 }
-struct Lie { n: vec3f, open: f32, tint: vec3f, low: vec4f, high: vec4f } // forest, grass, crop, built; bare, water, rock, snow
+struct Lie { n: vec3f, open: f32, tint: vec3f, low: vec4f, high: vec4f, shore: f32 } // forest, grass, crop, built; bare, water, rock, snow; metres from the shore
 fn lieOf(ring: u32, at: vec2f, ragged: vec2f, dx: vec2f, dy: vec2f) -> Lie {
   let place = land.rings[ring];
   let scale = place.z;
@@ -55,10 +57,10 @@ fn lieOf(ring: u32, at: vec2f, ragged: vec2f, dx: vec2f, dy: vec2f) -> Lie {
   if (max(length(dx), length(dy)) * scale * f32(textureDimensions(cover).x) < 2) { low = textureSampleLevel(cover, mapSampler, rough, ring * 2, 1); }
   else { low = textureSampleGrad(cover, mapSampler, rough, ring * 2, dx * scale, dy * scale); }
   return Lie(upright(relief.rg), relief.a, textureSampleGrad(tint, mapSampler, uv + .4 * ragged * scale, ring, dx * scale, dy * scale).rgb * TINT,
-    low, textureSampleGrad(cover, mapSampler, rough, ring * 2 + 1, dx * scale, dy * scale));
+    low, textureSampleGrad(cover, mapSampler, rough, ring * 2 + 1, dx * scale, dy * scale), (relief.b * 2 - 1.004) * SHORE_REACH[ring]);
 }
 fn mixLies(a: Lie, b: Lie, t: f32) -> Lie {
-  return Lie(normalize(mix(a.n, b.n, t)), mix(a.open, b.open, t), mix(a.tint, b.tint, t), mix(a.low, b.low, t), mix(a.high, b.high, t));
+  return Lie(normalize(mix(a.n, b.n, t)), mix(a.open, b.open, t), mix(a.tint, b.tint, t), mix(a.low, b.low, t), mix(a.high, b.high, t), mix(a.shore, b.shore, t));
 }
 
 // Rows and wheel tracks of one parcel. Parcels are rectangles that lie as the land around them does.
@@ -118,6 +120,8 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     let close = lieOf(0, at, ragged, dx, dy);
     if (inner < 1) { lie = mixLies(lie, close, inner); } else { lie = close; }
   }
+  // Deep under water nobody sees more than a pale bed.
+  if (lie.shore < -9) { return vec4f(vec3f(.2, .19, .15) * (skylight.sun.rgb * f.sun.y * .31831 + ambient(vec3f(0, 1, 0))), 1); }
   // Beside the lap: a finer slope, and how far the barrier and the next local road are.
   let besideUv = (at - land.beside.xy) * land.beside.zw;
   var aside = 255.;
@@ -242,6 +246,14 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     rough = mix(rough, mix(.62, .12, pool * (.35 + .65 * max(paved, mown * .3))), f.wet * (1 - closed));
   }
   colour *= mix(.5, 1, lie.open);
+  if (lie.shore < 4) {
+    // Waves keep the shore wet a little way up. The bed is sand and silt, whatever grows beside it.
+    let up = lie.shore + 1.4 * (noise(at / 2.3) - .5);
+    let bed = (1 - closed) * smoothstep(.2, -1.2, up);
+    colour = mix(colour * mix(.55, 1, smoothstep(.2, 1.7, up)), land.colours[4].rgb * mix(.5, .35, smoothstep(0, -3, up)) * (.7 + .6 * noise(at / 1.9)), bed);
+    rough = mix(rough, .5, (1 - closed) * smoothstep(1.2, .1, up));
+    n = normalize(mix(n, lie.n, .7 * bed));
+  }
 
   var s: Surface;
   s.p = p;
@@ -252,7 +264,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     let a = noise(at * vec2f(.31, .74) + f.time * vec2f(.21, .33)) - .5;
     let b = noise(at * vec2f(1.9, 1.3) - f.time * vec2f(.5, .37)) - .5;
     n = normalize(mix(n, vec3f((.07 * a + .05 * b) * near, 1, (.05 * a - .05 * b) * near), water));
-    colour = mix(colour, vec3f(.01, .028, .032), water);
+    colour = mix(colour, vec3f(.026, .029, .019), water);
     rough = mix(rough, mix(.24, .1, near), water);
   }
   let facing = dot(n, v);

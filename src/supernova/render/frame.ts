@@ -5,6 +5,7 @@ import { uniformStruct } from './uniform';
  * struct and the offsets TypeScript writes to, so a new field is one line here and a setFrame() call in pose.ts.
  */
 export const LIGHTS = 8;
+export const NO_MIRROR = -1e6;
 
 const FIELDS = {
   clip: 'mat4x4f', // world to clip space, for culling. Rasterise with projectWorld()
@@ -23,6 +24,7 @@ const FIELDS = {
   glow: 'f32', sharpen: 'f32', saturation: 'f32', contrast: 'f32', // see composite.wgsl
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
   probe: 'vec3f', // where the car reflection probe stands
+  mirrorLevel: 'f32', // height of the water that the mirror shows while the road is dry, below NO_MIRROR if none does
   land: 'vec4f', // centre of the surveyed land XZ, 1 / width of its near ring and of the horizon. 0: no land
 } as const;
 export type FrameField = keyof typeof FIELDS;

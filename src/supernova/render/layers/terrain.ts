@@ -1,5 +1,6 @@
 import { CANOPY_FROM } from '../../circuit/ground';
 import { CLIMATES, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
+import { SHORE_REACH } from '../../circuit/water';
 import { bindings } from '../bindings';
 import { uploadImage } from '../images';
 import { setFrame } from '../frame';
@@ -54,7 +55,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
     cover: 'texture_2d_array<f32>', tint: 'texture_2d_array<f32>', roads: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', mapSampler: 'sampler',
   });
   const module = gpu.module('terrain', gpu.lighting.wgsl, LAND.wgsl, materials.wgsl,
-    `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};`, LIGHTING, GROUND_TILES, heightsSource, terrainSource);
+    `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};\nconst SHORE_REACH = vec2f(${SHORE_REACH});`, LIGHTING, GROUND_TILES, heightsSource, terrainSource);
   const pipeline = (stage: Stage, vertex: string, fragment: string, cullMode: GPUCullMode) => gpu.pipeline(stage, { label: fragment, module, vertex, fragment, groups: [materials.layout],
     primitive: { cullMode }, buffers: [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] });
   const [solid, mirrored] = await Promise.all([pipeline('opaque', 'ground', 'terrain', 'back'), pipeline('mirror', 'mirroredGround', 'reflectedGround', 'front'), photographs]);
