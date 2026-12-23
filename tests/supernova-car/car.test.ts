@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { Box3, Ray, Vector3, type BufferGeometry } from 'three';
+import { Box3, Ray, Vector2, Vector3, type BufferGeometry } from 'three';
 import { FILM_GRID } from '../../src/data/filmGrid';
 import { APXGP_HELMETS } from '../../src/data/liveries2023';
 import { REAL_TEAM_DESIGNS } from '../../src/render/car/designs';
@@ -201,6 +201,60 @@ test('the wings stand in the volumes of the 2023 rules, z 1.8 - XF and -1.8 - XR
     expect(out(0.85, 0.95)).toBeWithin(0.585, 0.615);
     expect([side.min.z < -2.465, side.max.z > -1.95]).toEqual([true, true]);
   }
+});
+
+/** Where the plane at x cuts a part: pieces of its outline in (z, y). */
+function outlineAt(parts: Part[], x: number): [Vector2, Vector2][] {
+  const lines: [Vector2, Vector2][] = [];
+  for (const { geometry: g } of parts) {
+    const p = g.getAttribute('position'), corner = (i: number) => new Vector3().fromBufferAttribute(p, g.index!.getX(i));
+    for (let i = 0; i < triangles(g) * 3; i += 3) {
+      const t = [corner(i), corner(i + 1), corner(i + 2)], ends: Vector2[] = [];
+      for (let k = 0; k < 3; k++) {
+        const a = t[k], b = t[(k + 1) % 3];
+        if (a.x > x !== b.x > x) { const c = a.clone().lerp(b, (x - a.x) / (b.x - a.x)); ends.push(new Vector2(c.z, c.y)); }
+      }
+      if (ends.length === 2) lines.push([ends[0], ends[1]]);
+    }
+  }
+  return lines;
+}
+function gap(from: Vector2, lines: [Vector2, Vector2][]): number {
+  return Math.min(...lines.map(([a, b]) => {
+    const way = b.clone().sub(a), t = Math.max(0, Math.min(1, from.clone().sub(a).dot(way) / Math.max(1e-12, way.lengthSq())));
+    return from.distanceTo(a.clone().addScaledVector(way, t));
+  }));
+}
+
+test('a front wing is four thin cambered elements with slots of 8 to 15 mm, held by a few brackets the size of a finger', () => {
+  const crests = new Set<string>();
+  for (const { team, parts } of grid) {
+    const element = (name: string) => parts.filter(p => new RegExp(`^front-${name}(-root)?(-paint-\\d)?(-left)?$`).test(p.name));
+    const cascade = ['mainplane', 'slot', 'slot-upper', 'cascade'].map(element);
+    for (const x of [0.32, 0.45, 0.6, 0.75]) {
+      const cuts = cascade.map(p => outlineAt(p, x)), slopes: number[] = [];
+      for (const [k, lines] of cuts.entries()) {
+        const points = lines.flat().sort((a, b) => a.x - b.x), rear = points.filter(p => p.x < points[0].x + 0.0025), nose = points[points.length - 1];
+        // The trailing edge is cut off square, 3 to 6 mm thick.
+        const edge = Math.max(...rear.flatMap(a => rear.map(b => a.distanceTo(b))));
+        expect(edge, `${team.id} ${k} ${x}`).toBeWithin(0.003, 0.006);
+        slopes.push((points[0].y - nose.y) / (nose.x - points[0].x));
+        if (k < 3) expect(Math.min(...rear.map(p => gap(p, cuts[k + 1]))), `${team.id} slot ${k} ${x}`).toBeWithin(0.008, 0.015);
+      }
+      // The first lies flat, the last stands steepest.
+      expect(slopes[0]).toBeLessThan(0.12);
+      expect(slopes[3]).toBeGreaterThan(slopes[1] + 0.1);
+    }
+    const height = [0.2, 0.35, 0.5, 0.62, 0.75].map(x => Math.max(...outlineAt(cascade[3], x).flat().map(p => p.y)));
+    crests.add(`${height.indexOf(Math.max(...height))}`);
+    const stays = parts.filter(p => /^front-slot-stay-.*-left/.test(p.name));
+    expect(stays.length).toBeWithin(2, 5);
+    for (const stay of stays) {
+      const size = bounds(stay).getSize(new Vector3());
+      expect([size.x < 0.007, Math.hypot(size.y, size.z) < 0.07]).toEqual([true, true]);
+    }
+  }
+  expect(crests.size).toBeGreaterThan(2);
 });
 
 test('all eleven cars have distinct physical profiles and paint layouts, without relying on numbers or names', () => {

@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, ShapeUtils, Vector2 } from 'three';
 import type { Part } from '../contract';
 
 export type Point = [x: number, y: number, z: number];
-export type Finish = Pick<Part, 'color' | 'roughness' | 'metalness' | 'finish'>;
+export type Finish = Pick<Part, 'color' | 'roughness' | 'metalness' | 'finish' | 'painted'>;
 /** Bare weave under a thin lacquer. The wings have a finish of their own to move by, so there wgsl/car.wgsl knows it by its metalness. */
 export const carbon: Finish = { color: 0x16171a, roughness: 0.52, metalness: 0.12, finish: 'carbon' };
 export const matte: Finish = { color: 0x111215, roughness: 0.74 };
@@ -352,9 +352,9 @@ export interface Blade { le: Point; te: Point; t: number; bow?: number }
 
 /**
  * Loft aerofoil sections along a span. `up` tells which side the first section's upper surface is on; the camber hangs
- * below it, as on every wing of a racing car.
+ * below it, as on every wing of a racing car. `edge`: half the thickness of the trailing edge.
  */
-export function foil(sections: Blade[], { up = [0, 1, 0] as Point, steps = 1, chord = 7, caps = true, power = 0.5 } = {}): BufferGeometry {
+export function foil(sections: Blade[], { up = [0, 1, 0] as Point, steps = 1, chord = 7, caps = true, power = 0.5, edge = 0.0008 } = {}): BufferGeometry {
   let list = sections;
   if (steps > 1) {
     const mids = sections.map(s => mix(s.le, s.te, 0.5));
@@ -378,7 +378,7 @@ export function foil(sections: Blade[], { up = [0, 1, 0] as Point, steps = 1, ch
     for (let j = 0; j <= chord; j++) {
       const u = (1 - Math.cos(Math.PI * j / chord)) / 2;
       // round nose, long taper, blunt trailing edge
-      const half = t * 1.19 * u ** power * (1 - u) ** 0.8 + (j === 0 ? 0 : Math.min(t * 0.5, 0.0008));
+      const half = t * 1.19 * u ** power * (1 - u) ** 0.8 + (j === 0 ? 0 : Math.min(t * 0.5, edge));
       const camber = -4 * bow * u * (1 - u);
       const p = mix(le, te, u);
       upper.push(add(p, n, camber + half));

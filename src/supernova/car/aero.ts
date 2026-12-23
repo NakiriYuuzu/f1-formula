@@ -1,8 +1,8 @@
 import type { CarDesign } from '../../render/car/designs';
 import { FLAP_HINGE, type Part } from '../contract';
 import {
-  add, alloy, carbon, foil, lamp, lerp, loft, mix, paint, pair, part, plate, raceNumber, rod, sheet, sub, track, unit,
-  type Blade, type Detail, type Point,
+  add, alloy, carbon, cut, foil, join, lamp, lerp, loft, mix, paint, pair, part, plate, raceNumber, rod, sheet, smooth, sub, track, unit,
+  type Blade, type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { ink, type Paints } from './livery';
 
@@ -12,76 +12,138 @@ const span = (half: Blade[]): Blade[] => {
   return [...half.slice().reverse().filter(s => s.le[0] > 0).map(s => ({ ...s, le: flip(s.le), te: flip(s.te) })), ...half];
 };
 
-// Front wing: x, then leading and trailing edge (z, y) of the whole cascade. From above a swept V that covers what the rules
-// want covered (3.9 and appendix 2023: z 3.12 in the middle, 2.79 to 2.325 at x 0.9), low outside where its elements curl down.
-const CASCADE: [number, number, number, number, number][] = [
-  [0, 3.12, 0.212, 2.6, 0.3], [0.11, 3.082, 0.208, 2.52, 0.32], [0.26, 3.03, 0.199, 2.4, 0.335], [0.45, 2.96, 0.188, 2.34, 0.336],
-  [0.64, 2.89, 0.18, 2.316, 0.318], [0.79, 2.835, 0.176, 2.306, 0.276], [0.89, 2.798, 0.176, 2.3, 0.232], [0.952, 2.772, 0.184, 2.296, 0.205],
-];
-/** Chord shares of the four elements; each nose sits just over the element ahead. */
-const SPLIT = [[0, 0.34], [0.33, 0.575], [0.565, 0.795], [0.785, 1]];
-const THICK = [0.026, 0.014, 0.012, 0.011];
+// ── front wing ──
+type Load = CarDesign['frontFlaps'];
+/** Where its half span is told: metres from the middle. */
+const SPAN = [0, 0.04, 0.11, 0.26, 0.45, 0.64, 0.79, 0.89, 0.952];
+/** Leading edge (z, y) and trailing edge (z) of the whole cascade there. From above a swept V that covers what the rules want covered
+ * (3.9 and appendix 2023: z 3.12 in the middle, 2.79 to 2.325 at x 0.9); it hangs from the nose and is lowest at its ends. */
+const PLAN = track(SPAN, [[3.12, 0.224, 2.6], [3.114, 0.224, 2.58], [3.085, 0.221, 2.52], [3.03, 0.205, 2.4], [2.96, 0.192, 2.34], [2.89, 0.186, 2.316], [2.835, 0.182, 2.306], [2.798, 0.18, 2.3], [2.772, 0.18, 2.296]]);
+/** Height of the last trailing edge: near the nose, all along or before the tyre, wherever a team loads its flaps. After photographs. */
+const CREST: Record<Load, (x: number) => number[]> = {
+  inboard: track([0.1, 0.2, 0.34, 0.5, 0.65, 0.8, 0.9, 0.952], [[0.336], [0.354], [0.368], [0.352], [0.312], [0.264], [0.234], [0.224]]),
+  level: track([0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.952], [[0.326], [0.342], [0.353], [0.354], [0.342], [0.296], [0.245], [0.224]]),
+  outboard: track([0.1, 0.2, 0.35, 0.5, 0.62, 0.75, 0.86, 0.952], [[0.306], [0.312], [0.332], [0.361], [0.369], [0.336], [0.262], [0.224]]),
+};
+/** Shares of the curve that the four elements follow. The nose of each stands 24 mm over the end of the one ahead, so that the road shows through only from
+ * less than 30 degrees up, raised so far that a slot of some 9 mm opens. */
+const SPLIT = [[0, 0.326], [0.284, 0.552], [0.51, 0.786], [0.744, 1]];
+const THICK = [0.026, 0.0145, 0.013, 0.012], BOW = [0.01, 0.0125, 0.0135, 0.0125], RISE = 0.0235;
+/** Half of a trailing edge 3.2 mm thick. */
+const EDGE = 0.0016;
+/** The last two elements are fixed inside of this and move outside of it. */
+const JOINT = 0.255, ROOT = 0.076;
+/** Where each element ends in the endplate, which leans in at its foot. */
+const TIPS = [0, 0.925, 0.936, 0.942];
 
-/** On the line of element `k` at a share of the whole chord. */
-function onElement([x, z0, y0, z1, y1]: number[], k: number, t: number): Point {
-  const [a, b] = SPLIT[k], s = 1 - t, step = 0.0125 * k + (k ? 0.006 * (b - t) / (b - a) : 0);
-  return [x, s * s * y0 + 2 * s * t * (y0 + 0.035) + t * t * y1 + step, s * s * z0 + 2 * s * t * lerp(z0, z1, 0.6) + t * t * z1];
+/** A place on the curve that all elements follow, nearly flat in front and at 40 degrees at its end, and the way up from it. */
+function onCurve(load: Load, x: number, t: number): { at: Point; n: Point } {
+  const [z0, y0, z1] = PLAN(x), [y1] = CREST[load](x), zc = lerp(z0, z1, 0.64), yc = y0 - 0.002, s = 1 - t;
+  const at: Point = [x, s * s * y0 + 2 * s * t * yc + t * t * y1, s * s * z0 + 2 * s * t * zc + t * t * z1];
+  const [, dy, dz] = unit([0, s * (yc - y0) + t * (y1 - yc), s * (zc - z0) + t * (z1 - zc)]);
+  return { at, n: [0, -dz, dy] };
 }
 
-function element(k: number, from: number): Blade[] {
-  return CASCADE.filter(([x]) => x >= from).map(row => {
-    const [a, b] = SPLIT[k], le = onElement(row, k, a), te = onElement(row, k, b);
-    return { le, te, t: THICK[k], bow: Math.hypot(...sub(mix(le, te, 0.5), onElement(row, k, (a + b) / 2))) + 0.004 };
-  });
+/** Section of element `k` at x. The ends of the flaps roll up into the endplate. */
+function section(load: Load, k: number, x: number): Blade {
+  const [a, b] = SPLIT[k], from = onCurve(load, x, a), to = onCurve(load, x, b);
+  const out = smooth((x - 0.55) / 0.35), t = THICK[k] * (1 - (k ? 0.25 : 0.4) * out);
+  const roll = k ? 0.022 * smooth((x - 0.885) / 0.07) ** 2 : 0, inner = k > 1 && x < JOINT ? 0.006 : 0;
+  return {
+    le: add(add(from.at, from.n, k ? RISE + 0.35 * t : 0), [0, roll, 0]), te: add(to.at, [0, roll - inner, 0]),
+    t, bow: BOW[k] * (1 - 0.35 * out),
+  };
 }
 
-function frontWing({ frontEndplate: end, nose }: CarDesign, p: Paints, q: Detail): Part[] {
-  const steps = q.n(4, 1, 1), chord = q.n(7, 4, 2);
-  const parts = [
-    ...paint('front-mainplane', foil(span(element(0, 0)), { steps, chord }), carbon, p.blocks('mainplane')),
-    ...pair('front-slot', foil(element(1, 0.1), { steps, chord }), p.wingLower),
-    ...pair('front-slot-upper', foil(element(2, 0.1), { steps, chord }), p.frontWing),
-    ...paint('front-cascade', foil(element(3, 0.1), { steps, chord }), p.frontWing, p.blocks('flap'))
-      .flatMap(({ name, geometry, ...finish }) => pair(name, geometry, finish)),
-  ];
-  // endplate: one tall vane with a curved front edge that leans back and an upright rear edge, turned out towards it
-  const squared = end === 'squared', cols = q.n(5, 3, 1), rows = q.n(6, 3, 2);
-  parts.push(...pair('front-fence', sheet(Array.from({ length: rows + 1 }, (_, i) => {
-    const k = i / rows, front = lerp(2.8, squared ? 2.6 : 2.575, squared ? k ** 1.9 : k ** 1.45);
-    return Array.from({ length: cols + 1 }, (_, j): Point => {
-      const t = j / cols, top = lerp(squared ? 0.512 : 0.486, 0.534, t);
-      return [0.957 + 0.022 * t * t + 0.012 * k * t, lerp(0.152, top, k), lerp(front, 2.3 + 0.006 * k, t)];
+/** Paint ends short of the edges, the root and the tip of an element, and there is none on its lower side. */
+const fieldOn = (load: Load, k: number): Part['painted'] => (x, y, z) => {
+  const { le, te, bow = 0 } = section(load, k, Math.abs(x)), chord = Math.hypot(te[1] - le[1], te[2] - le[2]);
+  const ey = (te[1] - le[1]) / chord, ez = (te[2] - le[2]) / chord, u = ((y - le[1]) * ey + (z - le[2]) * ez) / chord;
+  const over = -(y - le[1]) * ez + (z - le[2]) * ey + 4 * bow * u * (1 - u);
+  return over < 0 ? -0.05 : inside(u * chord - 0.036, (1 - u) * chord - 0.011, Math.abs(x) - 0.125, 0.885 - Math.abs(x));
+};
+/** Distance to the nearest of some edges, with round corners between them. */
+const inside = (...edges: number[]) => -0.007 * Math.log(edges.reduce((sum, d) => sum + Math.exp(-d / 0.007), 0));
+
+/** Front edge (y, z) of the endplate above its bend. */
+const FENCE: Record<CarDesign['frontEndplate'], [number, number][]> = {
+  diveplane: [[0.18, 2.803], [0.26, 2.768], [0.36, 2.703], [0.44, 2.64], [0.487, 2.594], [0.515, 2.55], [0.529, 2.495], [0.534, 2.43]],
+  winglet: [[0.18, 2.803], [0.26, 2.764], [0.36, 2.692], [0.44, 2.622], [0.487, 2.577], [0.515, 2.52], [0.529, 2.45], [0.534, 2.38]],
+  squared: [[0.18, 2.803], [0.26, 2.772], [0.36, 2.72], [0.44, 2.675], [0.487, 2.643], [0.515, 2.61], [0.529, 2.57], [0.534, 2.52]],
+  plain: [[0.18, 2.803], [0.26, 2.76], [0.36, 2.69], [0.44, 2.628], [0.48, 2.588], [0.505, 2.54], [0.521, 2.47], [0.529, 2.39]],
+};
+
+/** The main plane bends up into the endplate, which turns out towards its rear edge. */
+function fence(end: CarDesign['frontEndplate'], load: Load, q: Detail): Blade[] {
+  const root = section(load, 0, 0.862), front = track(FENCE[end].map(p => p[0]), FENCE[end].map(p => [p[1]]));
+  const bend = q.n(5, 2, 1), rows: Blade[] = [];
+  for (let i = 0; i <= bend; i++) {
+    const k = i / bend, a = 82 * Math.PI / 180 * k, y = root.le[1] + 0.082 * (1 - Math.cos(a)), back = smooth(k * 1.25);
+    rows.push({
+      le: [0.862 + 0.082 * Math.sin(a), y, lerp(root.le[2], front(y)[0], back)],
+      te: [lerp(0.862, 0.956, smooth(k * 1.6)), lerp(root.te[1], 0.166 + 0.1 * Math.max(0, k - 0.5), back), lerp(root.te[2], 2.306, back)],
+      t: lerp(root.t, 0.0125, k), bow: lerp(root.bow!, -0.004, back),
     });
-  }), 0.011), p.frontWing));
-  parts.push(...pair('front-footplate', sheet(Array.from({ length: q.n(7, 4, 2) }, (_, i) => {
-    const t = i / (q.n(7, 4, 2) - 1), z = lerp(2.765, 2.31, t);
-    return [0, 0.5, 1].map((k): Point => [lerp(0.925, 0.995, k), 0.151 + 0.022 * Math.sin(Math.PI * k) * t, z - 0.02 * k]);
-  }), 0.006), carbon));
+  }
+  const last = rows[bend], heights = q.full ? [0.3, 0.35, 0.4, 0.44, 0.475, 0.5, 0.517, 0.528, FENCE[end][7][0]] : q.far ? [0.45, 0.53] : [0.36, 0.45, 0.505, FENCE[end][7][0]];
+  for (const y of heights) {
+    const k = (y - last.le[1]) / (0.53 - last.le[1]);
+    rows.push({ le: [lerp(last.le[0], 0.958, k), y, front(y)[0]], te: [lerp(last.te[0], 0.982, k), Math.max(y, lerp(last.te[1], y, smooth(k * 2))), 2.306 - 0.006 * k], t: 0.0125, bow: -0.004 - 0.004 * k });
+  }
+  return rows;
+}
+
+function frontWing({ frontEndplate: end, frontFlaps: load, nose }: CarDesign, p: Paints, q: Detail): Part[] {
+  const chord = q.n(11, 4, 2), over = { chord, edge: EDGE };
+  const inner = q.full ? [ROOT, 0.112, 0.138, 0.17, 0.21, JOINT - 0.0015] : [], outer = q.full ? [JOINT + 0.0015, 0.3, 0.35, 0.4, 0.46, 0.52, 0.58, 0.64, 0.7, 0.76, 0.81, 0.85, 0.88, 0.9, 0.914, 1]
+    : q.far ? [ROOT, 0.45, 0.79, 1] : [ROOT, 0.26, 0.45, 0.67, 0.86, 1];
+  const along = (k: number, stations: number[]) => stations.map(x => section(load, k, x < 1 ? x : TIPS[k]));
+  const flap = (name: string, k: number, finish: Finish, blocks: Block[] = []) => {
+    const pieces = k === 1 || !q.full ? [[...inner.slice(0, -1), ...outer]] : [outer, inner];
+    return pieces.flatMap((stations, i) => paint(i ? `${name}-root` : name, foil(along(k, stations), over), finish, blocks))
+      .flatMap(({ name: part, geometry, ...rest }) => pair(part, geometry, { ...rest, painted: fieldOn(load, k) }));
+  };
+  // One skin from endplate to endplate.
+  const bend = fence(end, load, q), stations = q.full ? [0, 0.03, 0.06, 0.1, 0.15, 0.2, 0.26, 0.32, 0.4, 0.48, 0.56, 0.64, 0.71, 0.77, 0.82] : q.far ? [0, 0.4] : [0, 0.15, 0.4, 0.65];
+  const skin = foil(span([...along(0, stations), ...bend]), { chord: q.n(13, 4, 2), edge: EDGE, up: [1, 0, 0] });
+  const [ends, main] = cut(skin, x => Math.abs(x) - 0.862), rim = track(FENCE[end].map(at => at[0]), FENCE[end].map(at => [at[1]]));
+  const plates: Finish = { ...p.frontWing, painted: (_x, y, z) => inside(rim(y)[0] - z - 0.012, z - 2.315, FENCE[end][7][0] - 0.012 - y, y - 0.235) };
+  const parts = [
+    ...paint('front-mainplane', main!, carbon, p.blocks('mainplane')), ...cut(ends!, x => x).map((half, i) => part(`front-fence-${i ? 'right' : 'left'}`, half!, plates)),
+    ...flap('front-slot', 1, p.wingLower), ...flap('front-slot-upper', 2, p.frontWing), ...flap('front-cascade', 3, p.frontWing, p.blocks('flap')),
+  ];
+  // a small shelf along the foot of the endplate
+  parts.push(...pair('front-footplate', foil((q.full ? [0, 0.3, 0.55, 0.8, 1] : [0, 1]).map((k): Blade => {
+    const x = lerp(0.936, 0.988, k), y = 0.194 - 0.022 * k ** 0.7;
+    return { le: [x, y, 2.63 - 0.17 * k ** 1.6], te: [x, y - 0.006, 2.307], t: 0.0065, bow: -0.006 };
+  }), { chord: q.n(5, 2, 1), edge: EDGE }), carbon));
   if (q.far) return parts;
   if (end === 'winglet') {
     parts.push(...pair('front-tip-winglet', foil([
-      { le: [0.885, 0.31, 2.47], te: [0.885, 0.335, 2.33], t: 0.008, bow: 0.006 }, { le: [0.945, 0.318, 2.49], te: [0.945, 0.346, 2.32], t: 0.008, bow: 0.006 },
-      { le: [0.968, 0.33, 2.5], te: [0.972, 0.36, 2.31], t: 0.008 },
-    ], { steps: q.n(3, 1, 1), chord: q.n(5, 3, 2) }), p.accent));
+      { le: [0.885, 0.33, 2.47], te: [0.885, 0.362, 2.34], t: 0.007, bow: 0.012 }, { le: [0.925, 0.336, 2.48], te: [0.925, 0.37, 2.335], t: 0.007, bow: 0.012 },
+      { le: [0.947, 0.35, 2.49], te: [0.952, 0.385, 2.33], t: 0.006, bow: 0.006 },
+    ], { steps: q.n(3, 1, 1), chord: q.n(6, 3, 2), edge: EDGE }), p.accent));
   } else if (end !== 'plain') {
     parts.push(...pair('front-diveplane', foil([
-      { le: [0.962, 0.235, 2.66], te: [0.98, 0.33, 2.35], t: 0.008, bow: 0.018 }, { le: [0.99, 0.24, 2.63], te: [0.999, 0.325, 2.37], t: 0.007, bow: 0.014 },
-    ], { chord: q.n(6, 3, 2) }), carbon));
+      { le: [0.95, 0.292, 2.62], te: [0.968, 0.392, 2.37], t: 0.008, bow: 0.022 }, { le: [0.976, 0.296, 2.6], te: [0.985, 0.388, 2.375], t: 0.007, bow: 0.02 }, { le: [0.983, 0.306, 2.585], te: [0.991, 0.394, 2.38], t: 0.006, bow: 0.016 },
+    ], { chord: q.n(8, 3, 2), edge: EDGE }), carbon));
   }
   // short pylons under the nose, or the second element carrying it
   const up = nose.lift * 0.6;
   parts.push(...pair('front-nose-stay', plate(0.062 * Math.min(1.1, nose.width), 0.012, nose.tip === 'middle'
     ? [[2.93, 0.226], [2.82, 0.3 + up], [2.6, 0.29 + up], [2.84, 0.236]] : [[2.97, 0.222], [2.94, 0.25 + up], [2.76, 0.25 + up], [2.87, 0.236]]), carbon));
   if (!q.full) return parts;
-  // Bright metal hoops with bolted feet hold the elements apart.
-  const row = track(CASCADE.map(c => c[0]), CASCADE.map(c => c.slice(1)));
-  for (let i = 0; i < 9; i++) {
-    const k = Math.floor(i / 3), x = [0.24, 0.5, 0.755][i % 3] + 0.03 * k, at = [x, ...row(x)];
-    const from = onElement(at, k, SPLIT[k][1] - 0.035), to = onElement(at, k + 1, SPLIT[k + 1][0] + 0.06);
+  // Four thin hoops a side, as long as a finger, hold the elements apart.
+  for (const [i, [k, x]] of ([[0, 0.36], [0, 0.7], [1, 0.55], [2, 0.47]] as const).entries()) {
+    const ahead = section(load, k, x), behind = section(load, k + 1, x), way = unit(sub(ahead.te, ahead.le));
+    const from = add(ahead.te, way, -0.022), to = add(mix(behind.le, behind.te, 0.09), [0, 0.004, 0]);
     const long = Math.hypot(to[1] - from[1], to[2] - from[2]), [y, z] = [(to[1] - from[1]) / long, (to[2] - from[2]) / long];
-    const hoop = [[-0.013, 0.002], [-0.003, 0.014], [long * 0.3, 0.022], [long * 0.7, 0.022], [long + 0.003, 0.014], [long + 0.013, 0.002], [long - 0.004, 0.003], [long / 2, 0.013], [0.004, 0.003]];
-    parts.push(...pair(`front-slot-stay-${i + 1}`, plate(x, 0.0055, hoop.map(([d, h]): [number, number] => [from[2] + z * d + y * h, from[1] + y * d - z * h + 0.004])), alloy));
+    const hoop = [[-0.006, 0], [0, 0.009], [long * 0.32, 0.017], [long * 0.7, 0.0165], [long + 0.002, 0.008], [long + 0.012, 0.0015], [long, 0.002], [long * 0.66, 0.0105], [long * 0.34, 0.0105], [0.007, 0.002]];
+    parts.push(...pair(`front-slot-stay-${i + 1}`, plate(x, 0.0035, hoop.map(([d, h]): [number, number] => [from[2] + z * d + y * h, from[1] + y * d - z * h])), carbon));
   }
+  // the screw that sets the flaps stands on the joint
+  const seat = section(load, 2, JOINT), lug = section(load, 3, JOINT), foot = mix(seat.le, seat.te, 0.8), head = add(mix(lug.le, lug.te, 0.2), [0, 0.022, 0.006]);
+  parts.push(...pair('front-slot-screw', join([rod(foot, head, 0.0045, 0.0045), rod(add(head, [0, -0.012, 0.003]), add(head, [0, 0.006, -0.002]), 0.0075, 0.007)]), carbon));
   return parts;
 }
 
@@ -107,7 +169,7 @@ export function rearNumber(number: number, p: Paints): Part {
 function rearWing({ rearEndplate }: CarDesign, p: Paints, q: Detail): Part[] {
   const swage = rearEndplate === 'swage';
   const steps = q.n(4, 1, 1), chord = q.n(9, 4, 2);
-  const main = span([[0, 0.75, 0.82], [0.17, 0.751, 0.82], [0.31, 0.764, 0.82], [0.42, 0.786, 0.821], [0.49, 0.798, 0.83], [0.572, 0.804, 0.836]]
+  const main = span([[0, 0.75, 0.82], [0.17, 0.751, 0.82], [0.31, 0.764, 0.82], [0.42, 0.786, 0.821], [0.49, 0.798, 0.83], [0.558, 0.804, 0.836]]
     .map(([x, y0, y1]) => ({ le: [x, y0, -1.946 - 0.02 * (x / 0.5) ** 2], te: [x, y1, -2.215], t: 0.032, bow: 0.024 })));
   const flap = [-1, -0.5, 0, 0.5, 1].map((s): Blade => ({ le: [s * FLAP.half, ...FLAP.le], te: [s * FLAP.half, ...FLAP.te], t: FLAP.t, bow: FLAP.bow }));
   const edge = (y: number, front: number, back: number, rise = 0): Blade => ({ le: [LEAN(y)[0], y, front], te: [LEAN(y + rise)[0], y + rise, back], t: 0.01 });
@@ -120,8 +182,9 @@ function rearWing({ rearEndplate }: CarDesign, p: Paints, q: Detail): Part[] {
     edge(0.6, -2.005, swage ? -2.442 : -2.455), edge(0.5, -2.05, swage ? -2.43 : -2.45), edge(0.385, -2.1, swage ? -2.415 : -2.435),
   ];
   const parts = [
-    part('rear-cranked-mainplane', foil(main, { steps, chord }), p.rearMain),
-    ...paint('rear-swept-flap', foil(flap, { steps: q.n(3, 1, 1), chord }), p.rearFlap, p.blocks('rearFlap')),
+    part('rear-cranked-mainplane', foil(main, { steps, chord, edge: 0.0014 }), p.rearMain),
+    ...paint('rear-swept-flap', foil(flap, { steps: q.n(3, 1, 1), chord, edge: 0.0014 }), p.rearFlap, p.blocks('rearFlap'))
+      .map((flap): Part => ({ ...flap, painted: (x, _y, z) => Math.min(FLAP.le[1] - z, z - FLAP.te[1], 0.46 - Math.abs(x)) - 0.018 })),
     ...paint('rear-scroll', foil(side, { steps: q.n(3, 1, 1), chord: q.n(9, 4, 2) }), p.rearWing, p.blocks('endplate'))
       .flatMap(({ name, geometry, ...finish }) => pair(name, geometry, finish)),
     // the beam wing dips under the tailpipe

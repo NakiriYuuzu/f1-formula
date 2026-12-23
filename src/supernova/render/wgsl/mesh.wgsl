@@ -19,7 +19,7 @@ struct Fragment {
   @location(7) @interpolate(flat) vehicle: u32,
   // Of a car: height of the road below it, disc temperature at this wheel (1000 degrees C), kind of tread (0 slick, 1 inter, 2 wet),
   // speed. Of a tyre the second is its state, see tyreState() in pose.ts. Of the display they are thousands of turns a minute and the gear.
-  // Of a wheel, the speed of its tread instead: that of a locked one is 0. Of the front wing they are the way ahead in the world, x and z.
+  // Of a wheel, the speed of its tread instead: that of a locked one is 0. Of bodywork they are the way ahead in the world, x and z.
   @location(8) @interpolate(flat) car: vec4f,
 }
 fn poseIndex(v: Vertex) -> u32 {
@@ -91,7 +91,7 @@ fn transform(v: Vertex) -> Fragment {
     switch (u32(v.material.z)) {
       case RUBBER: { signals = poses[7u + first].data; car.y = poses[9u + first].data.w; }
       case DISPLAY: { car.y = poses[9u + first].data.z; car.z = poses[8u + first].data.w; }
-      case FRONT_WING: { let ahead = normalize(model[2].xz); car.y = ahead.x; car.z = ahead.y; }
+      case PAINT, CARBON, FLAP, FRONT_WING, REAR_WING: { let ahead = normalize(model[2].xz); car.y = ahead.x; car.z = ahead.y; }
       default: {}
     }
   }

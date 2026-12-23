@@ -35,6 +35,42 @@ fn about(p: vec3f, ray: vec3f, rough: f32, road: f32) -> vec3f {
   return light * (1 - around.a * near) + around.rgb * near;
 }
 
+// How much of what a place on the front wing mirrors is the car itself: its nose, its front tyre, the flaps behind, the endplate and
+// the body, in simple shapes. `p` and `ray` in the coordinates of the car, `soft`: how far the edge of a shape blurs (m).
+fn ownCar(p: vec3f, ray: vec3f, soft: f32) -> f32 {
+  let x = abs(p.x);
+  let out = ray.x * sign(p.x);
+  let back = max(-ray.z, .001);
+  // The nose, a cone 1.5 m long.
+  let axis = vec3f(0, .1386, -.9903);
+  let w = p - vec3f(0, .24, 3);
+  let b = dot(ray, axis);
+  let e = dot(axis, w);
+  let t = max(0, (b * e - dot(ray, w)) / max(1 - b * b, .01));
+  let along = clamp(e + b * t, 0, 1.6);
+  var free = saturate((length(w + ray * t - axis * along) - .045 - .085 * along) / soft + .5);
+  // The tyre, from its side.
+  let to = vec2f(.36, 1.8) - p.yz;
+  let flat = max(length(ray.yz), .01);
+  let near = dot(to, ray.yz) / flat;
+  let off = abs(to.x * ray.z - to.y * ray.y) / flat;
+  let side = x + out * (near - sqrt(max(0, .13 - off * off))) / flat;
+  free *= 1 - f32(near > 0) * saturate((.36 - off) / soft + .5) * saturate((min(side - .64, 1 - side)) / soft + .5);
+  // The flaps, for what lies ahead of them.
+  let k = max(0, p.z - 2.35) / back;
+  let crest = .35 - .115 * smoothstep(.5, .92, x + out * k);
+  free *= 1 - saturate((crest - p.y - ray.y * k) / soft + .5) * smoothstep(.05, .2, p.z - 2.35) * f32(ray.z < 0);
+  // Under the nose of a flap lies the end of the element ahead.
+  free *= 1 - smoothstep(.02, .2, -ray.y) * smoothstep(.2, .215, p.y) * f32(x < .94);
+  // The endplate.
+  let q = p + ray * (max(0, .955 - x) / max(out, .001));
+  free *= 1 - f32(out > 0) * saturate(min(min(.53 - q.y, q.z - 2.3), 2.91 - .62 * q.y - q.z) / soft + .5);
+  // Pods, cockpit and airbox.
+  let r = p + ray * ((p.z - .6) / back);
+  free *= 1 - f32(ray.z < 0) * saturate(max(min(.3 - abs(r.x), .95 - r.y), min(.7 - abs(r.x), .62 - r.y)) / soft + .5);
+  return 1 - free;
+}
+
 // Which way the coordinates of the part run in the world, taken before any branch.
 struct Slant { px: vec3f, py: vec3f, lx: vec3f, ly: vec3f }
 // What a pipeline draws, see partOf() in layers/cars.ts. One that knows its finish beforehand is a third shorter than one that
@@ -98,42 +134,34 @@ fn carbonFibre(o: ptr<function, Finish>, in: Fragment, slant: Slant, footprint: 
   // Satin lacquer: what the paint shop left bare is rubbed down, not polished.
   (*o).film = varnish(1, .5 * in.material.x, n);
   if (!FINE) { return; }
-  // Bundles of 2.8 mm, laid along the axes that the part follows most.
+  // Bundles of 2.8 mm, laid along the axes that the part follows most. They fade while one still covers three pixels: smaller ones
+  // would flicker, and the highlight of the resin over them is as wide as all of theirs together.
+  let seen = 1 - smoothstep(.0004, .0009, footprint);
+  let seam = select(9., abs(abs(in.local.x) - .8), in.kind == FRONT_WING);
+  (*o).s.dielectric *= 1 - .5 * stroke(seam, .0012, footprint);
+  if (seen <= 0) { return; }
   let face = abs(cross(slant.lx, slant.ly));
   let first = face.x > max(face.y, face.z);
   let second = !first && face.y > face.z;
   let place = select(select(in.local.xy, in.local.xz, second), in.local.zy, first);
-  let cx = select(select(slant.lx.xy, slant.lx.xz, second), slant.lx.zy, first);
-  let cy = select(select(slant.ly.xy, slant.ly.xz, second), slant.ly.zy, first);
-  // The cloth is laid in patches, each turned its own way, that lap over each other at a seam.
-  let sheet = place / vec2f(.24, .31) + vec2f(.37, .61);
-  let piece = floor(sheet);
-  let pick = hash(piece + select(select(0., 7., second), 13., first));
-  let turn = select(select(vec2f(1, 0), vec2f(.7071, .7071), pick > .8), vec2f(.9063, .4226), pick > .93);
+  // One cloth covers a part. Only the ends of the front wing have one of their own, laid at an angle.
+  let turn = select(vec2f(1, 0), vec2f(.7071, .7071), in.kind == FRONT_WING && abs(in.local.x) > .8);
   let cloth = vec2f(dot(place, turn), dot(place, vec2f(-turn.y, turn.x)));
-  let det = cx.x * cy.y - cx.y * cy.x;
-  let u = (slant.px * cy.y - slant.py * cx.y) * sign(det);
-  let w = (slant.py * cx.x - slant.px * cy.x) * sign(det);
-  let warp = u * turn.x + w * turn.y;
+  // The axes of the part in the world. From derivatives of places a kilometre from the origin they would be grainy.
+  let ahead = vec3f(in.car.y, 0, in.car.z);
+  let left = vec3f(ahead.z, 0, -ahead.x);
+  let warp = select(left, ahead, first) * turn.x + select(vec3f(0, 1, 0), ahead, second) * turn.y;
   let fibre = normalize(warp - n * dot(warp, n) + vec3f(1e-12, 0, 0));
   let side = cross(n, fibre);
-  // Every patch shines a little differently.
-  (*o).s.dielectric *= .85 + .3 * hash(piece + 3.1);
-  let rim = (.5 - abs(fract(sheet) - .5)) * vec2f(.24, .31);
-  let seam = stroke(min(rim.x, rim.y), .0012, footprint);
-  (*o).s.dielectric *= 1 - .5 * seam;
-  let seen = 1 - smoothstep(.0008, .0022, footprint);
-  if (seen > 0) {
-    let weave = twill(cloth / .0028);
-    let thread = select(fibre, side, weave.w > .5);
-    let beside = cross(n, thread);
-    // Only this near do the threads shine in streaks of their own. Farther off nobody can tell them from one round highlight.
-    (*o).s.fibre = fibre * seen;
-    (*o).s.lay = mix(.5, 1 - weave.w, seen);
-    // A bundle is crowned across itself and dives under its neighbours at both ends.
-    (*o).s.n = normalize(n + (beside * weave.x * .26 + thread * weave.y * .24) * seen);
-    (*o).s.dielectric *= mix(1, weave.z * 1.12, seen);
-  }
+  let weave = twill(cloth / .0028);
+  let thread = select(fibre, side, weave.w > .5);
+  let beside = cross(n, thread);
+  // Only this near do the threads shine in streaks of their own.
+  (*o).s.fibre = fibre * seen;
+  (*o).s.lay = mix(.5, 1 - weave.w, seen);
+  // A bundle is crowned across itself and dives under its neighbours at both ends.
+  (*o).s.n = normalize(n + (beside * weave.x * .26 + thread * weave.y * .24) * seen);
+  (*o).s.dielectric *= mix(1, weave.z * 1.12, seen);
 }
 fn paint(o: ptr<function, Finish>, in: Fragment, footprint: f32, flaky: bool) {
   let flakes = in.material.y;
@@ -185,21 +213,10 @@ fn joints(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   (*o).s.rough = mix((*o).s.rough, .38, head);
   (*o).film.share *= 1 - head;
 }
-// Paint on a wing element ends short of its edges, tips and roots: what is left is bare carbon. 1 where it is.
+// Paint on a wing element ends short of its edges, tips and roots: what is left is bare carbon. 1 where it is. The mesh tells how far
+// inside its painted field a place lies, see pack() in mesh.ts. Parts that have none are painted all over.
 fn bareEdge(in: Fragment, footprint: f32) -> f32 {
-  let l = in.local;
-  let x = abs(l.x);
-  if (in.kind == FRONT_WING) {
-    // Shares of the whole chord: the two painted elements are .565 to .795 and .785 to 1, see SPLIT in car/aero.ts. The endplate stands beside them.
-    if (x > .952) { return 0.; }
-    let nose = 3.12 - .362 * x;
-    let chord = nose - (2.3 + .3 * exp(-4.5 * x));
-    let at = (nose - l.z) / chord;
-    let near = min(min(abs(at - .565), abs(at - .79)), abs(at - 1)) * chord;
-    return saturate((.034 - min(near, min(.95 - x, x - .1))) / footprint + .5);
-  }
-  if (in.kind == FLAP) { return saturate((.018 - min(min(-2.2 - l.z, l.z + 2.352), .46 - x)) / footprint + .5); }
-  return 0.;
+  return select(0., saturate((.5 - in.material.w) * .2 / footprint + .5), in.material.w > 0);
 }
 // The stones that the cars ahead throw up: what faces them loses flakes of paint, down to the primer, with a lighter rim.
 fn chips(o: ptr<function, Finish>, l: vec3f, stint: f32, footprint: f32) {
@@ -612,6 +629,15 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
     let seen = about(s.p, select(ray, reflect(-s.v, film.n), coated), select(s.rough, film.rough, coated), road);
     if (coated) { over = seen; } else { env = seen; }
   }
+  if ((parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING) {
+    let ahead = in.car.yz;
+    let to = reflect(-s.v, film.n);
+    let own = ownCar(in.local, vec3f(to.x * ahead.y - to.z * ahead.x, to.y, dot(to.xz, ahead)), .03 + film.rough * film.rough);
+    // Most of it is black, in the shade or not.
+    let dark = .035 * (ambient(vec3f(0, 1, 0)) + skylight.sun.rgb * (.16 * max(f.sun.y, 0)));
+    over = mix(over, dark, own);
+    env = mix(env, dark, own);
+  }
   fall.around *= open;
   let under = env * fall.share;
   let clear = film.share * mirrored(vec3f(film.f0), film.rough, saturate(dot(film.n, s.v))).x;
@@ -624,7 +650,10 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
     // The display dims itself at night.
     if (FINE && in.kind == DISPLAY && footprint < .004) { glow = display(in, footprint) * f.candela * mix(1.2, .1, f.night); }
   }
-  return leaving((fall.around + under) * (1 - clear) + fall.light + over + glow, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
+  let all = (fall.around + under) * (1 - clear) + fall.light + over + glow;
+  // Half the picture's pixels are too few to see how dark a slot of the front wing is. ownCar() knows, so none of it is taken away again.
+  if ((parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING && s.dielectric > .02) { return vec4f(all, 0); }
+  return leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
 }
 // Alpha is the share of its light that comes from all around, and below zero, by half more: cars stay sharp where the picture is
 // blurred, see composite.wgsl.
