@@ -24,9 +24,11 @@ import { buildHelmet } from './car/cockpit';
 import { DETAILS } from './car/geometry';
 import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
 import { livery } from './car/livery';
-import { furnish } from './circuit/furniture';
+import { furnish, type Place, type Site } from './circuit/furniture';
 import { startLights } from './circuit/propMeshes';
 import { shelterRoad } from './circuit/shelter';
+import { sheetOf, signsOf } from './circuit/signs';
+import { siteOf as placeOf, standAt } from './circuit/site';
 import { sites } from './circuit/sites';
 import { groundOf } from './circuit/ground';
 import { loadLand, type Land } from './circuit/loadGround';
@@ -39,7 +41,9 @@ import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import type { Seat } from './people/crowd';
+import { WALL_WORDS } from './city';
 import { seatsOf } from './city/stands';
+import { clearWoods } from './flora/planting';
 import { engineers } from './people/garage';
 import { PitLane } from './people/motion/pitLane';
 import { Stands } from './people/motion/stands';
@@ -113,8 +117,9 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
   return cars;
 }
 
-function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[], teamColors: string[] | undefined, floodlit: boolean): Mesh {
-  const parts = buildWorld(track, 'race', groundOf(land.data), lamps, seats, teamColors, floodlit).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
+function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[], opts: RaceSceneOptions, floodlit: boolean, bays: readonly Place[]): Mesh {
+  const crews = (opts.teamColors ?? []).map((_, i) => { const cars = opts.cars.filter(({ pitBox }) => pitBox === i); return { name: cars[0]?.teamShort ?? '', numbers: cars.map(({ number }) => number) }; });
+  const parts = buildWorld(track, 'race', groundOf(land.data), lamps, seats, opts.teamColors, floodlit, { crews, bays }).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
   const home = poseAt(track, 0, 0);
   for (const light of startLights()) {
     light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
@@ -123,6 +128,20 @@ function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[]
   const mesh = pack(parts, true);
   shelterRoad(mesh);
   return mesh;
+}
+
+/** What the town leaves free behind the barriers. */
+function behind(track: BuiltTrack, frame: TrackFrame, { data, town }: Land): Site {
+  const { ctx } = placeOf(track), walls = town && new Float32Array(town.walls.buffer, town.walls.byteOffset, town.walls.length);
+  const planned = (x: number, z: number) => { const { index, lateral } = frame.nearest(x, z); return standAt(ctx, index, Math.sign(lateral)) || ctx.exclusions.some(e => Math.hypot(e.x - x, e.z - z) < e.r + 4); };
+  return { heightAt: groundOf(data).heightAt, taken: (x, z) => planned(x, z) || !!walls && town!.cells.some(cell => {
+    if (Math.hypot(cell.x - x, cell.z - z) > cell.radius + 5) return false;
+    for (let w = cell.walls[0] * WALL_WORDS, end = w + cell.walls[1] * WALL_WORDS; w < end; w += WALL_WORDS) {
+      const [ax, az, bx, bz] = walls.subarray(w, w + 4), dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(ax + t * dx - x, az + t * dz - z) < 5) return true;
+    }
+    return false;
+  }) };
 }
 
 /** `floodlit`: masts of floodlights stand along the lap. */
@@ -146,10 +165,11 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land, floodlit
   if (!full) throw Error('無法建立賽車線。');
   const axles = axleGeometry(), dims = { ...carDims(), frontAxleZ: axles.cgToFront };
   const rig: RigContext = { track, frame, time: 0, tvSpots: [], tunnels, settings: opts.settings, dims, steady: true, mounts: onboard(axles) };
-  const lamps: number[] = [], seats = land.town ? seatsOf(land.town) : [];
+  const lamps: number[] = [], seats = land.town ? seatsOf(land.town) : [], furniture = furnish(track, frame, tunnels, behind(track, frame, land));
+  clearWoods(land.woods, (x, z) => furniture.bays.some(bay => Math.hypot(x - bay.x - 6 * Math.sin(bay.yaw), z - bay.z - 6 * Math.cos(bay.yaw)) < 13 && Math.abs(frame.nearest(x, z).lateral) < Math.abs(frame.nearest(bay.x, bay.z).lateral) + 4));
   const models: Models = {
-    layout: track, land, track: trackMesh(track, land, lamps, seats, opts.teamColors, floodlit), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
-    race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
+    layout: track, land, track: trackMesh(track, land, lamps, seats, opts, floodlit, furniture.bays), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
+    race: { full, corners, cars: raceCars(opts) }, furniture, signs: sheetOf(signsOf(track.def.id, track.spacing)),
   };
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.
   const liveries = new Map(opts.cars.map(({ carId, livery, teamShort, number }) => [carId, kitOf(livery, teamShort, number)])), bays = (opts.teamColors ?? []).map((colour, i) => {
@@ -164,7 +184,11 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land, floodlit
 function blankets(lane: PitLane, colours: readonly string[]): Stack[] {
   return lane.doors.flatMap(({ x, y, z, yaw, side }, i) => [-5.7, 5.7].flatMap(along => {
     const { r, g, b } = new Color(colours[i]).lerp(new Color('#2a2c31'), .55), sin = Math.sin(yaw), cos = Math.cos(yaw);
-    return [0, 1, 2, 3].map((level): Stack => ({ x: x + along * sin + side * .75 * cos, y: y + .2 + level * .41, z: z + along * cos - side * .75 * sin, colour: [r, g, b] }));
+    // Put down by hand, one not quite over the other, and not all blankets are equally old.
+    return [0, 1, 2, 3].map((level): Stack => {
+      const askew = .018 * Math.sin(17 * i + 5 * level + along), worn = 1 + .16 * Math.sin(23 * i + 11 * level + 3 * along);
+      return { x: x + (along + askew) * sin + side * (.75 - askew) * cos, y: y + .2 + level * .395, z: z + (along + askew) * cos - side * (.75 - askew) * sin, colour: [r * worn, g * worn, b * worn] };
+    });
   }));
 }
 

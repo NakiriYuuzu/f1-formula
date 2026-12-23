@@ -1,7 +1,7 @@
 import { POSE_FLOATS } from '../../pose';
 import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
-import { imageTexture, uploadImage } from '../images';
+import { imageTexture, signTexture, uploadImage } from '../images';
 import type { FrameView, LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
 import { CASTING, FINISHES, GROUND_TILES, LIGHTING } from '../shaders';
 import barriers from '../wgsl/barriers.wgsl?raw';
@@ -28,8 +28,9 @@ const PROBE_REACH = 100;
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
   const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
+  const signs = signTexture(device, models.signs ?? { width: 1, height: 1, data: new Uint8Array(2) });
   const materials = bindings(device, 2, 'materials', {
-    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
+    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', signs: 'texture_2d<f32>',
   });
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
@@ -55,7 +56,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
+  const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView(), signs: signs.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);
@@ -138,6 +139,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     },
     dispose() {
       surfaceDetail.destroy();
+      signs.destroy();
       circuit.dispose();
       cars.dispose();
       for (const { draw } of crewParts) draw.destroy();

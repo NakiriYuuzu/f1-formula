@@ -2,6 +2,7 @@ import { Color } from 'three';
 import type { BuiltTrack } from '../core/types';
 import type { Seat } from './people/crowd';
 import type { Furniture } from './circuit/furniture';
+import type { SignSheet } from './circuit/signs';
 import type { Land } from './circuit/loadGround';
 import type { Part } from './contract';
 
@@ -12,7 +13,7 @@ export const finishes = {
   paint: 1, asphalt: 2, grass: 3, kerb: 4, lamp: 5, rubber: 6, brake: 7, rainLight: 8, glass: 9,
   line: 10, start: 11, podLeft: 12, podRight: 13, centre: 14, headlight: 15, compound: 16,
   flap: 17, frontWing: 18, rearWing: 19, terrain: 20, barrier: 23, meshFence: 24, crew: 25, steering: 27, gravelBed: 28, sand: 29,
-  carbon: 30, visor: 31, roadPaint: 32, tyreWall: 33, guardRail: 34, panel: 35, cloth: 36, display: 37,
+  carbon: 30, visor: 31, roadPaint: 32, tyreWall: 33, guardRail: 34, panel: 35, cloth: 36, display: 37, hoarding: 38, belt: 39,
 };
 export interface Mesh {
   vertices: Float32Array<ArrayBuffer>;
@@ -30,6 +31,8 @@ export interface Models {
   layout?: BuiltTrack;
   /** what stands beside the lap and moves, see circuit/furniture.ts */
   furniture?: Furniture;
+  /** what is written on the hoardings, see circuit/signs.ts */
+  signs?: SignSheet;
   /** the country around it */
   land?: Land;
   /** the places in the grandstands, see people/crowd.ts */

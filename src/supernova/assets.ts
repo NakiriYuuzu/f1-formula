@@ -4,6 +4,7 @@ import { buildLayout, circuits } from './circuit/catalog';
 import { seatsOf } from './city/stands';
 import { groundOf } from './circuit/ground';
 import type { Land } from './circuit/loadGround';
+import { sheetOf, signsOf } from './circuit/signs';
 import { buildWorld } from './circuit/world';
 import { buildCircuit } from './circuit/scenery';
 import { pack, type Models } from './mesh';
@@ -20,5 +21,5 @@ export function buildModels(id = 'coast', includeCars = true, land?: Land): Mode
     } };
     return { car: pack(buildCar(team, false)), numbers: [pack(buildNumbers(team, 0)), pack(buildNumbers(team, 1))] };
   });
-  return { teams, track, layout, land, circuits, seats, lamps: new Float32Array(lights) };
+  return { teams, track, layout, signs: layout && sheetOf(signsOf(layout.def.id, layout.spacing)), land, circuits, seats, lamps: new Float32Array(lights) };
 }

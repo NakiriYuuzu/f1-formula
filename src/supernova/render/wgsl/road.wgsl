@@ -102,8 +102,8 @@ fn coated(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f) -> Bed {
   return Bed(grain.height * .5, .38 + .4 * (g.clouds - .5), crossed * .5);
 }
 
-// `at`: metres from the tarmac, metres along the lap + 1. `way`: direction of the lap. `broad`: width of the kerb.
-fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, broad: f32) -> Bed {
+// `at`: metres from the tarmac, metres along the lap + 1. `way`: direction of the lap. `broad`: width of the kerb, `scheme`: its colours.
+fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, broad: f32, scheme: f32) -> Bed {
   let fp = g.footprint;
   let along = at.y - 1;
   let uv = (*s).p.xz;
@@ -121,7 +121,8 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
   let blur = min(max(length(vec2f(k.du.y, k.dv.y)), .004), .6);
   let other = select(1., 0., (i32(floor(block)) & 1) == 0);
   let red = mix(other, 1 - other, .5 * smoothstep(-blur, 0, edge));
-  let paint = mix(vec3f(.71, .7, .67), vec3f(.47, .026, .03), red);
+  // KERB_PAINT in circuit/world.ts: white and red, yellow and red, white and green.
+  let paint = mix(mix(vec3f(.71, .7, .67), vec3f(.72, .43, .02), f32(scheme == 1)), mix(vec3f(.47, .026, .03), vec3f(.012, .2, .07), f32(scheme == 2)), red);
   // Ribs across the kerb, 25 mm high on the outer half: a slow rise and a steep fall each 0.3 m.
   let rib = fract(along / .3);
   let shape = smoothstep(.16, .4, at.x / max(broad, .2)) * (1 - smoothstep(.02, .11, fp));
@@ -210,7 +211,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   s.metal = 0;
   switch (in.kind) {
     case ASPHALT: { bed = asphalt(&s, k, g, at, in.color.xy); }
-    case KERB: { bed = kerb(&s, k, g, at, way, in.color.x); }
+    case KERB: { bed = kerb(&s, k, g, at, way, in.color.x, in.color.y); }
     case GRAVEL_BED: { bed = gravel(&s, k, g, at); }
     default: { bed = coated(&s, k, g, at); }
   }

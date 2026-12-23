@@ -8,7 +8,7 @@ import { blendAttitude, turnBetween } from '../../core/attitude';
 import { angleDiff, smoothstep } from '../../core/math';
 import { forwardDistance, indexAtS, signedDeltaS, wrapS } from '../../track/loop';
 import { barrierLimits, poseAt, projectToTrack } from '../../track/project';
-import { LANE, marshalsOf, type Place, type Post } from '../circuit/furniture';
+import { BEHIND, LANE, marshalsOf, type Place, type Post } from '../circuit/furniture';
 import { ASIDE, Runner, STEP, WAY_FLOATS as FLOATS, type Fate } from '../people/motion/runner';
 import type { Person } from '../people/person';
 import { undo } from './log';
@@ -23,6 +23,8 @@ export interface Truck {
   raise: number; reach: number;
   /** metres of strap below the hook, 0: none */
   strap: number;
+  /** the opening in the barrier: 0 closed with blocks, 1 free */
+  gate: number;
 }
 interface Job {
   bay: number; born: number; until: number;
@@ -43,6 +45,8 @@ const STILL = 1.5, FARTHEST = 640;
 export const LOAD = 5.7;
 /** Seconds to lower the hook, and to lift. A car out of the race waits for a vehicle that is this near. */
 const HOOK = 1.6, LIFT = 1.8, WAIT = 12;
+/** Seconds to draw the blocks out of the opening before the vehicle, and to put them back behind it. */
+const OPEN = 1.3, CLOSE = 3;
 /** So far marshals run to a car, how many of them, and how far from the barrier they keep (m). */
 const RUNNERS = { far: 190, most: 2, rail: .6 };
 
@@ -106,13 +110,13 @@ export class Recovery {
     if (way) this.jobs.push({ bay: best, born: time, until: Infinity, taken: Infinity, car: { ...car }, way, runners: this.runners(time, car, s, side) });
   }
 
-  /** Along the barrier, and the last metres straight at the car. */
+  /** Out through the opening, along the barrier, and the last metres straight at the car. */
   private wayTo(bay: Place, car: CarRenderState, s: number): Float32Array | undefined {
     const { track } = this, corners: [number, number][] = [[bay.x, bay.z]];
-    for (let d = 8, end = forwardDistance(track, bay.s, s) - 14; d < end; d += 4) {
+    for (let d = 3, end = forwardDistance(track, bay.s, s) - 14; d < end; d += 4) {
       const at = wrapS(track, bay.s + d), limits = barrierLimits(track, at, bay.side), wall = bay.side > 0 ? limits.max : -limits.min, edge = track.halfWidth[indexAtS(track, at)];
-      if (wall - edge < 3.4) return;
-      const { x, z } = poseAt(track, at, bay.side * (wall - LANE));
+      if (wall - edge < 3.4 && d > 6) return;
+      const { x, z } = poseAt(track, at, bay.side * (wall + BEHIND - (BEHIND + LANE) * Math.min(1, (d - 3) / 12)));
       corners.push([x, z]);
     }
     const from = corners.at(-1)!, dx = car.x - from[0], dz = car.z - from[1], away = Math.hypot(dx, dz);
@@ -182,7 +186,7 @@ export class Recovery {
   private end(job: Job) {
     const { turn, home, loaded } = this.back(job);
     // The car stays in the pocket: that vehicle has done its work.
-    return loaded ? Infinity : turn + (home?.total ?? 0);
+    return loaded ? Infinity : turn + (home?.total ?? 0) + CLOSE;
   }
 
   private pose(job: Job, time: number): Truck & { lift: number; hooked: number } {
@@ -196,8 +200,10 @@ export class Recovery {
     // The boom comes up on the way there.
     const up = smoothstep(arrived - 5, arrived - 1, time) * (loaded ? 1 : 1 - smoothstep(turn, turn + 4, time));
     const done = loaded && lowered === 1;
-    return { x: mix(0), y: mix(1), z: mix(2), yaw: way[a + 3] + angleDiff(way[a + 3], way[b + 3]) * t, pitch: Math.atan2(way[b + 1] - way[a + 1], STEP),
-      busy: !done, raise: -.05 + .37 * up, reach: 5.2 + 2.9 * up, strap: hooked, lift, hooked };
+    // It waits on ground that lies a little higher or lower than the road.
+    const level = (this.bays[job.bay].y - way[1]) * (1 - smoothstep(4, 13, d)), closing = turn + (home?.total ?? 0);
+    return { x: mix(0), y: mix(1) + level, z: mix(2), yaw: way[a + 3] + angleDiff(way[a + 3], way[b + 3]) * t, pitch: Math.atan2(way[b + 1] - way[a + 1], STEP),
+      busy: !done, raise: -.05 + .37 * up, reach: 5.2 + 2.9 * up, strap: hooked, lift, hooked, gate: smoothstep(job.born, job.born + OPEN, time) * (1 - smoothstep(closing, closing + CLOSE, time)) };
   }
 
   private fate(job: Job): Fate {
@@ -217,7 +223,7 @@ export class Recovery {
   trucks(time: number): Truck[] {
     return this.bays.map((bay, i) => {
       const job = this.jobs.findLast(j => j.bay === i && j.born <= time && time < this.end(j));
-      return job ? this.pose(job, time) : { x: bay.x, y: bay.y, z: bay.z, yaw: bay.yaw, pitch: 0, busy: false, raise: -.05, reach: 5.2, strap: 0 };
+      return job ? this.pose(job, time) : { x: bay.x, y: bay.y, z: bay.z, yaw: bay.yaw, pitch: 0, busy: false, raise: -.05, reach: 5.2, strap: 0, gate: 0 };
     });
   }
 
@@ -233,7 +239,9 @@ export class Recovery {
       // One that lies on its side or its roof is turned over on the way up. Its wheels hang.
       const up = time < turn ? truck.lift : 1, hung = { yaw: yaw + sway, pitch: sway, roll: 1.5 * sway }, pose = blendAttitude(car, hung, up);
       const lift = .55 * truck.lift + (1 - up) * (car.lift ?? 0) + ROOM * Math.sin(Math.PI * up) * turnBetween(car, hung) / Math.PI;
-      return { ...still, ...pose, x, y: projectToTrack(this.track, x, z).height + lift, z, lift, heave: 0, wheels: undefined, groundPitch: 0 };
+      // Set down beside the bay it stands on the same ground as the vehicle.
+      const level = truck.y - projectToTrack(this.track, truck.x, truck.z).height;
+      return { ...still, ...pose, x, y: projectToTrack(this.track, x, z).height + level + lift, z, lift, heave: 0, wheels: undefined, groundPitch: 0 };
     });
   }
 }

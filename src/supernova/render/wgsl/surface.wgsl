@@ -75,7 +75,9 @@ fn solid(in: Fragment) -> vec4f {
     case SAND: { _ = laid(&s, k, footprint, TILE_SAND); damp(&s); }
     case TERRAIN: { _ = laid(&s, k, footprint, TILE_PAVED); }
     case BARRIER: { barrier(&s, k, placeOn(in, k)); }
-    case GUARD_RAIL: { guardRail(&s, placeOn(in, k)); }
+    case GUARD_RAIL: { guardRail(&s, placeOn(in, k), in.color); }
+    case BELT: { belt(&s, placeOn(in, k), in.color); }
+    case HOARDING: { hoarding(&s, k, in.material.xy - vec2f(0, 1), in.color); }
     case TYRE_WALL: { tyreWall(&s, placeOn(in, k), in.color); }
     default: {}
   }

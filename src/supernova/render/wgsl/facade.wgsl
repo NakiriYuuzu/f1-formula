@@ -14,7 +14,9 @@ fn mirroredTown(ray: vec3f, high: f32, seed: f32) -> vec3f {
 // A room behind the pane, by where the look through it ends. `start`: metres from the middle of the bay and above the floor.
 fn room(start: vec2f, into: vec3f, bay: vec2f, h: f32) -> vec3f {
   let depth = 3.6 + 2 * h;
-  let wall = vec3f(select(-.5, .5, into.x > 0) * bay.x - start.x, select(0., bay.y - .3, into.y > 0) - start.y, -depth) / (into + vec3f(.0001, .0001, 0));
+  // The look keeps its side when it runs along a wall: what it is divided by has the sign that chose the wall.
+  let side = select(vec2f(-1), vec2f(1), into.xy > vec2f(0));
+  let wall = vec3f(.5 * side.x * bay.x - start.x, select(0., bay.y - .3, side.y > 0) - start.y, -depth) / vec3f(side * max(abs(into.xy), vec2f(.0001)), into.z);
   let t = min(wall.x, min(wall.y, wall.z));
   let end = vec3f(start, 0) + into * t;
   let far = -end.z / depth;
@@ -104,14 +106,21 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
       lean.y = -.12 * seen;
     }
     case SHED: {
-      let rib = at.x * 3.4;
-      let seen = 1 - smoothstep(.25, .8, px.x * 3.4);
-      lean.x = .55 * seen * clamp(sin(rib * 6.283) * 1.6, -1, 1);
-      base *= 1 - .1 * seen * step(.5, fract(rib + .25)) - .25 * mark(fract(at.x / 6) - .5 + .5, .006, px.x / 6, 1);
-      rough = .5;
-      metal = .12;
-      if (h1 < .5) { base = mix(base, mix(vec3f(.05, .09, .16), hue(h0) * .3 + .05, .35), mark(top - .8, .8, px.y, high + 50)); }
-      base = mix(base, vec3f(.3, .29, .27) * (.8 + .4 * weather), mark(at.y - .2, .55, px.y, 99));
+      // Ribs 200 mm apart. They are gone long before a pixel is as wide as one, or they come back as stripes a metre wide.
+      let rib = at.x * 5;
+      let seen = 1 - smoothstep(.1, .3, px.x * 5);
+      lean.x = .24 * seen * clamp(sin(rib * 6.283) * 1.6, -1, 1);
+      base *= 1 - .06 * seen * step(.5, fract(rib + .25));
+      // Sheets a man can carry, screwed on over each other, and not all of them have aged alike.
+      let sheet = vec2f(at.x, at.y - .7) / vec2f(6, 3.4);
+      base *= (.95 + .1 * hash(floor(sheet) + seed)) * (1 - .16 * mark(fract(sheet.x + .5) - .5, .004, px.x / 6, 1) - .2 * mark(fract(sheet.y + .5) - .5, .006, px.y / 3.4, 1));
+      rough = .55;
+      metal = .08;
+      if (h1 < .5) { base = mix(base, mix(vec3f(.05, .09, .16), hue(h0) * .3 + .05, .35), mark(top - .75, .28, px.y, high + 50)); }
+      // Gutter with its pipes, and a plinth of concrete.
+      let pipe = mark(fract(at.x / 12 + h0) * 12 - 6, .055, px.x, 12);
+      base *= (1 - .45 * mark(top - .1, .09, px.y, 99)) * (1 - .3 * mark(top - .24, .06, px.y, 99)) * (1 - .35 * pipe);
+      base = mix(base, vec3f(.3, .29, .27) * (.8 + .4 * weather), mark(at.y - .2, .5, px.y, 99));
     }
     case SLAB, RIBBON: {
       base *= 1 - .22 * mark(q.y - .02, .02, px.y, size.y) - .16 * mark(size.x * .5 - abs(q.x), .012, px.x, size.x);
@@ -304,10 +313,24 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
     // Gates, and a band of windows under the roof.
     let gate = floor(at.x / 7.5);
     let there = step(hash(vec2f(gate, seed)), .3) * step(9, long);
-    let g = mark(fract(at.x / 7.5) * 7.5 - 3.75, 2.1, px.x, 7.5) * mark(at.y - 2.2, 2.2, px.y, 99) * there * step(5, high);
-    base = mix(base, mix(vec3f(.42, .43, .43), hue(h0) * .25 + .06, step(.6, h1)) * (1 - .2 * step(.5, fract(at.y * 4)) * near), g);
-    lean *= 1 - g;
-    pane = mark(top - 1.7, .55, px.y, 99) * step(h0, .4) * step(5, high) * (1 - .3 * mark(fract(at.x / 2) * 2 - 1, .05, px.x, 2));
+    let inGate = fract(at.x / 7.5) * 7.5 - 3.75;
+    let g = mark(inGate, 1.8, px.x, 7.5) * mark(at.y - 2, 2, px.y, 99) * there * step(5, high);
+    let frame = mark(inGate, 1.95, px.x, 7.5) * mark(at.y - 2.08, 2.08, px.y, 99) * there * step(5, high);
+    base = mix(base, base * .45, frame);
+    base = mix(base, mix(vec3f(.42, .43, .43), hue(h0) * .25 + .06, step(.6, h1)) * (1 - .3 * mark(fract(at.y / .5) - .5, .05, px.y / .5, 1)), g);
+    // Beside it, or alone, a door for people, with a step and a lamp over it: by that one sees how large the hall is.
+    let door = step(hash(vec2f(gate, seed + 3.1)), .45) * step(6, long) * step(2.6, high);
+    let inDoor = inGate - 2.75;
+    base = mix(base, vec3f(.55, .55, .53), mark(inDoor, .56, px.x, 7.5) * mark(at.y - 1.12, 1.08, px.y, 99) * door);
+    base = mix(base, mix(vec3f(.1, .13, .16), vec3f(.3, .31, .31), step(.5, h0)), mark(inDoor, .47, px.x, 7.5) * mark(at.y - 1.08, 1.02, px.y, 99) * door);
+    glow += vec3f(1, .9, .7) * mark(inDoor, .16, px.x, 7.5) * mark(at.y - 2.38, .07, px.y, 99) * door * night * 2.5;
+    lean *= 1 - max(frame, door * mark(inDoor, .56, px.x, 7.5) * mark(at.y - 1.12, 1.08, px.y, 99));
+    // Offices behind the wall have windows at the height of a desk, a hall has them under its roof.
+    let office = step(.62, hash(vec2f(floor(at.x / 15), seed + 7.7))) * (1 - max(frame, there * mark(inGate, 2.1, px.x, 7.5))) * (1 - door * mark(inDoor, .7, px.x, 7.5)) * step(3, high);
+    let inWindow = fract(at.x / 2.5) * 2.5 - 1.25;
+    let window = mark(inWindow, .72, px.x, 2.5) * mark(at.y - 1.65, .6, px.y, 99) * office;
+    base = mix(base, vec3f(.62, .63, .62), mark(inWindow, .8, px.x, 2.5) * mark(at.y - 1.65, .68, px.y, 99) * office);
+    pane = max(window * (1 - .8 * mark(inWindow, .03, px.x, 2.5)), mark(top - 1.7, .55, px.y, 99) * step(h0, .4) * step(5, high) * (1 - .3 * mark(fract(at.x / 2) * 2 - 1, .05, px.x, 2)));
     glow += vec3f(.9, .96, 1) * pane * night * .22 * step(hash(vec2f(floor(at.x / 12), seed)), .4);
   }
 
