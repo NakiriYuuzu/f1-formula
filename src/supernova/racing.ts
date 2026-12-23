@@ -273,8 +273,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
         if (!('damage' in car) || car.ghost) continue;
-        const service = lane.service(car.carId), gone = breakage.follow(car.carId, harmOf(car)) | (service?.gone ?? 0);
-        cars[i] = { ...car, gone, service };
+        cars[i] = { ...car, gone: breakage.follow(car.carId, harmOf(car)), service: lane.service(car.carId) };
       }
       for (const car of recovery.carried(frame.time)) {
         const i = cars.findIndex(c => 'carId' in c && c.carId === car.carId), known = cars[i];

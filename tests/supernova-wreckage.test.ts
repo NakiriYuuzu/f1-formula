@@ -7,7 +7,7 @@ import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../src/data/tracks
 import { layoutFeatures } from '../src/render/track/features';
 import { TrackFrame } from '../src/render/track/trackFrame';
 import { buildCar, type Lod } from '../src/supernova/car';
-import { breakable, Breakage, brokenOff, harmOf, loosen, PIECE, PIECES, type Harm } from '../src/supernova/car/pieces';
+import { breakable, Breakage, brokenOff, EXCHANGE, harmOf, loosen, PIECE, PIECES, type Harm } from '../src/supernova/car/pieces';
 import { furnish } from '../src/supernova/circuit/furniture';
 import { sites } from '../src/supernova/circuit/sites';
 import type { Part } from '../src/supernova/contract';
@@ -191,6 +191,19 @@ test('a wing that breaks lies where it fell until the caution ends, and a flashb
   expect([...wreck.lying(11.1)]).toHaveLength(1);
   drive(wreck, .5, .6, state, 60, recorder);
   expect(wreck.scraps).toHaveLength(0);
+});
+
+test('what the crew takes off a car is not thrown on the ground', () => {
+  for (const [kind, taken] of [['frontWing', EXCHANGE.nose], ['rearWing', EXCHANGE.tail]] as const) {
+    const wreck = new Wreckage(track, undefined, pieces), recorder = new EffectsRecorder(track, undefined, 1024, wreck), at = poseAt(track, 200, 0);
+    for (let t = 0; t < 8; t += 1 / 60) {
+      const state = { damage: harm({ [kind]: .6 }), pitWork: { kind, progress: t / 8, compound: 'hard' } }, off = t > 1.5 && t < 3 ? taken : 0;
+      const car = { carId: 3, ...at, pitch: 0, roll: 0, speed: 0, steerAngle: 0, throttle: 0, brake: 0, slip: 0, lockup: 0, impact: 0, visible: true, ghost: false, surface: 'pitlane', ...state,
+        gone: brokenOff(harmOf(state as CarRenderState), 3), service: { front: 0, rear: 0, off: 0, gone: off } } as unknown as CarRenderState;
+      recorder.record(t, [car], 0);
+    }
+    expect(wreck.scraps, kind).toHaveLength(0);
+  }
 });
 
 test('going back to before a caution leaves what lay there then', () => {

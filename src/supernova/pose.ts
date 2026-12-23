@@ -183,7 +183,7 @@ export class SceneData {
       const start = (1 + i * JOINTS) * POSE_FLOATS;
       const state = 'damage' in car ? car : undefined;
       const harm = state && harmOf(state), films = 'target' in view && view.target.carId === state?.carId ? view.from : undefined;
-      const gone = (state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0) | (films ? 1 << PIECE[films] : 0);
+      const gone = (state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0) | (state?.service?.gone ?? 0) | (films ? 1 << PIECE[films] : 0);
       const corner = harm?.corner ?? 0, side = corner % 2 ? -1 : 1, lost = gone >> (PIECE.wheel + corner) & 1;
       const flat = harm && !lost && harm.suspension >= PUNCTURE ? 1 : 0, lean = lost + FLAT.share * flat;
       const service = state?.service, tilt = service ? (service.front - service.rear) / WHEELBASE : 0;

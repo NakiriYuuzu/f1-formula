@@ -45,6 +45,10 @@ test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in th
   const [gone, flat] = data(8);
   expect(gone).toBe(brokenOff(harmOf(car), 1));
   expect(gone).toBeGreaterThan(0);
+  // What its crew has in hand is not on the car either.
+  scene.update([{ ...car, service: { front: 0, rear: 0, off: 0, gone: 1 << PIECE.nose } } as unknown as CarRenderState], view, 100, 100);
+  expect(data(8)[0]).toBe(gone | 1 << PIECE.nose);
+  scene.update([car], view, 100, 100);
   // The shader compares it with the joint of the vertex.
   const tyre = pack([{ name: 'tyre', geometry: new BoxGeometry(), color: 0, roughness: 1, finish: 'rubber', group: 'wheel', corner: 3 }]);
   expect(flat).toBe(tyre.vertices[12]);
