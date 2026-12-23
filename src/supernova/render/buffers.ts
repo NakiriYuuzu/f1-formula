@@ -21,9 +21,10 @@ export function uploadMesh(device: GPUDevice, mesh: Mesh) {
   vertices.unmap();
   indices.unmap();
   const count = mesh.indices.length;
-  function draw(pass: GPURenderPassEncoder, instances: number, first = 0) {
+  /** `from`, `to`: the part of the indices to draw. */
+  function draw(pass: GPURenderPassEncoder, instances: number, first = 0, from = 0, to = count) {
     draw.bindBuffers(pass);
-    pass.drawIndexed(count, instances, 0, 0, first);
+    if (to > from) pass.drawIndexed(to - from, instances, from, 0, first);
   }
   draw.bindBuffers = (pass: GPURenderPassEncoder) => {
     pass.setVertexBuffer(0, vertices);

@@ -17,7 +17,7 @@ import shadow from '../wgsl/shadow.wgsl?raw';
 import stones from '../wgsl/stones.wgsl?raw';
 import surface from '../wgsl/surface.wgsl?raw';
 import wet from '../wgsl/wet.wgsl?raw';
-import { createCars } from './cars';
+import { CAR_PARTS, createCars } from './cars';
 import { createCircuit } from './circuit';
 
 /** Scenery farther than this from the followed car is not in its reflections (m). */
@@ -50,7 +50,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     pipeline('mirror', 'mirrorScene', 'reflected'),
     litPipelines('opaque', 'opaque'),
     litPipelines('opaque', 'tarred'),
-    litPipelines('opaque', 'car'),
+    Promise.all(CAR_PARTS.map(async part => ({ part, pipes: await litPipelines('opaque', part) }))),
     litPipelines('cutout', 'cutout'),
     litPipelines('air', 'fence'),
     litPipelines('cutout', 'ghost'),
@@ -118,8 +118,10 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       },
       opaque(pass, view, sees) {
         // The cars first: they hide a good part of the road, and the road of the land.
-        begin(pass, bodies[+view.floodlit]);
-        cars.draw(pass, view, sees);
+        for (const { part, pipes } of bodies) {
+          begin(pass, pipes[+view.floodlit]);
+          cars.draw(pass, view, sees, { part });
+        }
         begin(pass, tarred[+view.floodlit]);
         circuit.draw(pass, sees, 'road');
         begin(pass, solid[+view.floodlit]);

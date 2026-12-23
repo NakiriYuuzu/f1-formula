@@ -45,6 +45,8 @@ const STEPS = 256u;
   if (c.lay >= 0) { s.fibre = normalize(vec3f(1, 0, .4)); s.lay = c.lay; }
   let film = Film(c.film, .045, c.filmRough, n);
   let f0 = mix(vec3f(c.dielectric), s.base, c.metal);
+  let share = mirroredUnder(f0, 1 - c.film, c.rough, v.y).x;
+  let base = s.base * (1 - c.metal) * (1 - share);
   // Directions in rings about the mirrored view, the closer together the nearer to it.
   let axis = reflect(-v, n);
   let side = vec3f(0, 0, 1);
@@ -57,12 +59,11 @@ const STEPS = 256u;
     for (var k = 0u; k < STEPS; k++) {
       let turn = 6.2831853 * (f32(k) + .5) / f32(STEPS);
       let l = axis * cos(far) + (side * cos(turn) + up * sin(turn)) * sin(far);
-      if (l.y > 0) { sum += throughFilm(s, film, l, s.base * (1 - c.metal), f0).x * sin(far) * wide * 6.2831853 / f32(STEPS); }
+      if (l.y > 0) { sum += throughFilm(s, film, l, base, f0).x * sin(far) * wide * 6.2831853 / f32(STEPS); }
     }
   }
-  let share = mirroredUnder(f0, 1 - c.film, c.rough, v.y).x;
   let clear = c.film * mirrored(vec3f(.045), c.filmRough, v.y).x;
-  result[id.x * 64 + id.y] = vec2f(sum, (c.base * (1 - c.metal) * (1 - share) + share) * (1 - clear) + clear);
+  result[id.x * 64 + id.y] = vec2f(sum, (base.x + share) * (1 - clear) + clear);
 }`;
 
 const { device, errors } = await openDevice();
