@@ -61,7 +61,7 @@ fn lightIn(tree: Standing, plant: Plant, q: vec3f, y: f32, open: f32) -> Fall {
   // In a closed wood the neighbours take the light from the side.
   let below = max(0, tree.height * .9 - y);
   sun *= mix(1, exp(-below / max(f.sun.y, .2) * .11), tree.closed);
-  let sky = open * mix(1, .3 + .7 * smoothstep(.15, 1, y / tree.height), tree.closed * .85);
+  let sky = open * mix(1, .4 + .6 * smoothstep(.15, 1, y / tree.height), tree.closed * .85);
   return Fall(sun, sky, out);
 }
 fn lampsOn(p: vec3f, n: vec3f) -> vec3f {
@@ -82,7 +82,7 @@ fn leafLight(base: vec3f, thin: f32, n: vec3f, v: vec3f, toSun: vec3f, sun: vec3
   let through = thin * (.45 * saturate(-facing * .8 + .2) + 1.1 * against);
   let h = normalize(v + toSun);
   let shine = (.03 + .1 * f.wet) * pow(saturate(dot(n, h)), 14);
-  return sun * .31831 * (base * (1 - .35 * thin) * saturate(.24 + .76 * facing) + base * vec3f(1.5, 1.25, .45) * through + shine);
+  return sun * .31831 * (base * (1 - .35 * thin) * saturate(.24 + .76 * facing) + base * vec3f(1.4, 1.22, .5) * through + shine);
 }
 
 // Which samples of a pixel a surface with holes covers. `giving`: how far it has given way to another level, negative for the
@@ -153,7 +153,7 @@ struct Shown { @location(0) colour: vec4f, @builtin(sample_mask) mask: u32 }
   // A card seen from its edge would be a streak.
   let size = max(.000001, length(across));
   let edgeways = smoothstep(.04, .3, abs(dot(across / size, normalize(f.eye - in.p))));
-  let alpha = select(1, edgeways * mix(sharp, picture.a * (1 + .15 * max(0, level)), saturate(level + .5)), in.kind.y == 1);
+  let alpha = select(1, edgeways * mix(sharp, picture.a * (1 + .07 * max(0, level)), saturate(level + .5)), in.kind.y == 1);
   let mask = covered(alpha, in.wood.a, in.clip.xy, f32(in.kind.x) + floor(in.base.r * 400));
   if (mask == 0) { discard; }
 
@@ -202,7 +202,7 @@ struct Picture {
   @builtin(position) clip: vec4f,
   @location(0) p: vec3f,
   @location(1) uv01: vec4f,
-  @location(2) uv2: vec3f, // z: height as a share of the plant's
+  @location(2) uv2: vec4f, // z, w: metres up and across, as built
   // First view and step to the third, layer; weights of two views, how far it has given way, how much the eye looks into the
   // sun; green, share of the sun that others leave; where the sun is in the axes the plant was built in.
   @location(3) @interpolate(flat) packed: vec4u,
@@ -234,14 +234,15 @@ fn picture(tree: vec4u, corner: u32, eye: vec3f) -> Picture {
   let giving = select(.502 - .498 * (1 + t.giving), .498 * t.giving, t.giving >= 0);
   let beside = ambient(normalize(vec3f(v.x, .15, v.z))) + lampsOn(t.foot + vec3f(0, t.height * .6, 0), v);
   let above = ambient(vec3f(0, 1, 0));
-  return Picture(vec4f(0), p + sway(t.foot, t.height, p.y - t.foot.y), vec4f(uv[0], uv[1]), vec3f(uv[2], (plant.frame.x + q.y) / plant.crown.w),
+  return Picture(vec4f(0), p + sway(t.foot, t.height, p.y - t.foot.y), vec4f(uv[0], uv[1]), vec4f(uv[2], plant.frame.x + q.y, at.x * plant.frame.z),
     vec4u(u32(first.x) | (u32(first.y) << 4) | (u32(third.x) << 8) | (t.plant << 16),
       pack4x8unorm(vec4f(1 - max(part.x, part.y), min(part.x, part.y), giving, pow(saturate(-dot(v, f.sun)), 4))),
       pack4x8unorm(vec4f(sqrt(leafColour(plant, t.dice, t.foot.xz) * 2), 1)), pack4x8snorm(vec4f(turnedBack(f.sun, t.turn), 0))),
     vec4u(pack2x16float(above.rg), pack2x16float(vec2f(above.b, t.closed)), pack2x16float(beside.rg), pack2x16float(vec2f(beside.b, t.height * .11 / max(f.sun.y, .2)))));
 }
-struct Seen { n: vec3f, shade: f32, alpha: f32, giving: f32 }
-fn seenIn(in: Picture) -> Seen {
+struct Seen { n: vec3f, shade: f32, alpha: f32, giving: f32 } // shade: wood below .2, leaves from .25
+// `small`: every pixel shows one of the three views, which is enough where a picture is drawn smaller than it is.
+fn seenIn(in: Picture, small: bool) -> Seen {
   let layer = in.packed.x >> 16;
   let first = vec2f(f32(in.packed.x & 15), f32((in.packed.x >> 4) & 15));
   let step = f32((in.packed.x >> 8) & 1);
@@ -249,12 +250,20 @@ fn seenIn(in: Picture) -> Seen {
   let dx = dpdx(in.uv01.xy) / VIEWS;
   let dy = dpdy(in.uv01.xy) / VIEWS;
   let edge = vec2f(.012);
-  let sum = w.x * textureSampleGrad(pictures, leafSampler, (first + clamp(in.uv01.xy, edge, 1 - edge)) / VIEWS, layer, dx, dy)
-    + w.y * textureSampleGrad(pictures, leafSampler, (first + 1 + clamp(in.uv01.zw, edge, 1 - edge)) / VIEWS, layer, dx, dy)
-    + (1 - w.x - w.y) * textureSampleGrad(pictures, leafSampler, (first + vec2f(step, 1 - step) + clamp(in.uv2.xy, edge, 1 - edge)) / VIEWS, layer, dx, dy);
-  let a = max(sum.a, .001);
-  let xz = sum.rg / a * 2 - 1;
-  return Seen(vec3f(xz.x, sqrt(max(0, 1 - dot(xz, xz))), xz.y), sum.b / a, sum.a, select(-1 - (w.z - .502) / .498, w.z / .498, w.z < .501));
+  let a = (first + clamp(in.uv01.xy, edge, 1 - edge)) / VIEWS;
+  let b = (first + 1 + clamp(in.uv01.zw, edge, 1 - edge)) / VIEWS;
+  let c = (first + vec2f(step, 1 - step) + clamp(in.uv2.xy, edge, 1 - edge)) / VIEWS;
+  var sum: vec4f;
+  if (small) {
+    let turn = hash(floor(in.clip.xy) + 7);
+    sum = textureSampleGrad(pictures, leafSampler, select(select(c, b, turn < w.x + w.y), a, turn < w.x), layer, dx, dy);
+  } else {
+    sum = w.x * textureSampleGrad(pictures, leafSampler, a, layer, dx, dy) + w.y * textureSampleGrad(pictures, leafSampler, b, layer, dx, dy)
+      + (1 - w.x - w.y) * textureSampleGrad(pictures, leafSampler, c, layer, dx, dy);
+  }
+  let alpha = max(sum.a, .001);
+  let xz = sum.rg / alpha * 2 - 1;
+  return Seen(vec3f(xz.x, sqrt(max(0, 1 - dot(xz, xz))), xz.y), sum.b / alpha, sum.a, select(-1 - (w.z - .502) / .498, w.z / .498, w.z < .501));
 }
 fn greenOf(in: Picture) -> vec4f {
   let c = unpack4x8unorm(in.packed.z);
@@ -265,16 +274,16 @@ fn litPicture(in: Picture, s: Seen) -> vec3f {
   let green = greenOf(in);
   let above = vec4f(unpack2x16float(in.sky.x), unpack2x16float(in.sky.y));
   let beside = vec4f(unpack2x16float(in.sky.z), unpack2x16float(in.sky.w));
-  let tall = in.uv2.z;
+  let tall = in.uv2.z / forest.plants[in.packed.x >> 16].crown.w;
   let facing = dot(s.n, unpack4x8snorm(in.packed.w).xyz);
   let sun = skylight.sun.rgb * green.a * .31831 * mix(1, exp(-max(0, .9 - tall) * beside.a), above.a);
-  let sky = mix(beside.rgb, above.rgb, s.n.y * s.n.y) * mix(1, .3 + .7 * smoothstep(.15, 1, tall), above.a * .85);
+  let sky = mix(beside.rgb, above.rgb, s.n.y * s.n.y) * mix(1, .4 + .6 * smoothstep(.15, 1, tall), above.a * .85);
   if (s.shade < .22) { return forest.plants[in.packed.x >> 16].wood.rgb * s.shade * 5 * (sky * .55 + sun * .3 * saturate(facing)); }
   let thin = forest.plants[in.packed.x >> 16].green.a;
   // Behind the edge between light and shade the sun has come through the crown.
   let lit = (1 - .35 * thin) * saturate(.24 + .76 * facing) * smoothstep(-.7, .25, facing);
   let through = thin * (.45 * saturate(.2 - .8 * facing) * .5 + 1.1 * unpack4x8unorm(in.packed.y).a * smoothstep(-1.4, .2, facing));
-  return green.rgb * max(0, s.shade - .25) * 2.6667 * (sky + sun * (lit + vec3f(1.5, 1.25, .45) * through));
+  return green.rgb * max(0, s.shade - .25) * 2.6667 * (sky + sun * (lit + vec3f(1.4, 1.22, .5) * through));
 }
 @vertex fn card(@builtin(vertex_index) corner: u32, @location(4) tree: vec4u) -> Picture {
   var out = picture(tree, corner, f.eye);
@@ -284,10 +293,28 @@ fn litPicture(in: Picture, s: Seen) -> vec3f {
   return out;
 }
 @fragment fn crown(in: Picture) -> Shown {
-  let s = seenIn(in);
+  var s = seenIn(in, false);
+  // From close by a picture is too coarse for leaves: a pattern of them gives it their outlines and the dark between them.
+  let at = vec2f(in.uv2.w, -in.uv2.z) * min(.4, 4.5 / forest.plants[in.packed.x >> 16].crown.w) + vec2f(f32(in.packed.z & 0xFF), f32((in.packed.z >> 8) & 0xFF)) / 7;
+  let dx = dpdx(at);
+  let dy = dpdy(at);
+  let near = saturate(5 - log2(max(length(dx), length(dy)) * 512));
+  if (near > 0 && s.shade > .25) {
+    let leaves = textureSampleGrad(foliage, leafSampler, at, LEAVES, dx, dy);
+    s.alpha += (leaves.a - .7) * .6 * near;
+    s.shade = .25 + (s.shade - .25) * mix(1, .4 + .6 * min(2.4, leaves.a * dot(leaves.rgb, LUMA) / .16), near);
+  }
   let mask = covered(saturate(s.alpha * 1.7 - .3), s.giving, in.clip.xy, f32(in.packed.z & 0xFFFF));
   if (mask == 0) { discard; }
   return Shown(vec4f(litPicture(in, s), 1), mask);
+}
+
+// Far away the hardware spreads the samples, and a picture has more leaves than the screen.
+@fragment fn crownSmall(in: Picture) -> @location(0) vec4f {
+  let s = seenIn(in, true);
+  let alpha = saturate(s.alpha * 1.7 - .3) * select(-s.giving - 1, 1 - s.giving, s.giving >= 0);
+  if (SAMPLES < 2 && alpha < hash(floor(in.clip.xy))) { discard; }
+  return vec4f(litPicture(in, s), alpha);
 }
 
 // What a wet road mirrors of them.
@@ -302,7 +329,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   return greenOf(in).rgb * .8 * (skylight.sun.rgb * saturate(dot(s.n, unpack4x8snorm(in.packed.w).xyz)) * .25 + mix(beside, above, s.n.y * s.n.y) * .8);
 }
 @fragment fn crownMirrored(in: Picture) -> @location(0) vec4f {
-  let s = seenIn(in);
+  let s = seenIn(in, true);
   if (s.alpha < .45 || dot(f.roadPlane, vec4f(in.p, 1)) < .025) { discard; }
   return vec4f(mix(plainly(in, s), skylight.horizon.rgb, hazeOver(length(f.eye - in.p))), 1);
 }
@@ -314,7 +341,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   return out;
 }
 @fragment fn crownAround(in: Picture) -> @location(0) vec4f {
-  let s = seenIn(in);
+  let s = seenIn(in, true);
   let away = length(in.p - f.probe);
   if (s.alpha < .45 || in.p.y - f.probe.y < -.16 * away) { discard; }
   let fade = 1 - smoothstep(65, 100, away);
@@ -337,7 +364,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   return out;
 }
 @fragment fn crownCast(in: Picture) -> @location(0) vec4f {
-  return vec4f(0, 0, 0, greenOf(in).a * seenIn(in).alpha);
+  return vec4f(0, 0, 0, greenOf(in).a * seenIn(in, true).alpha);
 }
 
 // ---- The ground is dark around a trunk, and damp leaves lie there ----

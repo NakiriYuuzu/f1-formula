@@ -147,7 +147,7 @@ function growFir(g: Growth, { base, radius, whorls, boughs, droop, trunk }: FirF
     // Closer together towards the top, where they are short.
     const t = base + (1 - base) * (Math.max(0, i + g.range(-.25, .25)) / whorls) ** .82, y = t * height * .965;
     // Widest a little above the ground, where the lowest boughs are old and thin.
-    const long = radius * height * ((1 - t) ** .82 * (.72 + .28 * smoothstep(0, .16, t - base)) + .035), turn = g.range(0, TAU);
+    const long = radius * height * ((1 - t) ** .82 * (.72 + .28 * smoothstep(0, .16, t - base)) + .035) * g.range(.86, 1.1), turn = g.range(0, TAU);
     const many = Math.max(3, Math.round(boughs * (t > .85 ? .7 : 1)));
     for (let k = 0; k < many; k++) {
       const angle = turn + TAU * k / many + g.range(-.32, .32), length = long * g.range(.72, 1.14), out: V = [Math.cos(angle), 0, Math.sin(angle)];
@@ -155,17 +155,19 @@ function growFir(g: Growth, { base, radius, whorls, boughs, droop, trunk }: FirF
       // Down from the trunk and up again at the tip, the twigs hanging to both sides.
       const near = unit([out[0], pitch - .16, out[2]]), far = unit([out[0], pitch + .3, out[2]]), elbow = add(root, near, length * .5);
       for (const side of [-1, 1]) {
-        const across: V = [-out[2] * side, 0, out[0] * side], hang = g.range(.45, .8);
+        const across: V = [-out[2] * side, 0, out[0] * side], hang = g.range(.5, 1);
         for (const [at, up, from] of [[root, near, 0], [elbow, far, .5]] as const) {
           const face = unit(add(cross(unit(add(across, [0, -hang, 0])), up), [0, 0, 0]));
           g.card({ at, up, face: face[1] < 0 ? [-face[0], -face[1], -face[2]] : face, width: wide, height: length * .5, side, from, to: from + .5, phase, flutter: .5 });
         }
       }
+      // What hangs under it, seen from the side.
+      g.card({ at: add(root, [0, -.05 * length, 0]), up: add(near, far), face: [-out[2], 0, out[0]], width: wide * .8, height: length * .97, phase, flutter: .5 });
     }
   }
   for (let k = 0; k < 3; k++) {
     const angle = Math.PI * k / 3;
-    g.card({ at: axis(height * .82), up: [0, 1, 0], face: [Math.cos(angle), 0, Math.sin(angle)], width: height * .075, height: height * .18, flutter: .4 });
+    g.card({ at: axis(height * .935), up: [0, 1, 0], face: [Math.cos(angle), 0, Math.sin(angle)], width: height * .021, height: height * .065, flutter: .4 });
   }
 }
 
@@ -194,11 +196,13 @@ function growPalm(g: Growth, { fronds, length, arch, width, stem, bend, skirt }:
 }
 
 function growBush(g: Growth, { radius, cards, size, upright }: BushForm, height: number) {
-  const across = radius * height;
+  // Several stems, one higher than the others.
+  const stems = Array.from({ length: 5 }, (_, i) => ({ angle: i * TAU / 4 + g.range(-.5, .5), away: i === 4 ? 0 : radius * height * g.range(.38, .6), tall: i === 4 ? 1 : g.range(.6, .95) }));
   for (let i = 0; i < cards; i++) {
-    const angle = i * 2.39996 + g.range(-.3, .3), t = (i + .5) / cards, out = Math.sqrt(1 - t) * g.range(.55, 1), rise = t * .82 + g.range(-.05, .08);
+    const { angle: way, away, tall: share } = stems[i % 5], across = radius * height * (.45 + .2 * share);
+    const angle = i * 2.39996 + g.range(-.3, .3), t = (i + .5) / cards, out = Math.sqrt(1 - t * t) * g.range(.55, 1), rise = (t * .82 + g.range(-.05, .08)) * share;
     const direction: V = [Math.cos(angle) * out, .15 + upright + rise, Math.sin(angle) * out], tall = size * g.range(.75, 1.2);
-    const at: V = [Math.cos(angle) * out * across * .78, Math.max(-.1, rise * height * .72 - .12), Math.sin(angle) * out * across * .78];
+    const at: V = [Math.cos(way) * away + Math.cos(angle) * out * across, Math.max(-.1, rise * height * .8 - .12), Math.sin(way) * away + Math.sin(angle) * out * across];
     g.card({ at, up: add(direction, g.any(), .3), face: add([Math.cos(angle) * out, .5, Math.sin(angle) * out], g.any(), .6), width: tall, height: tall });
   }
 }
@@ -209,15 +213,22 @@ function corners({ at, up, face, width, height, side }: Card): V[] {
   return [add(at, right, left), add(at, right, far), add(add(at, right, far), up, height), add(add(at, right, left), up, height)];
 }
 
-/** Every second to fifth card, grown to cover what the others did. The shares keep pairs and strips of cards together. */
+/** Every second or third card, grown to cover what the others did. The shares keep pairs and strips of cards together. */
 function fewer(cards: Card[], form: Species['form']): Card[] {
   if (form.kind === 'crown' || form.kind === 'bush') {
-    const every = form.kind === 'crown' ? 4 : 3, grown = Math.sqrt(every) * .86;
+    const every = 3, grown = Math.sqrt(every) * .85;
     return cards.filter((_, i) => i % every === 0).map(card => ({ ...card, at: add(card.at, card.up, -card.height * .18), width: card.width * grown, height: card.height * grown }));
   }
   if (form.kind === 'fir') {
-    // Pairs of halves along a bough: one long card a side instead of two, on every second bough.
-    return cards.flatMap((card, i) => i >= cards.length - 3 ? [card] : i % 8 === 0 || i % 8 === 2 ? [{ ...card, up: unit(add(card.up, cards[i + 1].up)), height: card.height * 1.92, to: 1, width: card.width * 1.55 }] : []);
+    // Five cards a bough: two are left, one that lies and the one that hangs, below on every second bough.
+    const top = Math.max(...cards.map(card => card.at[1]));
+    return cards.flatMap((card, i) => {
+      if (i >= cards.length - 3) return [card];
+      const sparse = card.at[1] < top * .55;
+      if (sparse && i % 10 > 4) return [];
+      const wide = card.width * (sparse ? 1.3 : 1);
+      return i % 5 === 0 ? [{ ...card, up: unit(add(card.up, cards[i + 1].up)), face: unit([card.up[0] * -.3, 1, card.up[2] * -.3]), height: card.height * 1.92, side: 0, to: 1, width: wide }] : i % 5 === 4 ? [{ ...card, width: wide }] : [];
+    });
   }
   const segments = form.width === 1 ? 2 : 5, frond = segments * 2;
   return cards.filter((_, i) => Math.floor(i / frond) % 5 < 3).map(card => ({ ...card, width: card.width * 1.35 }));
@@ -238,7 +249,7 @@ export function buildPlant(name: SpeciesName, seed: number): Plant {
   const vertices: number[] = [], indices: number[] = [], bytes = new DataView(new ArrayBuffer(PLANT_VERTEX));
   const signed = (v: number) => Math.round(127 * Math.max(-1, Math.min(1, v))), whole = (v: number) => Math.round(255 * clamp01(v)), out = new Uint8Array(bytes.buffer);
   let half = 0, top = 0;
-  const layer = { leaf: SPRAYS[species.leaf], bark: SPRAYS[species.bark] };
+  const bark = SPRAYS[species.bark], leaf = SPRAYS[species.leaf], clump = `${species.leaf}Clump`, clumped = clump in SPRAYS ? SPRAYS[clump as keyof typeof SPRAYS] : leaf;
   function vertex(p: V, n: V, open: number, u: number, v: number, picture: number, phase: number, flutter: number, leaf: number) {
     p.forEach((value, i) => bytes.setFloat32(4 * i, value, true));
     n.forEach((value, i) => bytes.setInt8(12 + i, signed(value)));
@@ -256,7 +267,7 @@ export function buildPlant(name: SpeciesName, seed: number): Plant {
     const q: V = [(p[0] - middle[0]) / across, (p[1] - middle[1]) / up, (p[2] - middle[2]) / across];
     return lerp(.3, 1, smoothstep(.15, 1.05, Math.hypot(...q))) * lerp(.72, 1, clamp01(.5 + .5 * q[1]));
   }
-  function mesh(cards: Card[], thinnest: number, sides: (radius: number) => number, every: number): PlantMesh {
+  function mesh(cards: Card[], picture: number, thinnest: number, sides: (radius: number) => number, every: number): PlantMesh {
     const first = indices.length;
     for (const { points, radii, phase } of g.tubes) {
       if (radii[Math.min(1, radii.length - 1)] < thinnest) continue;
@@ -271,7 +282,7 @@ export function buildPlant(name: SpeciesName, seed: number): Plant {
         if (i) along += Math.hypot(...sub(points[i], points[Math.max(0, i - every)])) / BARK;
         const now = Array.from({ length: count + 1 }, (_, k) => {
           const angle = TAU * k / count, n = add(add([0, 0, 0], side, Math.cos(angle)), other, Math.sin(angle)), p = add(points[i], n, radii[i]);
-          return vertex(p, n, Math.max(.34, open(p) * .9) * lerp(.55, 1, clamp01(p[1] / 1.5)), around * k / count, along % 8, layer.bark, phase, 0, WOOD);
+          return vertex(p, n, Math.max(.15, open(p) ** 1.6) * lerp(.55, 1, clamp01(p[1] / 1.5)), around * k / count, along % 8, bark, phase, 0, WOOD);
         });
         if (ring) for (let k = 0; k < count; k++) indices.push(ring[k], now[k], now[k + 1], ring[k], now[k + 1], ring[k + 1]);
         ring = now;
@@ -283,13 +294,13 @@ export function buildPlant(name: SpeciesName, seed: number): Plant {
       const ring = corners(card).map((p, k) => {
         const outward = unit([(p[0] - middle[0]) / across, (p[1] - middle[1]) / up + .12, (p[2] - middle[2]) / across]), turn = Math.sign(dot(face, outward)) || 1;
         const n = unit(add(outward, face, (form.kind === 'crown' ? .5 : 1.1) * turn));
-        return vertex(p, n, open(p), u[k === 1 || k === 2 ? 1 : 0], v[k > 1 ? 1 : 0], layer.leaf, phase, flutter * (k > 1 ? 1 : .35), leaf);
+        return vertex(p, n, open(p), u[k === 1 || k === 2 ? 1 : 0], v[k > 1 ? 1 : 0], picture, phase, flutter * (k > 1 ? 1 : .35), leaf);
       });
       indices.push(ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]);
     }
     return { first, count: indices.length - first };
   }
   const round = (radius: number) => radius > .13 ? 8 : radius > .055 ? 5 : 3;
-  const meshes: Plant['meshes'] = [mesh(g.cards, height * .0009, round, 1), mesh(fewer(g.cards, form), height * .0042, radius => radius > .13 ? 5 : 3, 2)];
+  const meshes: Plant['meshes'] = [mesh(g.cards, leaf, height * .0009, round, 1), mesh(fewer(g.cards, form), clumped, height * .0042, radius => radius > .13 ? 5 : 3, 2)];
   return { vertices: Uint8Array.from(vertices), indices: Uint16Array.from(indices), meshes, crown: [middle[1], across, up], extent: [half, -.3, top] };
 }

@@ -264,6 +264,31 @@ def fan(sprites):
     return spray
 
 
+def clump(spray, turn=.9):
+    """Several sprays at half their size, with the ragged outline of a part of a crown: for the simpler version of a tree."""
+    one = np.dstack([spray.colour, spray.alpha, np.zeros((FINE, FINE), np.float32)])
+    out = Spray()
+    for i, (x, y) in enumerate([(.3, .24), (.72, .27), (.5, .1), (.18, .5), (.83, .52), (.33, .66), (.66, .7), (.5, .42), (.52, .84)]):
+        angle = turn * (x - .5) * 2 + random.normal(0, .35)
+        size = random.uniform(.32, .42)
+        out.lay(one, (x - .5 * size * np.sin(angle), y - .28 * size * np.cos(angle)), angle, size, random.uniform(.62, 1) + .3 * i / 9, tilt=(.5 * (x - .5), .3 * (y - .3)), fold=0)
+    return out
+
+
+def foliage(sprites):
+    """Leaves without an end in any direction, with gaps between them: what a picture of a tree is too coarse for."""
+    spray = Spray()
+    for i, n in enumerate(random.permutation(400)):
+        x, y = (n % 20 + random.uniform(0, 1)) / 20, (n // 20 + random.uniform(0, 1)) / 20
+        angle, size, light = random.uniform(-np.pi, np.pi), random.uniform(.065, .11), random.uniform(.35, .75) + .75 * i / 400
+        s, tilt = sprites[random.integers(len(sprites))], random.normal(0, .28, 2)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if -.15 < x + dx < 1.15 and -.15 < y + dy < 1.15:
+                    spray.lay(s, (x + dx, y + dy), angle, size, light, tilt=tilt)
+    return spray
+
+
 def bark(picture, turn=0, contrast=1.):
     """Trunks are wood all over: the same mean, no outline, the lean from how dark the cracks are."""
     picture = picture.convert('RGB')
@@ -290,30 +315,35 @@ def main():
     fern = leaves(*polyhaven('fern_02', 'diff', 'alpha'), least=6000)
     photos = polyhaven('jacaranda_tree', 'leaves_diff', 'leaves_alpha')
     pinnate = leaves(*photos, turn=1, boxes=boxes((78, 8, 478, 226))) + leaves(*photos, turn=3, boxes=boxes((112, 282, 480, 478)))
+    sprays = {
+        'beech': branching(beech, 250, .085),
+        'oak': branching(oak, 215, .1, ragged=.35),
+        'maple': branching(maple, 150, .13, spread=1.3),
+        'glossy': branching(glossy, 150, .14, spread=.9),
+        'sickle': branching(sickle, 230, .2, spread=.55, twigs=8, gap=.46, width=.42, droop=.35),
+        'pinnate': fronds(pinnate),
+        'spruce': bough(fir),
+        'pine': needles(2600, 1.5, .22),
+        'cypress': scales(thuja),
+        'feather': feather(sickle),
+        'fan': fan(sickle),
+        'box': branching(box, 130, .13, spread=.7),
+        'fern': fronds(fern),
+    }
     layers = [
-        ('beech', branching(beech, 250, .085).finish()),
-        ('oak', branching(oak, 215, .1, ragged=.35).finish()),
-        ('maple', branching(maple, 150, .13, spread=1.3).finish()),
-        ('glossy', branching(glossy, 150, .14, spread=.9).finish()),
-        ('sickle', branching(sickle, 230, .2, spread=.55, twigs=8, gap=.46, width=.42, droop=.35).finish()),
-        ('pinnate', fronds(pinnate).finish()),
-        ('spruce', bough(fir).finish()),
-        ('pine', needles(2600, 1.5, .22).finish()),
-        ('cypress', scales(thuja).finish()),
-        ('feather', feather(sickle).finish()),
-        ('fan', fan(sickle).finish()),
-        ('box', branching(box, 130, .13, spread=.7).finish()),
-        ('fern', fronds(fern).finish()),
+        *((name, spray.finish()) for name, spray in sprays.items()),
         ('rough bark', bark(ambientcg('Bark012', 'Color')[0])),
         ('plated bark', bark(ambientcg('Bark014', 'Color')[0])),
         ('smooth bark', bark(ambientcg('Bark009', 'Color')[0], contrast=.6)),
         ('ringed bark', bark(ambientcg('Bark006', 'Color')[0], turn=1)),
+        *((f'{name} clump', clump(sprays[name]).finish()) for name in ('beech', 'oak', 'maple', 'glossy', 'sickle', 'pinnate', 'pine', 'cypress', 'box')),
+        ('leaves', foliage(beech).finish()),
     ]
     for name, (colour, _) in layers:
         print(f'{name:12} covers {colour[..., 3].mean():.2f}')
     for name, pictures in (('foliage', [c for _, (c, _) in layers]), ('foliage-relief', [r.reshape(SIZE // 2, 2, SIZE // 2, 2, 3).mean((1, 3)) for _, (_, r) in layers])):
         path = OUT / f'{name}.webp'
-        Image.fromarray((np.clip(np.concatenate(pictures), 0, 1) * 255 + .5).astype(np.uint8)).save(path, quality=82, alpha_quality=85, method=6, exact=True)
+        Image.fromarray((np.clip(np.concatenate(pictures), 0, 1) * 255 + .5).astype(np.uint8)).save(path, quality=78, alpha_quality=80, method=6, exact=True)
         print(path.name, path.stat().st_size, 'bytes', file=sys.stderr)
 
 

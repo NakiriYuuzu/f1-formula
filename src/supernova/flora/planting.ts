@@ -153,7 +153,8 @@ export function plantWoods(data: GroundData, circuit: string, biome: Biome, { ex
     const random = dice(i, j, 1), x = near.x0 + (i + .5 + .76 * (random() - .5)) * edge, z = near.z0 + (j + .5 + .76 * (random() - .5)) * edge;
     let around = 0, open = 0;
     for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const h = canopy[k + q * SIZE + p]; around += Math.min(h, raw); if (h < 2) open++; }
-    const closed = wood ? around / (9 * raw) : .35 * around / (9 * raw);
+    // The first trees of a wood stand in the light, those behind them do not.
+    const closed = wood ? smoothstep(.5, 1, around / (9 * raw)) : .35 * around / (9 * raw);
     // Hedges and scrub, and what grows along the edge of a wood, where light reaches the ground.
     if (raw < (wood ? 3 : 4)) { if (random() < .75) plant(flora.low, x, z, raw * (.9 + .5 * random()), closed * .5, random); continue; }
     if (open && wood && random() < .5) plant(flora.low, x + (random() - .5) * 3, z + (random() - .5) * 3, 1.2 + 2.2 * random(), .3, random);

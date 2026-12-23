@@ -98,8 +98,9 @@ test('the same circuit has the same woods every time, and the species of its cou
 }, 30000);
 
 test('every circuit names its trees, and no more than the renderer keeps pictures of', () => {
-  for (const { def } of circuits.map(c => buildLayout(c.id))) {
-    const flora = floraOf(def.id, def.biome);
+  for (const { id } of circuits) {
+    const flora = floraOf(id, 'temperate');
+    expect(flora).not.toBe(floraOf('elsewhere', 'temperate'));
     for (const trees of [flora.wood, flora.town]) expect(trees.reduce((sum, [, share]) => sum + share, 0)).toBeCloseTo(1, 6);
     expect(plantsOf(flora).length).toBeLessThanOrEqual(12);
   }

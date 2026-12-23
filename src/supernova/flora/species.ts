@@ -8,7 +8,8 @@ import { siteOf } from '../daylight';
 
 /** Pictures of public/supernova/foliage.webp from top to bottom, as tools/supernova/foliage.py stacks them. */
 export const SPRAYS = { beech: 0, oak: 1, maple: 2, glossy: 3, sickle: 4, pinnate: 5, spruce: 6, pine: 7, cypress: 8, feather: 9, fan: 10, box: 11, fern: 12,
-  roughBark: 13, platedBark: 14, smoothBark: 15, ringedBark: 16 } as const;
+  roughBark: 13, platedBark: 14, smoothBark: 15, ringedBark: 16,
+  beechClump: 17, oakClump: 18, mapleClump: 19, glossyClump: 20, sickleClump: 21, pinnateClump: 22, pineClump: 23, cypressClump: 24, boxClump: 25, leaves: 26 } as const;
 export const SPRAY_COUNT = Object.keys(SPRAYS).length;
 type Spray = keyof typeof SPRAYS;
 export type Colour = readonly [number, number, number];
@@ -52,7 +53,7 @@ export interface Species {
 }
 
 const crown = (form: Partial<CrownForm>): CrownForm => ({ kind: 'crown', base: .22, radius: .27, widest: .42, below: .5, above: .5, leader: .55, clumps: 0, trunk: .026, rise: .25, cards: 1070, size: 1.2, hang: 0, ...form });
-const grey: Colour = [.11, .098, .082], brown: Colour = [.105, .078, .056], pale: Colour = [.24, .22, .185], russet: Colour = [.19, .095, .05];
+const grey: Colour = [.11, .098, .082], brown: Colour = [.105, .078, .056], pale: Colour = [.24, .22, .185], russet: Colour = [.155, .09, .056];
 const gold: Colour = [.21, .13, .018], copper: Colour = [.16, .066, .017], scarlet: Colour = [.2, .035, .012], lemon: Colour = [.24, .185, .03];
 
 export const SPECIES = {
@@ -81,9 +82,9 @@ export const SPECIES = {
   gum: { height: 21, tallest: 40, form: crown({ base: .34, radius: .3, widest: .6, below: .8, above: .45, leader: .3, clumps: 13, trunk: .024, rise: .6, cards: 800, size: 1.28, hang: .8, lean: .6 }), leaf: 'sickle', bark: 'smoothBark',
     green: [.045, .068, .036], wood: pale, thin: .35 },
   rainTree: { height: 17, tallest: 26, form: crown({ base: .34, radius: .62, widest: .4, below: .35, above: .5, leader: 0, clumps: 34, trunk: .042, rise: .1, cards: 1520, size: 1.36 }), leaf: 'pinnate', bark: 'roughBark',
-    green: [.04, .085, .018], wood: grey, thin: .45 },
+    green: [.044, .078, .024], wood: grey, thin: .45 },
   tropical: { height: 18, tallest: 34, form: crown({ base: .24, radius: .32, widest: .5, below: .5, above: .45, leader: .4, clumps: 20, trunk: .028, rise: .3, cards: 1070, size: 1.36 }), leaf: 'glossy', bark: 'smoothBark',
-    green: [.032, .072, .016], wood: grey, thin: .3 },
+    green: [.035, .065, .021], wood: grey, thin: .3 },
   acacia: { height: 8, tallest: 13, form: crown({ base: .26, radius: .52, widest: .5, below: .4, above: .4, leader: 0, clumps: 17, trunk: .032, rise: .2, cards: 520, size: 0.92 }), leaf: 'pinnate', bark: 'roughBark',
     green: [.062, .08, .034], wood: brown, thin: .35 },
   datePalm: { height: 11, tallest: 19, form: { kind: 'palm', fronds: 46, length: 4, arch: 1, width: .3, stem: .024, bend: .02, skirt: .25 }, leaf: 'feather', bark: 'ringedBark',

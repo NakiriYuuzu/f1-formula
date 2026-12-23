@@ -1,7 +1,7 @@
 import { Frustum, Matrix4, WebGPUCoordinateSystem } from 'three';
 import { HEIGHT_STEP } from '../../flora/planting';
 import { PLANT_VERTEX, UV_REACH } from '../../flora/shapes';
-import { seasonOf, speciesOf, SPRAY_COUNT, type Colour } from '../../flora/species';
+import { seasonOf, speciesOf, SPRAY_COUNT, SPRAYS, type Colour } from '../../flora/species';
 import { bindings } from '../bindings';
 import { FRAME } from '../frame';
 import { imageTexture } from '../images';
@@ -20,7 +20,7 @@ const FINE = 2;
 /** Metres: as far as trunks darken the ground, trees throw shadows beyond the shadow map, a wet road shows them, and car paint mirrors them. */
 const ROOTED = 90, CASTS = 900, MIRRORED = 700, AROUND = 100;
 /** Most plants a view draws whole, simplified and into the shadows, of each kind, and in the lists for all kinds. */
-const MOST = { near: 500, middle: 3000, casters: 1500, pictures: 200000, roots: 6000, around: 3000, images: 20000, shades: 20000 };
+const MOST = { near: 500, middle: 3000, casters: 1500, pictures: 60000, small: 200000, roots: 6000, around: 3000, images: 20000, shades: 20000 };
 /** Tangent of half the angle of a view (25 degrees) that the distances of tier.treeDetail hold for. */
 const USUAL = .466;
 
@@ -78,10 +78,10 @@ export const forest: LayerFactory = async (gpu, { models, data }) => {
   })]);
   const looksBuffer = buffer('plants', GPUBufferUsage.UNIFORM, looks);
 
-  // Lists of what a view draws: whole plants of each kind, simple ones, what throws shadows, then five of all kinds together.
-  const lists = [...Array(kinds).fill(MOST.near), ...Array(kinds).fill(MOST.middle), ...Array(kinds).fill(tier.shadowSize ? MOST.casters : 1), MOST.pictures, MOST.roots, MOST.around, MOST.images, MOST.shades] as number[];
+  // Lists of what a view draws: whole plants of each kind, simple ones, what throws shadows, then six of all kinds together.
+  const lists = [...Array(kinds).fill(MOST.near), ...Array(kinds).fill(MOST.middle), ...Array(kinds).fill(tier.shadowSize ? MOST.casters : 1), MOST.pictures, MOST.small, MOST.roots, MOST.around, MOST.images, MOST.shades] as number[];
   const starts = lists.map((_, i) => lists.slice(0, i).reduce((a, b) => a + b, 0)), total = starts[starts.length - 1] + lists[lists.length - 1];
-  const pictureList = 3 * kinds, rootList = pictureList + 1, aroundList = pictureList + 2, imageList = pictureList + 3, shadeList = pictureList + 4;
+  const pictureList = 3 * kinds, smallList = pictureList + 1, rootList = pictureList + 2, aroundList = pictureList + 3, imageList = pictureList + 4, shadeList = pictureList + 5;
   const drawn = buffer('plants in view', GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX, total * 16);
   const places = buffer('plants', GPUBufferUsage.STORAGE, Uint32Array.from(starts.flatMap((start, i) => [start, lists[i]])));
   const empty = device.createBuffer({ label: 'plants', size: lists.length * 20, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
@@ -93,32 +93,36 @@ export const forest: LayerFactory = async (gpu, { models, data }) => {
   })));
   const counts = buffer('plants in view', GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT, lists.length * 20);
   const trees = buffer('trees', GPUBufferUsage.STORAGE, woods.trees), groups = new Uint32Array(Math.ceil(woods.trees.length / 4 / 64) + woods.chunks.length / 6);
-  const jobs = buffer('trees', GPUBufferUsage.STORAGE, groups.byteLength);
+  const jobs = buffer('trees', GPUBufferUsage.STORAGE, groups.byteLength), tally = buffer('trees', GPUBufferUsage.STORAGE, groups.byteLength * lists.length);
 
   const CULL = uniformStruct('Cull', {
     planes: 'array<vec4f, 4>', // the sides of the view
     levels: 'vec4f', // where whole plants, simple ones and pictures end (m), and how wide the view is
-    ground: 'vec4f', // height of 0 and of a step
+    ground: 'vec4f', // height of 0 and of a step, number of jobs
     focus: 'vec4f', // the followed car and how far its paint mirrors
     plants: `array<vec4f, ${kinds}>`,
   });
   const cull = buffer('plants', GPUBufferUsage.UNIFORM, CULL.floats * 4), values = new Float32Array(CULL.floats);
-  CULL.set(values, { ground: [woods.base, woods.step, 0, 0], plants: woods.plants.flatMap(({ name }, i) => [shapes[i].extent[0] / speciesOf(name).height, +(speciesOf(name).form.kind === 'bush'), 0, 0]) });
+  CULL.set(values, { plants: woods.plants.flatMap(({ name }, i) => [shapes[i].extent[0] / speciesOf(name).height, +(speciesOf(name).form.kind === 'bush'), 0, 0]) });
   const constants = `const PLANTS = ${kinds};
+const LISTS = ${lists.length}u;
 const CASTERS = ${2 * kinds}u;
 const PICTURES = ${pictureList}u;
+const SMALL = ${smallList}u;
 const ROOTS = ${rootList}u;
 const AROUND = ${aroundList}u;
 const IMAGES = ${imageList}u;
 const SHADES = ${shadeList}u;
 const CASTING = ${tier.shadowSize > 0};
+const LEAVES = ${SPRAYS.leaves};
 const HEIGHT_STEP = ${HEIGHT_STEP};
 const ROOTED = ${ROOTED}.;
 const CASTS = ${CASTS}.;
 const MIRRORED = ${MIRRORED}.;
 const VIEWS = ${VIEWS}.;
+const PICTURE = ${tier.treePicture}.;
 const UV_REACH = ${UV_REACH}.;`;
-  const sorting = bindings(device, 2, 'forest', { cull: 'uniform Cull', jobs: 'read array<u32>', trees: 'read array<vec4u>', lists: 'read array<vec2u>', counts: 'read_write array<atomic<u32>>', drawn: 'read_write array<vec4u>' });
+  const sorting = bindings(device, 2, 'forest', { cull: 'uniform Cull', jobs: 'read array<u32>', trees: 'read array<vec4u>', lists: 'read array<vec2u>', tally: 'read_write array<u32>', counts: 'read_write array<u32>', drawn: 'read_write array<vec4u>' });
 
   const foliage = imageTexture(device, 512, 8, 512, 'rgba8unorm-srgb', SPRAY_COUNT), relief = imageTexture(device, 256, 7, 256, 'rgba8unorm', SPRAY_COUNT);
   const pictures = imageTexture(device, VIEWS * tier.treePicture, 5, VIEWS * tier.treePicture, 'rgba8unorm', kinds);
@@ -128,10 +132,12 @@ const UV_REACH = ${UV_REACH}.;`;
   const mesh = [PLANT, TREE], card: Partial<PipelineOptions> = { buffers: [TREE], primitive: { topology: 'triangle-strip' } };
   const pipeline = (stage: Stage, vertex: string, fragment: string, options: Partial<PipelineOptions>) => gpu.pipeline(stage, { label: fragment, module, vertex, fragment, groups: [own.layout], ...options });
   // Leaves say themselves which samples of a pixel they cover, so they take the pipelines of solid things.
-  const [sort, whole, far, cast, root, caster, mirrored, probed, plain, coloured] = await Promise.all([
-    gpu.compute({ label: 'forest', entry: 'sort', groups: [sorting.layout], module: gpu.module('forest', constants, CULL.wgsl, sorting.wgsl, cullSource) }),
+  const sorter = gpu.module('forest', constants, CULL.wgsl, sorting.wgsl, cullSource), step = (entry: string) => gpu.compute({ label: 'forest', entry, groups: [sorting.layout], module: sorter });
+  const [count, place, fill, whole, large, small, cast, root, caster, mirrored, probed, plain, coloured] = await Promise.all([
+    step('count'), step('place'), step('fill'),
     pipeline('opaque', 'plant', 'leaf', { buffers: mesh }),
     pipeline('opaque', 'card', 'crown', card),
+    pipeline('cutout', 'card', 'crownSmall', card),
     pipeline('transparent', 'cardCast', 'crownCast', card),
     pipeline('transparent', 'root', 'rootShade', card),
     pipeline('shadow', 'plantShadow', 'leafShadow', { buffers: mesh }),
@@ -141,7 +147,7 @@ const UV_REACH = ${UV_REACH}.;`;
     stack(device, foliage, 'foliage.webp'), stack(device, relief, 'foliage-relief.webp'),
   ]);
   await takePictures(gpu, { foliage, relief, pictures, vertices, indices, frames, plain, coloured, count: shapes.map(({ meshes: [near] }, i) => [near.count, firstIndex[i] + near.first, firstVertex[i]]) });
-  const sorted = sorting.bind({ cull: { buffer: cull }, jobs: { buffer: jobs }, trees: { buffer: trees }, lists: { buffer: places }, counts: { buffer: counts }, drawn: { buffer: drawn } });
+  const sorted = sorting.bind({ cull: { buffer: cull }, jobs: { buffer: jobs }, trees: { buffer: trees }, lists: { buffer: places }, tally: { buffer: tally }, counts: { buffer: counts }, drawn: { buffer: drawn } });
   const group = own.bind({ forest: { buffer: looksBuffer }, foliage: foliage.createView(), foliageRelief: relief.createView(), pictures: pictures.createView(),
     leafSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' }) });
 
@@ -157,20 +163,22 @@ const UV_REACH = ${UV_REACH}.;`;
       if (away - r < 200 || Math.hypot(x - focus.x, z - focus.z) - r < AROUND || planes.every(({ normal: n, constant }, k) => k > 3 || n.x * x + n.y * y + n.z * z + constant > -r)) found.push(i);
     }
     found.sort((a, b) => distances[a] - distances[b]);
-    let count = 0;
+    let many = 0;
     for (const i of found) {
       const first = chunks[6 * i], end = first + chunks[6 * i + 1];
-      for (let k = first; k < end; k += 64) groups[count++] = (k | Math.min(63, end - k - 1) << 26) >>> 0;
+      for (let k = first; k < end; k += 64) groups[many++] = (k | Math.min(63, end - k - 1) << 26) >>> 0;
     }
     encoder.copyBufferToBuffer(empty, 0, counts, 0, counts.size);
-    if (!count) return;
-    CULL.set(values, { planes: planes.slice(0, 4).flatMap(({ normal: n, constant }) => [n.x, n.y, n.z, constant]), levels: [...tier.treeDetail, wide], focus: [focus.x, focus.y, focus.z, AROUND] });
+    if (!many) return;
+    CULL.set(values, { planes: planes.slice(0, 4).flatMap(({ normal: n, constant }) => [n.x, n.y, n.z, constant]), levels: [...tier.treeDetail, wide], ground: [woods.base, woods.step, many, 0], focus: [focus.x, focus.y, focus.z, AROUND] });
     device.queue.writeBuffer(cull, 0, values);
-    device.queue.writeBuffer(jobs, 0, groups, 0, count);
+    device.queue.writeBuffer(jobs, 0, groups, 0, many);
     const pass = gpu.computePass(encoder, 'forest');
-    pass.setPipeline(sort);
     pass.setBindGroup(2, sorted);
-    pass.dispatchWorkgroups(count);
+    for (const [pipe, size] of [[count, many], [place, lists.length], [fill, many]] as const) {
+      pass.setPipeline(pipe);
+      pass.dispatchWorkgroups(size);
+    }
     pass.end();
   }
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
@@ -200,7 +208,8 @@ const UV_REACH = ${UV_REACH}.;`;
         begin(pass, whole);
         drawMeshes(pass, 0);
         drawMeshes(pass, kinds);
-        drawCards(pass, far, pictureList);
+        drawCards(pass, large, pictureList);
+        drawCards(pass, small, smallList);
       },
       transparent(pass) { drawCards(pass, cast, shadeList); drawCards(pass, root, rootList); },
     },

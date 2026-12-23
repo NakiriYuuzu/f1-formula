@@ -1,13 +1,18 @@
 // Sorts the plants of the squares in view into lists to draw: whole plants, simpler ones, pictures of them, and what throws
-// shadows or shows in mirrors. One workgroup takes up to 64 plants that stand together.
+// shadows or shows in mirrors. In three steps, so that a list always has the same order: `count` how many of its 64 plants a
+// job puts in each list, `place` where in each list that job begins, `fill` the lists.
 // jobs: first plant, and in the top 6 bits how many more. trees: see Woods in flora/planting.ts. lists: first place and size of
-// each. counts: the arguments of the indirect draws, five words each, the second is how many. drawn: the lists.
+// each. tally: for each job and list. counts: the arguments of the indirect draws, five words each, the second is how many.
 
 const BENDS = .08; // the share of a distance over which one level gives way to the next
 
+var<workgroup> takers: array<array<atomic<u32>, 2>, LISTS>; // which of the 64 go in a list, a bit each
+struct Entry { list: u32, tree: vec4u }
+var<private> entries: array<Entry, 8>;
+var<private> many = 0u;
 fn put(list: u32, tree: vec4u) {
-  let at = atomicAdd(&counts[list * 5 + 1], 1);
-  if (at < lists[list].y) { drawn[lists[list].x + at] = tree; } else { atomicSub(&counts[list * 5 + 1], 1); }
+  entries[many] = Entry(list, tree);
+  many++;
 }
 // How far a plant has given way, 0 to 1, in 7 bits. `later`: it is the one that takes over.
 fn giving(tree: vec4u, t: f32, later: bool) -> vec4u {
@@ -24,10 +29,7 @@ fn shades(centre: vec3f, radius: f32) -> bool {
   return all(abs(p.xy) < vec2f(1 + across)) && p.z < 1.05 && p.z > -.05;
 }
 
-@compute @workgroup_size(64) fn sort(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
-  let job = jobs[group.x];
-  if (i > job >> 26) { return; }
-  let tree = trees[(job & 0x3FFFFFF) + i];
+fn sort(tree: vec4u) {
   let plant = (tree.w >> 19) & 31;
   let looks = cull.plants[plant]; // half its width for each metre of height, 1 for a bush
   let height = f32(tree.w & 255) * HEIGHT_STEP;
@@ -48,17 +50,65 @@ fn shades(centre: vec3f, radius: f32) -> bool {
     let gone = (away * cull.levels.w / end - .9) / .1;
     if (first < 1) { put(plant, giving(tree, first, false)); }
     if (first > 0 && second < 1) { put(PLANTS + plant, giving(tree, select(first, second, second > 0), second <= 0)); }
-    if (second > 0 && gone < 1) { put(PICTURES, giving(tree, select(second, gone, gone > 0), gone <= 0)); }
+    // Small enough to need less than a picture has.
+    let small = height * f.size.y < .67 * PICTURE * away * cull.levels.w;
+    if (second > 0 && gone < 1) { put(select(PICTURES, SMALL, small), giving(tree, select(second, gone, gone > 0), gone <= 0)); }
     if (away * cull.levels.w < ROOTED && !bush) { put(ROOTS, tree); }
   }
   // A shadow is seen where the tree may not be.
   if (away < CASTS && height > 3 && f.sun.y > 0 && ((tree.z >> 26) & 7) < 6 && seen(foot, bound + height / max(f.sun.y, .14))) {
-    put(SHADES, vec4u(tree.xy, tree.z, tree.w));
+    put(SHADES, tree);
   }
   if (cull.focus.w > 0 && distance(foot.xz, cull.focus.xz) < cull.focus.w && height > 3) { put(AROUND, giving(tree, 0, false)); }
   if (CASTING && (!bush || away < 60) && shades(centre, bound)) { put(CASTERS + plant, tree); }
   if (f.wet > 0 && away < MIRRORED) {
     let image = centre - f.roadPlane.xyz * (2 * dot(f.roadPlane, vec4f(centre, 1)));
     if (seen(image, bound) && dot(f.roadPlane, vec4f(foot, 1)) > -4) { put(IMAGES, giving(tree, 0, false)); }
+  }
+}
+fn sorted(job: u32, i: u32) {
+  if (i > job >> 26) { return; }
+  sort(trees[(job & 0x3FFFFFF) + i]);
+  for (var k = 0u; k < many; k++) { atomicOr(&takers[entries[k].list][i >> 5], 1u << (i & 31)); }
+}
+
+@compute @workgroup_size(64) fn count(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+  sorted(jobs[group.x], i);
+  workgroupBarrier();
+  if (i < LISTS) { tally[group.x * LISTS + i] = countOneBits(atomicLoad(&takers[i][0])) + countOneBits(atomicLoad(&takers[i][1])); }
+}
+
+var<workgroup> sums: array<u32, 256>;
+@compute @workgroup_size(256) fn place(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+  let list = group.x;
+  let all = u32(cull.ground.z);
+  let share = (all + 255) / 256;
+  let first = min(all, i * share);
+  let end = min(all, first + share);
+  var sum = 0u;
+  for (var job = first; job < end; job++) { sum += tally[job * LISTS + list]; }
+  sums[i] = sum;
+  workgroupBarrier();
+  var at = 0u;
+  for (var k = 0u; k < i; k++) { at += sums[k]; }
+  if (i == 255) { counts[list * 5 + 1] = min(at + sum, lists[list].y); }
+  for (var job = first; job < end; job++) {
+    let here = tally[job * LISTS + list];
+    tally[job * LISTS + list] = at;
+    at += here;
+  }
+}
+
+@compute @workgroup_size(64) fn fill(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+  sorted(jobs[group.x], i);
+  workgroupBarrier();
+  for (var k = 0u; k < many; k++) {
+    let list = entries[k].list;
+    let low = atomicLoad(&takers[list][0]);
+    let high = atomicLoad(&takers[list][1]);
+    let bit = (1u << (i & 31)) - 1;
+    let before = select(countOneBits(low) + countOneBits(high & bit), countOneBits(low & bit), i < 32);
+    let at = tally[group.x * LISTS + list] + before;
+    if (at < lists[list].y) { drawn[lists[list].x + at] = entries[k].tree; }
   }
 }
