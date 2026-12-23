@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { uprightness } from '../src/core/attitude';
-import { rightX, rightZ } from '../src/core/math';
+import { angleDiff, rightX, rightZ } from '../src/core/math';
 import type { BuiltTrack, CarEntry, GameEvent, SessionConfig, SessionKind, SessionRules, WorldState } from '../src/core/types';
 import { computeAIInput } from '../src/ai/index';
 import { DRIVERS, TEAMS } from '../src/data/teams';
@@ -228,6 +228,68 @@ describe('thrown up by another tyre', () => {
     step(world, 4);
     step(copy, 4);
     expect(copy.cars[0]!.phys).toEqual(me.phys);
+  }, 60_000);
+});
+
+describe('the hand-over between driving and wrecked cannot be felt', () => {
+  /** The worst of one step: way (m) and turn (rad) beyond what its speeds make, change of speed (m/s), up or down included. */
+  interface Jump { way: number; turn: number; speed: number; up: number }
+  /** Runs the world, and gives the jumps of the steps `which` picks. */
+  function jumps(world: WorldState, me: CarEntry, seconds: number, which: (wrecked: boolean, before: boolean) => boolean): { worst: Jump; steps: number } {
+    const p = me.phys, worst: Jump = { way: 0, turn: 0, speed: 0, up: 0 };
+    const now = () => ({ x: p.x, z: p.z, yaw: p.yaw, vx: p.vx, vz: p.vz, w: p.yawRate, up: p.internal.wreck?.vy ?? p.internal.suspension!.heaveRate, wreck: p.internal.wreck !== null });
+    let a = now(), steps = 0;
+    step(world, seconds, () => {
+      const b = now();
+      if (which(b.wreck, a.wreck)) {
+        steps++;
+        worst.way = Math.max(worst.way, Math.hypot(b.x - a.x - (a.vx + b.vx) / 2 * SIM_DT, b.z - a.z - (a.vz + b.vz) / 2 * SIM_DT));
+        worst.turn = Math.max(worst.turn, Math.abs(angleDiff(a.yaw, b.yaw) - (a.w + b.w) / 2 * SIM_DT));
+        worst.speed = Math.max(worst.speed, Math.hypot(b.vx - a.vx, b.vz - a.vz));
+        worst.up = Math.max(worst.up, Math.abs(b.up - a.up));
+      }
+      a = b;
+    });
+    return { worst, steps };
+  }
+  const change = (wrecked: boolean, before: boolean): boolean => wrecked !== before;
+
+  test('thrown up and landed: place, heading and speed go on from what they were', () => {
+    let landed = 0;
+    for (const push of [900, 1500]) {
+      const { world, me } = racing({ damage: 'reduced' });
+      climbed(world, me, 0, push);
+      const { worst, steps } = jumps(world, me, 8, change);
+      landed += steps;
+      expect(worst.way).toBeLessThan(0.003);
+      expect(worst.turn).toBeLessThan(0.002);
+      expect(worst.speed).toBeLessThan(0.8);
+      expect(worst.up).toBeLessThan(0.6);
+    }
+    expect(landed).toBeGreaterThan(0);
+  }, 60_000);
+
+  test('a barrier turns the nose by a push: the car never stands at another angle a step later', () => {
+    for (const [speed, angle] of [[40, 0.2], [20, 0.4], [12, 0.8]] as const) {
+      const { world, me } = racing({ damage: 'reduced' });
+      atTheWall(me, speed, angle, 2);
+      let touched = false;
+      const { worst } = jumps(world, me, 2, (wrecked, before) => { touched ||= me.phys.impact > 0; return !wrecked && !before; });
+      expect(touched).toBe(true);
+      expect(worst.turn).toBeLessThan(0.02);
+    }
+  }, 60_000);
+
+  test('a wing or a corner lost on the straight: no jump, the springs take it', () => {
+    for (const part of ['frontWing', 'rearWing', 'suspension'] as const) {
+      const { world, me } = racing();
+      me.phys.damage[part] = part === 'suspension' ? 0.9 : 1;
+      const { worst } = jumps(world, me, 1, () => true);
+      expect(worst.way).toBeLessThan(0.001);
+      expect(worst.turn).toBeLessThan(0.001);
+      expect(worst.speed).toBeLessThan(0.8);
+      expect(worst.up).toBeLessThan(0.1);
+    }
   }, 60_000);
 });
 

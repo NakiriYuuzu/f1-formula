@@ -300,6 +300,8 @@ export function endWreck(car: CarPhysicsState, spec: CarSpec): void {
     // the wheels on the road have come to rest there, one still in the air goes with the body
     state.wheels.forEach((wheel, i) => {
       wheel.rate = wheel.load > 0 ? 0 : state.heaveRate + wheelZ(spec, i) * state.pitchRate + wheelX(i) * state.rollRate;
+      // (its tyre does not go on from the bend it had before the flight)
+      wheel.bendX = wheel.bendY = wheel.taken = 0;
     });
   }
   car.internal.wreck = null;
