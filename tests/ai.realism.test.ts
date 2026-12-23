@@ -226,6 +226,7 @@ describe('A1 trail braking', () => {
       expect(gain).toBeLessThan(0.012);
       for (const r of [withTrail, without]) {
         expect(r.laps).toHaveLength(2);
+        // (short of the slip where the rear tyres let go: 0.1 rad, these laps reach 0.093)
         expect(r.maxRearSlip).toBeLessThan(spec.peakSlipAngle);
         expect(r.maxSideslip).toBeLessThan(0.15);
         expect(r.offRoad).toBe(0);

@@ -6,7 +6,7 @@
  */
 import type { BuiltTrack, CarEntry, DamageState, TrackProjection, WorldState } from '../core/types';
 import { angleDiff, rightX, rightZ } from '../core/math';
-import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isCarHeld, isFrontalContact, liftWheel, setCarHeld } from '../physics/index';
+import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isCarHeld, isFrontalContact, setCarHeld } from '../physics/index';
 import type { CarContact } from '../physics/collision';
 import { REST, collideWreck } from '../physics/wreck';
 import { barrierLimits, isInPitStraight, projectToTrack, sameLevel, signedDeltaS } from '../track/track';
@@ -192,14 +192,14 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
           const wing = car.race.wingHit;
           const earlier = wing && world.time - wing.at < WING_GAP ? wing.impulse : 0;
           applyImpactDamage(car.phys, impulse, nose, mult * car.spec.damageScale, contactCorner(car.phys, cx, cz), earlier);
+          if (lostWing === (car === a ? 0 : 1)) car.phys.damage.frontWing = 1;
           reportContact(world, car, other.id, earlier + impulse, byA ? a.id : b.id);
           if (typeof lostWing === 'number') car.race.wingHit = { at: world.time, impulse };
         }
         if (!a.race.netGuess && !b.race.netGuess) noteContact(world, track, a, b, impulse);
-        if (typeof lostWing === 'number') (lostWing === 0 ? a : b).phys.damage.frontWing = 1;
         if (climb) {
           const riser = climb.car === 0 ? a : b;
-          if (!climbed(world, riser, climb.wheel, climb.impulse)) liftWheel(riser.phys, riser.spec, climb.wheel, climb.impulse);
+          climbed(world, riser, climb.wheel, climb.impulse);
         }
       }
       if (a.phys.x !== ax || a.phys.z !== az) applyProjection(a, projectToTrack(track, a.phys.x, a.phys.z, a.phys.trackIndex));

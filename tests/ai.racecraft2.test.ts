@@ -469,8 +469,7 @@ describe('B1 / B4 headless races', () => {
     braking: number;
     inBrakeZone: number;
     secondMove: number;
-    /** holds that ended on the brakes short of a corner and moved the car (not a line sweeping across under it) > 1 m off
-     * its line while still braking */
+    /** holds that ended on the brakes short of a corner and moved the car > 1 m off its line while still braking */
     cutBack: number;
     /** car-seconds spent behind a DRS train */
     trainTime: number;
@@ -500,7 +499,7 @@ describe('B1 / B4 headless races', () => {
     const holdLeft = world.cars.map(() => 0);
     const lineOff = (c: CarEntry): number => c.phys.lateral - line(track, c.phys.s);
     // released holds being watched: offset from the line at the release, time since
-    const released: { car: number; off: number; lateral: number; t: number; counted: boolean }[] = [];
+    const released: { car: number; off: number; t: number; counted: boolean }[] = [];
     while (!isSessionOver(world) && world.time < 1500) {
       const brake = world.cars.map((c) => c.phys.brake);
       stepWorld(world, track, [], SIM_DT);
@@ -518,7 +517,7 @@ describe('B1 / B4 headless races', () => {
         cooldown[c.id] = c.ai.defendCooldown;
         if (holdLeft[c.id] > 0 && c.ai.defendTimer === 0 && c.phys.brake > 0.05) {
           const inCorner = track.corners.some((q) => inRangeS(track, c.phys.s, q.startS, q.endS));
-          if (!inCorner) released.push({ car: c.id, off: lineOff(c), lateral: c.phys.lateral, t: 0, counted: false });
+          if (!inCorner) released.push({ car: c.id, off: lineOff(c), t: 0, counted: false });
         }
         holdLeft[c.id] = c.ai.defendTimer;
         if (c.ai.inTrain) log.trainTime += SIM_DT;
@@ -527,8 +526,7 @@ describe('B1 / B4 headless races', () => {
         const r = released[i];
         const c = world.cars[r.car];
         r.t += SIM_DT;
-        const moved = lineOff(c) - r.off;
-        if (c.phys.brake > 0.05 && !r.counted && Math.abs(moved) > 1 && moved * (c.phys.lateral - r.lateral) > 0) {
+        if (c.phys.brake > 0.05 && !r.counted && Math.abs(lineOff(c) - r.off) > 1) {
           r.counted = true;
           log.cutBack++;
         }
@@ -553,13 +551,16 @@ describe('B1 / B4 headless races', () => {
   test(
     'Monza / Koyo: feints and switchbacks happen (and pay off), defensive moves follow the rules, lively and clean',
     () => {
-      // [layout, seed, overtakes in the four laps with DRS at least: the phase-2 baseline of this grid before §B, when DRS
-      // opened after one lap of five]
-      const races = ([
-        ['monza', 1, 17],
-        ['koyo-hills', 42, 15],
-      ] as const).map(([id, seed, minOvertakes]) => ({ log: runRace({ ...raceConfig(id, seed), laps: RULEBOOK.flags.drs.value.laps + 4 }), minOvertakes }));
-      for (const { log, minOvertakes } of races) {
+      // [layout, seeds, overtakes in the four laps with DRS at least: the phase-2 baseline of this grid before §B, when DRS
+      // opened after one lap of five]. At Monza over two races: one race gives 12-33 with the dirty air of the 2025 cars
+      // (mean 21 over six seeds, seed 42: 14)
+      const tracks = ([
+        ['monza', [42, 1], 17],
+        ['koyo-hills', [42], 15],
+      ] as const).map(([id, seeds, minOvertakes]) => ({ logs: seeds.map((seed) => runRace({ ...raceConfig(id, seed), laps: RULEBOOK.flags.drs.value.laps + 4 })), minOvertakes }));
+      for (const { logs, minOvertakes } of tracks) expect(logs.reduce((a, log) => a + log.overtakes, 0) / logs.length).toBeGreaterThanOrEqual(minOvertakes);
+      const races = tracks.flatMap(({ logs }) => logs);
+      for (const log of races) {
         expect(total(log, 'feints')).toBeGreaterThanOrEqual(1);
         expect(total(log, 'switchbacks')).toBeGreaterThanOrEqual(1);
         expect(total(log, 'defendViolations')).toBe(0);
@@ -568,13 +569,12 @@ describe('B1 / B4 headless races', () => {
         expect(log.inBrakeZone).toBe(0);
         expect(log.secondMove).toBe(0);
         expect(log.cutBack).toBe(0);
-        expect(log.overtakes).toBeGreaterThanOrEqual(minOvertakes);
         expect(log.heavy).toBeLessThanOrEqual(4);
       }
-      const passes = races.reduce((a, { log }) => a + total(log, 'feintPasses') + total(log, 'switchbackPasses'), 0);
+      const passes = races.reduce((a, log) => a + total(log, 'feintPasses') + total(log, 'switchbackPasses'), 0);
       expect(passes).toBeGreaterThanOrEqual(1);
       // the train rule is live in the DRS laps
-      for (const { log } of races) expect(log.trainTime).toBeGreaterThan(10);
+      for (const log of races) expect(log.trainTime).toBeGreaterThan(10);
     },
     240_000,
   );

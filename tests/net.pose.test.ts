@@ -14,20 +14,27 @@ describe('the other cars as the guest draws them', () => {
       // while spinning (0.35 over the six), up to 0.17 slow; e48caa8, whose yaw turned with the path: 0.74–1.06 rad off
       // while spinning, 1.46 rad slow. With the tow at 0.22 the races run differently: 9c3e7ea then draws 0.29–0.41 (0.35
       // over the six, 0.41 on the spin at 37 s, this model 0.40 there and 0.21 over the six), so one spin is gated at
-      // 9c3e7ea's worst and the six at well under its mean. The moments are ones where the car spun comes to a stop
-      // (slowYawMax needs one) in the races these cars give; over 72 spins (link seeds 9 and 11, 12 to 47 s) the worst slow
-      // car was 0.19 rad off, but for one of 0.34: the tail of a spin still being drawn in, or a barrier turning the car
+      // 9c3e7ea's worst and the six at well under its mean. The first six are the moments it was measured at, the others
+      // came with the cars and wrecks of the film season: [link seed, s, how far off a slow car may be drawn]
       const spinning: number[] = [];
-      // (since a hard hit on the barrier is a wreck, the car spun at 40 s is off the road before it is slow: 47 s stops)
-      for (const [seed, at] of [[9, 14], [9, 26], [9, 35], [9, 44], [9, 47], [11, 33]] as const) {
+      const moments: [number, number, number | null][] = [
+        [9, 20, 0.2], [9, 26, 0.2], [9, 31, null], [9, 37, 0.2], [9, 44, 0.2], [11, 26, 0.2],
+        [9, 14, 0.2], [9, 15, 0.2], [9, 35, 0.2], [9, 47, 0.2], [11, 33, 0.2], [11, 42, 0.25],
+      ];
+      // two of them say so where they differ. 9 at 31 s: thrown off its wheels by the barrier, the car still slides at 4 m/s when
+      // the 6 s are over, so there is no slow car to look at. 11 at 42 s: the barrier turns the car the other way at
+      // 3.3 rad/s and it stands 0.6 s later; the guest hears of that turn a link delay late and is still drawing it in
+      // when the car gets slow (0.24 rad, under 0.1 within 0.3 s, 0.01 after a second)
+      for (const [seed, at, slow] of moments) {
         const r = spin(seed, at);
         spinning.push(r.spinYawMean);
         expect(r.spinYawMean).toBeLessThan(0.41);
-        expect(r.slowYawMax).toBeLessThan(0.2);
+        if (slow === null) expect(r.slowFrames).toBe(0);
+        else expect(r.slowYawMax).toBeLessThan(slow);
       }
       expect(spinning.reduce((a, b) => a + b, 0) / spinning.length).toBeLessThan(0.25);
     },
-    60_000,
+    120_000,
   );
 
   test(
@@ -60,19 +67,25 @@ describe('the other cars as the guest draws them', () => {
     'a car turned into the wall: never drawn past the barrier, no frame jumps, no further off the road than 9c3e7ea',
     () => {
       // 9c3e7ea: 4 frames more than 1 m further off the road than the host, one 3.84 m jump and 8 frames over 0.5 m;
-      // e48caa8: 30 frames, no jump. At 18 s: the car turned is at 74 m/s there, as theirs was at 20 s (71)
-      const r = wall(9, 18, 1.2);
-      expect(r.pastBarrier).toBe(0);
-      expect(r.jumpsOver50cm).toBe(0);
-      expect(r.offRoad).toBeLessThanOrEqual(4);
+      // e48caa8: 30 frames, no jump. At 20 s, as theirs, and at 18 s, where the car turned has their speed (74 m/s, 71)
+      for (const at of [20, 18]) {
+        const r = wall(9, at, 1.2);
+        expect(r.pastBarrier).toBe(0);
+        expect(r.jumpsOver50cm).toBe(0);
+        expect(r.offRoad).toBeLessThanOrEqual(4);
+      }
       // a spun car pushed along a narrowing barrier (9c3e7ea 2.57 m off, e48caa8 4.08 m). The largest error comes under
       // 0.1 s after the spin, before the guest can have heard of it: the car's speed times the link's delay. The 2.6 m
-      // are for the 62.8 m/s of the car those two spun; the car spun here is the film grid's, faster. It has to stay on
-      // its wheels to go along the barrier: at 20 s the hit is a wreck now, stopped in a step no guest can foresee
+      // are for the 62.8 m/s of the car those two spun; the cars spun here are the film grid's
+      const hit = spin(9, 20);
+      expect(hit.placeMax / hit.speed).toBeLessThan(2.6 / 62.8);
+      // once it has: the slide into the barrier and along it, which takes a car that stays on its wheels. At 20 s the
+      // hit is a wreck now (from 83 m/s), stopped in a step no guest can foresee: that error goes with the speed too
+      expect(hit.wrecked).toBe(true);
+      expect(hit.toldMax / hit.speed).toBeLessThan(2.6 / 62.8);
       const spun = spin(9, 26);
       expect(spun.wrecked).toBe(false);
       expect(spun.placeMax / spun.speed).toBeLessThan(2.6 / 62.8);
-      // once it has: the slide into the barrier and along it
       expect(spun.toldMax).toBeLessThan(2.6);
     },
     60_000,
