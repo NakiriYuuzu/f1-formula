@@ -111,7 +111,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     if (tier.mirrorScale) for (const layer of layers) level ??= layer.mirrorLevel?.(current, sees);
     setFrame(data.frame, { mirrorLevel: level ?? NO_MIRROR });
     device.queue.writeBuffer(uniforms, 0, data.frame);
-    device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
+    device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + (cars.length + (race?.sets?.length ?? 0)) * JOINTS) * POSE_FLOATS);
     device.queue.writeBuffer(poses, 4 * data.shades * POSE_FLOATS, data.poses, data.shades * POSE_FLOATS, cars.length * POSE_FLOATS);
 
     const encoder = device.createCommandEncoder();

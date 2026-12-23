@@ -11,12 +11,12 @@ import { buildWorld } from '../../src/supernova/circuit/world';
 import { STEERING } from '../../src/supernova/contract';
 import { CAST, fillRow, flagsOf, LOOKS, lookOf, PITCH, spectators, styleOf, type Seat } from '../../src/supernova/people/crowd';
 import { engineers } from '../../src/supernova/people/garage';
-import { marshalFigure } from '../../src/supernova/people/marshals';
+import { Standing } from '../../src/supernova/people/motion/standing';
 import { gripOf, kitOf, type Person } from '../../src/supernova/people/person';
 import { BENCH, DRIVER, drive, headLean } from '../../src/supernova/people/poses';
 import { createFigure, JOINT_FLOATS, JOINTS, type Joint } from '../../src/supernova/people/skeleton';
 import { CLOTHES, dress } from '../../src/supernova/people/wardrobe';
-import { marshal } from '../../src/supernova/effects/marshal';
+import { held } from '../../src/supernova/effects/marshal';
 import type { FrameView } from '../../src/supernova/render/layer';
 import { projectToTrack } from '../../src/track/project';
 import { groundFor, landOf } from '../supernova-circuit/land';
@@ -129,7 +129,7 @@ test('the leaf grandstand has people on both of its slopes, each with the back t
 }, 60000);
 
 test('race engineers stand in the garages and at the pit wall of every circuit, never in the lane, in the shirt of their team', () => {
-  const kits = FILM_GRID.teams.map(({ livery }) => kitOf(livery)), view = { view: { time: 12 } } as unknown as FrameView;
+  const kits = FILM_GRID.teams.map(({ livery }) => kitOf(livery)), view = { view: { time: 12 }, cars: [] } as unknown as FrameView;
   for (const { id } of circuits.filter(({ id }) => id !== 'coast')) {
     const track = buildLayout(id), { side, laneOffset } = track.pit, people = engineers(track, kits)(view);
     expect(people.length, id).toBeGreaterThanOrEqual(3 * kits.length);
@@ -145,9 +145,10 @@ test('race engineers stand in the garages and at the pit wall of every circuit, 
 
 test('a marshal keeps the pole of the flag in both hands while waving, and both feet on the ground', () => {
   for (const time of [0, .37, .81, 1.6, 2.9]) {
-    const { pole } = marshal('wave', time, .3), figure = marshalFigure('wave', time, .3), line = new Vector3().setFromMatrixPosition(pole!), way = new Vector3(0, 1, 0).transformDirection(pole as Matrix4);
+    const { pole } = held('wave', time, .3), man = new Standing('wave', .3), figure = createFigure(), line = new Vector3().setFromMatrixPosition(pole!), way = new Vector3(0, 1, 0).transformDirection(pole as Matrix4);
+    man.pose(time, figure, undefined, pole!.elements);
     for (const side of ['L', 'R'] as const) {
-      const palm = new Vector3().setFromMatrixPosition(gripOf(alone(figure), side)).sub(line);
+      const palm = new Vector3().setFromMatrixPosition(gripOf({ ...alone(figure), scale: man.scale }, side)).sub(line);
       expect(palm.addScaledVector(way, -palm.dot(way)).length(), `${side} at ${time}`).toBeLessThan(.03);
       expect(at(figure, `foot${side}`).y).toBeCloseTo(.085, 1);
     }

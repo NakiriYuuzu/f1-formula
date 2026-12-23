@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import type { CarRenderState } from '../../../core/types';
 import { gunzip } from '../../../geo/codec';
 import { JOINTS as CAR_JOINTS } from '../../mesh';
 import { POSE_FLOATS } from '../../pose';
@@ -10,6 +11,9 @@ import { CELLS, letters } from '../../people/letters';
 import { MATERIALS, SHEETS } from '../../people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../people/palette';
 import { OUTFITS, type Gather, type Kit, type Person } from '../../people/person';
+import { handsUp } from '../../people/motion/driver';
+import { span } from '../../people/motion/math';
+import { CALM, cheering, mingle, turnHead, type Mood, type Stands } from '../../people/motion/stands';
 import { DRIVER, drive, headLean } from '../../people/poses';
 import { createFigure, JOINT_FLOATS, JOINTS, type Figure } from '../../people/skeleton';
 import { dice, dress, type Look } from '../../people/wardrobe';
@@ -28,6 +32,8 @@ export interface PeopleSource {
   /** more of them, put there for each view by a layer that comes before: marshals, see props.ts */
   readonly beside: Person[];
   readonly seats: readonly Seat[];
+  /** how those on the seats follow the race */
+  readonly stands?: Stands;
   /** the circuit: how its crowd dresses */
   readonly circuit?: string;
   /** what the driver of each car wears */
@@ -39,8 +45,9 @@ export interface PeopleSource {
 const CLOSE = 600, MIDDLE = 200, FAR = 56, SEATED = 78;
 /** A level slides into the next over so much of its last heights. */
 const SLIDE = .3;
-/** Most bodies in the stands at `people` 1; most people at work; so many moments of each pose of the crowd. */
-const FANS = 150, WORKING = 256, MOMENTS = 3;
+/** Most bodies in the stands at `people` 1, and most of them on their feet; most people at work; so many moments of each pose of the crowd. */
+const FANS = 150, LIVELY = 40, WORKING = 256, MOMENTS = 3;
+const AT_WORK = CAST.length * MOMENTS + WORKING;
 /** Whoever is out of the picture but nearer than this may still throw a shadow into it (m). */
 const AROUND = 16;
 /** So large on the picture (pixels) somebody must be for fingers that bend. */
@@ -92,7 +99,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
   if (!response.ok) throw Error('無法載入人物模型');
   const model = readPeople(await gunzip(new Uint8Array(await response.arrayBuffer())));
 
-  const bodiesMost = LOOKS * 2 + Math.max(PICTURES, WORKING + Math.round(FANS * share)), palettesMost = CAST.length * MOMENTS + WORKING, whoMost = 32768;
+  const bodiesMost = LOOKS * 2 + Math.max(PICTURES, WORKING + Math.round(FANS * share)), palettesMost = AT_WORK + Math.round(FANS * share), whoMost = 32768;
   const storage = (label: string, size: number, usage = GPUBufferUsage.STORAGE) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
   const buffers = {
     verts: storage('people', model.words.byteLength), index: storage('people indices', model.index.byteLength, GPUBufferUsage.INDEX), bones: storage('people bones', palettesMost * PALETTE_FLOATS * 4),
@@ -142,7 +149,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
   const group = bound(pictures);
 
   const words = new ArrayBuffer(bodiesMost * BODY_WORDS * 4), numbers = new Float32Array(words), whole = new Uint32Array(words);
-  const palettes = new Float32Array(palettesMost * PALETTE_FLOATS), who = new Uint32Array(whoMost), figure = createFigure();
+  const palettes = new Float32Array((palettesMost + 1) * PALETTE_FLOATS), who = new Uint32Array(whoMost), figure = createFigure();
   /** Writes one body: its look, its bones, and leaves the place to the caller. */
   function record(at: number, look: Look, palette: number, scale = 1, picture = 0) {
     const o = at * BODY_WORDS;
@@ -250,6 +257,8 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     for (const texture of [depth, ...fine]) texture.destroy();
   }
 
+  const mood: Mood = { stir: 0, turn: 0 };
+
   // The seats, in blocks that are culled as one.
   // Nobody sits quite in line.
   const seats = source.seats.map(({ x, y, z, yaw, seed }) => { const roll = dice(seed + .71), a = .1 * (roll() - .5), b = .16 * (roll() - .5), c = Math.cos(yaw), s = Math.sin(yaw); return { x: x + a * c + b * s, y, z: z - a * s + b * c, yaw: yaw + .5 * (roll() - .5), seed }; });
@@ -332,12 +341,12 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     bodies = []; count = 0; palette = CAST.length * MOMENTS; used = 0;
     for (const person of [...everybody, ...source.beside]) {
       const { x, y, z, scale, outfit, seed, kit } = person, far = Math.hypot(x - ex, y + 1 - ey, z - ez), pixels = perMetre * 1.78 * scale / Math.max(.3, far);
-      if (pixels < 5 || palette >= palettesMost - view.cars.length || (far > AROUND && !shows(x, y + 1, z, 1.4))) continue;
+      if (pixels < 5 || palette >= AT_WORK - view.cars.length || (far > AROUND && !shows(x, y + 1, z, 1.4))) continue;
       standing(add(lookFor(outfit, seed, kit), person.figure, scale, { x, y: y + .95 * scale, z }, 1.35, pixels), person, scale);
     }
     view.cars.forEach((car, i) => {
       const kit = 'carId' in car ? source.kits.get(car.carId) : 'team' in view.view ? source.teams?.[(view.view.team + (i >> 1)) % source.teams.length] : undefined;
-      if (!kit || palette >= palettesMost) return;
+      if (!kit || palette >= AT_WORK) return;
       const o = (1 + i * CAR_JOINTS) * POSE_FLOATS, [x, y, z] = [poses[o + 12], poses[o + 13] + .6, poses[o + 14]], far = Math.hypot(x - ex, y - ey, z - ez), pixels = perMetre * 1.78 / Math.max(.3, far);
       if (pixels < 24 || (far > AROUND && !shows(x, y, z, 2.6))) return;
       // As mesh.wgsl turns the wheel: by the angle between the left front upright and the chassis.
@@ -346,7 +355,9 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
       const look = lookFor('driver', (('carId' in car ? car.carId : 0) * .381 + .17) % 1, kit), [, hy, hz] = DRIVER.head, head = [0, 1, 2].map(k => poses[o + 12 + k] + hy * poses[o + 4 + k] + hz * poses[o + 8 + k]);
       // The camera at the driver's eyes is inside the hood.
       const inside = Math.hypot(head[0] - ex, head[1] - ey, head[2] - ez) < .3;
-      drive(figure, -9 * steer, headLean(speed * speed * steer / (3.6 * (1 + (speed / 45) ** 2))));
+      const own = o + 7 * POSE_FLOATS + 16;
+      drive(figure, -9 * steer, headLean(speed * speed * steer / (3.6 * (1 + (speed / 45) ** 2))),
+        { yaw: poses[own], nod: poses[own + 1], bob: poses[own + POSE_FLOATS + 3], up: 'pitService' in car ? handsUp(car) : 0 });
       numbers.set(poses.subarray(o, o + 16), add(inside ? unhooded(look) : look, figure, 1, { x, y, z }, 1.1, pixels, true));
     });
     // The stands: whoever is large enough on the picture is a body, the nearest first when there are too many.
@@ -362,15 +373,28 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     }
     if (near.length > most) { near.sort((a, b) => a.far - b.far); reach = near[most].far; near.length = most; }
     const { time } = view.view, posed = new Set<number>();
+    let lively = 0;
+    if (view.first && near.length) source.stands?.follow(view.cars.filter((car): car is CarRenderState => 'surface' in car), time);
     for (const { i, far } of near) {
-      const word = bits[i * 4 + 3], chance = word >>> 24, look = audience[(word >>> 16 & 255) + (chance / 255 < wet ? LOOKS : 0)], at = look.cast * MOMENTS + chance % MOMENTS, { x, y, z } = seats[i];
+      const word = bits[i * 4 + 3], chance = word >>> 24, look = audience[(word >>> 16 & 255) + (chance / 255 < wet ? LOOKS : 0)], at = look.cast * MOMENTS + chance % MOMENTS, own = palette++ * PALETTE_FLOATS, top = palettesMost * PALETTE_FLOATS, { x, y, z } = seats[i], { pose, wet: shelters } = CAST[look.cast];
       if (!posed.has(at)) {
         posed.add(at);
         // 30 times a second, half of them in each frame.
         const tick = Math.floor(time * 30 + at * .5);
-        if (ticks[at] !== tick) { ticks[at] = tick; (CROWD[CAST[look.cast].pose] as (f: Figure, t: number, k: number) => void)(figure, tick / 30 + (chance % MOMENTS) * 2.1 + look.cast, chance % MOMENTS); writePalette(figure, palettes, at * PALETTE_FLOATS, perMetre * share / far > 110); }
+        if (ticks[at] !== tick) { ticks[at] = tick; (CROWD[CALM[pose]] as (f: Figure, t: number, k: number) => void)(figure, tick / 30 + (chance % MOMENTS) * 2.1 + look.cast, chance % MOMENTS); writePalette(figure, palettes, at * PALETTE_FLOATS, perMetre * share / far > 110); }
       }
-      const o = add(look, at, look.scale, { x, y: y + .8, z }, 1.2, perMetre * 1.78 * look.scale / far), fade = faded(chance);
+      palettes.copyWithin(own, at * PALETTE_FLOATS, (at + 1) * PALETTE_FLOATS);
+      if (source.stands) {
+        source.stands.of(i, mood);
+        turnHead(palettes, own, mood.turn);
+        if (mood.stir > 0 && !shelters && pose !== 'film' && lively < LIVELY * share) {
+          lively++;
+          cheering(figure, mood, CALM[pose] !== 'stand', time, source.seats[i].seed);
+          writePalette(figure, palettes, top);
+          mingle(palettes, own, top, span(mood.stir, 0, .4));
+        }
+      }
+      const o = add(look, own / PALETTE_FLOATS, look.scale, { x, y: y + .8, z }, 1.2, perMetre * 1.78 * look.scale / far), fade = faded(chance);
       for (let k = 16; k < 19; k++) numbers[o + k] *= fade;
       standing(o, seats[i], look.scale);
     }

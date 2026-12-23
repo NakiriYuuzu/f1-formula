@@ -407,6 +407,7 @@ export class ClientSession {
         c.discs = car?.discs;
         if (c.lift !== undefined) c.rubs = rubsSeen({ ...c, pitch: c.pitch - (c.groundPitch ?? 0) }, c.lift, c.speed);
         else if (car?.wheels && c.carId !== this.carId) Object.assign(c, { heave: car.heave, skid: car.skid, wheels: wheelsSeen(car.wheels, c, this.world.cars[c.carId]!.spec.peakSlipAngle) });
+        if (car?.pitNext) c.pitNext = car.pitNext;
       }
     }
     const car = this.car;

@@ -49,6 +49,10 @@ test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in th
   const [gone, flat] = data(8);
   expect(gone).toBe(brokenOff(harmOf(car), 1));
   expect(gone).toBeGreaterThan(0);
+  // What its crew has in hand is not on the car either.
+  scene.update([{ ...car, service: { front: 0, rear: 0, off: 0, gone: 1 << PIECE.nose } } as unknown as CarRenderState], view, 100, 100);
+  expect(data(8)[0]).toBe(gone | 1 << PIECE.nose);
+  scene.update([car], view, 100, 100);
   // The shader compares it with the joint of the vertex.
   const tyre = pack([{ name: 'tyre', geometry: new BoxGeometry(), color: 0, roughness: 1, finish: 'rubber', group: 'wheel', corner: 3 }]);
   expect(flat).toBe(tyre.vertices[12]);
@@ -60,19 +64,23 @@ test('the shader learns how old and how worn the tyres are, and that a stop puts
   const car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
     damage: { frontWing: 0, rearWing: 0 }, pitWork: { compound: 'hard' } } as unknown as CarRenderState;
   const scene = new SceneData(new Float32Array());
-  const seen = (more: Partial<CarRenderState>) => {
-    const target = { ...car, ...more };
-    scene.update([target], { target, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
-    const state = scene.poses[9 * POSE_FLOATS + 19]; // as rubber() in car.wgsl reads it
-    return { laps: Math.floor(state / 256) / 8, wear: state % 256 / 255 };
+  // The first wheels in the hands of a crew take the poses after the car's.
+  const seen = (more: Partial<CarRenderState>, first = 0) => {
+    const target = { ...car, ...more }, sets = [{ carId: 1, compound: 'inter', used: { laps: 0, wear: 0 }, shown: 15, seated: 0, matrices: new Float32Array(64), x: 0, y: 0, z: 0 }];
+    scene.update([target], { target, sets, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    const tyres = scene.poses[(1 + first + 6) * POSE_FLOATS + 19], state = Math.floor(tyres / 4); // as mesh.wgsl and rubber() in car.wgsl read it
+    return { tread: tyres % 4, laps: Math.floor(state / 256) / 8, wear: state % 256 / 255 };
   };
   const tyre = { laps: 12.4, wear: .6 };
   expect(seen({ tyre }).laps).toBe(12.375);
   expect(seen({ tyre }).wear).toBeCloseTo(.6, 2);
-  expect(seen({ tyre, pitService: .99 })).toEqual({ laps: 0, wear: 0 });
-  expect(seen({})).not.toEqual({ laps: 0, wear: 0 });
+  expect(seen({ tyre }).tread).toBe(0);
+  expect(seen({ tyre, compound: 'wet' })).toEqual({ ...seen({ tyre }), tread: 2 });
+  expect(seen({ tyre }, JOINTS)).toEqual({ tread: 1, laps: 0, wear: 0 });
+  expect(seen({})).not.toEqual({ tread: 0, laps: 0, wear: 0 });
   // Whole numbers of 32-bit floats, however long the stint.
-  expect(Math.fround(tyreState({ laps: 1000, wear: 1 }))).toBe(tyreState({ laps: 1000, wear: 1 }));
+  const most = 4 * tyreState({ laps: 1000, wear: 1 }) + 2;
+  expect(Math.fround(most)).toBe(most);
 });
 
 test('each tyre stands on the ground under it: on the road, across a steep one and on a kerb', () => {

@@ -13,7 +13,7 @@ import { cornerHeight } from '../physics/suspension';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
-import { pitWork } from './pitWork';
+import { pitNext, pitWork } from './pitWork';
 
 /** Half the distance (m) over which the road grade under a car is measured (≈ half its wheelbase). */
 const GRADE_HALF_SPAN = 1.8;
@@ -55,6 +55,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     return w.load > 0 ? 0 : Math.max(0, w.compression + cornerHeight(p, suspension!, car.spec, i) - w.height);
   };
   const slides = suspension && (wreck ? suspension.wheels.map((wheel) => (wheel.load > 0 && p.speed > 3 ? 2 : 0)) : wheelSlides(p, car.spec, suspension));
+  const next = pitNext(world, track, car);
   return {
     carId: car.id,
     x,
@@ -85,6 +86,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     rainLight: w.rain > 0.12 || w.wetness > 0.25 || wet,
     limiter: p.limiter,
     ...(car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold ? { pitService: pitService(car), pitWork: pitWork(car) } : {}),
+    ...(next && { pitNext: next }),
     damage: {
       frontWing: clamp01(fin(p.damage.frontWing)),
       rearWing: clamp01(fin(p.damage.rearWing)),

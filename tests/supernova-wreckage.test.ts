@@ -6,14 +6,13 @@ import { FILM_GRID } from '../src/data/filmGrid';
 import { SEASON_CIRCUITS } from '../src/data/filmSeason';
 import { getLayout } from '../src/data/tracks';
 import { layoutFeatures } from '../src/render/track/features';
-import { BONE } from '../src/render/track/pitCrewPose';
 import { TrackFrame } from '../src/render/track/trackFrame';
 import { buildCar, type Lod } from '../src/supernova/car';
-import { breakable, Breakage, brokenOff, harmOf, loosen, PIECE, PIECES, type Harm } from '../src/supernova/car/pieces';
+import { breakable, Breakage, brokenOff, EXCHANGE, harmOf, loosen, PIECE, PIECES, type Harm } from '../src/supernova/car/pieces';
 import { furnish } from '../src/supernova/circuit/furniture';
 import { sites } from '../src/supernova/circuit/sites';
 import type { Part } from '../src/supernova/contract';
-import { marshal } from '../src/supernova/effects/marshal';
+import { held } from '../src/supernova/effects/marshal';
 import { Jumps, Past, type Recall } from '../src/supernova/effects/recall';
 import { EffectsRecorder } from '../src/supernova/effects/recorder';
 import { LOAD, Recovery } from '../src/supernova/effects/recovery';
@@ -81,7 +80,9 @@ test('cutting a car at its tears loses none of it, and every piece can come off'
   };
   for (const lod of ['full', 'mid', 'far'] as Lod[]) {
     const whole = buildCar(FILM_GRID.teams[0], false, lod), parts = breakable(whole);
-    expect(area(parts) / area(whole)).toBeCloseTo(1, 3);
+    // The two dark walls where the nose comes off are not part of the car as it was.
+    expect(parts.filter(({ name }) => name === 'bulkhead').length).toBe(2);
+    expect(area(parts.filter(({ name }) => name !== 'bulkhead')) / area(whole)).toBeCloseTo(1, 3);
     if (lod !== 'mid') continue;
     const mesh = pack(parts);
     for (const piece of PIECES) {
@@ -189,6 +190,19 @@ test('a wing that breaks lies where it fell until the caution ends, and a flashb
   expect([...wreck.lying(11.1)]).toHaveLength(1);
   drive(wreck, .5, .6, state, 60, recorder);
   expect(wreck.scraps).toHaveLength(0);
+});
+
+test('what the crew takes off a car is not thrown on the ground', () => {
+  for (const [kind, taken] of [['frontWing', EXCHANGE.nose], ['rearWing', EXCHANGE.tail]] as const) {
+    const wreck = new Wreckage(track, undefined, pieces), recorder = new EffectsRecorder(track, undefined, 1024, wreck), at = poseAt(track, 200, 0);
+    for (let t = 0; t < 8; t += 1 / 60) {
+      const state = { damage: harm({ [kind]: .6 }), pitWork: { kind, progress: t / 8, compound: 'hard' } }, off = t > 1.5 && t < 3 ? taken : 0;
+      const car = { carId: 3, ...at, pitch: 0, roll: 0, speed: 0, steerAngle: 0, throttle: 0, brake: 0, slip: 0, lockup: 0, impact: 0, visible: true, ghost: false, surface: 'pitlane', ...state,
+        gone: brokenOff(harmOf(state as CarRenderState), 3), service: { front: 0, rear: 0, off: 0, gone: off } } as unknown as CarRenderState;
+      recorder.record(t, [car], 0);
+    }
+    expect(wreck.scraps, kind).toHaveLength(0);
+  }
 });
 
 test('going back to before a caution leaves what lay there then', () => {
@@ -303,21 +317,12 @@ test('posts show the caution of their sector, green when it ends, blue ahead of 
   expect([signals.finished, signals.at({ s: track.length - 60, sector: 2 }), signals.at(post)]).toEqual([true, SIGNAL.chequered, SIGNAL.none]);
 });
 
-test('a marshal keeps the length of the arms, and both hands stay on the pole', () => {
+test('a marshal holds a flag while he waves and a board while he shows it, and the cloth hangs on the pole', () => {
   for (const task of ['rest', 'watch', 'wave', 'show'] as const) for (let t = 0; t < 4; t += .07) {
-    const { segments, pole, cloth, board } = marshal(task, t, .3);
-    expect(segments).toHaveLength(10);
+    const { pole, cloth, board } = held(task, t, .3);
     expect([!!pole, !!cloth, !!board]).toEqual([task === 'wave', task === 'wave', task === 'show']);
-    for (const [name, m] of segments) {
-      expect(m.determinant()).toBeCloseTo(1, 5);
-      if (name === 'foreArm' && pole) {
-        // The wrist, in the frame of the pole: on its line and near its lower end.
-        const e = m.elements, wrist = [12, 13, 14].map((k, i) => e[k] + BONE.foreArm * e[4 + i]), p = pole.elements;
-        const d = wrist.map((v, i) => v - p[12 + i]), up = d[0] * p[4] + d[1] * p[5] + d[2] * p[6];
-        expect(up).toBeWithin(-.05, .45);
-        expect(Math.hypot(...d.map((v, i) => v - up * p[4 + i]))).toBeLessThan(.12);
-      }
-    }
+    for (const m of [pole, cloth, board]) if (m) expect(m.determinant()).toBeCloseTo(1, 5);
+    if (pole && cloth) for (const k of [4, 5, 6]) expect(cloth.elements[k]).toBeCloseTo(pole.elements[k], 6);
   }
 });
 

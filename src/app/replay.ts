@@ -239,7 +239,7 @@ interface ReplayDetail {
   skid: Uint8Array;
   offLine?: number;
   safetyCar: RenderFrame['safetyCar'];
-  work?: Record<number, CarRenderState['pitWork']>;
+  work?: Record<number, Pick<CarRenderState, 'pitWork' | 'pitNext'>>;
   /** flags and light panels; the same object as long as nothing changes */
   control?: RenderFrame['raceControl'];
   /** cars off their wheels: their height over the road, the grade under them; cars with torn wheels: which */
@@ -254,14 +254,14 @@ const HEAT_FIELDS = 4 * HEAT_STEPS.length;
 const SKID_STEP = 100;
 
 function captureDetail(frame: RenderFrame, last?: ReplayDetail): ReplayDetail | undefined {
-  if (!frame.cars.some(c => c.wheels || c.pitWork || c.tread || c.lift !== undefined) && !frame.safetyCar && !frame.raceControl) return;
+  if (!frame.cars.some(c => c.wheels || c.pitWork || c.pitNext || c.tread || c.lift !== undefined) && !frame.safetyCar && !frame.raceControl) return;
   const control = last?.control && JSON.stringify(last.control) === JSON.stringify(frame.raceControl) ? last.control : frame.raceControl;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   const heat = new Uint8Array(frame.cars.length * HEAT_FIELDS);
   const skid = Uint8Array.from(frame.cars.flatMap(car => car.skid ?? [0, 0]), force => clamp(Math.round(force / SKID_STEP), 0, 255));
   let work: ReplayDetail['work'], wreck: ReplayDetail['wreck'];
   frame.cars.forEach((car, i) => {
-    if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
+    if (car.pitWork || car.pitNext) (work ??= {})[car.carId] = { pitWork: car.pitWork && { ...car.pitWork }, pitNext: car.pitNext };
     if (car.lift !== undefined || car.damage.torn) (wreck ??= {})[car.carId] = { lift: car.lift, groundPitch: car.lift === undefined ? undefined : car.groundPitch, rubs: car.rubs, torn: car.damage.torn };
     for (let w = 0; w < 4; w++) {
       const at = car.wheels?.[w];
@@ -293,8 +293,13 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   else if (near.safetyCar) frame.safetyCar = { ...near.safetyCar };
   if (near.offLine !== undefined) frame.weather.offLine = near.offLine;
   frame.cars.forEach((car, i) => {
-    const work = near.work?.[car.carId];
-    if (work) car.pitWork = { ...work };
+    const { pitWork: work, pitNext } = near.work?.[car.carId] ?? {}, before = first?.work?.[car.carId]?.pitWork, after = last?.work?.[car.carId]?.pitWork;
+    if (pitNext) car.pitNext = pitNext;
+    // The clock of a job runs on between two frames, as pitService does.
+    if (before && after && before.kind === after.kind) {
+      const between = (key: 'activeSeconds' | 'progress' | 'left') => lerp(before[key], after[key], f);
+      car.pitWork = { ...before, activeSeconds: between('activeSeconds'), progress: between('progress'), left: between('left') };
+    } else if (work) car.pitWork = { ...work };
     const wreck = near.wreck?.[car.carId];
     if (wreck?.torn) car.damage.torn = wreck.torn;
     if (wreck?.lift !== undefined) {

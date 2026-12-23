@@ -1,15 +1,18 @@
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { COMPOUND_INFO } from '../../../core/defaults';
+import type { CarRenderState } from '../../../core/types';
 import { loosen, type Loose } from '../../car/pieces';
-import type { Furniture, Place } from '../../circuit/furniture';
+import { directions, marshalsOf, type Furniture } from '../../circuit/furniture';
 import { PANEL, propMeshes, type PropName } from '../../circuit/propMeshes';
-import { marshal, type Task } from '../../effects/marshal';
+import { held, type Task } from '../../effects/marshal';
 import { SIGNAL, type Signals } from '../../effects/signals';
 import type { Wreckage } from '../../effects/wreckage';
 import type { Truck } from '../../effects/recovery';
 import type { Mesh, Models } from '../../mesh';
-import { marshalFigure } from '../../people/marshals';
+import { Standing } from '../../people/motion/standing';
+import { before, passing } from '../../people/motion/watch';
 import type { Kit, Person } from '../../people/person';
+import { createFigure } from '../../people/skeleton';
 import { bindings } from '../bindings';
 import { MESH_VERTEX, uploadMesh, type DrawMesh } from '../buffers';
 import type { FrameView, SceneGpu, SceneLayer, Sees } from '../layer';
@@ -44,11 +47,6 @@ export function loosePieces(models: Models) {
 
 /** A place on the ground with a turn about the vertical. */
 const standing = ({ x, y, z }: { x: number; y: number; z: number }, yaw: number) => new Matrix4().makeRotationY(yaw).setPosition(x, y, z);
-/** Towards the road, and along it, at a place beside it. */
-function directions({ yaw, side }: Place) {
-  const road = { x: Math.cos(yaw) * side, z: -Math.sin(yaw) * side }, way = { x: Math.sin(yaw), z: Math.cos(yaw) };
-  return { road, way };
-}
 
 /** What lies and stands beside the lap: pieces of cars, brake markers, soft blocks, marshals with panels and flags. */
 export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, loose, beside = [] }: {
@@ -109,11 +107,21 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
   const shape = (name: PropName) => shapes.get(name);
   const near = ({ x, y, z }: { x: number; y: number; z: number }, reach: number) => (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2 < (reach * tier.debrisReach) ** 2;
 
+  const people = new Map<string, { man: Standing; figure: Person['figure'] }>(), sight = new Float64Array(4), eyes = new Float64Array(4);
   /** What somebody at a place holds. The person is drawn by people.ts. */
-  function person(place: { x: number; y: number; z: number; yaw: number }, task: Task, time: number, seed: number, signal: number, kit?: Kit) {
-    const at = standing(place, place.yaw), { pole, cloth, board, vigour } = marshal(task, time, seed), put = (own: Matrix4) => own.premultiply(at);
-    let figure: Person['figure'] | undefined;
-    beside.push({ ...place, scale: .95 + .1 * (seed * 7.31 % 1), outfit: 'marshal', seed: seed * .618 % 1, kit, get figure() { return figure ??= marshalFigure(task, time, seed); } });
+  function person(place: { x: number; y: number; z: number; yaw: number }, task: Task, time: number, seed: number, signal: number, cars: readonly CarRenderState[], kit?: Kit) {
+    const at = standing(place, place.yaw), { pole, cloth, board, vigour } = held(task, time, seed), put = (own: Matrix4) => own.premultiply(at), grip = (pole ?? board)?.elements.slice(), { x, y, z, yaw } = place;
+    const key = `${task} ${seed}`, one = people.get(key) ?? { man: new Standing(task, seed), figure: createFigure() };
+    people.set(key, one);
+    let posed = false;
+    beside.push({ ...place, scale: one.man.scale, outfit: 'marshal', seed: seed * .618 % 1, kit, get figure() {
+      if (posed) return one.figure;
+      passing(cars, x, y, z, 130, false, sight);
+      before(sight, x, y, z, yaw, 10, eyes);
+      one.man.pose(time, one.figure, eyes, grip);
+      posed = true;
+      return one.figure;
+    } });
     if (pole) add(shape('pole'), put(pole), 1.4);
     if (cloth) add(shape('cloth'), put(cloth), 1.2, WHITE, [signal, seed * 9, vigour, 0]);
     if (board) add(shape('board'), put(board), .8, WHITE, [16 + signal, 0, 0, 0]);
@@ -127,9 +135,7 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     const panel = standing(at(across, high, 1.2), facing), foot = at(across, 0, 1.2);
     const mast = standing({ ...foot, x: foot.x + .19 * Math.sin(facing), z: foot.z + .19 * Math.cos(facing), y: foot.y - 1.6 }, facing).multiply(new Matrix4().makeScale(1, high + 1.6 + PANEL.height * .3, 1));
     const stand = standing(post, Math.atan2(-road.x, -road.z));
-    // They look half at the cars that come, half at the road.
-    const look = Math.atan2(road.x * .75 - way.x, road.z * .75 - way.z);
-    return { post, panel, mast, stand, people: [{ ...at(.12, .475, -.95), yaw: look }, { ...at(-.05, .475, .35), yaw: look + .35 }], seed: n * .37 + .13 };
+    return { post, panel, mast, stand, people: marshalsOf(post, n) };
   });
   const boards = (furniture?.boards ?? []).map((board, i) => ({ board, i, matrix: standing(board, board.yaw) }));
 
@@ -146,21 +152,21 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
 
   const quaternion = new Quaternion(), place = new Vector3(), size = new Vector3(), compound = new Color();
   function gather({ view, cars }: FrameView) {
-    const { time } = view;
+    const { time } = view, about = cars.filter((car): car is CarRenderState => 'surface' in car);
     if ('trucks' in view) view.trucks?.forEach((truck, n) => { if (near(truck, REACH.truck)) recover(truck, n); });
-    for (const { post, panel, mast, stand, people, seed } of posts) {
+    for (const [n, { post, panel, mast, stand, people }] of posts.entries()) {
       const signal = signals?.at(post) ?? 0;
       if (near(post, REACH.panel)) { add(shape('panel'), panel, 1, WHITE, [signal, 0, 0, 0]); add(shape('mast'), mast, 5); }
       if (near(post, REACH.stand)) add(shape('stand'), stand, 2.6);
       if (!near(post, REACH.marshal)) continue;
       const slow = signal === SIGNAL.sc || signal === SIGNAL.vsc;
       // The board in front, the flag over it.
-      person(people[0], slow ? 'show' : signal ? 'wave' : 'watch', time, seed, signal);
-      person(people[1], slow || signal === SIGNAL.doubleYellow ? 'wave' : 'rest', time, seed + .51, slow ? SIGNAL.yellow : signal);
+      person(people[0], slow ? 'show' : signal ? 'wave' : 'watch', time, people[0].seed, signal, about);
+      if (!('away' in view && view.away?.has(n))) person(people[1], slow || signal === SIGNAL.doubleYellow ? 'wave' : 'rest', time, people[1].seed, slow ? SIGNAL.yellow : signal, about);
     }
     if (furniture && near(furniture.finish, REACH.marshal)) {
       const { finish } = furniture, { road, way } = directions(finish);
-      person({ x: finish.x, y: finish.y, z: finish.z, yaw: Math.atan2(road.x * .8 - way.x, road.z * .8 - way.z) }, signals?.finished ? 'wave' : 'watch', time, .77, SIGNAL.chequered, STARTER);
+      person({ x: finish.x, y: finish.y, z: finish.z, yaw: Math.atan2(road.x * .8 - way.x, road.z * .8 - way.z) }, signals?.finished ? 'wave' : 'watch', time, .77, SIGNAL.chequered, about, STARTER);
     }
     for (const { board, i, matrix } of boards) if (near(board, REACH.board) && !wreck.boardGone(i, time)) add(shape(`marker${board.metres}`), matrix, 1.2);
     for (const { scrap, at, turn, size: scale } of wreck.lying(time)) {

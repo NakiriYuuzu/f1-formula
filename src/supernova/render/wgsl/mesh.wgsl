@@ -27,14 +27,19 @@ fn poseIndex(v: Vertex) -> u32 {
   return u32(v.material.w) + 9u * v.instance;
 }
 const HEAD = 18; // as in car/pieces.ts
-// The driver's head leans into the corner, as the rest of the body does: headLean() and DRIVER in people/poses.ts.
+// The driver's head turns, nods and shakes about the neck (people/motion/driver.ts), and leans into the corner as the rest of the body does: headLean() and DRIVER in people/poses.ts.
 fn leaning(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let chassis = poses[1u + v.instance * 9u];
   let steer = asin(clamp(dot(normalize(chassis.model[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
   let speed = chassis.data.w;
   let lean = .16 * clamp(speed * speed * steer / (3.6 * (1 + speed * speed / 2025)) / 45, -1, 1);
-  let d = p.xy - vec2f(0, .6) * point;
-  return vec3f(d.x * cos(lean) + d.y * sin(lean), d.y * cos(lean) - d.x * sin(lean) + .6 * point, p.z);
+  let look = poses[8u + v.instance * 9u].data.xy;
+  let neck = vec3f(0, .639, .193) * point;
+  let e = p - neck;
+  let nodding = vec3f(e.x, e.y * cos(look.y) - e.z * sin(look.y), e.z * cos(look.y) + e.y * sin(look.y));
+  let q = neck + vec3f(nodding.x * cos(look.x) + nodding.z * sin(look.x), nodding.y + poses[9u + v.instance * 9u].data.w * point, nodding.z * cos(look.x) - nodding.x * sin(look.x));
+  let d = q.xy - vec2f(0, .6) * point;
+  return vec3f(d.x * cos(lean) + d.y * sin(lean), d.y * cos(lean) - d.x * sin(lean) + .6 * point, q.z);
 }
 fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let kind = u32(v.material.z);
@@ -56,8 +61,6 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
     let d = yz - hinge;
     yz = hinge + vec2f(cos(state.z) * d.x + sin(state.z) * d.y, cos(state.z) * d.y - sin(state.z) * d.x);
   }
-  let repair = poses[8u + v.instance * 9u].data.xy;
-  yz += select(vec2f(.11, -.08) * repair.y, vec2f(.16, .33) * repair.x, kind == FRONT_WING) * point;
   // The front wing hangs on the side that was hit, the rear wing leans to it.
   if (kind == FRONT_WING) { return vec3f(p.x, yz.x - select(0., state.x, v.p.x * state.x > 0) * (p.x - .1 * sign(v.p.x) * point), yz.y); }
   return vec3f(p.x, yz.x - state.y * (p.x + .5 * sign(state.y) * point), yz.y);
@@ -100,10 +103,11 @@ fn transform(v: Vertex) -> Fragment {
   } else if (v.material.w > 0) {
     let first = v.instance * 9u;
     signals = poses[6u + first].data;
-    car = vec4f(poses[8u + first].data.z, poses[2u + first + ((u32(v.material.w) + 2u) & 3u)].data.x, poses[7u + first].data.w, poses[1u + first].data.w);
+    let tyres = poses[7u + first].data; // colour, and 4 * tyreState() + kind of tread
+    car = vec4f(poses[8u + first].data.z, poses[2u + first + ((u32(v.material.w) + 2u) & 3u)].data.x, tyres.w % 4, poses[1u + first].data.w);
     if (v.material.w >= 2 && v.material.w <= 5) { car.w = poses[poseIndex(v)].data.w; }
     switch (u32(v.material.z)) {
-      case RUBBER: { signals = poses[7u + first].data; car.y = poses[9u + first].data.w; }
+      case RUBBER: { signals = tyres; car.y = floor(tyres.w / 4); }
       case DISPLAY: { car.y = poses[9u + first].data.z; car.z = poses[8u + first].data.w; }
       default: {}
     }

@@ -5,7 +5,8 @@ import { DT, WATER, WHEEL_RADIUS } from '../src/supernova/contract';
 import { HALF_WIDTH, LENGTH, project, sampleRoad } from '../src/supernova/circuit';
 import { assist, createVehicle, stepVehicle } from '../src/supernova/dynamics';
 import { Simulation } from '../src/supernova/simulation';
-import { SceneData, type View } from '../src/supernova/pose';
+import { JOINTS } from '../src/supernova/mesh';
+import { POSE_FLOATS, SceneData, type View } from '../src/supernova/pose';
 
 const coast = { throttle: 0, brake: 0, steer: 0 };
 const view: View = { camera: 'chase', wet: true, night: false, time: 4, dt: 1 / 60, team: 0 };
@@ -119,7 +120,8 @@ test('22 cars fit the storage array and the projection uses the canvas aspect ra
   for (const [width, height] of [[1280, 720], [750, 1334]]) {
     scene.update(sim.cars, view, width, height);
     expect(scene.poses.every(Number.isFinite)).toBe(true);
-    expect(scene.poses[20 * scene.shades - 6]).toBeCloseTo(sim.cars.at(-1)!.z - 1.8, 3);
+    // The poses of loose wheels follow those of the cars.
+    expect(scene.poses.at((1 + sim.cars.length * JOINTS) * POSE_FLOATS - 6)).toBeCloseTo(sim.cars.at(-1)!.z - 1.8, 3);
     const clip = new Matrix4().fromArray(scene.frame);
     const a = new Vector3(x, y + .5, z).applyMatrix4(clip);
     const b = new Vector3(x + 1, y + .5, z).applyMatrix4(clip);
