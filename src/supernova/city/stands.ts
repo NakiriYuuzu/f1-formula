@@ -34,7 +34,7 @@ const asBits = (v: number) => new Uint32Array(Float32Array.of(v).buffer)[0];
 const rgb565 = (hex: string) => { const v = parseInt(hex, 16); return v >> 19 << 11 | (v >> 10 & 63) << 5 | v >> 3 & 31; };
 
 export function drawStand(solid: Solid, people: number[], { front, back, ground, first, rows, rise, roof, holds }: Stand, id: string, seed: number, colours: { seats: string; trim: string }, detailed = true) {
-  const n = front.length / 2, seats = paint(colours.seats, 'seats'), concrete = paint('b3b0a8', 'concrete'), steel = paint('d9dbdb', 'steel'), dark = paint('4c5357', 'steel'), cladding = paint('c9cccb', 'cladding'), sheet = paint('aeb4b7', 'sheet'), trim = paint(colours.trim);
+  const n = front.length / 2, seats = paint(colours.seats, 'seats'), concrete = paint('b3b0a8', 'concrete'), steel = paint('d9dbdb', 'steel'), dark = paint('4c5357', 'steel'), cladding = paint('c9cccb', 'cladding'), sheet = paint('989fa3', 'sheet'), trim = paint(colours.trim);
   const depth = rows * STEP, last = first + (rows - 1) * rise;
   const at = (i: number, d: number, y: number): P3 => [front[2 * i] + back[2 * i] * d, y, front[2 * i + 1] + back[2 * i + 1] * d];
   let along = 0;

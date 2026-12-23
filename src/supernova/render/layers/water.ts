@@ -57,6 +57,13 @@ export const water: LayerFactory = async (gpu, { models }) => {
   const uniform = buffer('water', values, GPUBufferUsage.UNIFORM);
   const group = own.bind({ sea: { buffer: uniform }, besideShore: beside.createView({ dimension: '2d' }), rings: rings.createView({ dimension: '2d-array' }), waves: waves.view,
     mapSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }) });
+  /** Square metres of water in each piece: a brook is narrow, however long. */
+  const areas = maps.pieces.map(({ first, count }) => {
+    const { indices: index, vertices: at } = maps, corner = (k: number) => [at[3 * index[k]], at[3 * index[k] + 2]];
+    let area = 0;
+    for (let k = first; k < first + count; k += 3) { const [[ax, az], [bx, bz], [cx, cz]] = [corner(k), corner(k + 1), corner(k + 2)]; area += Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2; }
+    return area;
+  });
   let blowing = NaN;
   return {
     before(encoder, { first, view, sky }) {
@@ -68,15 +75,15 @@ export const water: LayerFactory = async (gpu, { models }) => {
     mirrorLevel({ eye }, sees) {
       // The level of the water that fills most of the picture, unless that is a glint in the distance.
       const seen = new Map<number, { share: number; height: number }>();
-      for (const piece of maps.pieces) {
+      for (const [i, piece] of maps.pieces.entries()) {
         const { x, y, z, radius } = piece, d = Math.max(radius, Math.hypot(x - eye.x, z - eye.z)), height = eye.y - y;
         if (height <= 0 || d > 2500 + radius || !sees(piece, radius)) continue;
-        // Of the surface seen at a slant, and more of water close by, whose mirror shows more than sky.
-        const share = radius * radius * height / d ** 3, level = seen.get(Math.round(4 * y)) ?? { share: 0, height: 0 };
+        // How large it looks at its slant, and how much of what it throws back it mirrors: little when seen from above.
+        const share = areas[i] * height / d ** 3 * (.02 + .98 * (1 - height / Math.hypot(height, d)) ** 5), level = seen.get(Math.round(4 * y)) ?? { share: 0, height: 0 };
         seen.set(Math.round(4 * y), { share: level.share + share, height: level.height + share * y });
       }
       const { share, height } = [...seen.values()].reduce((a, b) => b.share > a.share ? b : a, { share: 0, height: 0 });
-      return share > .004 ? height / share : undefined;
+      return share > .0025 ? height / share : undefined;
     },
     draw: {
       transparent(pass: GPURenderPassEncoder, _view: FrameView, sees: Sees) {
