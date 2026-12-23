@@ -4,7 +4,9 @@ import { JOINT_FLOATS, JOINTS, REST, type Figure } from './skeleton';
 import { PALM } from './person';
 import { aim, hang, reach, turnOf } from './rig';
 
-const q = new Quaternion(), p = new Quaternion(), axis = new Vector3();
+const q = new Quaternion(), p = new Quaternion();
+/** What a hand is made of. */
+const HANDS = Object.fromEntries((['L', 'R'] as const).map(side => [side, Object.fromEntries((['hand', 'thumb', 'thumbTip', 'index', 'indexTip', 'fingers', 'fingersTip'] as const).map(name => [name, JOINTS.indexOf(`${name}${side}`)]))]));
 /** Bend of the knuckle and of the middle joint (rad), and of the thumb about the forearm and towards the fingers: around a bar of 35 mm. */
 export const FIST = { knuckle: 1.25, middle: 1.45, thumb: [.95, .62], thumbTip: .8 } as const;
 
@@ -13,20 +15,18 @@ export const FIST = { knuckle: 1.25, middle: 1.45, thumb: [.95, .62], thumbTip: 
  * index finger stays out, 0..1, for a trigger or a button.
  */
 export function grip(figure: Figure, side: 'L' | 'R', closed: number, point = 0) {
-  const s = side === 'L' ? 1 : -1, of = (name: 'hand' | 'thumb' | 'thumbTip' | 'index' | 'indexTip' | 'fingers' | 'fingersTip') => JOINTS.indexOf(`${name}${side}`), hand = of('hand');
-  const set = (joint: number, parent: number, ...turns: readonly (readonly [number, number, number, number])[]) => {
+  const s = side === 'L' ? 1 : -1, { hand, thumb, thumbTip, index, indexTip, fingers, fingersTip } = HANDS[side];
+  /** `about`: a turn about the line of the arm that comes before the bend (rad). */
+  const bend = (joint: number, parent: number, angle: number, about = 0) => {
     hang(figure, joint);
     turnOf(figure, parent, q);
-    for (const [x, y, z, angle] of turns) q.multiply(p.setFromAxisAngle(axis.set(x, y, z).normalize(), angle));
-    q.toArray(figure, joint * JOINT_FLOATS + 4);
+    if (about) { const half = Math.sin(about / 2) * Math.SQRT1_2; q.multiply(p.set(s * half, -half, 0, Math.cos(about / 2))); }
+    q.multiply(p.set(0, 0, Math.sin(-s * angle / 2), Math.cos(angle / 2))).toArray(figure, joint * JOINT_FLOATS + 4);
   };
-  for (const [name, tip, share] of [['index', 'indexTip', closed * (1 - point)], ['fingers', 'fingersTip', closed]] as const) {
-    set(of(name), hand, [0, 0, 1, -s * FIST.knuckle * share]);
-    set(of(tip), of(name), [0, 0, 1, -s * FIST.middle * share]);
-  }
-  // The thumb turns about the line of the arm until it faces the fingers, then lies down over them.
-  set(of('thumb'), hand, [s, -1, 0, s * FIST.thumb[0] * closed], [0, 0, 1, -s * FIST.thumb[1] * closed]);
-  set(of('thumbTip'), of('thumb'), [0, 0, 1, -s * FIST.thumbTip * closed]);
+  bend(index, hand, FIST.knuckle * closed * (1 - point)); bend(indexTip, index, FIST.middle * closed * (1 - point));
+  bend(fingers, hand, FIST.knuckle * closed); bend(fingersTip, fingers, FIST.middle * closed);
+  // The thumb turns until it faces the fingers, then lies down over them.
+  bend(thumb, hand, FIST.thumb[1] * closed, s * FIST.thumb[0] * closed); bend(thumbTip, thumb, FIST.thumbTip * closed);
 }
 
 const along = new Vector3(), ahead = new Vector3(), wrist = new Vector3(), pole = new Vector3(), turned = new Quaternion(), restArm = new Vector3(), restThumb = new Vector3(0, 0, 1);
