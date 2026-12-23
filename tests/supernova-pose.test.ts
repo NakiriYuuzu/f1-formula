@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { BoxGeometry, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { CarRenderState } from '../src/core/types';
-import { brokenOff, harmOf } from '../src/supernova/car/pieces';
+import { cameraBar } from '../src/supernova/car/body';
+import { brokenOff, harmOf, PIECE } from '../src/supernova/car/pieces';
 import { plainSky } from '../src/supernova/daylight';
 import { JOINTS, pack } from '../src/supernova/mesh';
 import { POSE_FLOATS, SceneData, tyreState, type RaceView } from '../src/supernova/pose';
@@ -70,6 +71,18 @@ test('the shader learns how old and how worn the tyres are, and that a stop puts
   expect(seen({})).not.toEqual({ laps: 0, wear: 0 });
   // Whole numbers of 32-bit floats, however long the stint.
   expect(Math.fround(tyreState({ laps: 1000, wear: 1 }))).toBe(tyreState({ laps: 1000, wear: 1 }));
+});
+
+test('the picture from the bar on the roll hoop does not show that bar, only those of other cars', () => {
+  expect(new Set(cameraBar(false).map(p => p.piece))).toEqual(new Set([PIECE.camera]));
+  const cars = [1, 2].map(carId => ({ x: 9 * carId, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, steerAngle: 0, wheelSpin: 0, carId, compound: 'soft', damage: { frontWing: 0, rearWing: 0 } }) as unknown as CarRenderState);
+  const gone = (hoop: boolean) => {
+    const scene = new SceneData(new Float32Array());
+    scene.update(cars, { target: cars[1], hoop, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    return [0, 1].map(i => scene.poses[(1 + i * JOINTS + 8) * POSE_FLOATS + 16]);
+  };
+  expect(gone(true)).toEqual([0, 1 << PIECE.camera]);
+  expect(gone(false)).toEqual([0, 0]);
 });
 
 test('the load of each wheel reaches the shader: how far its tyre is pressed in, and its hub as much lower', () => {
