@@ -73,8 +73,10 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
         const { view, depth, boxes, shared } = cascades.fit(slot, first, { sun: new Vector3(...sky.light), eye, ahead, focus: car, halfHeight });
         setFrame(frame, { sunView: view.elements, sunDepth: depth });
         boxes.forEach((box, index) => {
-          places.splice(4 * index, 4, box.x, box.y, box.reach, box.texel);
-          if (shared && index === boxes.length - 1) return;
+          // By night the floodlights drown the shadows of the moon on the road. The land around it needs no box as fine as the first.
+          const drowned = !index && sky.night > .9;
+          places.splice(4 * index, 4, box.x, box.y, drowned ? 0 : box.reach, box.texel);
+          if (drowned || (shared && index === boxes.length - 1)) return;
           const p = new Vector3();
           passes.push(drawn({ light: 'sun', index, texel: box.texel }, sun.layers[index], boxClip(box, view), (centre, radius) => {
             p.set(centre.x, centre.y, centre.z).applyMatrix4(view);

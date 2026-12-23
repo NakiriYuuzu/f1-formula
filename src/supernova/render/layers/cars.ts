@@ -40,14 +40,17 @@ export function createCars(device: GPUDevice, models: Models) {
     }
   }
   return {
-    draw(pass: GPURenderPassEncoder, { cars, view }: FrameView, sees: Sees, decals = true) {
+    /** `scale`: size of the picture relative to the view. `texel`: that of the shadow map being drawn (m). Triangles smaller than their pixels are only slow. */
+    draw(pass: GPURenderPassEncoder, { cars, view }: FrameView, sees: Sees, { scale = 1, texel = 0 } = {}) {
+      const decals = !texel;
       if (!('target' in view)) { drawTeams(pass, cars, view.team, sees, decals); return; }
       cars.forEach((car, i) => {
         if (!('carId' in car) || isHidden(car) || isGhost(car)) return;
         const entry = entries.get(car.carId);
         if (!entry || !sees(car, CAR_RADIUS)) return;
         const { position: eye, fov } = view.camera;
-        const lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z), fov);
+        let lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z) / scale, fov);
+        if (texel > .15) lod = 'far'; else if (texel > .02 && lod === 'full') lod = 'mid';
         entry[lod](pass, 1, i);
         if (decals && lod !== 'far') entry.decals?.(pass, 1, i);
       });

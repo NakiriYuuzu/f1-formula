@@ -52,9 +52,11 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
     let off = onDisc(turn, k, 8) * reach;
     turn = nextTurn(turn);
     let gap = below + dot(fall, off) - LAMP_NEAR / (1 - textureLoad(lampShadow, vec2i((at + off * tilt) * size), map, 0) / scale);
-    if (gap > .1) { sum += gap; count += 1; }
+    if (gap > .05) { sum += gap; count += 1; }
   }
-  let gap = sum / max(count, 1);
+  // Only the edge of a shadow needs more looks.
+  if (count == 0 || count == 8) { return f32(count == 0); }
+  let gap = sum / count;
   let radius = clamp(.5 * LENS * gap / max(below - gap, 1), 1.3 * texel, max(3.5 * texel, reach));
   var light = 0.;
   turn = FIRST_TURN;
@@ -111,8 +113,8 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   }
   for (var map = 0u; map < 2; map++) {
     let light = select(first, second, map > 0);
-    if (dot(light, LUMA) <= .02 * dot(sum, LUMA)) { continue; }
     let owner = select(f.lampShadows.xy, f.lampShadows.zw, map > 0);
+    if (dot(light, LUMA) * owner.y <= .05 * dot(sum, LUMA)) { continue; }
     sum -= light * owner.y * (1 - lampVisibility(map, floodlights.lamps[u32(owner.x)], p, face));
   }
   return sum * LAMP_LIGHT * vec3f(.98, .97, .92);

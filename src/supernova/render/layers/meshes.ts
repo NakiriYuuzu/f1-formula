@@ -102,11 +102,11 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
         begin(pass, probedCars);
         cars.drawNear(pass, view);
       },
-      shadow(pass, view, sees) {
+      shadow(pass, view, sees, { texel }) {
         begin(pass, shaded);
         circuit.draw(pass, sees, 'solid');
         drawCrew(pass, sees);
-        cars.draw(pass, view, sees, false);
+        cars.draw(pass, view, sees, { texel });
         begin(pass, shadedLeaves);
         circuit.draw(pass, sees, 'leaves');
       },
@@ -114,7 +114,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
         begin(pass, mirrored);
         circuit.draw(pass, sees, 'solid', 'ground', 'leaves', 'crowd');
         drawCrew(pass, sees);
-        cars.draw(pass, view, sees);
+        cars.draw(pass, view, sees, { scale: gpu.tier.mirrorScale });
       },
       opaque(pass, view, sees) {
         // The cars first: they hide a good part of the road, and the road of the land.
