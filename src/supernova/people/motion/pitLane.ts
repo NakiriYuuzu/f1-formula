@@ -50,6 +50,8 @@ const NEAR = 95, FAR = 420;
 export const AHEAD = .18;
 /** Waiting people move so slowly that at a distance most frames change nothing: they are posed again after so many seconds for each metre. */
 const LAZY = .012;
+/** The crew nearest to a camera moves in every frame; the others at work 30 times a second, and 20 from so far on (m). */
+const CLOSE = 14, DISTANT = 60;
 
 interface Box {
   bay: Bay; crew: PitCrew; people: Person[];
@@ -66,8 +68,8 @@ interface Box {
   /** the car stands, or has just gone */
   standing: boolean;
   harm: Harm;
-  /** when its people were posed, by their own slow clock */
-  tick: number;
+  /** when its people were due last, how far the cameras are, and who has to be posed again before he is drawn */
+  tick: number; away: number; due: boolean[];
   shown: boolean;
   old: WheelSet; fresh: WheelSet;
   parts: Record<'nose' | 'tail', { old: WheelSet; fresh: WheelSet }>;
@@ -75,6 +77,9 @@ interface Box {
 
 const q0 = new Float64Array(4), q1 = new Float64Array(4), v = new Float64Array(3), at = new Float64Array(2);
 const wheelSet = (carId: number, part?: WheelSet['part']): WheelSet => ({ carId, compound: 'medium', shown: 0, seated: 0, matrices: new Float32Array(64), x: 0, y: 0, z: 0, part });
+/** Puts somebody where `at` says. */
+const place = (box: Box, person: Person) => { person.x = box.x + at[0] * box.cos + at[1] * box.sin; person.z = box.z + at[1] * box.cos - at[0] * box.sin; person.y = box.y + at[1] * box.slope; };
+const working = ({ u, length }: Box) => u > -CALL && u < length - SCRIPT + AWAY;
 const WHOLE: Harm = { frontWing: 0, rearWing: 0, floor: 0, suspension: 0, corner: 0 };
 /** The things of an exchange, old and new. */
 const PARTS = { nose: [NOSE_OLD, NOSE_NEW], tail: [TAIL_OLD, TAIL_NEW] } as const;
@@ -97,10 +102,15 @@ export class PitLane {
       const door = side * (side > 0 ? frame.barrierR[k] : frame.barrierL[k]) - lateral, cos = Math.cos(yaw), sin = Math.sin(yaw);
       const slope = (poseAt(track, s + 3, lateral).y - poseAt(track, s - 3, lateral).y) / 6;
       const crew = new PitCrew(chance(b, 41), side, Math.abs(door) < 3 ? 4 : Math.abs(door));
-      const people = crew.people.map(({ plan }, i): Person => ({ figure: createFigure(), x, y, z, yaw, scale: plan.scale, outfit: 'crew', seed: chance(b * 32 + i, 43), kit: bay.kit }));
-      this.boxes.push({ bay, crew, people, x: x + AHEAD * sin, y: y + AHEAD * slope, z: z + AHEAD * cos, yaw, cos, sin, slope, s, carId: -99, end: -Infinity, length: SCRIPT, worn: 'medium', next: 'medium',
+      // Worked out only for those who are drawn.
+      const due = crew.people.map(() => true), people = crew.people.map(({ plan }, i): Person => {
+        const figure = createFigure();
+        return { get figure() { if (due[i]) { due[i] = false; crew.pose(i, figure, at); place(box, this); } return figure; }, x, y, z, yaw, scale: plan.scale, outfit: 'crew', seed: chance(b * 32 + i, 43), kit: bay.kit };
+      });
+      const box: Box = { bay, crew, people, due, away: 0, x: x + AHEAD * sin, y: y + AHEAD * slope, z: z + AHEAD * cos, yaw, cos, sin, slope, s, carId: -99, end: -Infinity, length: SCRIPT, worn: 'medium', next: 'medium',
         spins: new Float64Array(4), u: -Infinity, coming: -Infinity, seen: 0, standing: false, harm: WHOLE, tick: NaN, shown: false, old: wheelSet(bay.cars[0]), fresh: wheelSet(bay.cars[0]),
-        parts: { nose: { old: wheelSet(bay.cars[0], 'nose'), fresh: wheelSet(bay.cars[0], 'nose') }, tail: { old: wheelSet(bay.cars[0], 'tail'), fresh: wheelSet(bay.cars[0], 'tail') } } });
+        parts: { nose: { old: wheelSet(bay.cars[0], 'nose'), fresh: wheelSet(bay.cars[0], 'nose') }, tail: { old: wheelSet(bay.cars[0], 'tail'), fresh: wheelSet(bay.cars[0], 'tail') } } };
+      this.boxes.push(box);
       this.middle.x += x / bays.length; this.middle.y += y / bays.length; this.middle.z += z / bays.length;
     });
     const room = { gun: 4, socket: 4, jack: 2, jackArm: 2, jackHandle: 2, driver: 2 };
@@ -120,11 +130,15 @@ export class PitLane {
     this.people.length = this.sets.length = 0;
     this.services.clear();
     for (const name of TOOLS) this.tools[name].count = 0;
+    let first = Infinity;
     for (const box of this.boxes) {
       if (past || time < box.end - 60) this.recall(box, time, past);
       this.follow(box, cars, time);
-      const away = Math.sqrt(eyes.reduce((least, eye) => Math.min(least, (eye.x - box.x) ** 2 + (eye.y - box.y) ** 2 + (eye.z - box.z) ** 2), eyes.length ? Infinity : 0));
-      const busy = box.u > -CALL && box.u < box.length - SCRIPT + AWAY, shown = away < (busy ? FAR : NEAR);
+      box.away = Math.sqrt(eyes.reduce((least, eye) => Math.min(least, (eye.x - box.x) ** 2 + (eye.y - box.y) ** 2 + (eye.z - box.z) ** 2), eyes.length ? Infinity : 0));
+      if (working(box)) first = Math.min(first, box.away);
+    }
+    for (const box of this.boxes) {
+      const { away } = box, busy = working(box), shown = away < (busy ? FAR : NEAR);
       const { standing } = box, run = time - box.seen;
       if (!shown && !standing) { box.shown = false; continue; }
       const { crew } = box;
@@ -140,13 +154,14 @@ export class PitLane {
       this.exchange(box, run);
       this.handle(box);
       // Whoever waits is posed by a clock of steps that no eye can tell from his own.
-      const step = busy ? 0 : LAZY * 2 ** Math.round(Math.log2(Math.max(4, away)));
+      const step = busy ? away <= Math.max(first, CLOSE) ? 0 : away < DISTANT ? 1 / 30 : 1 / 20 : LAZY * 2 ** Math.round(Math.log2(Math.max(4, away)));
       for (let i = 0; i < box.people.length; i++) {
         const person = box.people[i];
         this.people.push(person);
         if (box.shown && step && Math.floor(time / step + i * .37) === Math.floor(box.tick / step + i * .37)) continue;
-        crew.pose(i, person.figure, at);
-        person.x = box.x + at[0] * box.cos + at[1] * box.sin; person.z = box.z + at[1] * box.cos - at[0] * box.sin; person.y = box.y + at[1] * box.slope;
+        box.due[i] = true;
+        crew.root(i, at);
+        place(box, person);
       }
       box.tick = time;
       box.shown = true;

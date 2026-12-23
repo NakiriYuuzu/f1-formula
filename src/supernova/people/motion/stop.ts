@@ -456,6 +456,12 @@ export class PitCrew {
     if (t > 1.06) carried(things, TOOL, wing, t, -.2, .92, .72, 0, 0, .5, span(t, 1.06, DONE - .02));
   }
 
+  /** About where a member is in the box: x and z. */
+  root(i: number, at: Float64Array): void {
+    const { plan, group, side } = this.people[i], act = this.acts[i];
+    (act?.plan ?? plan).root(act?.time ?? this.times[group], root);
+    at[0] = side * root[0]; at[1] = root[1];
+  }
   /** Writes the figure of one member; `at` gets x and z of its origin in the box. */
   pose(i: number, figure: Figure, at: Float64Array): void {
     const { plan, group, side } = this.people[i], act = this.acts[i];

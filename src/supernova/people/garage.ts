@@ -25,14 +25,18 @@ export function engineers(track: BuiltTrack, kits: readonly (Kit | undefined)[])
   const put = (s: number, lateral: number, outwards: boolean, pose: Work, kit: Kit | undefined, turned = 0) => {
     const at = poseAt(track, wrapS(track, s), lateral), beyond = poseAt(track, wrapS(track, s), lateral + side), way = outwards ? 1 : -1, seed = (people.length * .61803399 + .29) % 1, roll = dice(seed + .4);
     const own = createFigure(), man = new Standing(pose, seed), yaw = Math.atan2(way * (beyond.x - at.x), way * (beyond.z - at.z)) + turned + .3 * (roll() - .5), { x, y, z } = at, bay = lateral * side > wallOffset * side + 1;
+    const n = people.length;
     let posed = NaN;
     people.push({ x, y, z, yaw, scale: man.scale, outfit: 'engineer', seed, kit,
       // Worked out only for those who are seen.
       get figure() {
-        if (posed === now) return own;
+        // They move so little that 30 times a second will do.
+        const tick = Math.floor(now * 30 + .37 * n);
+        if (posed === tick) return own;
+        posed = tick;
         passing(about, x, y, z, bay ? REACH.bay : REACH.wall, bay, seen);
         before(seen, x, y, z, yaw, bay ? 5 : 14, eyes);
-        man.pose(posed = now, own, eyes);
+        man.pose(now, own, eyes);
         return own;
       } });
   };
