@@ -1,6 +1,6 @@
 /**
- * Car shape (src/render/car): every car is a ground-effect car with DRS (2.00 m wide, 3.60 m wheelbase, 305 / 405 mm 18"
- * tyres of one radius) in its team's body design (designs.ts); wheel geometry that still touches the ground, wing spans,
+ * Car shape (src/render/car): every car is a ground-effect car with DRS (2.00 m wide, 3.60 m wheelbase, 18" tyres of
+ * one radius, 360 / 455 mm wide) in its team's body design (designs.ts); wheel geometry that still touches the ground, wing spans,
  * the parts of the generation (four-element front wing, beam wing, one DRS flap, wheel covers and winglets, rear lights),
  * per-team differences, triangle budgets
  * against the pre-rework model, and the livery wrap (no stretched triangles, swatches clear of the fin panel).
@@ -15,6 +15,7 @@ import { BASE_DESIGN, designDims, designForTeam, REAL_TEAM_DESIGNS, TEAM_DESIGNS
 import { carDims } from '../src/render/car/dims';
 import { bodyWrap, carBodyStations, podLoft } from '../src/render/car/sharedParts';
 import { loft } from '../src/render/car/shapes';
+import { TYRES } from '../src/supernova/contract';
 
 const DESIGNS = [BASE_DESIGN, ...Object.values(TEAM_DESIGNS), ...Object.values(REAL_TEAM_DESIGNS)];
 const REAL_TEAMS = FILM_GRID.teams;
@@ -28,13 +29,14 @@ const box = (g: THREE.BufferGeometry): THREE.Box3 => {
 const BASELINE = [12408, 2510, 372] as const;
 
 describe('dimensions', () => {
-  test('2.00 m wide, 3.60 m wheelbase, 305 / 405 mm tyres of 0.72 m diameter', () => {
+  test('2.00 m wide, 3.60 m wheelbase, tyres of 0.72 m diameter, 360 / 455 mm over the sidewalls', () => {
     const d = carDims();
     expect(d.width).toBe(2);
     expect(d.wheelbase).toBeCloseTo(3.6, 6);
     expect(d.frontAxleZ - d.rearAxleZ).toBeCloseTo(d.wheelbase, 6);
-    expect(d.frontTyreWidth).toBeCloseTo(0.305, 6);
-    expect(d.rearTyreWidth).toBeCloseTo(0.405, 6);
+    // (305 / 405 mm of tread on them; the same widths as the WebGPU car)
+    expect(d.frontTyreWidth).toBeCloseTo(TYRES.front.outer + TYRES.front.inner, 6);
+    expect(d.rearTyreWidth).toBeCloseTo(TYRES.rear.outer + TYRES.rear.inner, 6);
     expect(d.frontWheelRadius).toBeCloseTo(0.36, 6);
     expect(d.rearWheelRadius).toBeCloseTo(0.36, 6);
   });
@@ -45,6 +47,10 @@ describe('dimensions', () => {
     expect(d.frontWingHalfSpan).toBeLessThanOrEqual(d.width / 2);
     expect(d.rearWingHalfSpan * 2).toBeLessThan(1.05);
     expect(d.frontWingHalfSpan * 2).toBeGreaterThan(1.95);
+    // the front wing reaches 1.32 m ahead of the front axle, the rear endplates 0.67 m behind the rear one
+    expect(d.frontWingZ1 - d.frontAxleZ).toBeCloseTo(1.32, 6);
+    expect(d.rearAxleZ - d.rearWingZ0).toBeCloseTo(0.67, 6);
+    expect(d.frontWingZ1 - d.rearWingZ0).toBeCloseTo(d.length, 1);
   });
 });
 
@@ -100,8 +106,8 @@ describe('geometry extents', () => {
         expect(b.max.x).toBeLessThanOrEqual(d.width / 2 + tol);
         expect(b.min.x).toBeGreaterThanOrEqual(-d.width / 2 - tol);
         expect(b.min.y).toBeGreaterThanOrEqual(0.025);
-        expect(b.min.z).toBeGreaterThanOrEqual(-d.length / 2 - 1e-4);
-        expect(b.max.z).toBeLessThanOrEqual(d.length / 2 + 1e-4);
+        expect(b.min.z).toBeGreaterThanOrEqual(d.rearWingZ0 - 1e-4);
+        expect(b.max.z).toBeLessThanOrEqual(d.frontWingZ1 + 1e-4);
         expect(b.max.y).toBeLessThan(1.1);
       }
       // front wing spans the regulation width; the damaged wing lost its +X half
