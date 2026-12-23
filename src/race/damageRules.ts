@@ -32,18 +32,24 @@ const BROKEN_RETIRE_SEC = 8;
 const { frontWing: BLACK_ORANGE_FRONT_WING, rearWing: BLACK_ORANGE_REAR_WING, crossings } = RULEBOOK.flags.blackOrange.value;
 export const BLACK_ORANGE_CROSSINGS = crossings;
 
+/** Off its wheels and not at rest yet: nobody withdraws it before it is (wreck.ts sees to it that it comes to rest). */
+export const tumbling = (car: CarEntry): boolean => {
+  const { wreck } = car.phys.internal;
+  return !!wreck && wreck.still < REST;
+};
+
 /** The broken car has come to rest (or rolled on for too long): time to withdraw it. */
 export function brokenSettled(world: WorldState, car: CarEntry): boolean {
   const r = car.race;
-  // off its wheels it is let come to rest first (wreck.ts sees to it that it does)
-  const { wreck } = car.phys.internal;
-  if (wreck) return r.brokenAt !== null && wreck.still >= REST;
-  return r.brokenAt !== null && (r.brokenStill >= BROKEN_STOP_SEC || world.time - r.brokenAt >= BROKEN_RETIRE_SEC);
+  if (r.brokenAt === null || tumbling(car)) return false;
+  return !!car.phys.internal.wreck || r.brokenStill >= BROKEN_STOP_SEC || world.time - r.brokenAt >= BROKEN_RETIRE_SEC;
 }
 
-/** Race control is judging an incident of the car (its outcome withdraws a broken car: control.ts progressIncident). */
+/** Race control is judging an incident of the car, or clears the circuit under a red flag: it withdraws a broken car
+ * (control.ts progressIncident, withdrawWrecks). */
 const judgedByRaceControl = (world: WorldState, car: CarEntry): boolean =>
-  world.config.kind === 'race' && world.race.incidents.some((i) => !i.resolved && i.carId === car.id && i.response === null);
+  world.config.kind === 'race' &&
+  ((world.session.control.mode === 'red' && car.pit.phase === 'none') || world.race.incidents.some((i) => !i.resolved && i.carId === car.id && i.response === null));
 
 function stepBroken(world: WorldState, car: CarEntry, dt: number): void {
   const r = car.race;

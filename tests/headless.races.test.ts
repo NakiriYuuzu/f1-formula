@@ -9,6 +9,7 @@ import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/co
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { FILM_GRID } from '../src/data/filmGrid';
 import { LAYOUTS, getLayout } from '../src/data/tracks/index';
+import { isBroken } from '../src/physics/index';
 import type { BuiltTrack, ControlInput, GameEvent, SessionConfig, TireCompound, WeatherKind, WorldState } from '../src/core/types';
 
 const RACERS = DRIVERS.filter((d) => d.teamId !== '');
@@ -102,16 +103,29 @@ function runRace(config: SessionConfig, track: BuiltTrack, maxTime: number, inpu
 
 const count = (events: GameEvent[], type: GameEvent['type']): number => events.filter((e) => e.type === type).length;
 
-/** Seed 42 of this layout has a contact on lap 3 that breaks a suspension; over all layouts that is about one race in a hundred. */
-const OTHER_SEED: Readonly<Record<string, number>> = { silverstone: 43 };
-
 describe('20-car 3-lap dry races at difficulty 90 on every layout', () => {
+  /** The races in which a contact broke a car's suspension, so that it was withdrawn (race/damageRules.ts). */
+  const broken: string[] = [];
+
+  /**
+   * A race without that: which seed has one is up to chance, about one in a hundred, and changes with the physics. How
+   * many had one is looked at when all have been run.
+   */
+  function soundRace(layoutId: string): RaceRun {
+    for (const seed of [42, 43, 44]) {
+      const race = runRace(raceConfig(layoutId, { seed }), getLayout(layoutId), 900);
+      if (!race.world.cars.some((c) => c.status === 'retired' && isBroken(c.phys))) return race;
+      broken.push(`${layoutId} ${seed}`);
+    }
+    throw new Error(`${layoutId}: a car broken in every race`);
+  }
+
   for (const layout of LAYOUTS) {
     test(
       layout.id,
       () => {
         const track = getLayout(layout.id);
-        const { world, events, nan, maxStuck } = runRace(raceConfig(layout.id, { seed: OTHER_SEED[layout.id] }), track, 900);
+        const { world, events, nan, maxStuck } = soundRace(layout.id);
         expect(nan).toBe(false);
         expect(isSessionOver(world)).toBe(true);
         expect(world.cars).toHaveLength(20);
@@ -137,9 +151,13 @@ describe('20-car 3-lap dry races at difficulty 90 on every layout', () => {
         const positions = getStandings(world).map((r) => r.position).sort((a, b) => a - b);
         expect(positions).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
       },
-      30_000,
+      90_000,
     );
   }
+
+  test('a car is broken in one of these races at most', () => {
+    expect(broken.slice(1)).toEqual([]);
+  });
 });
 
 describe('Monaco at the limit', () => {

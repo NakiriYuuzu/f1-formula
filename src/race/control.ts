@@ -34,7 +34,7 @@ import { breakMarkers } from './markers';
 import { QUEUE_SC_GAP, placeInQueue } from './pitlane';
 import { canRestart, endUnderRed, formQueue, inPits, onItsWay, rebase, refit, restartCompound, rollingStart, startOrder } from './redFlag';
 import { radioAll, radioPitStart } from './radio';
-import { BROKEN_REASON, brokenSettled } from './damageRules';
+import { BROKEN_REASON, brokenSettled, tumbling } from './damageRules';
 import { mandatoryStopOpen, retire } from './session';
 import { stepStewards } from './stewards';
 import { setLapsDue } from './tyreSets';
@@ -587,7 +587,7 @@ function progressIncident(world: WorldState, track: BuiltTrack, inc: Incident): 
       return;
     }
     const age = now - inc.startedAt;
-    const stopped = car.phys.speed < STOP_SPEED && car.race.stopTime >= CRASH_SETTLE_SEC;
+    const stopped = car.phys.speed < STOP_SPEED && car.race.stopTime >= CRASH_SETTLE_SEC && !tumbling(car);
     if (inc.kind === 'failure') {
       if (car.status === 'retired' || stopped || age > FAILURE_TIMEOUT) {
         if (car.status !== 'retired') retireAsHazard(world, car, '機械故障退賽');
@@ -623,7 +623,7 @@ function progressIncident(world: WorldState, track: BuiltTrack, inc: Incident): 
   }
   if (car && car.status !== 'retired') {
     // a car still pulling over after a forced response stops for good here
-    if (car.ai.failing && car.phys.speed < STOP_SPEED && car.race.stopTime >= 1) retireAsHazard(world, car, failReason(car));
+    if (car.ai.failing && car.phys.speed < STOP_SPEED && car.race.stopTime >= 1 && !tumbling(car)) retireAsHazard(world, car, failReason(car));
     else if (inc.recoverAt === null && (inc.response === 'yellow' || inc.response === 'vsc') && inc.forced === null && car.phys.speed >= MOVING_SPEED) {
       inc.resolved = true;
     } else if (
@@ -944,7 +944,7 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
 function withdrawWrecks(world: WorldState): void {
   const judged = world.time - world.session.control.since >= RED_WITHDRAW_SEC;
   for (const car of world.cars) {
-    if (car.status === 'retired' || car.status === 'finished' || car.pit.phase !== 'none' || (!judged && car.phys.speed >= STOP_SPEED)) continue;
+    if (car.status === 'retired' || car.status === 'finished' || car.pit.phase !== 'none' || (!judged && (car.phys.speed >= STOP_SPEED || tumbling(car)))) continue;
     const wrecked =
       !isHuman(car) &&
       world.race.incidents.some((i) => i.carId === car.id && (i.kind === 'crash' || i.kind === 'failure') && (judged || i.response === 'red'));

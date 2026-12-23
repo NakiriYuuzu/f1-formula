@@ -4,10 +4,12 @@
  */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { SIM_DT, SPRINT_POINTS } from '../src/core/defaults';
-import type { BuiltTrack, ControlInput, DamageLevel, SafetyCarSetting, WorldState } from '../src/core/types';
+import { angleDiff, forwardX, forwardZ, rightX, rightZ } from '../src/core/math';
+import type { BuiltTrack, CarEntry, ControlInput, DamageLevel, SafetyCarSetting, WorldState } from '../src/core/types';
 import { computeAIInput } from '../src/ai/index';
 import { getLayout } from '../src/data/tracks/index';
 import { buildQuickStart, buildSessionConfig } from '../src/meta/sessionBuilder';
+import { isBroken } from '../src/physics/index';
 import {
   buildRenderFrame,
   buildSessionResult,
@@ -22,7 +24,7 @@ import { HEAVY_IMPACT } from '../src/race/control';
 import { BROKEN_REASON } from '../src/race/damageRules';
 import { GIVE_BACK_SEC, notePass, stepGiveBack } from '../src/race/legality';
 import type { Incident } from '../src/race/types';
-import { forwardDistance, poseAt, sampleAt, signedDeltaS, wrapS } from '../src/track/track';
+import { barrierLimits, forwardDistance, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../src/track/track';
 import { useFictionalRoster } from './rosterFixture';
 
 interface RaceOptions {
@@ -141,19 +143,21 @@ describe('safety car', () => {
 
 describe('virtual safety car', () => {
   test('AI keeps a positive delta; a human driving flat out is warned and penalised', () => {
-    const { world, track } = race({ layout: 'mirage-sands', laps: 5 });
+    // the human leads: nobody in its way who keeps to the VSC
+    const { world, track } = race({ layout: 'mirage-sands', laps: 5, start: 1 });
     run(world, track, 40);
     expect(forceIncident(world, track, 'vsc')).toBe(true);
-    expect(world.session.control.mode).toBe('vsc');
+    const c = world.session.control;
+    expect(c.mode).toBe('vsc');
     const player = world.cars.find((c) => c.playerIndex === 0)!;
     let minAiDelta = Infinity;
     let warnings = 0;
     let penalties = 0;
     for (let i = 0; i < Math.round(15 / SIM_DT); i++) {
-      // the human ignores the VSC: full throttle on the racing line
+      // the human ignores the VSC: the AI's racing input as if the race were green
+      c.mode = 'green';
       const input = computeAIInput(world, player, track, SIM_DT);
-      input.throttle = 1;
-      input.brake = 0;
+      c.mode = 'vsc';
       stepWorld(world, track, [input, null], SIM_DT);
       for (const e of world.events) {
         if (e.type === 'controlWarning' && e.carId === player.id) warnings++;
@@ -161,12 +165,12 @@ describe('virtual safety car', () => {
         if (e.type === 'penalty' && e.carId === player.id && e.reason === '低於虛擬安全車最短時間') penalties++;
       }
       world.events.length = 0;
-      for (const c of world.cars) {
-        if (c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none' && c.flags.delta !== null && i > 600) {
-          minAiDelta = Math.min(minAiDelta, c.flags.delta);
+      for (const o of world.cars) {
+        if (o.playerIndex === -1 && o.status === 'running' && o.pit.phase === 'none' && o.flags.delta !== null && i > 600) {
+          minAiDelta = Math.min(minAiDelta, o.flags.delta);
         }
       }
-      if (world.session.control.mode !== 'vsc') break;
+      if (c.mode !== 'vsc') break;
     }
     expect(minAiDelta).toBeGreaterThan(-0.3);
     expect(warnings).toBeGreaterThan(0);
@@ -402,18 +406,31 @@ describe('flags and give-backs', () => {
 describe('human crashes', () => {
   interface CrashLog {
     /**
-     * peak contact impulse of the human (collision events) and its s at that moment — up to another car first hitting
-     * it, like humanIncidents: what follows is that hit's doing (a light touch then knocked into the wall by a car
-     * that could not miss it sliding across read as a heavy hit)
+     * peak contact impulse of the human (also of a contact too soon after another one for a collision event: its nose
+     * and then its tail in the wall are one hit) and its s at that moment — up to another car first hitting it, like humanIncidents: what follows is that hit's doing (a
+     * light touch then knocked into the wall by a car that could not miss it sliding across read as a heavy hit)
      */
     peak: number;
     peakS: number;
+    /** how far (rad) its nose points into the wall on the left at that moment */
+    noseIn: number;
+    carHit: boolean;
     /** 'incident' events of the human car until another car runs into it (a separate incident, e.g. on rejoining) */
     humanIncidents: number;
     /** impact incidents (copied when their response is decided) */
     decided: Incident[];
     /** reason of the human's 'retired' event, null if it did not retire */
     retired: string | null;
+  }
+
+  interface Crash {
+    /** the human goes straight on at full throttle until it hits something, for so long (s) at most */
+    ahead?: number;
+    /** then this edits the autopilot's input (t: seconds since the start) */
+    after?: (input: ControlInput, t: number) => void;
+    /** how long to go on (s), at most: until `done` */
+    lasting: number;
+    done?: (log: CrashLog, t: number) => boolean;
   }
 
   /** After the crash: stand on the brakes for 20 s, then the autopilot drives on. */
@@ -425,39 +442,31 @@ describe('human crashes', () => {
     }
   };
 
-  /** isola-verde: a straight with a barrier on the left, reached shortly after 45 s whatever the field did. */
-  const WALL_S = 2050;
+  const human = (world: WorldState): CarEntry => world.cars.find((c) => c.playerIndex === 0)!;
 
-  /**
-   * The human steers into the wall at full throttle for `sec` from 45 s — or, with `at`, from the first time after
-   * 45 s it reaches s = `at` (the same spot whatever the AI field did) — then `after` edits the autopilot input.
-   */
-  function crash(
-    world: WorldState,
-    track: BuiltTrack,
-    o: { steer: number; sec: number; until: number; at?: number; after?: (input: ControlInput, t: number) => void },
-  ): CrashLog {
-    const me = world.cars.find((c) => c.playerIndex === 0)!;
-    const log: CrashLog = { peak: 0, peakS: 0, humanIncidents: 0, decided: [], retired: null };
-    let start = o.at === undefined ? 45 : Infinity;
-    let carHit = false;
-    while (world.time < o.until && !isSessionOver(world)) {
-      if (o.at !== undefined && start === Infinity && world.time >= 45 && me.phys.s >= o.at && me.phys.s < o.at + 40) start = world.time;
+  function crash(world: WorldState, track: BuiltTrack, o: Crash): CrashLog {
+    const me = human(world);
+    const log: CrashLog = { peak: 0, peakS: 0, noseIn: 0, carHit: false, humanIncidents: 0, decided: [], retired: null };
+    const start = world.time;
+    while (world.time - start < o.lasting && !isSessionOver(world) && !o.done?.(log, world.time - start)) {
       const t = world.time - start;
       const input = computeAIInput(world, me, track, SIM_DT);
-      if (t > 0 && t < o.sec) {
-        input.steer = o.steer;
+      if (t < (o.ahead ?? 1.5) && log.peak === 0 && !log.carHit) {
+        input.steer = 0;
         input.throttle = 1;
         input.brake = 0;
-      } else if (t >= o.sec) o.after?.(input, t);
+      } else o.after?.(input, t);
       stepWorld(world, track, [input, null], SIM_DT);
+      log.carHit ||= me.race.carContactAt !== null && me.race.carContactAt >= start;
+      const hits = world.events.flatMap((e) => (e.type === 'collision' && e.carId === me.id ? [e.impulse] : []));
+      const hit = Math.max(me.phys.impact, me.phys.internal.wreck?.dealt ?? 0, ...hits);
+      if (!log.carHit && hit > log.peak) {
+        log.peak = hit;
+        log.peakS = me.phys.s;
+        log.noseIn = angleDiff(poseAt(track, me.phys.s, 0).yaw, me.phys.yaw);
+      }
       for (const e of world.events) {
-        if (e.type === 'collision' && e.carId === me.id && t > 0 && !carHit && e.otherCarId === null && e.impulse > log.peak) {
-          log.peak = e.impulse;
-          log.peakS = me.phys.s;
-        }
-        if (e.type === 'collision' && e.carId === me.id && t > 0 && e.otherCarId !== null) carHit = true;
-        if (e.type === 'incident' && e.carId === me.id && !carHit) log.humanIncidents++;
+        if (e.type === 'incident' && e.carId === me.id && !log.carHit) log.humanIncidents++;
         if (e.type === 'retired' && e.carId === me.id) log.retired = e.reason;
       }
       world.events.length = 0;
@@ -468,36 +477,102 @@ describe('human crashes', () => {
     return log;
   }
 
-  test('a hard hit the human drives away from leaves debris where it hit; the harder the hit, the likelier the safety car', () => {
-    const responses: string[] = [];
-    // (not seed 7: a virtual safety car slows the approach there, and the hit is a light one)
-    for (const seed of [1, 3, 5, 6, 8, 9]) {
-      const { world, track } = race({ laps: 8, safetyCar: 'standard', seed });
-      // until 64: on autopilot the human reaches the wall at 47–54 s (the incident is judged IMPACT_JUDGE_SEC later)
-      const log = crash(world, track, { steer: -1, sec: 0.6, until: 64, at: WALL_S });
-      expect(log.peak).toBeGreaterThan(HEAVY_IMPACT);
-      expect(log.humanIncidents).toBe(1);
-      const inc = log.decided[0];
-      expect(inc).toBeDefined();
-      // the car drove on: the debris stays where it hit, not with the car
-      expect(inc.carId).toBe(-1);
-      expect(Math.abs(signedDeltaS(track, log.peakS, inc.flagS))).toBeLessThan(40);
-      expect(inc.recoverAt).not.toBeNull();
-      responses.push(inc.response!);
+  /** isola-verde: 300 m of a straight with the barrier running along it on the left. */
+  const WALL_S = 3200;
+
+  /** Races in which the human gets there, on green, with nothing else going on. */
+  const races = new Map<string, { world: WorldState; track: BuiltTrack } | null>();
+  function atTheWall(o: RaceOptions): { world: WorldState; track: BuiltTrack } | null {
+    const key = JSON.stringify(o);
+    if (!races.has(key)) {
+      const { world, track } = race(o);
+      const there = (): boolean => world.time > 30 && human(world).phys.s >= WALL_S && human(world).phys.s < WALL_S + 40;
+      run(world, track, 150, there);
+      const clear = there() && world.session.control.mode === 'green' && world.race.incidents.length === 0 && human(world).pit.phase === 'none';
+      races.set(key, clear ? { world, track } : null);
     }
-    expect(responses.every((r) => r === 'yellow' || r === 'vsc' || r === 'sc')).toBe(true);
-    expect(responses).toContain('sc');
+    const found = races.get(key)!;
+    return found && { world: snapshotWorld(found.world), track: found.track };
+  }
+
+  /** The hit (N·s) that breaks the car's suspension in one go (physics/collision.ts). */
+  const breaking = (me: CarEntry, damage: 'full' | 'reduced'): number => 5000 + 13_000 / (me.spec.damageScale * (damage === 'full' ? 1 : 0.5));
+
+  /** The human's car 4 m from the wall, at 50 m/s and pointing `angle` rad into it. */
+  function aim(world: WorldState, track: BuiltTrack, angle: number): void {
+    const p = human(world).phys;
+    const at = projectToTrack(track, p.x, p.z, p.trackIndex);
+    const aside = barrierLimits(track, at.s, -1).min + 4 - at.lateral;
+    p.x += rightX(at.heading) * aside;
+    p.z += rightZ(at.heading) * aside;
+    p.yaw = at.heading + angle;
+    p.vLong = p.speed = 50;
+    p.vLat = p.yawRate = 0;
+    p.vx = forwardX(p.yaw) * p.speed;
+    p.vz = forwardZ(p.yaw) * p.speed;
+  }
+
+  /**
+   * A crash that goes as wanted: how hard a hit is and what the car does after it changes with the physics, so on copies of
+   * a race the human goes into the wall at a larger and larger angle until its first `sight` seconds end as `want` says
+   * and never go as `not` says. (Another car in it is never wanted.) The race returned is the moment before.
+   */
+  function find(
+    o: RaceOptions,
+    how: { sight: number; after?: Crash['after']; not?: (log: CrashLog, me: CarEntry, t: number) => boolean; want: (log: CrashLog, me: CarEntry) => boolean },
+  ): { world: WorldState; track: BuiltTrack; me: CarEntry } {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const at = atTheWall({ laps: 8, safetyCar: 'standard', ...o, seed });
+      if (!at) continue;
+      for (let angle = 0.05; angle < 1.25; angle += 0.05) {
+        aim(at.world, at.track, angle);
+        const copy = snapshotWorld(at.world), me = human(copy);
+        const bad = (log: CrashLog, t: number): boolean => log.carHit || how.not?.(log, me, t) === true;
+        const log = crash(copy, at.track, { after: how.after, lasting: how.sight, done: bad });
+        if (!bad(log, how.sight) && how.want(log, me)) return { ...at, me: human(at.world) };
+      }
+    }
+    throw new Error('no such crash in any of the races');
+  }
+
+  test('a hard hit the human drives away from leaves debris where it hit; the harder the hit, the likelier the safety car', () => {
+    /** Forty draws of race control's answer to one hit of `least` to `most` N·s that the car drives away from. */
+    const answers = (least: number, most: number): string[] => {
+      const { world, track, me } = find({}, { sight: 5.5, want: (log, me) => log.peak > least && log.peak < most && !isBroken(me.phys) && me.phys.speed > 10 });
+      // up to just before race control judges it, 6 s after the hit
+      const hit = (): Incident | undefined => world.race.incidents.find((i) => i.carId === me.id && i.impact > 0);
+      const log = crash(world, track, { lasting: 12, done: () => (hit() ? world.time - hit()!.startedAt > 5.9 : false) });
+      expect(log.humanIncidents).toBe(1);
+      expect(hit()!.response).toBeNull();
+      const { id } = hit()!;
+      return Array.from({ length: 40 }, (_, n) => {
+        const copy = snapshotWorld(world);
+        copy.rng.s = n;
+        const inc = crash(copy, track, { ahead: 0, lasting: 0.5 }).decided.find((d) => d.id === id)!;
+        // the car drove on: the debris stays where it hit, not with the car
+        expect(inc.carId).toBe(-1);
+        expect(Math.abs(signedDeltaS(track, log.peakS, inc.flagS))).toBeLessThan(40);
+        expect(inc.recoverAt).not.toBeNull();
+        return inc.response!;
+      });
+    };
+    const light = answers(HEAVY_IMPACT, 14_000), hard = answers(20_000, 30_000);
+    expect([...light, ...hard].every((r) => r === 'yellow' || r === 'vsc' || r === 'sc')).toBe(true);
+    const safetyCars = (list: string[]): number => list.filter((r) => r === 'sc').length;
+    expect(safetyCars(hard)).toBeGreaterThan(safetyCars(light));
   }, 120000);
 
   test('a human who crashes hard and comes to rest is judged as an AI crash (never just a yellow), keeps racing, and the race goes green again', () => {
-    // a seed with no random incident before the crash: the human reaches the wall at racing speed (≈ 125 km/h), where
-    // 0.5 s into it is a heavy hit the car survives (≈ 28 000; 0.6 s ≈ 33 700 ends the race). (Seed 7 draws a failure at
-    // 39 s: whether a VSC slowed the approach to 78 km/h or a safety car did not decided the outcome.)
-    const { world, track } = race({ laps: 8, safetyCar: 'standard', seed: 1 });
-    const me = world.cars.find((c) => c.playerIndex === 0)!;
+    const stood = (me: CarEntry): boolean => me.phys.speed < 1;
+    const { world, track, me } = find({}, {
+      sight: 25,
+      after: brakeFor20,
+      not: (_, me, t) => isBroken(me.phys) || (t > 5 && t < 20 && !stood(me)),
+      want: (log) => log.peak > HEAVY_IMPACT,
+    });
     expect(world.config.rules.damage).not.toBe('full');
-    const log = crash(world, track, { steer: -1, sec: 0.5, until: 300, at: WALL_S, after: brakeFor20 });
-    expect(log.peak).toBeGreaterThan(HEAVY_IMPACT);
+    const { mode } = world.session.control;
+    const log = crash(world, track, { after: brakeFor20, lasting: 400, done: (log) => log.decided.length > 0 && world.session.control.mode === mode && !world.race.incidents.some((i) => i.impact > 0) });
     const inc = log.decided[0];
     expect(inc).toBeDefined();
     expect(inc.carId).toBe(me.id);
@@ -508,29 +583,27 @@ describe('human crashes', () => {
   }, 120000);
 
   test('full damage: a single-car wreck red-flags the race, but the wreck is withdrawn and misses the restart (FIA B1.8.9)', () => {
-    const { world, track } = race({ laps: 8, safetyCar: 'standard', seed: 1, damage: 'full' });
-    const me = world.cars.find((c) => c.playerIndex === 0)!;
-    const log = crash(world, track, { steer: -1, sec: 1, until: 520, at: WALL_S, after: brakeFor20 });
+    const { world, track, me } = find({ damage: 'full' }, { sight: 8, after: brakeFor20, want: (log, me) => log.peak > breaking(me, 'full') });
+    const { control } = world.session;
+    const log = crash(world, track, { after: brakeFor20, lasting: 600, done: () => control.counts.red > 0 && control.mode === 'green' && world.session.phase === 'running' });
     expect(me.phys.damage.suspension).toBe(1);
     const inc = log.decided[0];
     expect(inc).toBeDefined();
     expect(inc.carId).toBe(me.id);
     expect(inc.response).toBe('red');
-    expect(world.session.control.counts.red).toBe(1);
+    expect(control.counts.red).toBe(1);
     expect(log.retired).toBe(BROKEN_REASON);
     expect(me.status).toBe('retired');
     // the race restarted without it
     expect(world.session.phase).toBe('running');
-    expect(world.session.control.mode).toBe('green');
+    expect(control.mode).toBe('green');
     expect(me.phys.damage.suspension).toBe(1);
   }, 120000);
 
   test('reduced damage: a heavy enough hit also ends the race (no red flag: the AI crash rule)', () => {
-    const { world, track } = race({ laps: 8, safetyCar: 'standard', seed: 1 });
-    const me = world.cars.find((c) => c.playerIndex === 0)!;
+    const { world, track, me } = find({}, { sight: 8, after: brakeFor20, want: (log, me) => log.peak > breaking(me, 'reduced') });
     expect(world.config.rules.damage).toBe('reduced');
-    const log = crash(world, track, { steer: -1, sec: 1, until: 90, at: WALL_S, after: brakeFor20 });
-    expect(log.peak).toBeGreaterThan(31_000);
+    const log = crash(world, track, { after: brakeFor20, lasting: 40, done: (log) => log.decided.length > 0 });
     expect(me.phys.damage.suspension).toBe(1);
     expect(log.retired).toBe(BROKEN_REASON);
     expect(me.status).toBe('retired');
@@ -540,8 +613,11 @@ describe('human crashes', () => {
 
   test('full damage: a wreck that involved another car ends the human race (retired, no red flag)', () => {
     const { world, track } = race({ laps: 8, safetyCar: 'standard', seed: 1, damage: 'full' });
-    const me = world.cars.find((c) => c.playerIndex === 0)!;
-    run(world, track, 44.9);
+    const me = human(world);
+    // at racing speed on a green track
+    const fast = (): boolean => world.time > 40 && me.phys.speed > 60 && world.session.control.mode === 'green' && world.race.incidents.length === 0;
+    run(world, track, 150, fast);
+    expect(fast()).toBe(true);
     // a stationary AI car on the human's way, 12 m ahead (it may be crossing the track there)
     const other = world.cars.find((c) => c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none')!;
     const s = wrapS(track, me.phys.s + 12);
@@ -557,7 +633,7 @@ describe('human crashes', () => {
     other.race.lastS = s;
     other.race.ctlS = s;
     other.timing.progress = me.timing.progress + 12;
-    const log = crash(world, track, { steer: 0, sec: 0.5, until: 70, after: brakeFor20 });
+    const log = crash(world, track, { ahead: 0.5, after: brakeFor20, lasting: 25, done: (log) => log.decided.some((i) => i.carId === me.id) });
     expect(me.phys.damage.suspension).toBe(1);
     const inc = log.decided[0];
     expect(inc).toBeDefined();
@@ -568,26 +644,20 @@ describe('human crashes', () => {
   }, 60000);
 
   test('light wall contact, or the safety car setting off: no incident', () => {
-    const light = race({ laps: 8, safetyCar: 'standard', seed: 2 });
-    // (0.24 s did it before the slide help caught the tail of a player's car: now that one misses the wall)
-    const touch = crash(light.world, light.track, { steer: -1, sec: 0.32, until: 64, at: WALL_S });
-    expect(touch.peak).toBeGreaterThan(0);
-    expect(touch.peak).toBeLessThan(HEAVY_IMPACT);
-    expect(touch.humanIncidents).toBe(0);
+    // (it goes on its way after that: one that stands there is another matter)
+    const light = find({}, { sight: 12, want: (log, me) => log.peak > 0 && log.peak < HEAVY_IMPACT && me.phys.speed > 10 });
+    expect(crash(light.world, light.track, { lasting: 12 }).humanIncidents).toBe(0);
 
-    // at the barrier: wherever the field put the human at 45 s (a wide run-off there hit nothing within 15 s)
-    const off = race({ laps: 8, safetyCar: 'off', seed: 7 });
-    const hit = crash(off.world, off.track, { steer: -1, sec: 0.6, until: 64, at: WALL_S });
-    expect(hit.peak).toBeGreaterThan(HEAVY_IMPACT);
-    expect(hit.humanIncidents).toBe(0);
+    const off = find({ safetyCar: 'off' }, { sight: 5, want: (log) => log.peak > HEAVY_IMPACT });
+    expect(crash(off.world, off.track, { lasting: 12 }).humanIncidents).toBe(0);
     const k = off.world.session.control.counts;
     expect(k.sc + k.vsc + k.red).toBe(0);
   }, 60000);
 
   test('a wall on the left bends the suspension at the front-left corner, the one that hit it', () => {
-    const { world, track } = race({ laps: 8, seed: 6 });
-    crash(world, track, { steer: -1, sec: 0.6, until: 60, at: WALL_S });
-    const me = world.cars.find((c) => c.playerIndex === 0)!;
+    // nose first, and hard enough to bend it (5,000 N·s: physics/collision.ts)
+    const { world, track, me } = find({}, { sight: 4, want: (log) => log.peak > 6_000 && log.noseIn > 0.1 && log.noseIn < 1.2 });
+    crash(world, track, { lasting: 4, done: () => me.phys.damage.suspension > 0 });
     expect(me.phys.damage.suspension).toBeGreaterThan(0);
     expect(me.phys.damageCorner).toBe(0);
   }, 60000);
