@@ -46,9 +46,11 @@ const built = await Bun.build({
     build.onResolve({ filter: /\?raw$/ }, ({ path, importer }) => ({ path: resolve(importer, '..', path.slice(0, -4)), namespace: 'raw' }));
     build.onLoad({ filter: /.*/, namespace: 'raw' }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: 'text' }));
     build.onResolve({ filter: /^(\.\.\/)+src\// }, ({ path, importer }) => {
-      const wanted = path.replace(/^(\.\.\/)+/, '');
+      if (!importer.startsWith(resolve(HERE, '..'))) return undefined;
+      const wanted = join(ROOT, path.replace(/^(\.\.\/)+/, ''));
       // What an older revision does not have yet comes from here.
-      return importer.startsWith(resolve(HERE, '..')) && existsSync(join(ROOT, `${wanted}.ts`)) ? { path: join(ROOT, `${wanted}.ts`) } : undefined;
+      const found = [`${wanted}.ts`, join(wanted, 'index.ts')].find(file => existsSync(file));
+      return found ? { path: found } : undefined;
     });
   } }],
 });

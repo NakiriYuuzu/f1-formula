@@ -60,10 +60,12 @@ export interface RenderTier {
 export const WEBGPU_GRAPHICS = {
   resolution: {
     group: 'image', label: '解析度上限', note: '畫面最多畫多少像素；螢幕比它小時沒有差別', cost: 'heavy',
-    presets: ['768p', '1080p', '1440p', '4K', '4K'],
+    presets: ['768p', '1080p', '1224p', '4K', '4K'],
     levels: {
       '768p': { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6 },
       '1080p': { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6 },
+      // 85 % of the width and height of 1440p
+      '1224p': { maxPixels: 2176 * 1224, pixelRatio: 1.5, minScale: .6 },
       '1440p': { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6 },
       '4K': { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5 },
     },
@@ -79,7 +81,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { frameRate: 0 }, '30 FPS': { frameRate: 30 }, '60 FPS': { frameRate: 60 }, '120 FPS': { frameRate: 120 } },
   },
   antialias: {
-    group: 'image', label: '反鋸齒', note: '讓車身、圍欄與電線的邊緣平順', cost: 'medium',
+    group: 'image', label: '反鋸齒', note: '讓車身、圍欄與電線的邊緣平順', cost: 'heavy',
     presets: ['4x', '4x', '4x', '4x', '4x'],
     levels: { off: { samples: 1 }, '4x': { samples: 4 } },
   },
@@ -89,7 +91,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { bloomLevels: 4, glow: 0 }, low: { bloomLevels: 4, glow: 1 }, medium: { bloomLevels: 5, glow: 1 }, high: { bloomLevels: 6, glow: 1 } },
   },
   sharpen: {
-    group: 'image', label: '銳化', note: '加強柏油與車身的細部對比', cost: 'medium',
+    group: 'image', label: '銳化', note: '加強柏油與車身的細部對比', cost: 'light',
     presets: ['off', 'medium', 'high', 'high', 'high'],
     levels: { off: { sharpen: 0 }, low: { sharpen: .2 }, medium: { sharpen: .4 }, high: { sharpen: .5 }, ultra: { sharpen: .8 } },
   },
@@ -111,8 +113,8 @@ export const WEBGPU_GRAPHICS = {
     },
   },
   lampShadows: {
-    group: 'light', label: '夜間燈光陰影', note: '夜賽時，車子附近有幾盞燈會投下影子', cost: 'medium',
-    presets: ['off', 'medium', 'high', 'ultra', 'extreme'],
+    group: 'light', label: '夜間燈光陰影', note: '夜賽時，車子附近有幾盞燈會投下影子', cost: 'heavy',
+    presets: ['off', 'medium', 'medium', 'ultra', 'extreme'],
     levels: {
       off: { lampShadows: 0, lampShadowSize: 512 },
       medium: { lampShadows: 1, lampShadowSize: 768 },
@@ -123,7 +125,7 @@ export const WEBGPU_GRAPHICS = {
   },
   occlusion: {
     group: 'light', label: '環境光遮蔽', note: '縫隙、輪艙與護欄底部的暗處', cost: 'medium',
-    presets: ['off', 'low', 'medium', 'high', 'ultra'],
+    presets: ['off', 'low', 'low', 'high', 'ultra'],
     levels: { off: { occlusionSlices: 0 }, low: { occlusionSlices: 1 }, medium: { occlusionSlices: 2 }, high: { occlusionSlices: 3 }, ultra: { occlusionSlices: 4 } },
   },
   reflections: {
@@ -143,7 +145,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { low: { cloudWidth: 2048 }, medium: { cloudWidth: 3072 }, high: { cloudWidth: 4096 }, ultra: { cloudWidth: 6144 }, extreme: { cloudWidth: 8192 } },
   },
   materials: {
-    group: 'scene', label: '材質細節與過濾', note: '近看的漆片、碳纖紋與柏油石粒，遠處路面的清晰度', cost: 'heavy',
+    group: 'scene', label: '材質細節與過濾', note: '近看的漆片、碳纖紋與柏油石粒，遠處路面的清晰度', cost: 'medium',
     presets: ['low', 'medium', 'high', 'ultra', 'ultra'],
     levels: {
       low: { fineSurfaces: false, anisotropy: 2 },

@@ -189,10 +189,10 @@ test('left and right change an item at once; it says so, offers the way back, an
   expect(name()).toBe('高');
   reach('環境光遮蔽');
   press('left');
-  expect(now().graphics).toEqual({ occlusion: 'low' });
-  expect(applied.at(-1)!.graphics).toEqual({ occlusion: 'low' });
+  expect(now().graphics).toEqual({ occlusion: 'off' });
+  expect(applied.at(-1)!.graphics).toEqual({ occlusion: 'off' });
   expect(name()).toBe('自訂');
-  expect(row('環境光遮蔽').textContent).toContain('自訂（高：中）');
+  expect(row('環境光遮蔽').textContent).toContain('自訂（高：低）');
   // the button under the control
   press('down');
   expect(focused!.textContent).toBe('還原此項');
@@ -214,7 +214,7 @@ test('the FPS counter still has its switch, and a graphics change made before do
   press('left');
   reach('顯示 FPS');
   press('left');
-  expect(now()).toMatchObject({ showFps: true, graphics: { occlusion: 'low' } });
+  expect(now()).toMatchObject({ showFps: true, graphics: { occlusion: 'off' } });
 });
 
 test('a share is a slider in steps of 5 %', async () => {

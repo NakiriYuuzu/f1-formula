@@ -13,7 +13,7 @@ export const PRESETS: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultr
 export const webglLevel = (preset: QualityPreset): QualityLevel => (preset === 'extreme' ? 'ultra' : preset);
 
 export type GraphicsGroup = 'image' | 'light' | 'scene' | 'effects';
-/** GPU time between the cheapest and the dearest level in the view where that is most, see docs/FEATURES.md: below .3 ms, below 1 ms, more. */
+/** GPU time between the cheapest and the dearest level in the view where that is most, see docs/FEATURES.md: below .3 ms, below 2 ms, more. */
 export type CostClass = 'light' | 'medium' | 'heavy';
 
 export interface GraphicsItem<Knobs = object> {

@@ -2,10 +2,12 @@
 // darker than sun, and leaving a tunnel dazzles for a moment.
 @compute @workgroup_size(1) fn adapt() {
   let size = textureDimensions(smallest);
+  // With few halvings it is still a large picture. 24 looks along it are enough.
+  let step = (size.x + 23) / 24;
   var sum = 0.;
   var weights = 0.;
-  for (var y = 0u; y < size.y; y++) {
-    for (var x = 0u; x < size.x; x++) {
+  for (var y = 0u; y < size.y; y += step) {
+    for (var x = 0u; x < size.x; x += step) {
       let c = textureLoad(smallest, vec2u(x, y), 0).rgb;
       let uv = (vec2f(f32(x), f32(y)) + .5) / vec2f(size);
       // The road matters more than the sky.

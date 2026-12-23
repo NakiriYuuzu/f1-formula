@@ -59,7 +59,8 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
     let gap = below + dot(fall, off) - LAMP_NEAR / (1 - textureLoad(lampShadow, vec2i((at + off * tilt) * size), map, 0) / scale);
     if (gap > .1) { sum += gap; count += 1; }
   }
-  let gap = sum / max(count, 1);
+  if (count == 0) { return 1.; }
+  let gap = sum / count;
   let radius = clamp(.5 * LENS * gap / max(below - gap, 1), 1.3 * texel, max(3.5 * texel, reach));
   var light = 0.;
   turn = FIRST_TURN;
@@ -81,8 +82,8 @@ fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, h: vec3f, far: f32, rough: f32) -> f
   let level = normalize(v - n * nv + vec3f(1e-4, 0, 1e-4));
   let off = vec2f(dot(h, level), dot(h, cross(n, level))) / up;
   let size = LENS_SIZE / far;
-  let wide = pow(rough, 4) + size * size * vec2f(1, 1 / (nv * nv));
-  return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
+  let wide = rough * rough * rough * rough + size * size * vec2f(1, 1 / (nv * nv));
+  return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * up * up * up * up * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
 }
 // All of them on one surface. `face`: its normal without bumps.
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
