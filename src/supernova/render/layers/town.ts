@@ -13,7 +13,7 @@ import townSource from '../wgsl/town.wgsl?raw';
 import wallsSource from '../wgsl/walls.wgsl?raw';
 
 /** Reflections in the paint of the cars and in open water reach this far (m). */
-const PROBE_REACH = 100, WATER_REACH = 3500;
+const PROBE_REACH = 100, WATER_REACH = 3500, MIRROR_REACH = 900;
 
 const constants = (names: readonly string[], value = (i: number) => i) => names.map((name, i) => `const ${name.toUpperCase()} = ${value(i)}u;`).join('\n');
 const flags = Object.entries(FLAGS), styles = Object.values(STYLES);
@@ -95,18 +95,20 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
     runs(chosen.filter(cell => away(cell, view) < detail), cell => cell.details, triangles);
   }
   const detail = tier.landDetail * 90;
+  function turnedOver(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, reach: number) {
+    pass.setBindGroup(2, none);
+    pass.setBindGroup(3, lap.group);
+    draw(pass, view, sees, wallMirror, roofMirror, reach, 0);
+  }
   return {
+    behind: (pass, view, sees) => turnedOver(pass, view, sees, MIRROR_REACH),
     draw: {
       probe(pass, view) {
         const { x, z } = view.focus;
         draw(pass, view, (cell, radius) => Math.hypot(cell.x - x, cell.z - z) < radius + PROBE_REACH, wallProbe, roofProbe, Infinity, 0);
       },
       shadow: (pass, view, sees) => draw(pass, view, sees, wallShade, roofShade, Infinity, detail / 2),
-      mirror(pass, view, sees) {
-        pass.setBindGroup(2, none);
-        pass.setBindGroup(3, lap.group);
-        draw(pass, view, sees, wallMirror, roofMirror, WATER_REACH, 0);
-      },
+      mirror: (pass, view, sees) => turnedOver(pass, view, sees, WATER_REACH),
       opaque(pass, view, sees) {
         draw(pass, view, sees, facades[+view.floodlit], roofs[+view.floodlit], Infinity, detail);
         if (!lamps.near.length) return;

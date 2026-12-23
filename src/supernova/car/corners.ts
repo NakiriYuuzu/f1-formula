@@ -17,7 +17,8 @@ const BARREL: Finish = { color: 0x24262a, roughness: 0.55, metalness: 0.5 };
 const DISC: Finish = { color: 0x15130f, roughness: 0.7, finish: 'brake' };
 /** Side of a tyre from bead to crown: metres in from its face, and radius. Front and rear tyres have the same shoulders. */
 const WALL: Record<Detail['lod'], Profile> = {
-  full: [[0.018, 0.243], [0.01, 0.254], [0, 0.285], [0.001, 0.302], [0.008, 0.322], [0.02, 0.338], [0.035, 0.35], [0.055, 0.357], [0.08, WHEEL_RADIUS]],
+  // with the raised rim that keeps the lip of the wheel off the kerbs
+  full: [[0.018, 0.243], [0.009, 0.2465], [0.002, 0.2515], [0.0015, 0.2575], [0.006, 0.2625], [0.0045, 0.27], [0, 0.285], [0.001, 0.302], [0.008, 0.322], [0.02, 0.338], [0.035, 0.35], [0.055, 0.357], [0.08, WHEEL_RADIUS]],
   mid: [[0.018, 0.24], [0, 0.285], [0.008, 0.322], [0.035, 0.35], [0.08, WHEEL_RADIUS]],
   far: [[0.018, 0.24], [0.004, 0.32], [0.06, WHEEL_RADIUS]],
 };
@@ -44,7 +45,7 @@ export function corners(design: CarDesign = BASE_DESIGN, p?: Paints, q: Detail =
     else {
       moving('wheel', 'rim-lip', face(q.full ? [[0.028, 0.2225], [0.012, 0.2275], [0.005, 0.236], [0.004, 0.2453]] : [[0.028, 0.2225], [0.004, 0.2453]]), RIM);
       moving('wheel', 'rim-well', face(q.full ? [[0.042, 0.1985], [0.042, 0.21], [0.028, 0.2225]] : [[0.042, 0.1985], [0.028, 0.2225]]), dark);
-      moving('wheel', 'cover', face(q.full ? [[0.0168, 0.116], [0.018, 0.13], [0.023, 0.17], [0.029, 0.197], [0.042, 0.1985]] : [[0.0168, 0.116], [0.029, 0.197], [0.042, 0.1985]]), cover);
+      moving('wheel', 'cover', face(q.full ? [[0.0168, 0.116], [0.0135, 0.126], [0.0125, 0.145], [0.0145, 0.168], [0.0205, 0.187], [0.03, 0.1965], [0.042, 0.1985]] : [[0.0168, 0.116], [0.029, 0.197], [0.042, 0.1985]]), cover);
       moving('wheel', 'cover-ring', face(q.full ? [[0.028, 0.086], [0.0175, 0.1], [0.0168, 0.116]] : [[0.028, 0.086], [0.0168, 0.116]]), p?.wheelRing ?? cover);
       moving('wheel', 'cover-throat', face(q.full ? [[0.08, 0.017], [0.08, 0.067], [0.045, 0.074], [0.028, 0.086]] : [[0.066, 0.04], [0.028, 0.086]], q.n(32, 12, 6)), dark);
       const nut: Finish = { ...gold, color: front ? 0xa82a20 : 0x24539f };

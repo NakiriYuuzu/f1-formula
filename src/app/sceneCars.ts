@@ -5,6 +5,7 @@
 import type { BuiltTrack, Livery, RenderFrame, Settings, WorldState } from '../core/types';
 import { DRIVERS, TEAMS } from '../data/teams';
 import type { RaceScene, RaceSceneCar, RaceSceneOptions } from '../render/RaceScene';
+import { DeltaTracker } from '../ui/hud/delta';
 
 /** How the renderer keeps up, for the graphics settings above a paused race. */
 export interface RaceViewStats {
@@ -17,10 +18,23 @@ export interface RaceViewStats {
   building: boolean;
 }
 
+/** For the display on a steering wheel. */
+export interface DashReading {
+  /** of the battery, 0..1 */
+  charge: number;
+  /** seconds behind the best lap of the session, null while there is none */
+  delta: number | null;
+  lap: number;
+  /** seconds since it began */
+  lapTime: number;
+}
+
 export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
   applySettings?(settings: Settings): void;
   /** Lets the effects look back from a moment the clock jumped to. */
   remember?(past: (time: number) => RenderFrame | null): void;
+  /** Where a view from the cockpit looks up its display, once a frame. */
+  dash?(read: (carId: number) => DashReading | undefined): void;
   /** Only the WebGPU view has this. */
   stats?(): RaceViewStats;
 };
@@ -42,6 +56,19 @@ export function sceneOptionsFor(world: WorldState): Omit<RaceSceneOptions, 'sett
     ghost: config.kind === 'timeTrial' && config.ghost?.layoutId === config.layoutId,
     racingLine: config.players.find(p => p.playerIndex === 0)?.assists.racingLine ?? 'off',
     teamColors: sceneTeamColors(world),
+  };
+}
+
+/** Reads for the display on a steering wheel what frames do not carry. `length`: of the lap (m). Ask it once a frame: the delta follows the lap as it is driven. */
+export function dashOf(world: () => WorldState, length: number): (carId: number) => DashReading | undefined {
+  const deltas = new Map<number, DeltaTracker>();
+  return (carId) => {
+    const { cars, time } = world(), car = cars.find((c) => c.id === carId);
+    if (!car) return undefined;
+    const tracker = deltas.get(carId) ?? new DeltaTracker(length, null);
+    deltas.set(carId, tracker);
+    const { timing, phys } = car;
+    return { charge: phys.ers.charge, delta: tracker.update(timing, time, phys.s), lap: timing.lap, lapTime: timing.currentLapTime };
   };
 }
 

@@ -19,6 +19,8 @@ declare global {
 export const DEPTH = 'depth32float';
 /** Edge of the map of what the hills hide of the sun. */
 const HORIZON = 512;
+/** Width of the picture in a mirror of the car at mirrorScale 1: twice as wide as the glass is on the screen. */
+const MIRROR_WIDTH = 853;
 /** Linear light, before exposure and tone mapping. */
 export const HDR = 'rgba16float';
 /** The water on the road, see waterOf() in wgsl/wet.wgsl. */
@@ -72,18 +74,20 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const skylight = device.createBuffer({ label: 'skylight', size: SKYLIGHT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const surroundings = device.createTexture({ label: 'surroundings', size: [tier.probeSize, tier.probeSize, 2], mipLevelCount: SURROUNDINGS_MIPS, format: HDR,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
-  const frame = shared.bind({
-    f: { buffer: uniforms }, skylight: { buffer: skylight }, poses: { buffer: poses },
+  const bindFrame = (buffer: GPUBufferBinding) => shared.bind({
+    f: buffer, skylight: { buffer: skylight }, poses: { buffer: poses },
     linearSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }),
     tileSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', minFilter: 'linear',
       magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: tier.anisotropy }),
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
   });
-  const none = empty.bind({});
+  const frame = bindFrame({ buffer: uniforms }), none = empty.bind({});
+  const behind = device.createTexture({ label: 'behind', size: [Math.max(1, Math.round(MIRROR_WIDTH * tier.mirrorScale)), Math.max(1, Math.round(MIRROR_WIDTH * tier.mirrorScale / 4)), 8], format: HDR,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const horizon = device.createTexture({ label: 'hills', size: [HORIZON, HORIZON, 2], format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const tiles = groundTiles(device, 'rgba8unorm-srgb'), tileRelief = groundTiles(device, 'rgba8unorm');
   const gpu: SceneGpu = {
-    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, horizon, tiles, tileRelief, lens: {}, mist: {},
+    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, behind, horizon, tiles, tileRelief, lens: {}, mist: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};\nconst BLUR_TAPS = ${tier.blurTaps}u;`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid, water, blend }: PipelineOptions) {
@@ -113,5 +117,5 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       return pass;
     },
   };
-  return { gpu, none, dispose() { for (const resource of [skylight, surroundings, horizon, tiles, tileRelief]) resource.destroy(); } };
+  return { gpu, none, bindFrame, dispose() { for (const resource of [skylight, surroundings, behind, horizon, tiles, tileRelief]) resource.destroy(); } };
 }

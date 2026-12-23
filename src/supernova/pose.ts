@@ -1,5 +1,6 @@
 import { Color, Matrix4, Plane, Vector3, WebGPUCoordinateSystem, type PerspectiveCamera } from 'three';
 import { COMPOUND_INFO } from '../core/defaults';
+import type { DashReading } from '../app/sceneCars';
 import type { BuiltTrack, CarRenderState, RacingLineMode, RenderFrame, SafetyCarRenderState } from '../core/types';
 import { SC_AXLE_Z, SC_WHEEL_RADIUS, SC_WHEEL_X } from '../render/car/safetyCarGeometry';
 import { rearLight } from '../render/car/rearLight';
@@ -79,6 +80,8 @@ export interface RaceView {
   history?: (time: number) => { time: number; cars: DrawCar[]; wet: number; control?: RenderFrame['raceControl'] } | undefined;
   /** how much of it to look up in this frame */
   recall?: Recall;
+  /** what the target's steering wheel shows beyond that */
+  dash?: DashReading;
 }
 export const POSE_FLOATS = 20;
 export type Camera = 'chase' | 'onboard' | 'quarter' | 'front' | 'side' | 'aerial';
@@ -136,6 +139,8 @@ export class SceneData {
   private readonly compound = new Color();
   /** How far the DRS flap of each car is open, 0..1. */
   private readonly flaps = new Map<number, number>();
+  /** The tyres of each car as last seen. */
+  private readonly sets = new Map<number, Parameters<typeof tyreState>[0]>();
   private heights?: RoadMap;
   private readonly crossing: ReturnType<typeof crossing>;
   private readonly transform = new Matrix4();
@@ -175,6 +180,12 @@ export class SceneData {
     poses.set([strength, tyres, 1, 0], at + 16);
   }
 
+  /** The frames count the laps of a set from the start line, so there the tyres of the grid would be new again. */
+  private aged({ carId, tyre = USED }: CarRenderState) {
+    const last = this.sets.get(carId), now = last && tyre.wear >= last.wear && tyre.laps < last.laps && tyre.laps > last.laps - 1 ? { ...tyre, laps: last.laps } : tyre;
+    this.sets.set(carId, now);
+    return now;
+  }
   /** The colour of the tyres, and their grooves with their state. */
   private wear(compound: CarRenderState['compound'], used: Parameters<typeof tyreState>[0], at: number) {
     this.compound.set(COMPOUND_INFO[compound].color).toArray(this.poses, at);
@@ -259,7 +270,7 @@ export class SceneData {
       // For the display on the steering wheel: gear, and the engine's speed in thousands of turns a minute.
       poses[start + 7 * POSE_FLOATS + 19] = state?.gear ?? 0;
       poses[start + 8 * POSE_FLOATS + 18] = (state?.rpm ?? 0) / 1000;
-      if (state) this.wear(state.compound, state.tyre ?? USED, lights + POSE_FLOATS);
+      if (state) this.wear(state.compound, this.aged(state), lights + POSE_FLOATS);
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), grade = state?.groundPitch ?? car.pitch;
       const places = CORNERS.map((corner, w) => safety ? { x: w % 2 ? -SC_WHEEL_X : SC_WHEEL_X, z: w < 2 ? SC_AXLE_Z : -SC_AXLE_Z }
         : { x: corner.x * (axles ? axles.width / 2 : 1), z: axles ? (w < 2 ? axles.cgToFront : -axles.cgToRear) : corner.z });
@@ -352,6 +363,8 @@ export class SceneData {
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
+      dash: race?.dash ? [race.dash.charge, race.dash.delta ?? 99, race.dash.lap, race.dash.lapTime] : [-1, 99, 0, 0],
+      dashLit: [+!!race?.target.drsOpen, +!!race?.target.boost], treads: race?.target.tread ?? [0, 0, 0, 0],
       ...race?.exposure ?? SHARP,
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);

@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { Matrix4, Vector3 } from 'three';
+import { mirrored } from '../src/supernova/render/behind';
 import { bindings } from '../src/supernova/render/bindings';
 import { CASCADES, FRAME, FRAME_FLOATS, FRAME_WGSL, LAMP_MAPS, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
@@ -143,4 +145,31 @@ test('a view size is kept while a frame uses it, and freed one frame later', () 
 
 test('the haze is drawn before the layers that bring their own: over the wire fence it would count a second time', () => {
   expect(LAYERS[0]).toBe(atmosphere);
+});
+
+test('the driver sees in each mirror what is behind him on that side: outside out, up up, by the frame that draws a scene turned over', () => {
+  const chassis = new Matrix4().makeRotationY(.7).setPosition(1200, 40, -800), level = -260, tyre = { left: new Vector3(.8, .7, -1.95), right: new Vector3(-.8, .7, -1.95) };
+  for (const side of [0, 1]) {
+    const { sees, fields: { clip, unproject, eye } } = mirrored(chassis.elements, side, level), to = new Matrix4().fromArray(clip), outside = side ? -1 : 1;
+    // As turnedOver() and projectWorld() have it.
+    const picture = (x: number, y: number, z: number) => {
+      const at = new Vector3(x, y, z).applyMatrix4(chassis), [px, py, , w] = [at.x - eye[0], 2 * level - at.y - eye[1], at.z - eye[2]].reduce((sum, v, k) => sum.map((s, i) => s + v * to.elements[4 * k + i]), [0, 0, 0, 0]);
+      return { x: px / w, y: py / w, w, seen: sees(at, 0) };
+    };
+    const beside = picture(outside * 5, .7, -40), farther = picture(outside * 9, .7, -40), higher = picture(outside * 5, 2, -40), own = side ? tyre.right : tyre.left;
+    expect(beside).toMatchObject({ seen: true }); expect(farther.seen).toBe(true);
+    expect(Math.sign(farther.x - beside.x)).toBe(-outside); expect(higher.y).toBeGreaterThan(beside.y);
+    expect(Math.abs(picture(own.x, own.y, own.z).x)).toBeLessThan(.6);
+    expect(picture(outside * 5, .7, 30).seen).toBe(false);
+    // A pixel's ray leads back to what it shows.
+    const ray = new Vector3(...[0, 1, 2].map(k => unproject[k] * beside.x + unproject[4 + k] * beside.y + unproject[8 + k])), at = new Vector3(outside * 5, .7, -40).applyMatrix4(chassis);
+    expect(ray.normalize().distanceTo(new Vector3(at.x - eye[0], 2 * level - at.y - eye[1], at.z - eye[2]).normalize())).toBeLessThan(1e-6);
+    let some = 0;
+    for (let i = 0; i < 400; i++) {
+      const p = picture(outside * (i * .377 % 40 - 12), i * .11 % 9, -3 - i * .73 % 90);
+      if (Math.max(Math.abs(p.x), Math.abs(p.y)) < 1) some++;
+      expect(p.seen).toBe(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1);
+    }
+    expect(some).toBeGreaterThan(10);
+  }
 });

@@ -91,13 +91,13 @@ function survivalCell(design: CarDesign, p: Paints, q: Detail): Part[] {
   const parts = [...cell, ...nose];
   if (q.far) return [...parts, part('cockpit-lining', grid([rim, rim.map(([x, , z]): Point => [x * 0.6, 0.5, z * 0.7])], { ring: true, facing: [0, 1, 0], caps: false }), dark)];
   parts.push(
-    part('cockpit-lining', grid([rim, rim.map(([x, , z]): Point => [x * 0.97, 0.54, z]), rim.map(([x, , z]): Point => [x * 0.8, 0.4, OPENING.z + (z - OPENING.z) * 0.9]),
+    part('cockpit-lining', grid([rim, rim.map(([x, , z]): Point => [x * 1.24, 0.56, z]), rim.map(([x, , z]): Point => [x * 1.3, 0.4, OPENING.z + (z - OPENING.z) * 0.9]),
       rim.map(([, , z]): Point => [0, 0.36, OPENING.z + (z - OPENING.z) * 0.8])], { ring: true, facing: [0, 1, 0] }), dark),
     part('cockpit-rim', tube(rim, [0.014, 0.011], { steps: 1, sides: q.n(8, 5, 4), closed: true }), matte),
     // padded head surround
-    part('cockpit-bolster', tube([[0.176, 0.615, 0.53], [0.192, 0.67, 0.41], [0.2, 0.715, 0.25], [0.196, 0.747, 0.08], [0.156, 0.763, -0.03],
-      [0.08, 0.77, -0.07], [0, 0.772, -0.08], [-0.08, 0.77, -0.07], [-0.156, 0.763, -0.03], [-0.196, 0.747, 0.08], [-0.2, 0.715, 0.25], [-0.192, 0.67, 0.41], [-0.176, 0.615, 0.53]],
-    [0.034, 0.046], { steps: q.n(4, 2, 1), sides: q.n(10, 6, 4) }), matte),
+    part('cockpit-bolster', tube([[0.21, 0.545, 0.6], [0.194, 0.645, 0.41], [0.202, 0.69, 0.25], [0.196, 0.742, 0.08], [0.156, 0.763, -0.03],
+      [0.08, 0.77, -0.07], [0, 0.772, -0.08], [-0.08, 0.77, -0.07], [-0.156, 0.763, -0.03], [-0.196, 0.742, 0.08], [-0.202, 0.69, 0.25], [-0.194, 0.645, 0.41], [-0.21, 0.545, 0.6]],
+    [0.034, 0.046], { steps: q.n(4, 2, 1), sides: q.n(16, 6, 4) }), { ...matte, roughness: 0.78 }),
   );
   if (!q.full) return parts;
   // windscreen lip, pitot, antenna and the nose cameras

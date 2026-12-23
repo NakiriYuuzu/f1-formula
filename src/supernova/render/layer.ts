@@ -14,6 +14,7 @@
  *   draw.mirror           the scene turned over in the still water that a view sees (mirrorLevel below), reduced size. Turn things over
  *                         with turnedOver() (roadMap.wgsl) and return inMirror(), which keeps 1 / distance in alpha: mirror.ts then
  *                         adds the sky and blurred levels. The wet road does not use it: see reflections.ts
+ *   behind                the same for the mirrors of the car, while the picture comes from its driver's eyes (behind.ts)
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
  *   draw.road             main pass: the lap itself and the land, behind everything that stands on them. The road writes a second picture,
  *                         what the water on it is like (waterOf() in wet.wgsl). Only pipelines that say `water: true` write it
@@ -152,6 +153,8 @@ export interface SceneLayer {
   /** Height of the still water that this view should mirror the scene in. */
   mirrorLevel?(view: FrameView, sees: Sees): number | undefined;
   readonly draw: Partial<Record<Exclude<Stage, 'shadow'>, Draw>> & { shadow?(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, map: ShadowMap): void };
+  /** What the driver sees in his mirrors, a pass for each (behind.ts): as draw.mirror, with pipelines of that stage. */
+  behind?: Draw;
   dispose(): void;
 }
 
@@ -217,6 +220,8 @@ export interface SceneGpu {
   readonly skylight: GPUBuffer;
   /** What surfaces mirror, blurred level by level: the sky, and what stands around the followed car (probe.ts). */
   readonly surroundings: GPUTexture;
+  /** What the driver sees in his mirrors: the left and the right one of each view of a split screen, see behind.ts. */
+  readonly behind: GPUTexture;
   /** What the finished view is seen through, see wgsl/lens.wgsl. A layer may set it in after(), for one view. */
   readonly lens: { view?: GPUTextureView };
   /** The smoke and spray of a view, premultiplied, for what the wet road mirrors. layers/puffs.ts sets it in after(). */

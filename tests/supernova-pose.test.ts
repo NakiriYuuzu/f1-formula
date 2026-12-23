@@ -78,6 +78,9 @@ test('the shader learns how old and how worn the tyres are, and that a stop puts
   expect(seen({ tyre, compound: 'wet' })).toEqual({ ...seen({ tyre }), tread: 2 });
   expect(seen({ tyre }, JOINTS)).toEqual({ tread: 1, laps: 0, wear: 0 });
   expect(seen({})).not.toEqual({ tread: 0, laps: 0, wear: 0 });
+  // The set of the formation lap crosses the start line, where its laps count from 0 again. The next set is new.
+  const laps = (tyre: { laps: number; wear: number }, carId: number) => seen({ tyre, carId }).laps;
+  expect([laps({ laps: .98, wear: 0 }, 2), laps({ laps: .01, wear: .001 }, 2), laps({ laps: 1.3, wear: .05 }, 2), laps({ laps: .4, wear: 0 }, 2)]).toEqual([.875, .875, 1.25, .375]);
   // Whole numbers of 32-bit floats, however long the stint.
   const most = 4 * tyreState({ laps: 1000, wear: 1 }) + 2;
   expect(Math.fround(most)).toBe(most);

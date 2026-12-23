@@ -218,6 +218,7 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
   }
   return {
     before,
+    behind(pass) { pass.setBindGroup(3, lap.group); drawCards(pass, mirrored, aroundList); },
     draw: {
       probe: pass => drawCards(pass, probed, aroundList),
       shadow(pass, _view, _sees, { light, index }) {

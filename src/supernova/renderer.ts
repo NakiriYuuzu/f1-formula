@@ -3,6 +3,7 @@ import { Frustum, Matrix4, Sphere, Vector3, WebGPUCoordinateSystem } from 'three
 import type { crewInstances } from './crew';
 import { JOINTS, type Models } from './mesh';
 import { SceneData, FLEET, LAMPS_ON, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
+import { createBehind } from './render/behind';
 import { FRAME, NO_MIRROR, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR, WATER } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
@@ -29,7 +30,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
   const uniforms = device.createBuffer({ size: data.frame.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const poses = device.createBuffer({ size: data.poses.byteLength + (crew?.poses.byteLength ?? 0), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
+  const { gpu, none, bindFrame, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
   const people: PeopleSource = { ...who, seats: models.seats ?? [], beside: [], circuit: models.layout?.def.id };
@@ -57,6 +58,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       dispose() { still.dispose(); wet.dispose(); open.dispose(); glow.dispose(); for (const texture of [color, depth, scene, waterSamples, water]) texture?.destroy(); },
     };
   });
+  const behind = tier.mirrorScale ? createBehind(gpu, bindFrame) : undefined;
   let previousTime = -1;
 
   const clip = new Matrix4(), bounds = new Sphere();
@@ -109,7 +111,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     // Still water in sight has the scene in it.
     let level: number | undefined;
     if (tier.mirrorScale) for (const layer of layers) level ??= layer.mirrorLevel?.(current, sees);
-    setFrame(data.frame, { mirrorLevel: level ?? NO_MIRROR });
+    const looks = race?.from === 'head' && behind?.looks(data, current);
+    setFrame(data.frame, { mirrorLevel: level ?? NO_MIRROR, behind: +!!looks });
     device.queue.writeBuffer(uniforms, 0, data.frame);
     device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + (cars.length + (race?.sets?.length ?? 0)) * JOINTS) * POSE_FLOATS);
     device.queue.writeBuffer(poses, 4 * data.shades * POSE_FLOATS, data.poses, data.shades * POSE_FLOATS, cars.length * POSE_FLOATS);
@@ -147,6 +150,14 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
         });
       mirror.finish(encoder, targets.still);
     }
+    if (looks) for (const { frame, target, depth, sees } of looks) {
+      const pass = gpu.screenPass(encoder, { label: 'behind', colorAttachments: [{ view: target, ...black }], depthStencilAttachment: cleared(depth) });
+      pass.setBindGroup(0, frame);
+      mirror.drawSky(pass);
+      pass.setBindGroup(1, none);
+      for (const layer of layers) layer.behind?.(pass, current, sees);
+      pass.end();
+    }
     pass(targets.lighting, sees, ['opaque', 'road', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }, { ...black, ...(view.wet ? targets.puddles : targets.noPuddles) }], depthStencilAttachment: cleared(targets.depth, 'store') });
     occlusion.encode(encoder, targets.open, !!view.wet, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
@@ -175,6 +186,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     shadows.dispose();
     probe.dispose();
     reflections.dispose();
+    behind?.dispose();
     for (const resource of [uniforms, poses]) resource.destroy();
   };
   return draw;
