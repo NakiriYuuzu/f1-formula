@@ -1,6 +1,7 @@
 import { clamp, clamp01, G, moveToward } from '../../core/math';
 import type { CarPhysicsState, CarSpec } from '../../core/types';
 import type { BodyState, ChassisParams } from '../../physics/chassis';
+import { PITCH_INERTIA, ROLL_INERTIA } from '../../physics/collision';
 import { ANTI_ROLL, downforceAt, lockStiffness, speedForRpm } from '../../physics/spec';
 import { contactShare, filmLift, filmUnder } from '../../physics/film';
 import { discBite, tyrePressure } from '../../physics/heat';
@@ -82,8 +83,8 @@ export function suspensionLoads(c: RaceContacts, spec: CarSpec, p: ChassisParams
     pitch += z * push;
   }
   state.heaveRate += h * (normal + plank - front - rear) / p.mass;
-  state.pitchRate += h * (pitch - a * front + b * rear) / (1.35 * p.mass);
-  state.rollRate += h * (roll - p.mass * car.internal.accelLat * spec.cgHeight) / (0.35 * p.mass);
+  state.pitchRate += h * (pitch - a * front + b * rear) / (PITCH_INERTIA * p.mass);
+  state.rollRate += h * (roll - p.mass * car.internal.accelLat * spec.cgHeight) / (ROLL_INERTIA * p.mass);
   state.heave += h * state.heaveRate;
   car.pitch += h * state.pitchRate;
   car.roll += h * state.rollRate;

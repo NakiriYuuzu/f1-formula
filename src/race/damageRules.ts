@@ -13,6 +13,7 @@
  */
 import type { BuiltTrack, CarEntry, TireCompound, WorldState } from '../core/types';
 import { isBroken } from '../physics/index';
+import { REST } from '../physics/wreck';
 import { chooseDryCompound, weatherCompound } from '../ai/index';
 import { emit, fin, isHuman, isRacing } from './events';
 import { radioBlackOrange, radioBroken } from './radio';
@@ -34,6 +35,9 @@ export const BLACK_ORANGE_CROSSINGS = 2;
 /** The broken car has come to rest (or rolled on for too long): time to withdraw it. */
 export function brokenSettled(world: WorldState, car: CarEntry): boolean {
   const r = car.race;
+  // off its wheels it is let come to rest first (wreck.ts sees to it that it does)
+  const { wreck } = car.phys.internal;
+  if (wreck) return r.brokenAt !== null && wreck.still >= REST;
   return r.brokenAt !== null && (r.brokenStill >= BROKEN_STOP_SEC || world.time - r.brokenAt >= BROKEN_RETIRE_SEC);
 }
 

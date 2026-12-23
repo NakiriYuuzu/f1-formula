@@ -1,14 +1,17 @@
 /**
- * Contacts: barrier containment from barrierLimits (pit wall aware, both sides of it), car-vs-car collisions for
- * nearby pairs (skipped in the pit lane, for retired cars and those back in the garage, on different levels of a grade-separated crossing and
+ * Contacts: barrier containment from barrierLimits (pit wall aware, both sides of it; a hard hit is a wreck's: wreck.ts),
+ * car-vs-car collisions for nearby pairs (skipped in the pit lane, for retired cars and those back in the garage, on different levels of a grade-separated crossing and
  * when rules.collisions is off), impact damage and the
  * rate-limited collision / damage events.
  */
 import type { BuiltTrack, CarEntry, DamageState, TrackProjection, WorldState } from '../core/types';
 import { angleDiff, rightX, rightZ } from '../core/math';
-import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isFrontalContact } from '../physics/index';
+import { applyImpactDamage, collideCars, collideWithBarrier, contactCorner, isFrontalContact, liftWheel } from '../physics/index';
+import type { CarContact } from '../physics/collision';
+import { collideWreck } from '../physics/wreck';
 import { barrierLimits, isInPitStraight, projectToTrack, sameLevel } from '../track/track';
 import { applyProjection, emit, fin, inGarage } from './events';
+import { climbed, wallAhead } from './wreck';
 
 /** Impulse (N·s) above which a collision event is emitted. */
 export const COLLISION_EVENT_IMPULSE = 1200;
@@ -23,7 +26,7 @@ export function damageMultiplier(world: WorldState): number {
   return d === 'full' ? 1 : d === 'reduced' ? 0.5 : 0;
 }
 
-function reportContact(world: WorldState, car: CarEntry, other: number | null, impulse: number): void {
+export function reportContact(world: WorldState, car: CarEntry, other: number | null, impulse: number): void {
   const r = car.race;
   if (r.netGuess) return;
   r.impactPeak = Math.max(r.impactPeak, impulse);
@@ -43,14 +46,18 @@ function reportContact(world: WorldState, car: CarEntry, other: number | null, i
   }
 }
 
+/** How far (m) the body reaches across the track from its middle. */
+function bodyReach(car: CarEntry, proj: TrackProjection): number {
+  const rel = angleDiff(proj.heading, car.phys.yaw);
+  return Math.abs(Math.sin(rel)) * car.spec.length * 0.5 + Math.abs(Math.cos(rel)) * car.spec.width * 0.5;
+}
+
 /** Keep a car out of the pit wall when it is (illegally) on the lane side of it. */
 function pushFromPitWall(car: CarEntry, track: BuiltTrack, proj: TrackProjection): void {
   const p = car.phys;
   const side = track.pit.side;
   const wall = Math.abs(track.pit.wallOffset);
-  const rel = angleDiff(proj.heading, p.yaw);
-  const extent = Math.abs(Math.sin(rel)) * car.spec.length * 0.5 + Math.abs(Math.cos(rel)) * car.spec.width * 0.5;
-  const pen = wall - (Math.abs(proj.lateral) - extent);
+  const pen = wall - (Math.abs(proj.lateral) - bodyReach(car, proj));
   if (!(pen > 0)) return;
   const nx = rightX(proj.heading) * side;
   const nz = rightZ(proj.heading) * side;
@@ -64,8 +71,11 @@ function pushFromPitWall(car: CarEntry, track: BuiltTrack, proj: TrackProjection
   }
 }
 
-/** Barrier contact for one car after its physics step. Returns the (possibly updated) projection. */
-export function barrierContact(world: WorldState, track: BuiltTrack, car: CarEntry, proj: TrackProjection): TrackProjection {
+/**
+ * Barrier contact for one car after its physics step. Returns the (possibly updated) projection. `wrecks` false: a
+ * guest's prediction, which leaves a hard hit to the host.
+ */
+export function barrierContact(world: WorldState, track: BuiltTrack, car: CarEntry, proj: TrackProjection, dt: number, wrecks = true): TrackProjection {
   const p = car.phys;
   const lim = barrierLimits(track, proj.s, proj.lateral);
   const laneSide =
@@ -74,9 +84,10 @@ export function barrierContact(world: WorldState, track: BuiltTrack, car: CarEnt
     Math.abs(proj.lateral) > Math.abs(track.pit.wallOffset);
   if (laneSide) pushFromPitWall(car, track, proj);
   const wall = proj.lateral >= 0 ? lim.max : -lim.min;
-  if (!(wall > 0) || Math.abs(proj.lateral) + car.spec.length * 0.5 < wall) {
+  if (!(wall > 0) || Math.abs(proj.lateral) + car.spec.length * 0.5 + (wrecks ? p.speed * dt : 0) < wall) {
     return laneSide ? projectToTrack(track, p.x, p.z, proj.index) : proj;
   }
+  if (wrecks && !laneSide && wallAhead(world, car, proj, wall, bodyReach(car, proj), dt)) return proj;
   const impulse = collideWithBarrier(p, car.spec, { ...proj, wallDistance: wall }, proj.heading);
   if (impulse > 0) {
     const side = proj.lateral >= 0 ? 1 : -1;
@@ -91,7 +102,11 @@ export function barrierContact(world: WorldState, track: BuiltTrack, car: CarEnt
 }
 
 /** Contact point of the latest car-vs-car impulse (collideCars fills it). */
-const contactPoint = { x: 0, z: 0 };
+const contactPoint: CarContact = { x: 0, z: 0 };
+/** Impulse (N·s, at full damage) a front wing takes from another car before it breaks off and lets its wheels through. */
+const WING_HOLDS = 6000;
+/** Seconds after that in which what is behind the wing meets the other car: one hit, with the damage of one. */
+const WING_GAP = 0.25;
 
 const collidable = (world: WorldState, car: CarEntry): boolean =>
   (car.status !== 'retired' || car.race.hazard) && car.pit.phase === 'none' && !car.race.netGhost && !inGarage(world, car);
@@ -109,7 +124,9 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
       if (!collidable(world, b)) continue;
       const dx = b.phys.x - a.phys.x;
       const dz = b.phys.z - a.phys.z;
-      const reach = (a.spec.length + b.spec.length) * 0.5;
+      const wreckA = a.phys.internal.wreck;
+      const wreckB = b.phys.internal.wreck;
+      const reach = (a.spec.length + b.spec.length) * 0.5 + 0.5;
       if (dx * dx + dz * dz >= reach * reach) continue;
       if (!sameLevel(track, a.phys.s, b.phys.s)) continue;
       a.race.touchAt = world.time;
@@ -118,13 +135,39 @@ export function carContacts(world: WorldState, track: BuiltTrack): void {
       const az = a.phys.z;
       const bx = b.phys.x;
       const bz = b.phys.z;
+      if (wreckA || wreckB) {
+        const hit = collideWreck(a.phys, a.spec, b.phys, b.spec, contactPoint);
+        if (hit > 0) {
+          for (const [car, other] of [[a, b], [b, a]]) {
+            // (a wreck's own blow is counted while it lasts: wreck.ts)
+            if (car.phys.internal.wreck) {
+              if (hit > COLLISION_EVENT_IMPULSE && !car.race.netGuess) car.race.carContactAt = world.time;
+              continue;
+            }
+            applyImpactDamage(car.phys, hit, isFrontalContact(car.phys, car.spec, other.phys.x, other.phys.z), mult * car.spec.damageScale, contactCorner(car.phys, contactPoint.x, contactPoint.z));
+            reportContact(world, car, other.id, hit);
+          }
+        }
+        for (const car of [a, b]) applyProjection(car, projectToTrack(track, car.phys.x, car.phys.z, car.phys.trackIndex));
+        continue;
+      }
+      contactPoint.wingHolds = mult > 0 ? WING_HOLDS / mult : undefined;
       const impulse = collideCars(a.phys, a.spec, b.phys, b.spec, contactPoint);
       if (impulse > 0) {
         const { x: cx, z: cz } = contactPoint;
-        applyImpactDamage(a.phys, impulse, isFrontalContact(a.phys, a.spec, bx, bz), mult * a.spec.damageScale, contactCorner(a.phys, cx, cz));
-        applyImpactDamage(b.phys, impulse, isFrontalContact(b.phys, b.spec, ax, az), mult * b.spec.damageScale, contactCorner(b.phys, cx, cz));
-        reportContact(world, a, b.id, impulse);
-        reportContact(world, b, a.id, impulse);
+        const { climb, lostWing } = contactPoint;
+        for (const [car, x, z] of [[a, bx, bz], [b, ax, az]] as const) {
+          const wing = car.race.wingHit;
+          const earlier = wing && world.time - wing.at < WING_GAP ? wing.impulse : 0;
+          applyImpactDamage(car.phys, impulse, isFrontalContact(car.phys, car.spec, x, z), mult * car.spec.damageScale, contactCorner(car.phys, cx, cz), earlier);
+          reportContact(world, car, car === a ? b.id : a.id, earlier + impulse);
+          if (typeof lostWing === 'number') car.race.wingHit = { at: world.time, impulse };
+        }
+        if (typeof lostWing === 'number') (lostWing === 0 ? a : b).phys.damage.frontWing = 1;
+        if (climb) {
+          const riser = climb.car === 0 ? a : b;
+          if (!climbed(world, riser, climb.wheel, climb.impulse)) liftWheel(riser.phys, riser.spec, climb.wheel, climb.impulse);
+        }
       }
       if (a.phys.x !== ax || a.phys.z !== az) applyProjection(a, projectToTrack(track, a.phys.x, a.phys.z, a.phys.trackIndex));
       if (b.phys.x !== bx || b.phys.z !== bz) applyProjection(b, projectToTrack(track, b.phys.x, b.phys.z, b.phys.trackIndex));

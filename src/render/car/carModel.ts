@@ -28,6 +28,8 @@ import { liveryTexture, paintLiveryCanvas, type LiveryPaint } from './atlas';
 import { acquireCarGeometry, releaseCarGeometry, type CarGeometrySet } from './carGeometry';
 import { designForTeam, type CarDesign } from './designs';
 import { createDamageLook, damageLook, scuffAfterImpact } from './carDamage';
+import { tyreHalf } from '../../physics/hull';
+import { hangingWheel, wheelTravel } from './wreckPose';
 import { applyLodFade, lodFadeUniform, CarSharedResources } from './carMaterials';
 import {
   carLodDistances,
@@ -149,6 +151,24 @@ function seatWheels(set: WheelSet, radii: readonly number[], dynPitch: number, r
   for (let i = 0; i < set.pivots.length; i++) {
     const p = set.pivots[i].position;
     p.y = (radii[i] - p.x * cp * sr - p.z * sp) / (cp * cr);
+  }
+}
+
+const _axle = new THREE.Vector3();
+const _wheelUp = new THREE.Vector3();
+const _ahead = new THREE.Vector3();
+const _basis = new THREE.Matrix4();
+
+/** The wheels of a car off them: they go with the body as far as their travel lets them, torn ones hang on their tethers. */
+function hangWheels(set: WheelSet, radii: readonly number[], state: CarRenderState): void {
+  for (let i = 0; i < set.pivots.length; i++) {
+    const pivot = set.pivots[i];
+    const { x, z } = pivot.position;
+    const loose = hangingWheel(state, i, x, z, radii[i], tyreHalf(i));
+    pivot.position.set(x, radii[i] + (state.wheels?.[i]?.compression ?? wheelTravel(state, x, z)), z);
+    if (!loose) continue;
+    pivot.position.set(...loose.at);
+    pivot.quaternion.setFromRotationMatrix(_basis.makeBasis(_axle.set(...loose.axle), _wheelUp.set(...loose.up), _ahead.set(...loose.ahead)));
   }
 }
 
@@ -592,6 +612,8 @@ export function createCarModel(opts: CarModelOptions): CarModel {
       const side = corners[i][0] > 0 ? 1 : -1;
       const hit = i === look.corner;
       pivot.position.x = corners[i][0] + (hit ? side * look.wheelOut : 0);
+      pivot.position.z = corners[i][1];
+      pivot.rotation.x = 0;
       pivot.rotation.z = hit ? -side * look.camber : 0;
       // front pivots carry this frame's steer (poseWheels runs first), rear pivots none
       pivot.rotation.y = (i < 2 ? pivot.rotation.y : 0) + (hit ? side * look.toe : 0);
@@ -623,8 +645,10 @@ export function createCarModel(opts: CarModelOptions): CarModel {
         damageLook(state.damage, fin(state.damage?.corner ?? 0), impactScuff, look);
         scuffAmount.value = look.scuff;
       }
-      const pitch = fin(state.pitch) + look.sagPitch;
-      const roll = fin(state.roll) + look.sagRoll;
+      // (off its wheels the car leans the way the physics laid it, and the wheels go with it)
+      const wreck = state.lift !== undefined;
+      const pitch = fin(state.pitch) + (wreck ? 0 : look.sagPitch);
+      const roll = fin(state.roll) + (wreck ? 0 : look.sagRoll);
       root.position.set(state.x, state.y, state.z);
       root.rotation.set(-pitch, state.yaw, roll, 'YXZ');
 
@@ -636,8 +660,10 @@ export function createCarModel(opts: CarModelOptions): CarModel {
       deformWheels(w0);
       if (w1) deformWheels(w1);
       const dynPitch = pitch - groundPitchOf(state);
-      seatWheels(w0, wheelRadii, dynPitch, roll);
-      if (w1) seatWheels(w1, wheelRadii, dynPitch, roll);
+      for (const set of w1 ? [w0, w1] : [w0]) {
+        if (wreck) hangWheels(set, wheelRadii, state);
+        else seatWheels(set, wheelRadii, dynPitch, roll);
+      }
       steeringWheel.rotation.z = clamp(steer * STEER_RATIO, -2.4, 2.4);
 
       // tyre compound (sidewall band)

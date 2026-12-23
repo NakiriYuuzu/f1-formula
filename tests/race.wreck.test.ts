@@ -1,0 +1,214 @@
+/**
+ * Wrecks in a race (race/wreck.ts): a hard hit on a barrier and a tyre running up another one let the car go; it comes
+ * to rest, sound cars drive on, a broken or overturned one is terminal damage in both damage settings, its wheels hang
+ * on their tethers, race control retires it as a hazard where it lies; no damage and time trial: no wrecks; a
+ * flashback replays the same tumble; what the renderers are given.
+ */
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
+import { uprightness } from '../src/core/attitude';
+import { rightX, rightZ } from '../src/core/math';
+import type { BuiltTrack, CarEntry, GameEvent, SessionConfig, SessionKind, SessionRules, WorldState } from '../src/core/types';
+import { computeAIInput } from '../src/ai/index';
+import { DRIVERS, TEAMS } from '../src/data/teams';
+import { getLayout } from '../src/data/tracks/index';
+import { isBroken } from '../src/physics/index';
+import { REST } from '../src/physics/wreck';
+import { buildRenderFrame, createWorld, stepWorld } from '../src/race/index';
+import { BROKEN_REASON } from '../src/race/damageRules';
+import { climbed } from '../src/race/wreck';
+import { barrierLimits, projectToTrack } from '../src/track/track';
+import { ReplayRecorder, sampleClip } from '../src/app/replay';
+import { useFictionalRoster } from './rosterFixture';
+
+beforeEach(useFictionalRoster);
+
+const RACERS = DRIVERS.filter((d) => d.teamId !== '');
+const team = (id: string): string => RACERS.find((d) => d.id === id)?.teamId ?? '';
+const track = getLayout('isola-verde');
+
+function config(rules: Partial<SessionRules> = {}, kind: SessionKind = 'race', cars = 4): SessionConfig {
+  const ids = RACERS.slice(0, cars).map((d) => d.id);
+  return {
+    mode: 'grandPrix', kind, layoutId: 'isola-verde', laps: 5, timeLimit: kind === 'race' ? null : 600, qualifyingLaps: 0,
+    weather: 'clear', dynamicWeather: false, timeOfDay: 'day', aiDifficulty: 90,
+    players: [{ playerIndex: 0, driverId: ids[0]!, teamId: team(ids[0]!), setup: { ...DEFAULT_SETUP }, assists: { ...DEFAULT_ASSISTS } }],
+    grid: ids.map((id, i) => ({ driverId: id, teamId: team(id), playerIndex: i === 0 ? 0 : -1, startCompound: 'medium' })),
+    teams: TEAMS, drivers: RACERS, rules: { ...DEFAULT_RULES, safetyCar: 'standard', damage: 'full', ...rules }, seed: 5, ghost: null, objective: null,
+  };
+}
+
+function step(world: WorldState, seconds: number, each: () => boolean | void = () => {}, on: BuiltTrack = track): GameEvent[] {
+  const events: GameEvent[] = [];
+  for (let i = 0; i < seconds / SIM_DT; i++) {
+    const me = world.cars[0]!;
+    stepWorld(world, on, [computeAIInput(world, me, on, SIM_DT)], SIM_DT);
+    events.push(...world.events.filter((e) => e.type !== 'shift'));
+    world.events.length = 0;
+    if (each() === true) break;
+  }
+  return events;
+}
+
+/** A race 25 s in, with every car on the move. */
+function racing(rules?: Partial<SessionRules>, kind?: SessionKind, cars?: number): { world: WorldState; me: CarEntry } {
+  const world = createWorld(config(rules, kind, cars), track);
+  step(world, 25);
+  return { world, me: world.cars[0]! };
+}
+
+/** Put a car `away` m from the barrier, going `speed` m/s at `angle` (rad) to it. */
+function atTheWall(car: CarEntry, speed: number, angle: number, away = 4): void {
+  const p = car.phys;
+  const at = projectToTrack(track, p.x, p.z, p.trackIndex);
+  const wall = barrierLimits(track, at.s, at.lateral).max;
+  const aside = wall - away - at.lateral;
+  p.x += rightX(at.heading) * aside;
+  p.z += rightZ(at.heading) * aside;
+  p.yaw = at.heading - angle;
+  p.vx = Math.sin(p.yaw) * speed;
+  p.vz = Math.cos(p.yaw) * speed;
+  p.vLong = p.speed = speed;
+  p.vLat = p.yawRate = 0;
+}
+
+describe('a hard hit on a barrier', () => {
+  test('60 m/s nearly head-on: a wreck, terminal damage, wheels off, and it lies as a hazard where it stopped', () => {
+    const { world, me } = racing();
+    atTheWall(me, 60, 1.2);
+    let wreck = false, highest = 0;
+    const events = step(world, 14, () => {
+      const w = me.phys.internal.wreck;
+      if (w) wreck = true;
+      highest = Math.max(highest, w?.lift ?? 0);
+    });
+    expect(wreck).toBe(true);
+    expect(highest).toBeGreaterThan(0.05);
+    expect(isBroken(me.phys)).toBe(true);
+    expect(me.phys.torn ?? 0).toBeGreaterThan(0);
+    expect(events.filter((e) => e.type === 'terminalDamage')).toHaveLength(1);
+    expect(events.some((e) => e.type === 'collision' && e.carId === me.id && e.impulse > 20_000)).toBe(true);
+    expect(events.find((e) => e.type === 'retired' && e.carId === me.id)).toMatchObject({ reason: BROKEN_REASON });
+    expect(me.phys.speed).toBe(0);
+    // it is not moved, stood up or repaired while it waits to be recovered
+    const drawn = buildRenderFrame(world, track).cars.find((c) => c.carId === me.id)!;
+    expect(drawn.lift).toBeDefined();
+    expect(drawn.damage.torn).toBe(me.phys.torn);
+  }, 60_000);
+
+  test('a shallow scrape is still the barrier contact it was, on its wheels', () => {
+    const { world, me } = racing();
+    atTheWall(me, 40, 0.2, 2);
+    let wreck = false, hit = false;
+    step(world, 1.5, () => {
+      wreck ||= me.phys.internal.wreck !== null;
+      hit ||= me.phys.impact > 0;
+    });
+    expect(hit).toBe(true);
+    expect(wreck).toBe(false);
+  }, 60_000);
+
+  test('where the barrier closes in on the road the hit is on the face it has there: hard, but the car stays the right way up', () => {
+    // the right-hand barrier comes inwards by 0.25-0.6 m a metre
+    const edge = (i: number): number => barrierLimits(track, track.s[(i + track.count) % track.count]!, 1).max;
+    const metres = track.length / track.count;
+    const narrowing = Array.from({ length: track.count }, (_, i) => i).filter((i) => {
+      const lean = (edge(i - 2) - edge(i + 2)) / (4 * metres);
+      return lean > 0.25 && lean < 0.6;
+    });
+    expect(narrowing.length).toBeGreaterThan(3);
+    const { world } = racing();
+    for (const i of narrowing.filter((_, k) => k % 4 === 0)) {
+      const copy = structuredClone(world), car = copy.cars[0]!;
+      copy.cars.length = 1;
+      Object.assign(car.phys, { x: track.px[i]!, z: track.pz[i]!, y: track.py[i]!, trackIndex: i });
+      atTheWall(car, 40, 0.3, 3);
+      let wreck = false, lowest = 1;
+      step(copy, 2, () => {
+        wreck ||= car.phys.internal.wreck !== null;
+        lowest = Math.min(lowest, uprightness(car.phys));
+      });
+      expect(wreck).toBe(true);
+      expect(lowest).toBeGreaterThan(0.9);
+    }
+  }, 60_000);
+
+  test('no damage, or a time trial: no wrecks', () => {
+    for (const [rules, kind, cars] of [[{ damage: 'off' }, 'race', 2], [{}, 'timeTrial', 1]] as const) {
+      const { world, me } = racing(rules, kind, cars);
+      atTheWall(me, 60, 1.2);
+      let wreck = false;
+      step(world, 2, () => { wreck ||= me.phys.internal.wreck !== null; });
+      expect(wreck).toBe(false);
+      if (kind === 'race') expect(isBroken(me.phys)).toBe(false);
+    }
+  }, 60_000);
+});
+
+describe('thrown up by another tyre', () => {
+  test('a light touch hops on the springs, a hard one flies; landed on its wheels and sound it drives on', () => {
+    const { world, me } = racing({ damage: 'reduced' });
+    expect(climbed(world, me, 0, 200)).toBe(false);
+    expect(me.phys.internal.wreck).toBeNull();
+    expect(climbed(world, me, 0, 900)).toBe(true);
+    expect(me.phys.internal.wreck?.cause).toBe('wheel');
+    step(world, 8, () => me.phys.internal.wreck === null);
+    expect(me.phys.internal.wreck).toBeNull();
+    expect(uprightness(me.phys)).toBeGreaterThan(0.98);
+    if (!isBroken(me.phys)) {
+      const at = me.timing.progress;
+      step(world, 10);
+      expect(me.timing.progress).toBeGreaterThan(at + 50);
+    }
+  }, 60_000);
+
+  for (const damage of ['full', 'reduced'] as const) {
+    test(`on its roof is the end of the race, damage ${damage}`, () => {
+      const { world, me } = racing({ damage });
+      climbed(world, me, 1, 900);
+      const w = me.phys.internal.wreck!;
+      w.wz = 5; // rolls over
+      w.vy = 6;
+      const events = step(world, 25, () => me.status === 'retired');
+      expect(w.over).toBe(true);
+      expect(isBroken(me.phys)).toBe(true);
+      expect(me.status).toBe('retired');
+      expect(events.filter((e) => e.type === 'terminalDamage')).toHaveLength(1);
+      expect(w.still).toBeGreaterThanOrEqual(REST);
+    }, 60_000);
+  }
+
+  test('a copy of the world taken in mid-air goes on the same way (flashback)', () => {
+    const { world, me } = racing();
+    climbed(world, me, 0, 1500);
+    step(world, 0.3);
+    const copy = structuredClone(world);
+    step(world, 4);
+    step(copy, 4);
+    expect(copy.cars[0]!.phys).toEqual(me.phys);
+  }, 60_000);
+});
+
+test('replay: a car rolling over is drawn through ±180°, with its height over the road and its torn wheels', () => {
+  const { world, me } = racing();
+  climbed(world, me, 1, 900);
+  Object.assign(me.phys.internal.wreck!, { wz: 6, vy: 7 });
+  me.phys.torn = 2;
+  const recorder = new ReplayRecorder();
+  const seen: { t: number; roll: number; lift: number }[] = [];
+  step(world, 1.2, () => {
+    recorder.maybeRecord(world.time, () => buildRenderFrame(world, track));
+    seen.push({ t: world.time, roll: me.phys.roll, lift: me.phys.internal.wreck?.lift ?? 0 });
+  });
+  const clip = recorder.toClip();
+  let turned = false;
+  for (const { t, roll, lift } of seen.slice(0, -8)) {
+    const car = sampleClip(clip, t)!.cars.find((c) => c.carId === me.id)!;
+    turned ||= Math.cos(roll) < 0;
+    // between two frames the angle never swings the long way round (0.2 rad a frame at 6 rad/s)
+    expect(Math.abs(Math.atan2(Math.sin(car.roll - roll), Math.cos(car.roll - roll)))).toBeLessThan(0.35);
+    expect(Math.abs((car.lift ?? 0) - lift)).toBeLessThan(0.12);
+    expect(car.damage.torn).toBe(2);
+  }
+  expect(turned).toBe(true);
+}, 60_000);

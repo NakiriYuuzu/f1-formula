@@ -4,6 +4,7 @@
  */
 import type { SurfaceKind } from '../core/types';
 import type { Four, Wheel } from '../supernova/contract';
+import type { Wreck } from './wreck';
 
 export interface WheelRoad {
   grade: number;
@@ -113,6 +114,8 @@ export interface CarSpec {
 export interface PhysicsInternal {
   /** Body motion relative to the local road plane, and wheel state for deterministic rewind. */
   suspension?: Suspension;
+  /** the car is off its wheels (wreck.ts; kept while it lies where it stopped), null = it drives */
+  wreck: Wreck | null;
   /** runtime hold (grid before lights out / pit stop): car is pinned in place, engine may rev */
   held: boolean;
   /** remaining gear-change time (s); drive torque is cut while > 0 */

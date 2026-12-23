@@ -4,9 +4,11 @@ import { smoothstep } from '../core/math';
 import type { BuiltTrack, CarRenderState, RacingLineMode, SafetyCarRenderState } from '../core/types';
 import { SC_AXLE_Z, SC_WHEEL_RADIUS, SC_WHEEL_X } from '../render/car/safetyCarGeometry';
 import { lightBarPhase } from '../render/car/safetyCarMath';
+import { hangingWheel, shadeOf, wheelTravel } from '../render/car/wreckPose';
 import { CREW_SERVICE, serviceClock } from '../render/track/pitCrewMath';
 import { projectToTrack } from '../track/project';
 import { FILM_GRID } from '../data/filmGrid';
+import { tyreHalf } from '../physics/hull';
 import type { axleGeometry } from '../physics/spec';
 import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
@@ -71,6 +73,7 @@ export class SceneData {
   private readonly compound = new Color();
   private readonly transform = new Matrix4();
   private readonly rotation = new Matrix4();
+  private readonly body = new Matrix4();
   private readonly nearest = new Float32Array(LIGHTS);
 
   /** `shadowSize` is the edge of the sun's shadow map in texels. */
@@ -97,6 +100,8 @@ export class SceneData {
       const axles = state && 'target' in view ? view.axles : undefined;
       const body = car.y + ('heave' in car ? car.heave ?? 0 : 0);
       transform.setPosition(car.x, body, car.z);
+      const wreck = state?.lift === undefined ? undefined : state;
+      if (wreck) this.body.copy(transform);
       if (axles) {
         // The editable chassis is centred between the axles. Only stretch the chassis, never the rotating tyres.
         const offset = (axles.cgToFront - axles.cgToRear) / 2;
@@ -110,6 +115,10 @@ export class SceneData {
       poses[start + 17] = (state?.damage.rearWing ?? 0) * (1 - smoothstep(.3, .65, rear));
       poses[start + 7 * POSE_FLOATS + 16] = Math.sin(Math.PI * front) ** 2;
       poses[start + 7 * POSE_FLOATS + 17] = Math.sin(Math.PI * rear) ** 2;
+      const shade = wreck && shadeOf(wreck);
+      poses[start + 6 * POSE_FLOATS + 19] = shade?.tyres ?? 1;
+      poses.set([shade?.length ?? 0, shade?.width ?? 0], start + 7 * POSE_FLOATS + 18);
+      poses.set([shade?.yaw ?? 0, wreck?.groundPitch ?? 0, wreck?.lift ?? 0, shade?.strength ?? 1], start + 8 * POSE_FLOATS + 16);
       poses[start + 18] = Number(state?.drsOpen ?? false);
       poses[start + 19] = car.speed;
       // Upright matrices use only the first 16 floats; their spare vec4s carry per-car shader inputs.
@@ -133,13 +142,18 @@ export class SceneData {
         const hub = offset + 4 * POSE_FLOATS;
         const ride = wheel ? car.pitch * z + car.roll * x + wheel.compression : (state?.groundPitch ?? car.pitch) * z;
         const y = body + ride + (safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS);
-        transform.makeRotationY(car.yaw - (w < 2 ? car.steerAngle : 0));
-        if (state?.damage.suspension && w === (state.damage.corner ?? 0)) {
+        const loose = wreck && hangingWheel(wreck, w, x, z, WHEEL_RADIUS, tyreHalf(w));
+        if (loose) {
+          transform.makeBasis(new Vector3(...loose.axle), new Vector3(...loose.up), new Vector3(...loose.ahead)).setPosition(...loose.at).premultiply(this.body);
+        } else if (wreck) {
+          transform.makeRotationY(w < 2 ? -car.steerAngle : 0).setPosition(x, WHEEL_RADIUS + (wheel?.compression ?? wheelTravel(wreck, x, z)), z).premultiply(this.body);
+        } else transform.makeRotationY(car.yaw - (w < 2 ? car.steerAngle : 0));
+        if (!loose && state?.damage.suspension && w === (state.damage.corner ?? 0)) {
           const aligned = job?.kind === 'suspension' ? job.progress : job && (job.kind === 'tyres' || job.kind === 'fuel') ? 1 : 0;
           const bend = state.damage.suspension - Math.max(0, state.damage.suspension - .25) * aligned;
           transform.multiply(rotation.makeRotationZ(Math.sign(x) * bend * .48));
         }
-        transform.setPosition(car.x + x * cos + z * sin, y, car.z + z * cos - x * sin);
+        if (!wreck) transform.setPosition(car.x + x * cos + z * sin, y, car.z + z * cos - x * sin);
         transform.toArray(poses, hub);
         const spin = wheel?.spin ?? ('wheelSpin' in car ? car.wheelSpin : 0);
         if (wheelsOff) transform.scale(hiddenWheel);

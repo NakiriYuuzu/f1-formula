@@ -37,7 +37,7 @@ export { tyreGrip, wetGrip, dampGrip, temperatureGrip, wearGrip, rubberGrip, COM
 export { MID_STOP, brakeBite, seenWork, stepHeat, tyrePressure } from './heat';
 export { filmUnder } from './film';
 export { stepCarPhysics, SUBSTEPS, isBroken } from './step';
-export { collideWithBarrier, collideCars, applyImpactDamage, contactCorner, isFrontalContact } from './collision';
+export { collideWithBarrier, collideCars, liftWheel, applyImpactDamage, contactCorner, isFrontalContact } from './collision';
 export { REVERSE_HOLD_TIME, REVERSE_MAX_SPEED, UPSHIFT_TIME, DOWNSHIFT_TIME, assistedErsMode, nextErsMode } from './powertrain';
 
 /** 'running' = 1st gear, free to move; 'grid' = neutral and held until setCarHeld(car, false). */
@@ -92,6 +92,7 @@ export function createCarPhysics(
     s: 0,
     lateral: 0,
     internal: {
+      wreck: null,
       held: grid,
       shiftTimer: 0,
       shiftCooldown: 0,
@@ -112,7 +113,8 @@ export function createCarPhysics(
 /** Pin (held = true) or release a car. Holding zeroes its velocity; releasing keeps the current gear (N on the grid). */
 export function setCarHeld(car: CarPhysicsState, held: boolean): void {
   car.internal.held = held;
-  if (held) {
+  // (one off its wheels comes to rest by itself: wreck.ts)
+  if (held && !car.internal.wreck) {
     if (car.internal.suspension) delete car.internal.suspension;
     car.vx = 0;
     car.vz = 0;

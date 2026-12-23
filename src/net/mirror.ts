@@ -46,6 +46,7 @@ function plain(v: unknown, digits = 1000): Json {
 function otherPhys(p: CarPhysicsState): { [k: string]: Json } {
   const phys: { [k: string]: Json } = {};
   for (const k of PHYS_KEYS) phys[k] = plain(p[k]);
+  phys.torn = p.torn ?? 0;
   phys.fuelKg = plain(p.fuelKg, 10);
   phys.tire = plain({ compound: p.tire.compound, wear: p.tire.wear, laps: p.tire.laps, carcass: p.tire.carcass.map((t) => 5 * Math.round(t / 5)) });
   const ers = phys.ers as { [k: string]: Json };

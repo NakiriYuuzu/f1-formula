@@ -28,10 +28,11 @@ import type {
 } from '../core/types';
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
 import { TAU, wrapAngle } from '../core/math';
+import { newWreck } from '../physics/wreck';
 import type { Wheel } from '../supernova/contract';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 
@@ -435,7 +436,7 @@ const OWN_NUMBERS: readonly string[] = [
   'internal.spin', 'internal.odometer',
 ];
 export const OWN_SINGLES: readonly string[] = [
-  'gear', 'damageCorner', 'trackIndex', 'tire.laps', 'slipAngleFront', 'slipRatio', 'gLat', 'gLong',
+  'gear', 'damageCorner', 'torn', 'trackIndex', 'tire.laps', 'slipAngleFront', 'slipRatio', 'gLat', 'gLong',
   'internal.ersDeployW', 'internal.ersHarvestW', 'internal.icePowerW',
 ];
 /** by length */
@@ -460,6 +461,8 @@ const OWN_FLAG_BYTES = Math.ceil(OWN_FLAGS.length / 8);
 const OWN_HEADER = 1 + 1 + 2 + 2 + 2 + 8 + OWN_MASK_BYTES;
 const OWN_FLAG_ACK = 1;
 const OWN_FLAG_WHEELS = 2;
+/** the car is off its wheels: how it tumbles is the host's business, the guest is shown its snapshots */
+const OWN_FLAG_WRECK = 4;
 /**
  * The suspension (physics/types Suspension), small enough for the upload to a full 22-car grid's guest to stay under
  * 50 KB/s. What the next step starts from goes as float32: the body, and each wheel's omega, height and spin (as its
@@ -501,6 +504,7 @@ function ownLeaves(phys: CarPhysicsState) {
     leaves.delete('internal.suspension.wheels');
     for (const name of BODY_FIELDS) leaves.delete(`internal.suspension.${name}`);
   }
+  for (const path of leaves.keys()) if (path.startsWith('internal.wreck')) leaves.delete(path);
   return leaves;
 }
 /** numbers without which it is no car state */
@@ -583,7 +587,7 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
   const bytes = new Uint8Array(buf);
   let o = 0;
   v.setUint8(o++, OWN_TYPE);
-  v.setUint8(o++, (s.ack !== null ? OWN_FLAG_ACK : 0) | (suspension ? OWN_FLAG_WHEELS : 0));
+  v.setUint8(o++, (s.ack !== null ? OWN_FLAG_ACK : 0) | (suspension ? OWN_FLAG_WHEELS : 0) | (s.phys.internal?.wreck ? OWN_FLAG_WRECK : 0));
   v.setUint16(o, s.seq & 0xffff);
   o += 2;
   v.setUint16(o, (s.ack ?? 0) & 0xffff);
@@ -676,6 +680,7 @@ export function decodeOwnState(data: unknown): OwnState | null {
     for (let i = 0; i < 4; i++) { wheels.push(getWheel(v, o, turned)); o += WHEEL_BYTES; }
     setPath(phys, 'internal.suspension', { ...suspension, wheels });
   }
+  setPath(phys, 'internal.wreck', flags & OWN_FLAG_WRECK ? newWreck('barrier') : null);
   if (o + 2 > end) return null;
   const extraLength = v.getUint16(o);
   o += 2;

@@ -5,6 +5,7 @@
  * fields from the nearer frame, no blending across teleports).
  */
 import type { CarRenderState, RenderFrame, SurfaceKind, TireCompound, WeatherKind } from '../core/types';
+import { blendAttitude } from '../core/attitude';
 import { angleDiff, clamp, clamp01, lerp, wrapAngle } from '../core/math';
 
 export const REPLAY_HZ = 30;
@@ -156,8 +157,8 @@ function decodeCar(a: Float32Array, oa: number, b: Float32Array | null, ob: numb
     const va = fin(a[oa + field] ?? 0);
     return b ? lerp(va, fin(b[ob + field] ?? 0), f) : va;
   };
-  const yawA = fin(a[oa + F_YAW] ?? 0);
-  const yaw = b ? wrapAngle(yawA + angleDiff(yawA, fin(b[ob + F_YAW] ?? 0)) * f) : yawA;
+  const stands = (data: Float32Array, o: number) => ({ yaw: fin(data[o + F_YAW] ?? 0), pitch: fin(data[o + F_PITCH] ?? 0), roll: fin(data[o + F_ROLL] ?? 0) });
+  const attitude = b ? blendAttitude(stands(a, oa), stands(b, ob), f) : stands(a, oa);
   // in the box in both frames: the service runs on between them; else the nearer frame says whether the car stands there
   const serviceA = fin(a[oa + F_PIT_SERVICE] ?? NO_PIT_SERVICE, NO_PIT_SERVICE);
   const serviceB = b ? fin(b[ob + F_PIT_SERVICE] ?? NO_PIT_SERVICE, NO_PIT_SERVICE) : serviceA;
@@ -167,9 +168,8 @@ function decodeCar(a: Float32Array, oa: number, b: Float32Array | null, ob: numb
     x: v(F_X),
     y: v(F_Y),
     z: v(F_Z),
-    yaw,
-    pitch: v(F_PITCH),
-    roll: v(F_ROLL),
+    ...attitude,
+    yaw: b ? wrapAngle(attitude.yaw) : attitude.yaw,
     speed: v(F_SPEED),
     steerAngle: v(F_STEER),
     wheelSpin: v(F_SPIN),
@@ -238,6 +238,8 @@ interface ReplayDetail {
   offLine?: number;
   safetyCar: RenderFrame['safetyCar'];
   work?: Record<number, CarRenderState['pitWork']>;
+  /** cars off their wheels: their height over the road, the grade under them; cars with torn wheels: which */
+  wreck?: Record<number, { lift?: number; groundPitch?: number; torn?: number }>;
 }
 
 const DETAIL_FIELDS = 1 + 4 * 6;
@@ -246,12 +248,13 @@ const HEAT_STEPS = [1, 5, 0.02, 0.0005] as const;
 const HEAT_FIELDS = 4 * HEAT_STEPS.length;
 
 function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
-  if (!frame.cars.some(c => c.wheels || c.pitWork || c.tread) && !frame.safetyCar) return;
+  if (!frame.cars.some(c => c.wheels || c.pitWork || c.tread || c.lift !== undefined) && !frame.safetyCar) return;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   const heat = new Uint8Array(frame.cars.length * HEAT_FIELDS);
-  let work: ReplayDetail['work'];
+  let work: ReplayDetail['work'], wreck: ReplayDetail['wreck'];
   frame.cars.forEach((car, i) => {
     if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
+    if (car.lift !== undefined || car.damage.torn) (wreck ??= {})[car.carId] = { lift: car.lift, groundPitch: car.lift === undefined ? undefined : car.groundPitch, torn: car.damage.torn };
     for (let w = 0; w < 4; w++) {
       const at = car.wheels?.[w];
       [car.tread?.[w], car.discs?.[w], at?.slide, at?.ride].forEach((x, k) => { heat[i * HEAT_FIELDS + w * 4 + k] = clamp(Math.round((x ?? 0) / HEAT_STEPS[k]), 0, 255); });
@@ -264,7 +267,7 @@ function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
       wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
     }
   });
-  return { wheels, heat, offLine: frame.weather.offLine, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work };
+  return { wheels, heat, offLine: frame.weather.offLine, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work, wreck };
 }
 
 function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): RenderFrame {
@@ -283,6 +286,13 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   frame.cars.forEach((car, i) => {
     const work = near.work?.[car.carId];
     if (work) car.pitWork = { ...work };
+    const wreck = near.wreck?.[car.carId];
+    if (wreck?.torn) car.damage.torn = wreck.torn;
+    if (wreck?.lift !== undefined) {
+      const other = (near === first ? last : first)?.wreck?.[car.carId]?.lift ?? wreck.lift;
+      car.lift = lerp(wreck.lift, other, near === first ? f : 1 - f);
+      car.groundPitch = wreck.groundPitch;
+    }
     const heat = (w: number, k: number): number => near.heat[i * HEAT_FIELDS + w * 4 + k] * HEAT_STEPS[k];
     if (heat(0, 1) > 0) {
       car.tread = [0, 1, 2, 3].map((w) => heat(w, 0));

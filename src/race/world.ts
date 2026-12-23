@@ -195,6 +195,7 @@ function newRaceInternal(
     stopTime: 0,
     impactPeak: 0,
     carContactAt: null,
+    wingHit: null,
     hazard: false,
     brokenAt: null,
     brokenStill: 0,

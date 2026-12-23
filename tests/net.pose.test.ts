@@ -4,7 +4,7 @@
  * pose probe's (tools/bench/net/pose.ts): host and one guest on the target link, frames at 60 fps.
  */
 import { describe, expect, test } from 'bun:test';
-import { height, outage, spin, wall } from '../tools/bench/net/pose';
+import { flight, height, outage, spin, wall } from '../tools/bench/net/pose';
 
 describe('the other cars as the guest draws them', () => {
   test(
@@ -16,9 +16,10 @@ describe('the other cars as the guest draws them', () => {
       // over the six, 0.41 on the spin at 37 s, this model 0.40 there and 0.21 over the six), so one spin is gated at
       // 9c3e7ea's worst and the six at well under its mean. The moments are ones where the car spun comes to a stop
       // (slowYawMax needs one) in the races these cars give; over 72 spins (link seeds 9 and 11, 12 to 47 s) the worst slow
-      // car is 0.19 rad off, but for one of 0.34: the tail of a spin still being drawn in, or a barrier turning the car
+      // car was 0.19 rad off, but for one of 0.34: the tail of a spin still being drawn in, or a barrier turning the car
       const spinning: number[] = [];
-      for (const [seed, at] of [[9, 14], [9, 26], [9, 35], [9, 40], [9, 44], [11, 33]] as const) {
+      // (since a hard hit on the barrier is a wreck, the car spun at 40 s is off the road before it is slow: 47 s stops)
+      for (const [seed, at] of [[9, 14], [9, 26], [9, 35], [9, 44], [9, 47], [11, 33]] as const) {
         const r = spin(seed, at);
         spinning.push(r.spinYawMean);
         expect(r.spinYawMean).toBeLessThan(0.41);
@@ -66,11 +67,39 @@ describe('the other cars as the guest draws them', () => {
       expect(r.offRoad).toBeLessThanOrEqual(4);
       // a spun car pushed along a narrowing barrier (9c3e7ea 2.57 m off, e48caa8 4.08 m). The largest error comes under
       // 0.1 s after the spin, before the guest can have heard of it: the car's speed times the link's delay. The 2.6 m
-      // are for the 62.8 m/s of the car those two spun; the car spun here is the film grid's, at 71 m/s
-      const spun = spin(9, 20);
+      // are for the 62.8 m/s of the car those two spun; the car spun here is the film grid's, faster. It has to stay on
+      // its wheels to go along the barrier: at 20 s the hit is a wreck now, stopped in a step no guest can foresee
+      const spun = spin(9, 26);
+      expect(spun.wrecked).toBe(false);
       expect(spun.placeMax / spun.speed).toBeLessThan(2.6 / 62.8);
       // once it has: the slide into the barrier and along it
       expect(spun.toldMax).toBeLessThan(2.6);
+    },
+    60_000,
+  );
+
+  test(
+    "a car thrown off its wheels: the guest draws it turning over and flying with the host's, and never jumping",
+    () => {
+      // a hop off another tyre that lands on its wheels, then one that goes on into the barrier and over it goes, up to
+      // 2.8 m (measured: turn 0.026 and 0.150 rad, height 0.011 and 0.142 m; the largest errors are the 0.15 s after a blow)
+      const hop = flight(9, 14, 1500);
+      expect(hop.highest).toBeGreaterThan(0.3);
+      expect(hop.turnMean).toBeLessThan(0.05);
+      expect(hop.liftMean).toBeLessThan(0.03);
+      const over = flight(9, 20, 1500);
+      expect(over.highest).toBeGreaterThan(1.5);
+      expect(over.turnMean).toBeLessThan(0.2);
+      expect(over.turnP95).toBeLessThan(0.6);
+      expect(over.liftMean).toBeLessThan(0.2);
+      // the guest's own car: not predicted, but shown the host's like the others
+      const own = flight(9, 20, 1500, true);
+      expect(own.highest).toBeGreaterThan(0.3);
+      expect(own.turnMean).toBeLessThan(0.05);
+      expect(own.liftMean).toBeLessThan(0.03);
+      expect(own.placeMean).toBeLessThan(0.15);
+      // (11 rad/s is the fastest a wreck turns; a frame may catch up at 20 rad/s, and its heading turn back as well)
+      for (const r of [hop, over, own]) expect(r.frameTurnMax).toBeLessThan(0.5);
     },
     60_000,
   );

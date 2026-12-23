@@ -32,7 +32,8 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
     let d = p - vec3f(0, .6, .5) * point;
     return p - d + d * cos(9 * steer) - cross(axis, d) * sin(9 * steer) + axis * dot(axis, d) * (1 - cos(9 * steer));
   }
-  if (kind < FLAP || kind > REAR_WING) { return p; }
+  // (the lamps on the rear wing's endplates go with it)
+  if ((kind < FLAP || kind > REAR_WING) && !(kind == RAIN_LIGHT && abs(v.p.x) > .3)) { return p; }
   let state = poses[1u + v.instance * 9u].data;
   var yz = p.yz;
   if (kind == FLAP && state.z > .5) {

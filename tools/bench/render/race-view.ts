@@ -13,6 +13,7 @@ import type { CameraMode, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewS
 import { FILM_GRID } from '../../../src/data/filmGrid';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
+import { climbed } from '../../../src/race/wreck';
 import { CameraRig } from '../../../src/render/cameras';
 import { createRaceScene } from '../../../src/supernova/racing';
 import { installSeasonTracks } from '../../../src/supernova/seasonTracks';
@@ -24,6 +25,8 @@ const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
 const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'aerial'];
 const SKYWARD = /^sky(\d+)$/;
+/** The followed car is turned into the barrier, or its wheel climbs another one, and the picture taken so many seconds later. */
+const THROWN = /^(wall|flip)(\d+(?:\.\d+)?)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
 const WARM = 60;
 /** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
@@ -71,7 +74,7 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
   assert(CAMERAS.includes(camera) || SKYWARD.test(camera), `${name}: camera is one of ${CAMERAS}, or sky and a compass bearing like sky270`);
-  assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment) || THROWN.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights, pit, wall0.3 or flip0.6`);
   return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
 });
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
@@ -170,7 +173,16 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
   const world = createWorld(session(id, timeOfDay, weather, cars), track);
   const step = () => { stepWorld(world, track, [], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
-  const value = parseFloat(moment);
+  const value = parseFloat(moment), thrown = THROWN.exec(moment);
+  let wrecked = false;
+  const wreck = () => {
+    wrecked = true;
+    const car = world.cars[target], p = car.phys;
+    if (thrown![1] === 'flip') { climbed(world, car, 0, 3500); return; }
+    p.yaw -= p.lateral >= 0 ? .8 : -.8;
+    p.vx = Math.sin(p.yaw) * p.speed;
+    p.vz = Math.cos(p.yaw) * p.speed;
+  };
   const until = (reached: (frame: RenderFrame) => boolean) => {
     for (let i = 0; !reached(buildRenderFrame(world, track)); i++) {
       assert(i < 900 / SIM_DT, `The race did not reach ${moment} in 900 s`);
@@ -182,7 +194,11 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
     requestPit(world, target, 'hard');
     until(({ cars }) => cars.find(car => car.carId === target)?.pitService !== undefined);
   }
-  else if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
+  else if (thrown) {
+    for (let i = 26 / SIM_DT; i > 0; i--) step();
+    until(({ cars }) => cars.find(car => car.carId === target)!.speed > 60);
+    for (let i = 60 * Number(thrown[2]) - WARM; i > 0; i--) { if (!wrecked) wreck(); step(); step(); }
+  } else if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
   else {
     assert(value < track.length, `${id} is ${Math.round(track.length)} m long`);
     until(frame => {
@@ -191,7 +207,8 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
       return (beyond + track.length) % track.length < 5;
     });
   }
-  const recorded = Array.from({ length: WARM + frames }, () => {
+  const recorded = Array.from({ length: WARM + frames }, (_, i) => {
+    if (thrown && !wrecked && WARM - i <= 60 * Number(thrown[2])) wreck();
     step();
     step();
     const frame = structuredClone(buildRenderFrame(world, track));

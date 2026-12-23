@@ -1,3 +1,4 @@
+import { blendAttitude } from '../core/attitude';
 import { angleDiff, lerp } from '../core/math';
 import type { CarRenderState, RenderFrame } from '../core/types';
 import type { Vehicle } from './contract';
@@ -11,12 +12,14 @@ export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
   out.x = lerp(a.x, b.x, t);
   out.y = lerp(a.y, b.y, t);
   out.z = lerp(a.z, b.z, t);
-  out.yaw = a.yaw + angleDiff(a.yaw, b.yaw) * t;
-  out.pitch = lerp(a.pitch, b.pitch, t);
-  out.roll = lerp(a.roll, b.roll, t);
+  const { yaw, pitch, roll } = blendAttitude(a, b, t);
+  out.yaw = yaw;
+  out.pitch = pitch;
+  out.roll = roll;
   out.speed = lerp(a.speed, b.speed, t);
   out.steerAngle = lerp(a.steerAngle, b.steerAngle, t);
   if ('heave' in out && 'heave' in a && 'heave' in b) out.heave = lerp(a.heave ?? 0, b.heave ?? 0, t);
+  if ('lift' in out && 'lift' in a && 'lift' in b) out.lift = lerp(a.lift ?? 0, b.lift ?? 0, t);
   if ('wheelSpin' in out && 'wheelSpin' in a && 'wheelSpin' in b) {
     out.wheelSpin = a.wheelSpin + angleDiff(a.wheelSpin, b.wheelSpin) * t;
   }

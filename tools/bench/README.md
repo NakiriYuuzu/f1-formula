@@ -22,7 +22,7 @@ The link is a host and one guest on `LoopbackNetwork` with a manual clock, so re
 - `remote pos err vs host @shown time` is how far a drawn car is from where the host had it.
 
 ```sh
-bun run tools/bench/net/pose.ts            # spin, height, wall, outage, sc
+bun run tools/bench/net/pose.ts            # spin, height, wall, flight, outage, sc
 bun run tools/bench/net/pose.ts spin,wall  # some of them
 ```
 
@@ -31,6 +31,7 @@ The pose probe scores where the guest draws the other cars against where the hos
 - `spin`: a random-crash spin. `spinYawMean` is the drawn nose's error while the host car turns faster than 1 rad/s, `slowYawMax` the largest while it is under 3 m/s and barely turning, `placeMax` the drawn place's.
 - `height`: every other car's drawn height on Spa, Monza, Suzuka and wet Spa, against the host's (`dy`) and against the road's under the drawn place (`floatMax`).
 - `wall`: a car turned square into the barrier. `pastBarrier` counts frames whose drawn body reaches past it, `offRoad` frames drawn more than 1 m further off the road than the host has the car.
+- `flight`: a car whose tyre climbs another one flies, tumbles and comes to rest. How far its drawn attitude (rad) and height over the road are off the host's, and the largest turn between two frames.
 - `outage`: the link stalls for 1.0, 1.6 and 1.9 s. `carsPut` is cars that took one frame over 0.5 m to get back, `carsSlid` cars that took more.
 - `sc`: the safety car's drawn place once it is out.
 
@@ -51,6 +52,14 @@ bun run tools/bench/ai/pitwindow.ts <outDir> <prefix>... [--pairs] [--vs=<baseli
 ```
 
 It takes the held stints that run into the pit window and asks whether the held car is ahead once both cars have stopped, and how: on track, undercut, overcut or the same lap. It also prints stops per car, a second stop within two laps, wear past the cliff, the winner's race time and what the undercut calls bought. One 25-lap race takes about 50 s.
+
+## Wrecks: how often cars leave their wheels
+
+```sh
+bun run tools/bench/wrecks/races.ts <races> <laps> [firstSeed] [full|reduced] [difficulty] [weather]
+```
+
+Whole races of the film grid with random incidents on, one after another on the nine circuits. One line a race, one a car that left its wheels, and the rates over all of them. A `hop` lands on its wheels and drives on; a `wreck` is broken or on its roof. `terminal` counts every car with a broken corner, so it also reads revisions from before the wrecks. A 10-lap race takes 80 s to four minutes.
 
 ## Pit: loss, handover, lane traffic
 

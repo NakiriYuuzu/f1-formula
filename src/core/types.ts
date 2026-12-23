@@ -573,6 +573,8 @@ export interface CarPhysicsState {
   /** corner the damage shows at (0 FL, 1 FR, 2 RL, 3 RR): where the hit that did the most landed, by the suspension
    * bend once it is bent (physics/collision.ts applyImpactDamage) */
   damageCorner: number;
+  /** wheels torn off their corner, hanging on their tethers: one bit each (FL 1, FR 2, RL 4, RR 8); absent = none */
+  torn?: number;
   /** pit-lane speed limiter engaged */
   limiter: boolean;
   /** last collision impulse (N·s), decays to 0; for audio/fx */
@@ -1024,6 +1026,9 @@ export interface CarRenderState {
   pitch: number;
   /** road grade alone as a nose-up angle (rad): the renderer seats the wheels and contact shadow on it */
   groundPitch?: number;
+  /** a car off its wheels (it flies, tumbles or lies there): how high (m) `y` is over the road. Yaw, pitch and roll are
+   * then its whole attitude, any way up, and the wheels go with the body. Absent: it stands on its wheels */
+  lift?: number;
   roll: number;
   speed: number;
   steerAngle: number;
@@ -1052,8 +1057,9 @@ export interface CarRenderState {
   pitService?: number;
   pitWork?: PitWork;
   /** 0..1 per part (DamageState); floor / suspension optional (absent = intact): the renderer shows them as scuffs and a
-   * splayed wheel at `corner`, the wings bending to its side (CarPhysicsState.damageCorner, absent = 0) */
-  damage: { frontWing: number; rearWing: number; floor?: number; suspension?: number; corner?: number };
+   * splayed wheel at `corner`, the wings bending to its side (CarPhysicsState.damageCorner, absent = 0); `torn`: the
+   * wheels hanging on their tethers (CarPhysicsState.torn) */
+  damage: { frontWing: number; rearWing: number; floor?: number; suspension?: number; corner?: number; torn?: number };
   /** 0..1 tyre slip intensity (smoke/squeal) */
   slip: number;
   /** 0..1 lockup intensity */

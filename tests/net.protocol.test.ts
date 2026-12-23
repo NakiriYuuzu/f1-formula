@@ -39,6 +39,7 @@ import {
   type Motion,
   type NetMessage,
 } from '../src/net/protocol';
+import { newWreck } from '../src/physics/wreck';
 
 const RACERS = DRIVERS.filter((d) => d.teamId !== '');
 
@@ -345,6 +346,23 @@ describe('snapshots', () => {
     expect(ownStateExtras(phys as never).sort()).toEqual(['extra.list', 'internal.later', 'tire.laps']);
   });
 
+  test('own car state: off its wheels it says so and which wheels are torn, 4 bytes; how it tumbles stays with the host', () => {
+    const { world } = raceWorld();
+    const phys = structuredClone(world.cars[1]!.phys);
+    const state = { seq: 1, ack: 1, carId: 1, time: 1 };
+    const size = encodeOwnState({ ...state, phys }).byteLength;
+    expect(decodeOwnState(encodeOwnState({ ...state, phys }))!.phys.internal.wreck).toBeNull();
+    phys.internal.wreck = { ...newWreck('wheel'), lift: 1.5, wx: 4, over: true };
+    phys.torn = 0b0101;
+    expect(ownStateExtras(phys)).toEqual([]);
+    const buf = encodeOwnState({ ...state, phys });
+    expect(buf.byteLength).toBe(size + 4);
+    const got = decodeOwnState(buf)!.phys;
+    expect(got.internal.wreck).not.toBeNull();
+    expect(got.torn).toBe(0b0101);
+    expectSame({ ...got, internal: { ...got.internal, wreck: phys.internal.wreck } }, phys);
+  });
+
   test('own car state: truncated, unsafe paths and non-finite essentials are dropped', () => {
     const { world } = raceWorld();
     const phys = world.cars[1]!.phys;
@@ -422,6 +440,14 @@ describe('HUD mirror', () => {
     // the skipped car keeps its own (predicted) physics; the others take the mirrored one
     expect(client.cars[0]!.phys.fuelKg).toBe(42.125);
     expect(client.cars[1]!.phys.fuelKg).toBeCloseTo(host.cars[1]!.phys.fuelKg, 1);
+    // which wheels a car lost comes the same way, and goes again with a new car
+    for (const torn of [0b0110, 0]) {
+      host.cars[1]!.phys.torn = torn || undefined;
+      const now = mirrorView(host);
+      state = applyMirrorPatch(state, diffMirror(state as ReturnType<typeof mirrorView>, now));
+      applyMirrorToWorld(client, state as Record<string, unknown>, 0);
+      expect(client.cars[1]!.phys.torn ?? 0).toBe(torn);
+    }
   });
 
   test("each receiver's view: its own car's live timing and no physics; the other cars' tower data, not what the snapshots carry", () => {

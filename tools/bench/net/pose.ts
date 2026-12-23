@@ -12,12 +12,14 @@ const { HostSession } = await import(`${ROOT}/net/host`);
 const { ClientSession } = await import(`${ROOT}/net/client`);
 const { LoopbackNetwork } = await import(`${ROOT}/net/loopback`);
 const M = await import(`${ROOT}/core/math`);
+const A = await import(`${ROOT}/core/attitude`).catch(() => null);
+const W = await import(`${ROOT}/race/wreck`).catch(() => null);
 const T = await import(`${ROOT}/track/track`);
 
 export const TARGET = { delayMs: 50, jitterMs: 30, loss: 0.03, retransmitMs: 260 };
 const RACERS = DRIVERS.filter((d: any) => d.teamId !== '');
 
-interface Pose { x: number; y: number; z: number; yaw: number; speed: number; yawRate: number }
+interface Pose { x: number; y: number; z: number; yaw: number; speed: number; yawRate: number; pitch?: number; roll?: number; lift?: number }
 interface Frame { step: number; hostTime: number; time: number; cars: Map<number, any>; sc: any | null }
 
 function config(o: { layout?: string; weather?: string; safetyCar?: string }): any {
@@ -43,7 +45,7 @@ function session(o: { layout?: string; weather?: string; safetyCar?: string; net
   const guest = new ClientSession(cfg, track, 1, 1, c);
   const hist: { t: number; cars: Pose[]; sc: Pose | null }[] = [];
   let steps = 0;
-  const pose = (c: any, yawRate: number): Pose => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, speed: c.speed, yawRate });
+  const pose = (c: any, yawRate: number): Pose => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, speed: c.speed, yawRate, pitch: c.pitch, roll: c.roll, lift: c.lift });
   return {
     track, world, guest, net,
     get steps() { return steps; },
@@ -83,7 +85,11 @@ function session(o: { layout?: string; weather?: string; safetyCar?: string; net
       if (!a || !b) return null;
       const f = (t - hist[lo]!.t) / (hist[hi]!.t - hist[lo]!.t);
       const l = (p: number, q: number) => p + (q - p) * f;
-      return { x: l(a.x, b.x), y: l(a.y, b.y), z: l(a.z, b.z), yaw: a.yaw + M.angleDiff(a.yaw, b.yaw) * f, speed: l(a.speed, b.speed), yawRate: l(a.yawRate, b.yawRate) };
+      const near = f < 0.5 ? a : b;
+      return {
+        x: l(a.x, b.x), y: l(a.y, b.y), z: l(a.z, b.z), yaw: a.yaw + M.angleDiff(a.yaw, b.yaw) * f, speed: l(a.speed, b.speed), yawRate: l(a.yawRate, b.yawRate),
+        pitch: near.pitch, roll: near.roll, lift: near.lift,
+      };
     },
   };
 }
@@ -98,7 +104,7 @@ const jumpOf = (c: any, p: any, dt: number) => Math.abs(Math.hypot(c.x - p.x, c.
 
 /**
  * A random crash (race/control.ts startSpin, replicated) on the first AI car over 40 m/s at `at` s. The spun car's
- * drawn yaw against the host's while it spins (host yaw rate over 1 rad/s), while it is slow and barely turning (under
+ * drawn yaw (off its wheels: attitude) against the host's while it spins (host yaw rate over 1 rad/s), while it is slow and barely turning (under
  * 3 m/s and 0.2 rad/s), and its drawn place, for 6 s.
  */
 export function spin(netSeed = 9, at = 20) {
@@ -106,6 +112,7 @@ export function spin(netSeed = 9, at = 20) {
   let target = -1;
   let speed = 0;
   let kicked = 0;
+  let wrecked = false;
   const frames: Frame[] = [];
   while (s.world.time < at + 8) {
     s.step((w) => {
@@ -125,6 +132,7 @@ export function spin(netSeed = 9, at = 20) {
       p.vz = p.vz * Math.cos(0.22) + rz * v * Math.sin(0.22) * toward;
       c.ai.crashTimer = 5;
     });
+    wrecked ||= target >= 0 && !!s.world.cars[target].phys.internal.wreck;
     if (s.steps % 2 === 0 && s.world.time >= 12) frames.push(s.frame());
   }
   const spinning: number[] = [], slow: number[] = [], all: number[] = [], place: number[] = [], told: number[] = [], others: number[] = [];
@@ -133,7 +141,7 @@ export function spin(netSeed = 9, at = 20) {
       if (id === s.guest.carId || !c.visible) continue;
       const h = s.truth(fr.time, id);
       if (!h) continue;
-      const e = yawErr(c.yaw, h.yaw);
+      const e = h.lift === undefined ? yawErr(c.yaw, h.yaw) : turnBetween(c, h);
       if (id !== target) others.push(e);
       else if (fr.hostTime >= at && fr.hostTime < at + 6) {
         all.push(e);
@@ -146,8 +154,45 @@ export function spin(netSeed = 9, at = 20) {
   }
   return {
     yawMean: mean(all), spinYawMean: mean(spinning), spinYawMax: max(spinning), slowYawMax: max(slow), slowFrames: slow.length,
-    speed, placeMean: mean(place), placeMax: max(place), toldMax: max(told), othersYawP99: pct(others, 0.99),
+    speed, wrecked, placeMean: mean(place), placeMax: max(place), toldMax: max(told), othersYawP99: pct(others, 0.99),
   };
+}
+
+/** The angle (rad) between two attitudes. */
+const turnBetween = (a: any, b: any): number => A.turnBetween(a, b);
+
+/**
+ * The first AI car over 40 m/s at `at` s climbs a tyre (race/wreck.ts): it flies, tumbles and comes to rest. Over the
+ * 6 s after, once the guest has heard of it (0.2 s): how far its drawn attitude (rad) and its drawn height over the road
+ * (m) are off the host's, the largest turn between two frames, and how high it was. `own`: the guest's own car instead.
+ */
+export function flight(netSeed = 9, at = 20, impulse = 1500, own = false) {
+  const s = session({ netSeed });
+  let target = -1, hit = 0;
+  const frames: Frame[] = [];
+  while (s.world.time < at + 6) {
+    s.step((w) => {
+      if (target >= 0 || w.time < at) return;
+      const c = w.cars.find((c: any) => c.playerIndex === (own ? 1 : -1) && c.status === 'running' && c.pit.phase === 'none' && c.phys.speed > 40);
+      if (!c || !W.climbed(w, c, 0, impulse)) return;
+      target = c.id;
+      hit = w.time;
+    });
+    if (s.steps % 2 === 0 && target >= 0 && s.world.time >= hit + 0.2) frames.push(s.frame());
+  }
+  const turn: number[] = [], lift: number[] = [], steps: number[] = [], over: number[] = [], place: number[] = [];
+  let prev: any = null;
+  for (const fr of frames) {
+    const c = fr.cars.get(target), h = s.truth(fr.time, target);
+    if (!h) continue;
+    turn.push(turnBetween(c, h));
+    lift.push(Math.abs((c.lift ?? 0) - (h.lift ?? 0)));
+    over.push(h.lift ?? 0);
+    place.push(Math.hypot(c.x - h.x, c.z - h.z));
+    if (prev) steps.push(turnBetween(c, prev));
+    prev = c;
+  }
+  return { turnMean: mean(turn), turnP95: pct(turn, 0.95), liftMean: mean(lift), liftMax: max(lift), frameTurnMax: max(steps), placeMean: mean(place), highest: max(over) };
 }
 
 /**
@@ -310,6 +355,7 @@ const RUNS: Record<string, [string, () => object][]> = {
     ['height spa heavyRain 10 70', () => height('spa', 10, 70, 'heavyRain')],
   ],
   wall: [['wall 9 20 1.2', () => wall(9, 20, 1.2)]],
+  flight: [['flight 9 14 1500', () => flight(9, 14, 1500)], ['flight 9 20 1500', () => flight(9, 20, 1500)]],
   outage: [1000, 1600, 1900].map((ms) => [`outage ${ms} ms`, () => outage(ms, 9)] as [string, () => object]),
   sc: [['sc 9', () => sc(9)], ['sc 10', () => sc(10)]],
 };
