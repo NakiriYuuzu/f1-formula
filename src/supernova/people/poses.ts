@@ -34,6 +34,8 @@ const arm = (f: Figure, s: 'L' | 'R', x: number, y: number, z: number, pole: rea
   grip(f, s, closed);
 };
 
+/** Whoever gets up stands in front of the bench. */
+const risen = (f: Figure) => { for (let o = 2; o < f.length; o += JOINT_FLOATS) f[o] += .3; };
 const TAU = 2 * Math.PI;
 /** The poses of a crowd. `t`: seconds, `k` 0..1 differs from one to the next. */
 export const CROWD = {
@@ -49,12 +51,12 @@ export const CROWD = {
   cheer(f: Figure, t: number) {
     const a = Math.abs(Math.sin(t * 4.1));
     trunk(f, .925 - .03 * a, 0, { lean: -.05, look: .2 * Math.sin(t), nod: -.12 }); legs(f, [[.13, .085, .02], [.13, .085, -.03]], .15);
-    arm(f, 'L', .3, 1.84 + .1 * a, .1, [1, -.2, -.1], .85); arm(f, 'R', .32, 1.86 + .09 * a, .08, [1, -.2, -.1], .85);
+    arm(f, 'L', .3, 1.84 + .1 * a, .1, [1, -.2, -.1], .85); arm(f, 'R', .32, 1.86 + .09 * a, .08, [1, -.2, -.1], .85); risen(f);
   },
-  stand(f: Figure, t: number) { trunk(f, .925, 0, { lean: .04, look: .5 * Math.sin(t * .3 + 2), side: .03 }); legs(f, [[.11, .085, .03], [.13, .085, -.05]], .12); arm(f, 'L', .27, .82, .08, [.4, -.2, -1]); arm(f, 'R', .26, .83, .1, [.4, -.2, -1]); },
+  stand(f: Figure, t: number) { trunk(f, .925, 0, { lean: .04, look: .5 * Math.sin(t * .3 + 2), side: .03 }); legs(f, [[.11, .085, .03], [.13, .085, -.05]], .12); arm(f, 'L', .27, .82, .08, [.4, -.2, -1]); arm(f, 'R', .26, .83, .1, [.4, -.2, -1]); risen(f); },
   clap(f: Figure, t: number) {
     const gap = .05 + .09 * (.5 + .5 * Math.sin(t * TAU * 2.3));
-    trunk(f, .925, 0, { lean: .06, look: .15, nod: -.03 }); legs(f, [[.12, .085, .02], [.12, .085, -.04]], .12); arm(f, 'L', gap, 1.24, .32, [1, -.8, 0], .08); arm(f, 'R', gap, 1.22, .32, [1, -.8, 0], .08);
+    trunk(f, .925, 0, { lean: .06, look: .15, nod: -.03 }); legs(f, [[.12, .085, .02], [.12, .085, -.04]], .12); arm(f, 'L', gap, 1.24, .32, [1, -.8, 0], .08); arm(f, 'R', gap, 1.22, .32, [1, -.8, 0], .08); risen(f);
   },
   shelter(f: Figure, t: number) { trunk(f, BENCH + SEAT, 0, { tilt: -.05, lean: .28, look: .3 * Math.sin(t * .29), nod: .05 }); legs(f, [[.09, .085, .34], [.09, .085, .33]]); arm(f, 'L', .07, .7, .24, [.8, -1, 0], .6); arm(f, 'R', .05, .72, .25, [.8, -1, 0], .6); },
   /** An umbrella in the right hand: its stick stands up. */
@@ -69,7 +71,7 @@ export type CrowdPose = keyof typeof CROWD;
  * The driver, in the frame of the car (m, +Z ahead). The helmet belongs to the car (car/cockpit.ts): its middle and the wheel are given, and the body
  * goes where they want it. The trunk leans back; the hands stay on the rim at a quarter to three and go round with it, unless he holds them up.
  */
-export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .13, up: -.004 }, raised: [.2, .775, .53], lean: .16 } as const;
+export const DRIVER = { head: [0, .737, .205], back: -.62, hands: { across: .128, up: -.008 }, raised: [.2, .775, .53], lean: .16 } as const;
 /** How far the head leans into a corner, left positive (rad). `pull`: sideways acceleration (m/s2). */
 export const headLean = (pull: number) => DRIVER.lean * Math.max(-1, Math.min(1, pull / 45));
 /** `up`: 0 with the hands on the rim, 1 with both held up. The rest: see motion/driver.ts. */
@@ -88,8 +90,8 @@ export function drive(f: Figure, wheel: number, lean: number, { yaw = 0, nod = 0
   const [x, y, z] = DRIVER.raised, mix = (a: Triple, b: Triple): Triple => [a[0] + (b[0] - a[0]) * up, a[1] + (b[1] - a[1]) * up, a[2] + (b[2] - a[2]) * up];
   SIDES.forEach((s, i) => {
     // How far this hand has gone over the top. It gives a little in the grip before it turns with it, and holds it slanting but at the bottom; the elbow rises as it crosses over.
-    const side = i ? -1 : 1, turned = side * wheel, own = wheel - 0.6 * Math.tanh(wheel / 0.6), slant = 0.6 * span(turned, -1.5, -.5), pole = -0.85 + 0.53 * span(turned, -0.15, 1.2);
-    const at = on(side * DRIVER.hands.across, DRIVER.hands.up, -.006), cos = Math.cos(slant), sin = Math.sin(slant), along = (x: number, y: number, z: number) => on(x, y, z, Math.cos(own), Math.sin(own));
+    const side = i ? -1 : 1, turned = side * wheel, own = wheel - .75 * Math.tanh(wheel / .75), slant = .5 * span(turned, -1.5, -.5), pole = -0.85 + 0.53 * span(turned, -0.15, 1.2);
+    const at = on(side * DRIVER.hands.across, DRIVER.hands.up, -.007), cos = Math.cos(slant), sin = Math.sin(slant), along = (x: number, y: number, z: number) => on(x, y, z, Math.cos(own), Math.sin(own));
     // The fingers go around the rim from outside, the thumb lies on top of the grip. Held up, the palms face each other and a little forward.
     grasp(f, s, mix([at[0], at[1] + STEERING.y, at[2] + STEERING.z], [side * x, y, z]), mix(along(0, cos, -sin), [-side * .4, .1, -.9]), mix(along(-side * .28, sin, .96 * cos), [0, 1, .1]), mix([side * Math.cos(pole), Math.sin(pole), -.15], [side * .35, -1, .1]), .95 - .83 * up);
   });

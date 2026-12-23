@@ -25,8 +25,11 @@ import { PERIOD, Standing } from '../src/supernova/people/motion/standing';
 import { cheering, Stands, turnHead } from '../src/supernova/people/motion/stands';
 import { before } from '../src/supernova/people/motion/watch';
 import { PALETTE_FLOATS, writePalette } from '../src/supernova/people/palette';
+import { grip } from '../src/supernova/people/hands';
+import { HELD as BAR, PALM } from '../src/supernova/people/person';
+import { grip as gripped, Plan, stance } from '../src/supernova/people/motion/plan';
 import { CROWD, drive } from '../src/supernova/people/poses';
-import { createFigure, JOINTS, JOINT_FLOATS, type Figure, type Joint } from '../src/supernova/people/skeleton';
+import { createFigure, JOINTS, JOINT_FLOATS, REST, type Figure, type Joint } from '../src/supernova/people/skeleton';
 
 type V = [number, number, number];
 const NAMES = ['gunFL', 'offFL', 'onFL', 'gunFR', 'offFR', 'onFR', 'gunRL', 'offRL', 'onRL', 'gunRR', 'offRR', 'onRR', 'jackF', 'jackR', 'spareF', 'spareR', 'release', 'steadyL', 'wingL', 'steadyR', 'wingR', 'garage'];
@@ -132,7 +135,7 @@ function measure(stop: Stop): Worst {
         } else stood[i][k] = undefined;
         const hold = plan.held(k, time), wrist = at(f, `hand${S}`);
         if (hold && hold.on >= 0) {
-          const [a, b, c] = hold.flat ? [.07, .024, -.008] : [.065, .0255, .008], palm = place(add(wrist, from(f, `hand${S}`, [sign * (a - b) * Math.SQRT1_2, -(a + b) * Math.SQRT1_2, c])));
+          const palm = place(add(wrist, from(f, `hand${S}`, hold.flat ? [sign * .046 * Math.SQRT1_2, -.094 * Math.SQRT1_2, -.008] : sub([...PALM[S]], [...REST[JOINTS.indexOf(`hand${S}`)]] as V))));
           const things = crew.groups[group], o = hold.on * THING_FLOATS, p = add([things[o], things[o + 1], things[o + 2]], turned(things, o + 3, [hold.x, hold.y, hold.z]));
           note('miss', size(sub(palm, [p[0] * side, p[1], p[2]])));
           gripped.add(`${group}:${hold.on}`);
@@ -201,6 +204,18 @@ describe('a crew does nothing that a body cannot do', () => {
     if (process.env.NEAR) console.log(Object.entries(LIMITS).flatMap(([what, limit]) => worst.over(what, limit * +process.env.NEAR!).slice(0, 5)).join('\n'));
     expect(Object.entries(LIMITS).flatMap(([what, limit]) => worst.over(what, limit))).toEqual([]);
   }, 120_000);
+});
+
+test('a fist of the choreography is the fist that lies on a bar of 35 mm, and the bar runs through it', () => {
+  const plan = new Plan(.5, stance('stand', 0, 0, 0)).hands(-2, -1, gripped(0, .2, 0, 0, 0, .9, .4), gripped(0, -.2, 0, 0, 0, .9, .4));
+  const things = Float64Array.of(0, 1.05, .3, 0, 0, 0, 1), f = createFigure(), same = createFigure();
+  plan.pose(0, 0, things, f, new Float64Array(2));
+  same.set(f);
+  for (const S of ['L', 'R'] as const) {
+    grip(same, S, 1);
+    expect(angle(from(f, `hand${S}`, [...BAR[S].toArray()]), [0, .9, .4])).toBeLessThan(2);
+    for (const joint of ['thumb', 'thumbTip', 'index', 'indexTip', 'fingers', 'fingersTip'] as const) for (const axis of [[1, 0, 0], [0, 0, 1]] as V[]) expect(angle(from(f, `${joint}${S}`, axis), from(same, `${joint}${S}`, axis)), joint).toBeLessThan(.1);
+  }
 });
 
 test('a longer stop has pauses in it, not slower hands', () => {

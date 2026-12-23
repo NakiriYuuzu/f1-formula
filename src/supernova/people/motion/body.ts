@@ -60,6 +60,9 @@ const ANKLE_UP = .58, ANKLE_DOWN = .85;
 const BALL = REST[of('toeL')], ANKLE = between('toeL', 'footL'), HEEL_Z = -.19;
 
 const unit = (v: number[]) => v.map(c => c / long(v));
+/** How far a bar in a fist runs along the fingers for so much towards the thumb. Fist and grip are those of people/hands.ts and person.ts, a test compares them. */
+const ASLANT = .285, LEVEL = Math.sqrt(1 - ASLANT * ASLANT);
+const FIST = { knuckle: 1.6, middle: .8, about: .63 * Math.SQRT1_2, thumb: -.09, tip: .68 };
 // In the rest pose: along the bone, and the axis it bends about.
 const thigh0 = unit(between('thighL', 'shinL')), shin0 = unit(between('shinL', 'footL'));
 const LIMBS = {
@@ -67,6 +70,8 @@ const LIMBS = {
   arm: [pair(Math.SQRT1_2, -Math.SQRT1_2, 0, -Math.SQRT1_2, -Math.SQRT1_2, 0), pair(-Math.SQRT1_2, -Math.SQRT1_2, 0, -Math.SQRT1_2, Math.SQRT1_2, 0)],
   /** along the fingers, and towards the thumb */
   hand: [pair(Math.SQRT1_2, -Math.SQRT1_2, 0, 0, 0, 1), pair(-Math.SQRT1_2, -Math.SQRT1_2, 0, 0, 0, 1)],
+  /** across a bar that is held, and along it towards the thumb: it lies aslant in the hand */
+  fist: [1, -1].map(sign => pair(sign * LEVEL * Math.SQRT1_2, -LEVEL * Math.SQRT1_2, -ASLANT, sign * ASLANT * Math.SQRT1_2, -ASLANT * Math.SQRT1_2, LEVEL)),
 };
 /** a quarter of a turn of the forearm is 1.57: the palm half way down */
 const HALFWAY = (() => { const h = Math.sin(.3) * Math.SQRT1_2; return Float64Array.of(h, -h, 0, Math.cos(.3), h, h, 0, Math.cos(.3)); })();
@@ -74,7 +79,7 @@ const HALFWAY = (() => { const h = Math.sin(.3) * Math.SQRT1_2; return Float64Ar
  *  below an arm that reaches out, before one that is raised, and it never jumps where an arm can be. */
 const HANG = unit([.12, -.8, .5]), ELBOW = unit([.42, -.45, -.8208]);
 /** From the wrist to what the hand holds: along the fingers, out of the palm, towards the thumb. */
-const GRIP = [.065, .0255, .008], PALM = [.07, .024, -.008];
+const GRIP = [.045, .040, .008], PALM = [.07, .024, -.008];
 const SIDES = [
   { sign: 1, clavicle: of('clavicleL'), upper: of('upperArmL'), fore: of('foreArmL'), hand: of('handL'), thumb: of('thumbL'), index: of('indexL'), fingers: of('fingersL'), thigh: of('thighL'), shin: of('shinL'), foot: of('footL'), toe: of('toeL') },
   { sign: -1, clavicle: of('clavicleR'), upper: of('upperArmR'), fore: of('foreArmR'), hand: of('handR'), thumb: of('thumbR'), index: of('indexR'), fingers: of('fingersR'), thigh: of('thighR'), shin: of('shinR'), foot: of('footR'), toe: of('toeR') },
@@ -128,11 +133,11 @@ function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: 
     direct(goal, goal.fx, goal.fy, goal.fz, things, w);
     const along = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], x = w[0] - along * v[0], y = w[1] - along * v[1], z = w[2] - along * v[2], l = 1 / Math.max(1e-6, Math.hypot(x, y, z));
     if (goal.flat) qPair(out, 0, LIMBS.hand[i], x * l, y * l, z * l, sign * l * (v[1] * z - v[2] * y), sign * l * (v[2] * x - v[0] * z), sign * l * (v[0] * y - v[1] * x));
-    else qPair(out, 0, LIMBS.hand[i], x * l, y * l, z * l, v[0], v[1], v[2]);
+    else qPair(out, 0, LIMBS.fist[i], x * l, y * l, z * l, v[0], v[1], v[2]);
     return;
   }
   qMul(out, 0, Q, fore * 4, HALFWAY, i * 4);
-  if (goal.flat) turn(w, 0, out, 0, -sign * Math.SQRT1_2, -Math.SQRT1_2, 0); else turn(w, 0, out, 0, 0, 0, 1);
+  if (goal.flat) turn(w, 0, out, 0, -sign * Math.SQRT1_2, -Math.SQRT1_2, 0); else turn(w, 0, out, 0, sign * ASLANT * Math.SQRT1_2, -ASLANT * Math.SQRT1_2, LEVEL);
   const x = w[1] * v[2] - w[2] * v[1], y = w[2] * v[0] - w[0] * v[2], z = w[0] * v[1] - w[1] * v[0], n = Math.max(1e-6, Math.hypot(x, y, z)), angle = Math.atan2(n, w[0] * v[0] + w[1] * v[1] + w[2] * v[2]);
   const half = angle * fading(angle) / 2, l = Math.sin(half) / n;
   q0[0] = x * l; q0[1] = y * l; q0[2] = z * l; q0[3] = Math.cos(half);
@@ -364,15 +369,15 @@ function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: num
   qPair(Q, upper * 4, LIMBS.arm[i], (elbow[0] - sx) / UPPER, (elbow[1] - sy) / UPPER, (elbow[2] - sz) / UPPER,
     -(ay * pole[2] - az * pole[1]), -(az * pole[0] - ax * pole[2]), -(ax * pole[1] - ay * pole[0]));
   Q.set(palm, hand * 4);
-  // Fingers curl about the hand's Z, the thumb goes across them.
-  const curl = (j: number, knuckle: number, middle: number) => {
-    qVector(q0, 0, 0, 0, -sign * knuckle * close); qMul(Q, j * 4, palm, 0, q0, 0);
-    qVector(q0, 0, 0, 0, -sign * (knuckle + middle) * close); qMul(Q, (j + 1) * 4, palm, 0, q0, 0);
+  // Fingers curl about the hand's Z, the thumb is turned towards them first.
+  const curl = (j: number, base: Float64Array, knuckle: number, middle: number) => {
+    qVector(q0, 0, 0, 0, -sign * knuckle * close); qMul(Q, j * 4, base, 0, q0, 0);
+    qVector(q0, 0, 0, 0, -sign * (knuckle + middle) * close); qMul(Q, (j + 1) * 4, base, 0, q0, 0);
   };
-  curl(side.index, 1.25, 1.45);
-  curl(side.fingers, 1.25, 1.45);
-  qVector(q0, 0, .75 * close * Math.SQRT1_2, -sign * .75 * close * Math.SQRT1_2, -sign * .35 * close); qMul(Q, side.thumb * 4, palm, 0, q0, 0);
-  qVector(q0, 0, .9 * close * Math.SQRT1_2, -sign * .9 * close * Math.SQRT1_2, -sign * .95 * close); qMul(Q, (side.thumb + 1) * 4, palm, 0, q0, 0);
+  curl(side.index, palm, FIST.knuckle, FIST.middle);
+  curl(side.fingers, palm, FIST.knuckle, FIST.middle);
+  qVector(q0, 0, FIST.about * close, -sign * FIST.about * close, 0); qMul(q1, 0, palm, 0, q0, 0);
+  curl(side.thumb, q1, FIST.thumb, FIST.tip);
 }
 
 if (FIGURE_FLOATS !== N * JOINT_FLOATS) throw new Error('skeleton changed');

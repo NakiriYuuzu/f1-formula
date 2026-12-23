@@ -9,6 +9,7 @@ import { CROWD, drive } from '../../src/supernova/people/poses';
 import { Standing } from '../../src/supernova/people/motion/standing';
 import { cheering } from '../../src/supernova/people/motion/stands';
 import { grip } from '../../src/supernova/people/hands';
+import { HELD, PALM } from '../../src/supernova/people/person';
 import { plant, reach, turn } from '../../src/supernova/people/rig';
 import { createFigure, JOINT_FLOATS, JOINTS, REST, type Figure, type Joint } from '../../src/supernova/people/skeleton';
 import { skinned, unpack, type Unpacked } from '../../tools/people/skin';
@@ -150,4 +151,39 @@ test('a level that has slid all the way is the next level, triangle for triangle
     expect([part, level, lost, extra]).toEqual([part, level, 0, 0]);
   }
   if (process.env.MEASURE) console.log('longest slide between levels (m)', far);
+});
+
+test('a fist lies on a bar of 35 mm: nothing goes far into it, and palm, thumb and every finger touch', () => {
+  const figure = createFigure(), nearest: Record<string, number> = {}, bar = .0175;
+  for (const side of ['L', 'R'] as const) grip(figure, side, 1);
+  const palette = paletteOf(figure);
+  for (const part of ['gloves', 'hands'] as const) for (const i of new Set(range(part, 0))) {
+    const vertex = vertices[i], side = vertex.p[0] > 0 ? 'L' : 'R', from = new Vector3(...skinned(vertex, palette, rest).p).sub(new Vector3(...PALM[side])), along = from.dot(HELD[side]);
+    if (Math.abs(along) > .07) continue;
+    const name = BONES[vertex.bones[0]].name.replace(/(Tip|End|Mid)?[LR]$/, ''), key = `${part} ${side} ${name}`;
+    nearest[key] = Math.min(nearest[key] ?? 1, from.addScaledVector(HELD[side], -along).length() - bar);
+  }
+  for (const [key, gap] of Object.entries(nearest)) {
+    expect(gap, key).toBeGreaterThan(-.008);
+    if (/hand$|thumb$|index$|middle$|ring$|little$/.test(key)) expect(gap, key).toBeLessThan(.008);
+  }
+});
+
+test('a boot is whole: hidden by the trousers when they stand, and not torn or squashed when the heel is up', () => {
+  const all = range('overalls', 0), of = (name: 'boot' | 'suit') => [...new Set(all)].map(i => vertices[i]).filter(vertex => vertex.material === MATERIALS.indexOf(name)), cloth = of('suit').filter(vertex => vertex.p[1] < .3);
+  for (const vertex of of('boot')) if (vertex.p[1] > .13) {
+    const near = cloth.reduce((a, b) => apart(a.p, vertex.p) < apart(b.p, vertex.p) ? a : b);
+    expect(near.n.reduce((s, x, k) => s + x * (vertex.p[k] - near.p[k]), 0)).toBeLessThan(.001);
+  }
+  // The right heel is up when they kneel; behind the ball of the foot nothing bends.
+  const palette = paletteOf(pose('kneel')), stretch: number[] = [];
+  for (let t = 0; t < all.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+    const [p, q] = [vertices[all[t + a]], vertices[all[t + b]]], long = apart(p.p, q.p);
+    if (p.material !== MATERIALS.indexOf('boot') || p.p[0] > 0 || Math.max(p.p[2], q.p[2]) > .07 || Math.max(p.p[1], q.p[1]) > .09 || long < .004) continue;
+    stretch.push(apart(skinned(p, palette, rest).p, skinned(q, palette, rest).p) / long);
+  }
+  if (process.env.MEASURE) console.log('boot edges when kneeling', stretch.length, Math.min(...stretch).toFixed(2), Math.max(...stretch).toFixed(2));
+  expect(stretch.length).toBeGreaterThan(200);
+  expect(Math.min(...stretch)).toBeGreaterThan(.8);
+  expect(Math.max(...stretch)).toBeLessThan(1.25);
 });

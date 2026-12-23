@@ -1,14 +1,14 @@
 /** Closes the hands of a figure. Call it when the turn of the hand joint is set. */
 import { Quaternion, Vector3 } from 'three';
 import { JOINT_FLOATS, JOINTS, REST, type Figure } from './skeleton';
-import { PALM } from './person';
+import { HELD, PALM } from './person';
 import { aim, hang, reach, turnOf } from './rig';
 
 const q = new Quaternion(), p = new Quaternion();
 /** What a hand is made of. */
 const HANDS = Object.fromEntries((['L', 'R'] as const).map(side => [side, Object.fromEntries((['hand', 'thumb', 'thumbTip', 'index', 'indexTip', 'fingers', 'fingersTip'] as const).map(name => [name, JOINTS.indexOf(`${name}${side}`)]))]));
-/** Bend of the knuckle and of the middle joint (rad), and of the thumb about the forearm and towards the fingers: around a bar of 35 mm. */
-export const FIST = { knuckle: 1.25, middle: 1.45, thumb: [.95, .62], thumbTip: .8 } as const;
+/** Bend of the knuckle and of the middle joint (rad), and of the thumb about the forearm and towards the fingers: searched for, so that a glove lies on a bar of 35 mm and goes no more than 5 mm into it. */
+export const FIST = { knuckle: 1.6, middle: .8, thumb: [.63, -.09], thumbTip: .68 } as const;
 
 /**
  * `closed` 0 is the straight hand of the rest pose, 1 a fist around a bar of 35 mm; a hand at rest is near .25. `point`: how far the
@@ -29,7 +29,7 @@ export function grip(figure: Figure, side: 'L' | 'R', closed: number, point = 0)
   bend(thumb, hand, FIST.thumb[1] * closed, s * FIST.thumb[0] * closed); bend(thumbTip, thumb, FIST.thumbTip * closed);
 }
 
-const along = new Vector3(), ahead = new Vector3(), wrist = new Vector3(), pole = new Vector3(), turned = new Quaternion(), restArm = new Vector3(), restThumb = new Vector3(0, 0, 1);
+const along = new Vector3(), ahead = new Vector3(), wrist = new Vector3(), pole = new Vector3(), turned = new Quaternion(), restArm = new Vector3();
 type Triple = readonly [number, number, number];
 /**
  * Takes hold of a bar, everything in the person's frame: `at` is where the middle of the closed hand comes, `thumb` the way along the bar on the
@@ -39,7 +39,8 @@ export function grasp(figure: Figure, side: 'L' | 'R', at: Triple, thumb: Triple
   const s = side === 'L' ? 1 : -1, hand = JOINTS.indexOf(`hand${side}`), rest = REST[hand];
   along.set(...thumb).normalize();
   ahead.set(...fingers).addScaledVector(along, -along.dot(ahead)).normalize();
-  aim(turned, ahead, along, restArm.set(s * Math.SQRT1_2, -Math.SQRT1_2, 0), restThumb);
+  restArm.set(s * Math.SQRT1_2, -Math.SQRT1_2, 0);
+  aim(turned, ahead, along, restArm.addScaledVector(HELD[side], -HELD[side].dot(restArm)).normalize(), HELD[side]);
   wrist.set(PALM[side][0] - rest[0], PALM[side][1] - rest[1], PALM[side][2] - rest[2]).applyQuaternion(turned).multiplyScalar(-1).add(pole.set(...at));
   reach(figure, 'arm', side, wrist, pole.set(...elbow));
   turned.toArray(figure, hand * JOINT_FLOATS + 4);

@@ -64,6 +64,24 @@ export function relax(piece: Piece, share: (p: V3) => number, rounds = 14): Piec
   return piece;
 }
 
+/** Puts what a garment covers so far below it (m) that it does not come through when the body moves. Near the rim of the cloth it stays where it is. */
+export function tuck(piece: Piece, cloth: Piece, depth: number): Piece {
+  const places = new Map<string, number>(), at: V3[] = [], out: V3[] = [], sides = new Map<string, number>(), rim = new Set<number>();
+  const own = Array.from({ length: cloth.p.length / 3 }, (_, v) => { const p = three(cloth.p, v), key = p.map(x => Math.round(x * 1e5)).join(); let place = places.get(key); if (place === undefined) { places.set(key, place = at.length); at.push(p); out.push(three(cloth.n, v)); } return place; });
+  for (let i = 0; i < cloth.idx.length; i += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const key = [own[cloth.idx[i + a]], own[cloth.idx[i + b]]].sort((x, y) => x - y).join(); sides.set(key, (sides.get(key) ?? 0) + 1); }
+  for (const [key, n] of sides) if (n === 1) for (const place of key.split(',')) rim.add(+place);
+  for (let v = 0; v < piece.p.length / 3; v++) {
+    const p = three(piece.p, v);
+    let near = -1, far = .03;
+    at.forEach((q, i) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); if (l < far) { far = l; near = i; } });
+    if (near < 0 || rim.has(near)) continue;
+    const over = dot(sub(p, at[near]), out[near]) + depth;
+    // not under the inner side of a collar
+    if (over > 0 && dot(three(piece.n, v), out[near]) > .5) for (let k = 0; k < 3; k++) piece.p[3 * v + k] -= out[near][k] * over;
+  }
+  return normals(piece);
+}
+
 /** An average body and a heavy one, both in the rest pose. */
 export function person(root: string, average: [string, number][], heavy: [string, number][], options?: { stature?: number }) {
   const bodies = [buildBody(root, average, options), buildBody(root, [...average, ...heavy], options)] as [Body, Body];

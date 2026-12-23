@@ -119,15 +119,15 @@ export class Plan {
   get here(): Stance { return this.last; }
   /** Runs or walks a long way straight ahead: up to speed (m/s), and out of it again. Returns when he is there. */
   run(a: number, to: Stance, speed: number, push = 2.6): number {
-    const from = this.last, d = Math.hypot(to.x - from.x, to.z - from.z), top = Math.min(speed, Math.sqrt(d * push)), up = top / push, time = d / top + up, fast = span(top, 2, 3.4);
+    const from = this.last, d = Math.hypot(to.x - from.x, to.z - from.z), way = nearest(Math.atan2(to.x - from.x, to.z - from.z), from.yaw), there = { ...to, yaw: nearest(to.yaw, way) }, top = Math.min(speed, Math.sqrt(d * push)), up = top / push, time = d / top + up, fast = span(top, 2, 3.4);
     this.key(a, from);
-    const stride = { ...STANCES.stand, yaw: Math.atan2(to.x - from.x, to.z - from.z), y: .925 - .014 * top, lean: .02 + .045 * top, bend: .03 + .03 * top, idle: 0 };
+    const stride = { ...STANCES.stand, yaw: way, y: .925 - .014 * top, lean: .02 + .045 * top, bend: .03 + .03 * top, idle: 0 };
     for (let t = up / 2; t < time - up / 4; t += up / 2) {
       const left = time - t, share = (t < up ? push * t * t / 2 : left < up ? d - push * left * left / 2 : top * (t - up / 2)) / d;
       this.key(a + t, { ...stride, x: from.x + (to.x - from.x) * share, z: from.z + (to.z - from.z) * share });
     }
-    this.moves.push({ a, b: a + time, from: this.last, to, step: .72 + .16 * top * fast });
-    this.key(a + time, this.last = to);
+    this.moves.push({ a, b: a + time, from, to: there, step: .72 + .16 * top * fast });
+    this.key(a + time, this.last = there);
     return a + time;
   }
   /** From one stance to the next between two moments, on as many steps as that takes. straight: does not turn to where he goes. */

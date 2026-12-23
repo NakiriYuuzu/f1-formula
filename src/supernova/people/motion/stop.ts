@@ -253,12 +253,12 @@ export class PitCrew {
     const gunner = this.person(place, side, c), kneel = { ...stance('kneel', 2.04 + j(2, .03), z - .02, -HALF), lean: .26, bend: .2 };
     this.out(gunner, -2.5 + j(3, .1), stance('ready', 2.16, z - .3, -HALF)).go(-2.35, -1.6 + j(4, .08), kneel)
       .look(-3, -2.5, GUN).shift(-.35, .05 + (rear ? .08 : 0), { x: kneel.x - .06, lean: .36 })
-      .shift(g + .29, g + .5, { x: kneel.x + .06, lean: .16, twist: -.1 }).shift(g + .84, g + 1.07, { x: kneel.x - .06, lean: .36, twist: 0 })
-      .shift(g + 1.38, DONE - .02 + late * .1, { x: kneel.x + .1, lean: .1, bend: .06 });
+      .shift(g + .29, g + .5, { x: kneel.x + .06, lean: .2, twist: -.1 }).shift(g + .84, g + 1.07, { x: kneel.x - .06, lean: .36, twist: 0 })
+      .shift(g + 1.38, DONE - .02 + late * .1, { x: kneel.x + .06, lean: .18, bend: .12 });
     gunner.go(2.02 + j(5, .03), 2.72 + j(6, .1), stance('ready', lane && !rear ? 2.62 : 2.4, z - .02, -HALF, { y: .9 }), true);
     gunner.look(1.5, 1.7, CAR, .3, .5, -2.4 * -1).look(2.3, 2.8, -1, 0, -.1, 3);
-    const gunKeys = [[-1.7, 1.34, 0, .05], [rear ? -.02 : -.32, 1.30, 0, 0], [rear ? .02 : -.03, rear ? 1.24 : 1.04, 0, 0], [g + .075, .93, 0, 0], [g + .30, .93, 0, 0], [g + .50, 1.5, .02, .03], [g + .84, 1.5, .01, .02],
-      [g + 1.07, .93, 0, 0], [g + 1.38, .93, 0, 0], [g + 1.58, 1.42, .03, -.04]];
+    const gunKeys = [[-1.7, 1.34, 0, .05], [rear ? -.02 : -.32, 1.30, 0, 0], [rear ? .02 : -.03, rear ? 1.24 : 1.04, 0, 0], [g + .075, .93, 0, 0], [g + .30, .93, 0, 0], [g + .50, 1.49, .06, -.02], [g + .84, 1.49, .05, -.02],
+      [g + 1.07, .93, 0, 0], [g + 1.38, .93, 0, 0], [g + 1.6, 1.44, .09, -.07]];
     const pistol = grip(GUN, 0, -.085, -.262, 0, .97, -.24, { close: 1 });
     const cradle = press(GUN, .01, -.045, -.15, -.25, .968, 0, { close: .5 });
     gunner.hand(1, -100, -99, pistol).hand(0, -100, -99, cradle);

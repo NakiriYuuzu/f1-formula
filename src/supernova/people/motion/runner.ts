@@ -57,8 +57,8 @@ export class Runner {
     let t = from + .4;
     if (held) {
       const push = Math.max(t + .9, hooked - born), end = Math.max(push + .5, hooked - born + PUSH), near = this.beside(ASIDE - HOLD.out - .74), lunge = stance('lunge', near.x, near.z, turn);
-      plan.go(t, push - .05, lunge, true).hands(push - .55, push, hands(.2), hands(-.2)).look(t, push - .3, 0, 0, .3, .2).shift(push + .15, push + .6, { lean: .74, x: near.x + .06 * Math.sin(turn), z: near.z + .06 * Math.cos(turn) });
-      plan.hands(end - .15, end + .55, HANDS.up, HANDS.ready).go(end + .1, end + 1.3, this.beside(-.9), true).look(end, end + .6, -1, 0, .1, 4).hands(end + 1.5, end + 2.2, HANDS.hang);
+      plan.go(t, push - .05, lunge, true).hands(push - .75, push, hands(.2), hands(-.2)).look(t, push - .3, 0, 0, .3, .2).shift(push + .15, push + .6, { lean: .74, x: near.x + .06 * Math.sin(turn), z: near.z + .06 * Math.cos(turn) });
+      plan.hands(end - .2, end + .7, HANDS.up, HANDS.ready).go(end + .1, end + 1.3, this.beside(-.9), true).look(end, end + .6, -1, 0, .1, 4).hands(end + 1.5, end + 2.2, HANDS.hang);
       t = end + 2.4;
     }
     t = Math.max(t, over - born) + .6;

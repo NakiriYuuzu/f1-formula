@@ -5,7 +5,7 @@ export type PartName = (typeof PARTS)[number];
 export const DETAIL: Record<PartName, readonly [number, number, number]> = {
   overalls: [6700, 1640, 330], gloves: [2200, 520, 84], helmet: [3100, 840, 186],
   head: [2600, 560, 110], hands: [2000, 460, 84], tee: [7000, 1800, 380], jacket: [7000, 1800, 380], ladyHead: [2600, 560, 110], lady: [7000, 1800, 380],
-  hairShort: [1300, 420, 90], hairCrop: [900, 320, 80], hairBob: [1500, 460, 90], hairTail: [1500, 460, 90],
+  hairShort: [1300, 420, 90], hairCrop: [800, 320, 80], hairBob: [1500, 460, 90], hairTail: [1500, 460, 90],
   cap: [432, 220, 56], headset: [794, 260, 60], poncho: [1500, 480, 130], umbrella: [332, 240, 90], bag: [144, 130, 50],
   racer: [5200, 1500, 260], yoke: [900, 360, 90],
 };
