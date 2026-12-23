@@ -164,6 +164,9 @@ export class SceneData {
       poses[lights + 3] = state?.brake ?? 0;
       const discs = state && this.discs.step(state.carId, state, heating, jumped);
       poses[start + 7 * POSE_FLOATS + 18] = car.y;
+      // For the display on the steering wheel: gear, and the engine's speed in thousands of turns a minute.
+      poses[start + 7 * POSE_FLOATS + 19] = state?.gear ?? 0;
+      poses[start + 8 * POSE_FLOATS + 18] = (state?.rpm ?? 0) / 1000;
       const service = serviceClock(state?.pitService ?? 0);
       const wheelsOff = service >= CREW_SERVICE.tyreOff && service < CREW_SERVICE.tyreOn;
       if (state) {

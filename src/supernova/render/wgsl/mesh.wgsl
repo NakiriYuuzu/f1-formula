@@ -27,7 +27,7 @@ fn poseIndex(v: Vertex) -> u32 {
 }
 fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
   let kind = u32(v.material.z);
-  if (kind == STEERING) {
+  if (kind == STEERING || kind == DISPLAY) {
     // Turns about its tilted column with the left front upright.
     let chassis = poses[1u + v.instance * 9u].model;
     let steer = asin(clamp(dot(normalize(chassis[0].xyz), normalize(poses[6u + v.instance * 9u].model[2].xyz)), -1, 1));
@@ -108,7 +108,7 @@ fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {
     case LAMP: { return LENS_GLOW * mix(.025, 1., f.night); }
     case BRAKE: { return glowing(in.car.y); }
-    case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * step(.38, fract(f.time * 3.2)); }
+    case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * flash(); }
     case LINE: { return in.color * 1.5; }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
     case POD_LEFT, POD_RIGHT: { return vec3f(8, 2.1, .01) * select(0., 1., u32(in.signals.z) == in.kind - 11u); }

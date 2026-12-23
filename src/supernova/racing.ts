@@ -19,7 +19,7 @@ import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
 import { buildCar, type Lod } from './car';
 import { rearNumber } from './car/aero';
-import { noseNumber } from './car/body';
+import { cameraBar, noseNumber } from './car/body';
 import { buildHelmet } from './car/cockpit';
 import { DETAILS } from './car/geometry';
 import { breakable, Breakage, harmOf, PIECE } from './car/pieces';
@@ -69,7 +69,7 @@ function bodywork(team: TeamDef, lod: Lod): Mesh {
     if (name.includes('-compound-')) part.finish = 'compound';
     else if (name.startsWith('rear-swept-flap')) part.finish = 'flap';
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
-    else if (/^rear-(cranked|scroll|tip-slot)/.test(name)) part.finish = 'rearWing';
+    else if (/^rear-(cranked|scroll)/.test(name)) part.finish = 'rearWing';
   }
   return pack(breakable(parts));
 }
@@ -90,7 +90,8 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
     const number = rearNumber(entry.number, paint);
     number.finish = 'flap';
     number.piece = PIECE.rearWing;
-    const decals = pack([noseNumber(entry.number, paint), number, ...buildHelmet(entry.helmet, DETAILS.full)]);
+    const second = opts.cars.find(car => car.teamShort === entry.teamShort && car.teamId === entry.teamId) !== entry;
+    const decals = pack([noseNumber(entry.number, paint), number, ...cameraBar(second), ...buildHelmet(entry.helmet, DETAILS.full)]);
     cars.set(entry.carId, { ...body, decals });
   }
   if (opts.ghost) {

@@ -56,7 +56,7 @@ const LAYOUTS: Record<string, (c: Palette) => Layout> = {
     endplate: [block(accent, (_x, y) => 0.5 - y)],
   }),
   mercedes: ({ secondary, accent }) => ({
-    nose: [block(accent, ...line([[3.08, 0.265], [2.3, 0.34], [1.42, 0.42]], 0.02)), block(secondary, within(0.03), ahead(1.42), behind(2.165))],
+    nose: [block(accent, ...line([[3.08, 0.265], [2.3, 0.34], [1.42, 0.42]], 0.02)), block(secondary, within(0.03), ahead(1.78), behind(2.165))],
     pod: [block(accent, ...line(SHOULDER, 0.026)), block(secondary, above(SHOULDER, 0.045), below(SHOULDER, 0.054))],
     cover: [block(accent, above(HIP, -0.05), below(HIP, 0.0), behind(-0.9, 1.2)), block(accent, behind(-1.86, 0.5))],
     flap: [block(accent, beyond(0.62))],
@@ -168,7 +168,7 @@ export function livery(team: TeamDef) {
     wheelRing: WHEEL_RINGS[team.id] ? enamel(WHEEL_RINGS[team.id], 0.35) : undefined, wheelLine: palette.accent,
     // race suits: APXGP's are silvery white
     suit: { color: Number.parseInt((film ? '#d5d8da' : primary).slice(1), 16), roughness: 0.85 } as Finish,
-    rearNumber: film ? enamel('#f1ead8', 0.4) : undefined,
+    number: film ? enamel('#f1ead8', 0.4) : undefined,
     blocks: (surface: Surface): Block[] => layout[surface] ?? [],
   };
 }

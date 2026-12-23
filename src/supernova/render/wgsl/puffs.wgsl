@@ -58,7 +58,7 @@ fn onward(cosine: f32, mist: bool) -> f32 {
 }
 // Lamps shine down on a cloud, and its upper half keeps their light from the lower one.
 const LAMPS_IN_CLOUD = .4;
-const RAIN_LIGHT_AT = vec4f(0, .362, -2.5, 1);
+const RAIN_LIGHT_AT = vec4f(0, .36, -2.5, 1);
 
 @vertex fn puff(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Billow {
   let p = puffs[order[instance]];
@@ -111,7 +111,7 @@ const RAIN_LIGHT_AT = vec4f(0, .362, -2.5, 1);
   }
   // The red lights at the back of the cars, the one thing one sees of a car in its own spray.
   if (mist) {
-    let blink = step(.38, fract(f.time * 3.2));
+    let blink = flash();
     for (var i = 0u; i < u32(f.cars); i++) {
       let on = poses[6u + 9u * i].data.x * blink;
       if (on == 0) { continue; }

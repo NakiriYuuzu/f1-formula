@@ -105,7 +105,7 @@ export function breakable(parts: Part[]): Part[] {
     if (corner !== undefined && group !== 'body') out.push({ ...part, piece: PIECE.wheel + corner });
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) {
       divide(part, [torn(1, TIP), PIECE.tip], [torn(-1, TIP), PIECE.tip + 1], [torn(1, MIDDLE), PIECE.wing], [torn(-1, MIDDLE), PIECE.wing + 1]);
-    } else if (/^rear-(scroll|marker|tip-slot)/.test(name)) out.push({ ...part, piece: PIECE.endplate + right });
+    } else if (/^rear-(scroll|marker)/.test(name)) out.push({ ...part, piece: PIECE.endplate + right });
     else if (/^rear-(cranked|swept|flight)|^flap-/.test(name)) out.push({ ...part, piece: PIECE.rearWing });
     else if (/^floor-(edge|bargeboard)/.test(name)) out.push({ ...part, piece: PIECE.floorEdge + right });
     else if (name.startsWith('venturi-floor')) divide(part, [strip(side), PIECE.floorEdge + right]);

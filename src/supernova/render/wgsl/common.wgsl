@@ -16,6 +16,8 @@ fn noise(p: vec2f) -> f32 {
   return mix(mix(hash(i), hash(i + vec2f(1, 0)), t.x),
     mix(hash(i + vec2f(0, 1)), hash(i + 1), t.x), t.y);
 }
+// The red lights at the back of the cars flash together. In between they stay on, dimly.
+fn flash() -> f32 { return mix(.12, 1, step(.38, fract(f.time * 3.2))); }
 // One triangle over the whole view, at the depth of the sky.
 fn covering(id: u32) -> vec4f { return vec4f(f32((id << 1u) & 2u) * 2 - 1, f32(id & 2u) * 2 - 1, 0, 1); }
 @vertex fn fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f { return covering(id); }

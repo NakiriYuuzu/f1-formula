@@ -1,8 +1,8 @@
 import type { CarDesign } from '../../render/car/designs';
 import type { Part } from '../contract';
 import {
-  alloy, carbon, dark, glass, grid, gunmetal, loft, matte, oval, paint, pair, part, plate, raceNumber, rod,
-  seam, section, sheet, sideAt, smooth, topAt, tube, turn, type Corner, type Detail, type Point, type Station,
+  alloy, carbon, dark, foil, glass, grid, gunmetal, loft, matte, paint, pair, part, plate, raceNumber, rod,
+  seam, section, sheet, sideAt, smooth, topAt, tube, turn, type Corner, type Detail, type Finish, type Point, type Station,
 } from './geometry';
 import { CONE } from './floor';
 import { ink, type Paints } from './livery';
@@ -109,10 +109,13 @@ function survivalCell(design: CarDesign, p: Paints, q: Detail): Part[] {
     return [x, top(x, z), z];
   });
   parts.push(
-    part('cockpit-lip', sheet([lip, lip.map(([x, y, z]): Point => [x * 0.97, y + 0.024, z - 0.02])], 0.004), carbon),
+    // A clear strip stands in front of the opening (3.12.1): its foot, and the upper edge that catches the light. One looks through the rest.
+    part('cockpit-lip', sheet([lip, lip.map(([x, y, z]): Point => [x * 0.99, y + 0.013, z - 0.006])], 0.004), carbon),
+    part('cockpit-screen-edge', sheet([0.0415, 0.044].map(up => lip.map(([x, y, z]): Point => [x * 0.98, y + up, z - 0.012])), 0.003), glass),
     part('nose-pitot', rod([0, top(0, 1.12) - 0.01, 1.12], [0, top(0, 1.12) + 0.052, 1.14], 0.005, 0.003), carbon),
     part('nose-pitot-head', rod([0, top(0, 1.12) + 0.05, 1.118], [0, top(0, 1.12) + 0.054, 1.17], 0.004, 0.003), gunmetal),
-    ...pair('nose-camera', oval([0.118 * design.nose.width + 0.018, 0.312 + design.nose.lift, 2.36], [0.022, 0.015, 0.05], 12), carbon),
+    part('nose-antenna', rod([0, top(0, 0.9) - 0.01, 0.9], [0, top(0, 0.9) + 0.13, 0.885], 0.002, 0.002), dark),
+    ...pair('nose-camera', foil([0.1, 0.262].map(x => ({ le: [x, 0.372 + design.nose.lift, 2.165 - 0.1 * x], te: [x, 0.366 + design.nose.lift, 2.085 - 0.1 * x], t: 0.045 })), { chord: 5 }), carbon),
   );
   return parts;
 }
@@ -173,18 +176,8 @@ function powerCover(design: CarDesign, p: Paints, q: Detail): Part[] {
   const line = edge.map(([z, y]): [number, number] => [z, Math.max(spine(z) - 0.004, spine(z) + (y - spine(z)) * crest)]);
   parts.push(...paint('dorsal-sail', plate(0, 0.009, [...line, [-1.8, 0.66], [-1.4, 0.78], [-0.62, 0.9]]), p.engineCover, p.blocks('fin')));
   if (q.far) return parts;
-  parts.push(
-    part('camera-mast', plate(0, 0.02, [[-0.37, 0.95], [-0.35, 1.012], [-0.25, 1.012], [-0.23, 0.95]]), carbon),
-    part('camera-pod', loft([
-      { z: -0.375, poly: [[0, 1.025], [0.05, 1.025], [0.075, 1.016], [0.05, 1.008], [0, 1.008]] },
-      { z: -0.3, poly: [[0, 1.036], [0.085, 1.036], [0.112, 1.016], [0.085, 0.998], [0, 0.998]] },
-      { z: -0.235, poly: [[0, 1.034], [0.08, 1.034], [0.103, 1.016], [0.08, 1], [0, 1]] },
-      { z: -0.222, poly: [[0, 1.028], [0.07, 1.028], [0.088, 1.016], [0.07, 1.006], [0, 1.006]] },
-    ], { along: q.n(3, 1, 1), around: q.n(4, 2, 1), symmetric: true }), carbon),
-  );
   if (!q.full) return parts;
   parts.push(
-    ...pair('camera-lens', oval([0.066, 1.017, -0.224], [0.011, 0.009, 0.006], 10), glass),
     ...pair('wastegate', turnZ([[0.027, -2.22], [0.026, -2.3], [0.022, -2.3], [0.02, -2.24]], pipe, 0.086, 0.44), gunmetal),
   );
   if (serrated) {
@@ -214,10 +207,24 @@ export function body(design: CarDesign, p: Paints, q: Detail): Part[] {
   return [...survivalCell(design, p, q), ...powerCover(design, p, q)];
 }
 
+/** The bar with the cameras on the roll hoop: black on a team's first car, yellow on its second. */
+export function cameraBar(second: boolean): Part[] {
+  const finish: Finish = { color: second ? 0xd8f20a : 0x0e0f11, roughness: 0.42 };
+  return [
+    part('camera-mast', plate(0, 0.036, [[-0.385, 0.955], [-0.355, 1.035], [-0.29, 1.035], [-0.25, 0.955]]), carbon),
+    part('camera-bar', foil([-0.1125, 0.1125].map(x => ({ le: [x, 1.044, -0.288], te: [x, 1.042, -0.352], t: 0.035 })), { chord: 6 }), finish),
+    ...pair('camera-fin', plate(0.111, 0.003, [[-0.3, 1.045], [-0.325, 1.082], [-0.36, 1.082], [-0.354, 1.04]]), finish),
+    ...pair('camera-lens', rod([0.08, 1.044, -0.296], [0.08, 1.044, -0.286], 0.011, 0.01, 10), glass),
+  ];
+}
+
 export function noseNumber(number: number, p: Paints): Part {
-  const top = tubTop(p.design);
+  // Between the front arms, in whatever stands out from the paint there. One digit is 135 mm wide; two share the width of the nose.
+  const front = 1.735, top = tubTop(p.design), side = Math.max(...section(tub(p.design), { along: 1, around: 6, symmetric: true })(front).map(([x]) => x));
+  const width = number > 9 ? Math.min(0.25, 1.45 * side) : 0.3, z0 = front - 0.11, y0 = top(0, z0);
+  const under = p.blocks('nose').reduce((paint, { within, finish }) => (finish && within.every(field => field(0, y0, z0) > 0) ? finish : paint), p.nose);
   return part(`nose-flight-number-${number}`, raceNumber(number, (u, v) => {
-    const x = (u - 0.5) * 0.15, z = 2.3 - 0.2 * v;
+    const x = (u - 0.5) * width, z = front - 0.215 * v;
     return [x, top(x, z) + 0.003, z];
-  }), ink(p.nose));
+  }), p.number ?? ink(under));
 }

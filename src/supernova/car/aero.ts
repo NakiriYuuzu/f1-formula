@@ -101,7 +101,7 @@ function rearGraphic(u: number, v: number): Point {
 }
 
 export function rearNumber(number: number, p: Paints): Part {
-  return part(`rear-flight-number-${number}`, raceNumber(number, rearGraphic), p.rearNumber ?? ink(p.rearFlap));
+  return part(`rear-flight-number-${number}`, raceNumber(number, rearGraphic), p.number ?? ink(p.rearFlap));
 }
 
 function rearWing({ rearEndplate }: CarDesign, p: Paints, q: Detail): Part[] {

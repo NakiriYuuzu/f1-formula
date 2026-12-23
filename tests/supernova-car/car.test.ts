@@ -259,16 +259,20 @@ test('shared cars have no numbers; both seats get distinct, visible marks for al
   const glyphs = new Set<string>();
   for (const { team, parts } of grid) {
     const base = buildCar(team, false);
-    expect(base.filter(p => p.name.includes('-flight-number-'))).toHaveLength(0);
-    expect(base).toHaveLength(parts.length - 2);
+    expect(base.filter(p => /-flight-number-|^camera-/.test(p.name))).toHaveLength(0);
+    expect(base).toHaveLength(parts.length - buildNumbers(team, 0).length);
     for (const seat of [0, 1] as const) {
       const { number } = FILM_GRID.drivers.find(d => d.id === team.driverIds[seat])!;
-      const numbers = buildNumbers(team, seat);
+      const marks = buildNumbers(team, seat), numbers = marks.filter(p => p.name.includes('-flight-number-'));
       expect(numbers).toHaveLength(2);
-      for (const mark of numbers) {
+      for (const mark of marks) {
         checkMesh(mark);
         expect(mark.group).toBe('body');
       }
+      // the camera on the roll hoop: 225 mm wide, yellow on the second car
+      const bar = named(marks, 'camera-bar');
+      expect(bounds(bar).getSize(new Vector3()).x).toBeCloseTo(0.225, 3);
+      expect(bar.color).toBe(seat ? 0xd8f20a : 0x0e0f11);
       expect(bounds(named(numbers, `nose-flight-number-${number}`)).min.z).toBeGreaterThan(1);
       const mark = named(numbers, `rear-flight-number-${number}`);
       const g = mark.geometry;
@@ -282,8 +286,12 @@ test('shared cars have no numbers; both seats get distinct, visible marks for al
     for (const mark of buildNumbers(team, 0)) {
       expect(named(parts, mark.name).geometry.getAttribute('position').array).toEqual(mark.geometry.getAttribute('position').array);
     }
-    const lamp = named(base, 'rain-light-7');
+    // one panel of 105 by 140 mm, its middle 295 to 305 mm above the reference plane (14.3)
+    const lamp = named(base, 'rain-light'), panel = bounds(lamp);
     expect(lamp.finish).toBe('rainLight');
+    expect(panel.getSize(new Vector3()).x).toBeCloseTo(0.105, 3);
+    expect(panel.getSize(new Vector3()).y).toBeCloseTo(0.14, 3);
+    expect(panel.getCenter(new Vector3()).y - 0.06).toBeWithin(0.295, 0.3051);
     expect(firstBodyHit(base, bounds(lamp).getCenter(new Vector3()))).toBe(lamp.name);
   }
   expect(glyphs.size).toBe(22);
@@ -302,8 +310,8 @@ test('APXGP is black with a gold nose, a gold line along the pods and a gold spi
   const black = 0x0b0b0d, gold = 0xc9a24b;
   for (const name of ['monocoque', 'power-cover', 'sidepod-left', 'dorsal-sail', 'rear-scroll-left', 'front-cascade-left']) expect(named(parts, name).color).toBe(black);
   expect(named(parts, 'nose').color).toBe(gold);
-  // the numbers: dark on the gold nose, cream on the black rear wing
-  expect(buildNumbers(FILM_GRID.teams.find(team => team.id === 'apxgp')!, 0).map(p => p.color)).toEqual([0x101114, 0xf1ead8]);
+  // the numbers: cream on the black arrow that runs into the nose and on the black rear wing
+  expect(buildNumbers(FILM_GRID.teams.find(team => team.id === 'apxgp')!, 0).filter(p => p.name.includes('-flight-number-')).map(p => p.color)).toEqual([0xf1ead8, 0xf1ead8]);
   const painted = (prefix: string) => parts.filter(p => p.name.startsWith(prefix) && p.color === gold);
   for (const [prefix, height] of [['sidepod-paint', 0.5], ['power-cover-paint', 1], ['dorsal-sail-paint', 0.15]] as const) {
     const [line] = painted(prefix);
@@ -332,6 +340,8 @@ test('the shader turns the DRS flap and the steering wheel about the points they
   expect(wgsl).toContain('cos(' + STEERING.ratio + ' * steer)');
   const { parts } = grid[0];
   expect(bounds(named(parts, 'rear-swept-flap')).max.y).toBeCloseTo(FLAP_HINGE[0], 2);
+  expect(wgsl).toContain('kind == STEERING || kind == DISPLAY');
+  expect(parts.filter(p => p.finish === 'display').map(p => p.name)).toEqual(['steering-screen', 'steering-shift-lights']);
   const wheel = parts.filter(p => p.finish === 'steering');
   expect(wheel.length).toBeGreaterThan(3);
   const rim = wheel.reduce((box, p) => box.union(bounds(p)), new Box3());

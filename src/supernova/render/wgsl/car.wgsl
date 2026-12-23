@@ -183,6 +183,18 @@ fn beads(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   (*o).film.n = normalize((*o).film.n + vec3f(lean.x, 0, lean.y));
   (*o).film.rough = mix((*o).film.rough, .05, inside * seen);
 }
+// The lenses of the rear lights: how much of one lies here, and its light with a bright core. Fifteen round ones of 25 mm make up
+// the panel in the middle, a row of short bars each strip on an endplate. From afar one sees their mean, which is 1.
+fn lenses(l: vec3f, footprint: f32) -> vec2f {
+  let pitch = vec2f(.032, .0265);
+  let at = vec2f(l.x, l.y - .36);
+  let round = length(at - clamp(floor(at / pitch + .5), vec2f(-1, -2), vec2f(1, 2)) * pitch);
+  let r = select(abs(fract(l.y / .025) - .5) * .034, round, abs(l.x) < .1) / .0125;
+  let soft = .1 + 80 * footprint;
+  let lens = 1 - smoothstep(1 - soft, 1 + soft, r);
+  let core = saturate(1 - r);
+  return mix(vec2f(lens, lens * (1.2 + 4.8 * core * core)), vec2f(.5, 1), smoothstep(.003, .01, footprint));
+}
 // The floor and the parts by the axles lie between wheels, pods and wings. Those are what they mirror, not the sky or a lamp.
 fn nestled(l: vec3f) -> f32 {
   return smoothstep(.5, .16, l.y) * smoothstep(1.05, .5, l.z) * smoothstep(1.05, .7, abs(l.x));
@@ -205,6 +217,11 @@ fn carLight(in: Fragment) -> vec4f {
       o.s.metal = 0;
       o.s.base *= .3;
       o.film = varnish(1, .045, o.s.n);
+    }
+    case RAIN_LIGHT: {
+      // Dark between the lenses, all of it behind one clear cover.
+      o.s.base = mix(vec3f(.012), o.s.base, lenses(in.local, footprint).x);
+      o.film = varnish(1, .06, o.s.n);
     }
     case VISOR: {
       // Thin layers of metal give each angle its colour.
@@ -240,7 +257,7 @@ fn carLight(in: Fragment) -> vec4f {
   let clear = film.share * schlick(film.f0, saturate(dot(film.n, s.v))) * (1 - .4 * film.rough);
   var over = vec3f(0);
   if (clear > .004) { over = about(s.p, reflect(-s.v, film.n), film.rough, road) * clear; }
-  let all = (fall.around + under) * (1 - clear) + fall.light + over + emission(in);
+  let all = (fall.around + under) * (1 - clear) + fall.light + over + emission(in) * select(1, lenses(in.local, footprint).y, kind == RAIN_LIGHT);
   return leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
 }
 @fragment fn car(in: Fragment) -> @location(0) vec4f { return carLight(in); }
