@@ -22,7 +22,7 @@ fn onProbe(v: Vertex, p: vec3f, n: vec3f, tint: vec3f) -> ProbePoint {
 }
 @fragment fn probeLight(i: ProbePoint) -> @location(0) vec4f {
   let d = length(i.delta);
-  if (i.kind == ASPHALT || i.kind == GRASS || i.kind == KERB || i.kind == TERRAIN || i.kind == GRAVEL || i.kind == SAND || i.delta.y < -.16 * d || d > 100) { discard; }
+  if (i.kind == ASPHALT || i.kind == GRASS || i.kind == KERB || i.kind == TERRAIN || i.kind == GRAVEL_BED || i.kind == SAND || i.delta.y < -.16 * d || d > 100) { discard; }
   var c = i.color;
   // The paint adds the nearest lenses itself, sharper than this map could show them. See car.wgsl.
   if (i.kind == LAMP) { c = vec3f(1, .92, .81) * (.6 + 5 * f.night * smoothstep(30, 60, d)); }

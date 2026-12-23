@@ -1,4 +1,4 @@
-// The solid finishes of mesh.ts that no other file has: verges, pits, barriers. Nothing here may discard.
+// The solid finishes of mesh.ts that no other file has: verges, barriers. Nothing here may discard.
 
 // Screen-space slopes of the coordinates the textures use. Taken before any branch, where derivatives are defined.
 struct Slopes { dx: vec2f, dz: vec2f, du: vec2f, dv: vec2f, wall: vec2f, wallDx: vec2f, wallDy: vec2f }
@@ -57,13 +57,6 @@ fn grass(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f) {
   let earth = vec3f(.135, .102, .067) * mix(1, dot(tile.tint, LUMA), .5);
   (*s).base = mix((*s).base, earth, worn * .85);
 }
-// Raked along the lap, scattered where it meets the grass and the tarmac.
-fn gravel(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f) {
-  _ = laid(s, k, footprint, TILE_GRAVEL);
-  let furrow = sin(place.x * 9 + 2 * noise(vec2f(place.y * .21, place.x * .3)));
-  let seen = 1 - smoothstep(.06, .3, footprint);
-  (*s).base *= 1 + .08 * furrow * seen;
-}
 // Rain darkens the ground, and it shines where it lies level: as the land that goes on behind it.
 fn damp(s: ptr<function, Surface>) {
   if (f.wet <= 0) { return; }
@@ -79,7 +72,6 @@ fn solid(in: Fragment) -> vec4f {
   let footprint = max(length(k.dx), length(k.dz));
   switch (in.kind) {
     case GRASS: { grass(&s, k, footprint, in.material.xy); damp(&s); }
-    case GRAVEL: { gravel(&s, k, footprint, in.material.xy); damp(&s); }
     case SAND: { _ = laid(&s, k, footprint, TILE_SAND); damp(&s); }
     case TERRAIN: { _ = laid(&s, k, footprint, TILE_PAVED); }
     case BARRIER: { barrier(&s, k, placeOn(in, k)); }

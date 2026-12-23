@@ -45,7 +45,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
   const stripes = [new Batch('Red kerbs', 0xdd2436, .65, 'kerb'), new Batch('White kerbs', 0xf7f5ed, .65, 'kerb')];
   const { verge: soil, tiles: [ground] } = climateOf(t.def);
   const verge = new Batch('Verges', new Color(...soil).getHex(), .97, ground === TILES.sand ? 'sand' : 'grass');
-  const gravel = new Batch('Gravel traps', 0x8e877a, .96, 'gravel');
+  const gravel = new Batch('Gravel traps', 0x837a6c, .96, 'gravelBed');
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
   const wall = new Batch('Concrete barriers', 0xaeada8, .82, 'barrier');
   const wire = new Batch('Wire mesh', 0x505760, .51, 'meshFence', .55);

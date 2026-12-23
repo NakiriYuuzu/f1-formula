@@ -26,10 +26,9 @@ const PROBE_REACH = 100;
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
-  const tarmac = imageTexture(device, 1024, 11), surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
-  const textures = { tarmac, surfaceDetail };
+  const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
   const materials = bindings(device, 2, 'materials', {
-    tarmac: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
+    surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
   });
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
@@ -52,10 +51,9 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     litPipelines('air', 'fence'),
     litPipelines('cutout', 'ghost'),
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
-    uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, surfaceDetail, 'surface.webp'),
+    uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ tarmac: tarmac.createView(), surfaceDetail: surfaceDetail.createView(),
-    tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
+  const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);
@@ -132,7 +130,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       },
     },
     dispose() {
-      for (const texture of Object.values(textures)) texture.destroy();
+      surfaceDetail.destroy();
       circuit.dispose();
       cars.dispose();
       for (const { draw } of crewParts) draw.destroy();
