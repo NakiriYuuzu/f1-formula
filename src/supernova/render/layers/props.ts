@@ -2,7 +2,7 @@ import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { COMPOUND_INFO } from '../../../core/defaults';
 import type { CarRenderState } from '../../../core/types';
 import { loosen, type Loose } from '../../car/pieces';
-import { directions, marshalsOf, type Furniture } from '../../circuit/furniture';
+import { directions, GATE, marshalsOf, OPENING, type Furniture } from '../../circuit/furniture';
 import { PANEL, propMeshes, type PropName } from '../../circuit/propMeshes';
 import { held, type Task } from '../../effects/marshal';
 import { SIGNAL, type Signals } from '../../effects/signals';
@@ -83,9 +83,17 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     const a = blocks[row.first], b = blocks[row.first + row.count - 1];
     Object.assign(row, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + .6, z: (a.z + b.z) / 2, radius: Math.hypot(a.x - b.x, a.z - b.z) / 2 + 4 });
   }
-  const turned = new Matrix4();
+  /** How far each opening in the barriers is free. */
+  const gates: number[] = [], turned = new Matrix4();
   function writeBlock(i: number, time: number) {
-    const { at: [x, y, z], yaw, tilt } = wreck.blockAt(i, time), block = blocks[i], tint = BLOCKS[block.tint], worn = .82 + .18 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1);
+    let { at: [x, y, z], yaw, tilt } = wreck.blockAt(i, time);
+    const block = blocks[i], free = gates[block.corner - GATE] ?? 0;
+    if (free) {
+      // Pulled back out of the line first, then along behind the barrier.
+      const { road, way } = directions(block), back = 1.5 * Math.min(1, free * 3), along = (OPENING[1] - OPENING[0] + .8) * Math.max(0, free * 1.4 - .4);
+      x += way.x * along - road.x * back; z += way.z * along - road.z * back;
+    }
+    const tint = BLOCKS[block.tint], worn = .82 + .18 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1);
     standing({ x, y, z }, yaw).multiply(turned.makeRotationX(tilt)).toArray(values, i * PROP);
     values.set([tint[0] * worn, tint[1] * worn, tint[2] * worn, 1, 0, 0, 0, 0], i * PROP + 16);
   }
@@ -185,6 +193,10 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     eye.set(at[0], at[1], at[2]);
     if (view.first) {
       const now = new Set(wreck.shoves.map(({ block }) => block));
+      if ('trucks' in view.view) view.view.trucks?.forEach(({ gate }, n) => {
+        if (gate !== (gates[n] ?? 0)) blocks.forEach(({ corner }, i) => { if (corner === GATE + n) now.add(i); });
+        gates[n] = gate;
+      });
       for (const i of new Set([...now, ...moved])) {
         writeBlock(i, time);
         device.queue.writeBuffer(storage, i * PROP * 4, values, i * PROP, PROP);

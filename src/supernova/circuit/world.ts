@@ -4,17 +4,19 @@ import { Rng } from '../../render/core/canvas';
 import type { SceneryContext } from '../../render/track/context';
 import { buildLandmarks } from '../../render/track/landmarks';
 import type { TrackFrame } from '../../render/track/trackFrame';
-import { inRangeS, signedDeltaS } from '../../track/loop';
+import { indexAtS, inRangeS, signedDeltaS, wrapS } from '../../track/loop';
 import { PIT_BOX_ROW_HALF } from '../../track/pit';
 import { poseAt } from '../../track/project';
 import { fillRow, type Seat } from '../people/crowd';
 import type { Part } from '../contract';
 import { Batch, frame, type Laid, type Point } from './geometry';
+import { OPENING, PAD, type Place } from './furniture';
 import type { Ground } from './ground';
 import { climateOf, TILES } from './landMaps';
 import { buildQuays } from './quays';
-import { PAINT, raceDetails } from './racing';
+import { PAINT, raceDetails, type Crew } from './racing';
 import { kerbRise } from './route';
+import { HOARDING, hoardings, signsOf } from './signs';
 import { siteOf } from './site';
 import { APRON, tyreWalls, tyreWork } from './trackside';
 import { tunnelShell } from './tunnel';
@@ -46,7 +48,15 @@ function scenery(group: Group): Part[] {
  */
 const strips = (half: number) => [-half, ...[-1, -.6, -.2, .2, .6, 1].map(u => u * (half - .5)), half];
 
-function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground['heightAt']): Part[] {
+/** The kerbs of these circuits are not red and white (0): red and yellow 1, green and white 2. See kerb() in wgsl/road.wgsl. */
+const KERB_PAINT: Record<string, number> = { spa: 1, jeddah: 2 };
+/** Circuits with a hump behind the kerbs of their tightest corners, and its cross-section: metres from the inner edge, and up. */
+const SAUSAGES = new Set(['monza', 'spielberg', 'singapore', 'suzuka', 'mexico-city', 'hungaroring', 'barcelona', 'madrid']);
+const HUMP = [[0, 0], [.05, .05], [.14, .085], [.24, .085], [.33, .05], [.38, 0]] as const;
+/** Weathered zinc, as wgsl/barriers.wgsl knows it from paint. */
+const GALVANISED = 0xa9aeb0;
+
+function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground['heightAt'], bays: readonly Place[] = [], seats: readonly Seat[] = []): Part[] {
   const road = new Batch('Asphalt', 0x50545a, .86, 'asphalt');
   const pit = new Batch('Asphalt', 0x65686b, .82, 'asphalt');
   const edge = new Batch('Edge paint', 0xf2f1e6, .65, 'roadPaint');
@@ -58,15 +68,36 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
   const wall = new Batch('Concrete barriers', 0xaeada8, .82, 'barrier');
   const wire = new Batch('Wire mesh', 0x505760, .51, 'meshFence', .55);
-  const rail = new Batch('Guard rails', 0xb1bcc0, .34, 'guardRail', .6);
-  const accent = new Batch('Barrier panels', t.def.biome === 'desert' ? 0xa63440 : 0x0a5360, .51, 'barrier');
+  const signs = signsOf(t.def.id, t.spacing), boards = new Map(signs.colours.map(colour => [colour, new Batch('Hoardings', colour, .45, 'hoarding')]));
+  // Galvanised, and where the circuit does so, painted in stretches.
+  const rails = [GALVANISED, ...signs.rails.flatMap(colour => [colour, GALVANISED])].map(colour => new Batch('Guard rails', colour, .5, 'guardRail'));
+  const posts = new Batch('Rail posts', 0x9a9fa0, .7);
   const steel = new Batch('Fencing and bridge', 0x414c56, .43, undefined, .5);
   const at = (i: number, l: number, h = 0): Point => [t.px[i] + l * t.rx[i], t.py[i] + h, t.pz[i] + l * t.rz[i]];
+  const hump = new Batch('Sausage kerbs', 0xd99a10, .6), humps = SAUSAGES.has(t.def.id) ? new Map<number, number>() : undefined;
+  if (humps) for (const { apexS, minSpeed, direction } of t.corners) if (minSpeed < 36) for (let d = -4; d <= 4; d++) humps.set((indexAtS(t, apexS) + d + t.count) % t.count, direction);
   const work = tyreWork(t);
   const tyres = tyreWalls(t, f, (i, side) => !(side === f.pitSign && f.inPit[i]));
   // Barriers reach down to the ground behind them, over a quay or a steep bank as a wall.
   const foot = (i: number, l: number) => t.deck[i] ? -.68
     : Math.min(-.6, ...[1.5, 3.5].map(d => { const [x, , z] = at(i, l + Math.sign(l) * d); return height(x, z) - t.py[i] - .5; }));
+  // Where the barrier opens for a recovery vehicle, between samples i and i + 1.
+  const opens = (i: number, side: number) => bays.some(bay => { const from = signedDeltaS(t, bay.s, t.s[i]); return bay.side === side && from > OPENING[0] - .7 && from + t.spacing < OPENING[1] + .7; });
+  // Not where cars are stopped by tyres, nor beside the pit lane. In a town the walls are full of them.
+  const along = (side: 1 | -1) => {
+    const back = side > 0 ? tyres.set.right : tyres.set.left, wall = side > 0 ? f.barrierR : f.barrierL;
+    return hoardings(signs, t.count, t.spacing, side, t.def.street ? .72 : .42, i => {
+      const j = (i + 1) % t.count;
+      return back[i] || back[j] || opens(i, side) || (side === f.pitSign && (f.inPit[i] || f.inPit[j])) ? 0 : 1 - side * wall[i] * t.curvature[i];
+    });
+  };
+  // Before spectators stands a fence.
+  const watched = [new Uint8Array(t.count), new Uint8Array(t.count)];
+  for (let k = 0; k < seats.length; k += 23) {
+    const { index, lateral } = f.nearest(seats[k].x, seats[k].z);
+    if (Math.abs(lateral) < f.barrierAt(index, lateral) + 45) for (let d = -5; d <= 5; d++) watched[+(lateral > 0)][(index + d + t.count) % t.count] = 1;
+  }
+  const hung = { left: along(-1), right: along(1) };
   for (let i = 0; i < t.count; i++) {
     const j = (i + 1) % t.count;
     const a = t.halfWidth[i], b = t.halfWidth[j];
@@ -94,10 +125,10 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
       }
       if (w || v) {
         const paint = stripes[(i >> 1) % 2];
-        // Metres from the tarmac and the width of the kerb.
+        // Metres from the tarmac, the width of the kerb and what it is painted with.
         const beside = (k: number, u: number): Laid => {
           const wide = k === i ? w : v;
-          return { p: at(k, side * (t.halfWidth[k] + wide * u), kerbRise(wide * u, wide)), u: wide * u, v: k === i ? s : end, state: [wide, 0, 0] };
+          return { p: at(k, side * (t.halfWidth[k] + wide * u), kerbRise(wide * u, wide)), u: wide * u, v: k === i ? s : end, state: [wide, KERB_PAINT[t.def.id] ?? 0, 0] };
         };
         const mid = beside(i, .35), next = beside(j, .35);
         const taper = (p: Laid, q: Laid, r: Laid, s: Laid) => {
@@ -107,6 +138,11 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
         };
         taper(beside(i, 0), mid, next, beside(j, 0));
         taper(mid, beside(i, 1), beside(j, 1), next);
+      }
+      if (humps?.has(i) && humps.has(j) && w && v && side === humps.get(i)) {
+        // The sausage behind the kerb of a tight apex.
+        const over = (k: number, u: number): Point => { const [off, h] = HUMP[u]; return at(k, side * (t.halfWidth[k] + (k === i ? w : v) + .3 + off), h); };
+        for (let u = 0; u + 1 < HUMP.length; u++) strip(hump, over(i, u), over(i, u + 1), over(j, u + 1), over(j, u));
       }
       const set = side > 0 ? tyres.set.right : tyres.set.left;
       const left = side * (barrier[i] + set[i]), right = side * (barrier[j] + set[j]);
@@ -127,14 +163,36 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
       const post = (k: number, h: number): Laid => ({ p: at(k, k === i ? left : right, h), u: k === i ? s : end, v: h });
       const upright = (m: Batch, lo: number, hi: number, next = lo) => lay(m, post(i, lo), post(i, hi), post(j, hi), post(j, next));
       upright(wall, foot(i, left), 0, foot(j, right));
-      const panel = i % 96 < 36;
-      upright(t.def.street ? wall : rail, 0, panel ? .78 : 1.13);
-      if (panel) upright(accent, .78, 1.13);
-      fence(steel, 1.13, 1.19);
-      if (t.def.street || f.inPit[i] || t.deck[i] || f.pitStraight[i]) {
+      if (opens(i, side)) {
+        // The last sheet at either end is bent back.
+        for (const [k, way, l] of [[i, -1, left], [j, 1, right]] as const) if (!opens((i + way + t.count) % t.count, side)) {
+          const tip = (h: number): Laid => ({ p: [t.px[k] + (l + side * .45) * t.rx[k] - way * .7 * t.tx[k], t.py[k] + h, t.pz[k] + (l + side * .45) * t.rz[k] - way * .7 * t.tz[k]], u: t.s[k] + .7, v: h });
+          const root = (h: number): Laid => ({ p: at(k, l, h), u: t.s[k], v: h });
+          rails[0].lay(root(0), root(1.13), tip(1.13), tip(0));
+        }
+        continue;
+      }
+      const fenced = t.def.street || f.inPit[i] || t.deck[i] || f.pitStraight[i] || watched[+(side > 0)][i];
+      upright(t.def.street ? wall : rails[(i / 16 | 0) % rails.length], 0, 1.13);
+      // Posts of folded steel, behind it.
+      if (!t.def.street && i % 2 === 0) {
+        const [root, flange] = [at(i, left + side * .02, -.4), at(i, left + side * .12, -.4)], along = [t.tx[i] * .06, 0, t.tz[i] * .06];
+        const up = ([x, y, z]: Point): Point => [x, y + 1.46, z], onward = ([x, y, z]: Point): Point => [x + along[0], y, z + along[2]];
+        strip(posts, root, flange, up(flange), up(root));
+        strip(posts, flange, onward(flange), up(onward(flange)), up(flange));
+      }
+      const board = (side > 0 ? hung.right : hung.left)[i];
+      if (board) {
+        const { low, high, out } = HOARDING, { u, v } = board, sheet = boards.get(board.colour)!;
+        const place = (k: number, off: number, h: number, up: number): Laid => ({ p: at(k, (k === i ? left : right) - side * off, h), u: u[k === i ? 0 : 1], v: v[up] });
+        lay(sheet, place(i, out, low, 1), place(i, out, low + high, 0), place(j, out, low + high, 0), place(j, out, low, 1));
+        lay(sheet, place(i, out, low + high, 0), place(i, 0, low + high, 0), place(j, 0, low + high, 0), place(j, out, low + high, 0));
+      }
+      if (fenced) {
+        fence(steel, 1.13, 1.19);
         upright(wire, 1.19, 3.23);
         for (let k = 1; k <= 3; k++) fence(steel, 1.19 + k * .68, 1.19 + k * .68 + .024);
-        if (i % 3 === 0) {
+        if (i % 2 === 0) {
           const top = at(i, left, 3.25);
           steel.beam(at(i, left, 1.1), top, .08);
           steel.beam(top, at(i, left - side * .46, 3.67), .07);
@@ -142,7 +200,19 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
       }
     }
   }
-  return [...tyres.parts, ...[road, edge, apron, ...stripes, verge, gravel, runoff, wall, rail, accent, steel, wire, pit].flatMap(m => {
+  // Gravel for the vehicle to stand on and to drive out over.
+  for (const bay of bays) for (let i = indexAtS(t, wrapS(t, bay.s - 5)), end = indexAtS(t, wrapS(t, bay.s + 18)); i !== end; i = (i + 1) % t.count) {
+    const j = (i + 1) % t.count, wall = bay.side > 0 ? f.barrierR : f.barrierL;
+    const on = (k: number, off: number): Laid => {
+      const [x, , z] = at(k, bay.side * (wall[k] + off));
+      return { p: [x, off ? height(x, z) + PAD : t.py[k] + .01, z], u: 6 + off, v: k === i ? t.s[i] : t.s[i] + t.spacing };
+    };
+    for (let k = 0; k < 4; k++) {
+      const a = k * 1.35, b = a + 1.35;
+      if (bay.side > 0) gravel.lay(on(i, a), on(i, b), on(j, b), on(j, a)); else gravel.lay(on(i, b), on(i, a), on(j, a), on(j, b));
+    }
+  }
+  return [...tyres.parts, ...[road, edge, apron, ...stripes, verge, gravel, runoff, wall, ...rails, posts, ...boards.values(), steel, wire, pit].flatMap(m => {
     m.flush(m === pit ? 'Pit-lane' : undefined);
     return m.parts;
   })];
@@ -261,13 +331,14 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
 /**
  * `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit.
  * `seats` takes the places in the grandstands that are landmarks. The others belong to the town: city/stands.ts.
- * `floodlit`: masts stand along the lap, and `lamps` takes the places of their lenses.
+ * `floodlit`: masts stand along the lap, and `lamps` takes the places of their lenses. `crews`: whose name stands over which garage,
+ * `bays`: where the barrier opens for a recovery vehicle.
  */
-export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], seats: Seat[] = [], teamColors: string[] = [], floodlit = true): Part[] {
+export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], seats: Seat[] = [], teamColors: string[] = [], floodlit = true, { crews, bays }: { crews?: readonly Crew[]; bays?: readonly Place[] } = {}): Part[] {
   const luck = new Rng(Math.round(track.length) + 29);
   const { ctx, plan } = siteOf(track, teamColors, (from, to, yaw) => fillRow(seats, from, to, yaw, () => luck.next()));
   const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
   return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildQuays(ground),
-    ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing, floodlit), ...(racing ? raceDetails(ctx) : [])];
+    ...pavement(track, ctx.frame, racing, ground.heightAt, bays, seats), ...surroundings(ctx, ground, lamps, racing, floodlit), ...(racing ? raceDetails(ctx, crews) : [])];
 }

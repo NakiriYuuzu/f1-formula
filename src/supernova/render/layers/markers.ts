@@ -25,7 +25,7 @@ export const markers: LayerFactory = async (gpu, { models }) => {
     gpu.pipeline('shadow', { ...shared, label: 'marker shadows', vertex: 'blockShadow' }),
   ]);
   const group = own.bind({ blocks: { buffer } });
-  const field = new MarkerField(places, (block, b) => blocks.set([b.x, b.y, b.z, b.yaw, b.width, b.height, b.depth, Number(b.red)], block * BLOCK_FLOATS));
+  const field = new MarkerField(places, (block, b) => blocks.set([b.x, b.y, b.z, b.yaw, b.width, b.height, b.depth, Number(b.red) + (places[Math.floor(block / MARKER_PIECES)].lateral > 0 ? 2 : 0)], block * BLOCK_FLOATS));
   device.queue.writeBuffer(buffer, 0, blocks);
 
   function draw(pass: GPURenderPassEncoder, pipe: GPURenderPipeline, sees: Sees) {

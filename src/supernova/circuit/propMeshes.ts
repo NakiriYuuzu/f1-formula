@@ -7,7 +7,7 @@ import { FOAM, FOAM_PIECES } from '../effects/wreckage';
 import { pack, type Mesh } from '../mesh';
 import { BLOCK, type Board } from './furniture';
 import { Batch, type Point } from './geometry';
-import { glyphs } from './markers';
+import { strokesOf } from '../glyphs';
 
 const part = (name: string, geometry: BufferGeometry, finish: Finish, piece?: number): Part => ({ name, geometry, ...finish, piece });
 const rows = (batches: Batch[]) => batches.flatMap(batch => { batch.flush(); return batch.parts; });
@@ -49,17 +49,21 @@ function chunk(metres: Board['metres'], piece: number, loose: boolean): Part[] {
   // plate() lies in the plane of z and y; the board faces along z.
   const slab = plate(0, thick, outline).rotateY(-Math.PI / 2).translate(0, low, 0);
   const ink = new Batch('Ink', 0x14181f, .75);
-  const text = String(metres), cell = .082, span = (4 * text.length - 1) * cell;
-  [...text].forEach((digit, i) => glyphs[digit].forEach((mask, line) => {
-    for (let k = 0; k < 3; k++) {
-      if (!(mask & 4 >> k)) continue;
-      const left = span / 2 - (4 * i + k) * cell, top = low + height / 2 + 2.5 * cell * 1.75 - line * cell * 1.75, middle: [number, number] = [left - cell / 2, top - cell * .87];
-      const col = Math.min(2, Math.max(0, Math.floor((middle[0] / width + .5) * 3)));
-      if (col !== column || middle[1] - low > height / 2 !== upper) continue;
-      const z = -thick / 2 - .003, right = left - cell, bottom = top - cell * 1.75;
-      ink.quad([left, bottom, z], [left, top, z], [right, top, z], [right, bottom, z]);
+  // Its number on both sides, in short dashes, each on the chunk that it breaks away with.
+  const { strokes, width: long } = strokesOf(String(metres), 5.6), size = .62 / 6, pen = .068;
+  for (const [x0, y0, x1, y1] of strokes) {
+    const count = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * size / .05)), length = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / length, uy = (y0 - y1) / length;
+    for (let k = 0; k < count; k++) {
+      const place = (along: number, side: number): [number, number] => { const u = along / count; return [(x0 + (x1 - x0) * u - long / 2) * size - side * uy * pen / 2, low + height / 2 + (3 - y0 - (y1 - y0) * u) * size + side * ux * pen / 2]; };
+      const over = .4 * pen / size / length * count, corners = [place(k ? k : -over, 1), place(k ? k : -over, -1), place(k + 1 < count ? k + 1 : count + over, -1), place(k + 1 < count ? k + 1 : count + over, 1)];
+      const [middle, tall] = place(k + .5, 0);
+      for (const face of [-1, 1]) {
+        if (Math.min(2, Math.max(0, Math.floor((face * middle / width + .5) * 3))) !== column || tall - low > height / 2 !== upper) continue;
+        const [a, b, c, d] = corners.map(([x, y]): Point => [face * x, y, face * (thick / 2 + .003)]);
+        ink.quad(a, b, c, d);
+      }
     }
-  }));
+  }
   const parts = [part('foam', slab, { color: 0xf3f2ec, roughness: .93 }), ...rows([ink])];
   if (!upper && column !== 1) parts.push(part('foot', plate(0, .1, [[-.05, 0], [-.05, .34], [.05, .34], [.05, 0]]).rotateY(-Math.PI / 2).translate((column - 1) * width * .3, 0, .09), { color: 0xd8d6cd, roughness: .95 }));
   if (loose) for (const { geometry } of parts) geometry.translate(-(column - 1) * width / 3, -low - height * (upper ? .75 : .25), 0);

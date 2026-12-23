@@ -24,33 +24,70 @@ fn barrier(s: ptr<function, Surface>, k: Slopes, place: Place) {
   (*s).rough = .88;
   (*s).metal = 0;
 }
-// Three beams of steel sheet above each other, each with two ribs, on posts every 2 m.
-fn guardRail(s: ptr<function, Surface>, place: Place) {
+// Three beams of galvanised steel above each other, each with two ribs, on posts every 2 m. `colour`: of the zinc or of the paint on it.
+fn guardRail(s: ptr<function, Surface>, place: Place, colour: vec3f) {
   let beam = (place.at.y - .15) / .325;
-  let t = fract(beam);
-  let fp = place.footprint.y / .325;
-  let near = 1 - smoothstep(.12, .45, fp);
-  // Height of the ribs, 0..1, and how it changes upwards.
-  let wave = (1 - cos(12.566 * min(t / .95, 1))) * .5;
-  let slope = sin(12.566 * min(t / .95, 1)) * 1.5;
-  let up = vec3f(0, 1, 0);
-  (*s).n = normalize((*s).n - up * slope * near);
+  let fp = place.footprint;
+  // The ribs are 160 mm apart. Long before they are as narrow as a pixel they have to be their mean: a normal that swings from one
+  // pixel to the next is a zebra, and flickers.
+  let ribs = 1 - smoothstep(.018, .05, fp.y);
+  let near = 1 - smoothstep(.006, .03, fp.x);
+  let turn = sin(12.566 * beam);
+  let wave = .5 - .5 * cos(12.566 * beam);
+  (*s).n = normalize((*s).n - vec3f(0, 1, 0) * clamp(turn * 1.5, -1, 1) * .36 * ribs);
   let along = place.at.x;
-  let spangle = noise(place.at * vec2f(31, 37)) - .5;
-  let sheets = floor(along / 4 + .02) + floor(beam) * 7;
-  var steel = vec3f(.47, .48, .49) * (.86 + .2 * hash(vec2f(sheets, 4.)) + .16 * spangle * (1 - smoothstep(.01, .05, place.footprint.x)));
-  steel = mix(steel, vec3f(.23, .13, .07), smoothstep(.72, .95, noise(vec2f(along * 2.1, place.at.y * 9)) ) * .4);
-  let crease = mix(1., .5 + .5 * wave, near) * (1 - .8 * smoothstep(.95 - fp, .97, t) * near);
+  let painted = step(.08, max(max(colour.r, colour.g), colour.b) - min(min(colour.r, colour.g), colour.b)) + step(.6, colour.g);
+  let sheet = hash(vec2f(floor(along / 4) + floor(beam) * 7, 4.));
+  let spangle = (noise(place.at * vec2f(31, 37)) - .5) * near;
+  // Zinc goes dull in patches, and rust comes where cars and mowers have been at it.
+  let dull = noise(vec2f(along * .7, place.at.y * 2.3));
+  let bare = colour * (.84 + .16 * sheet + .14 * dull + .12 * spangle);
+  let rust = smoothstep(.74, .96, noise(vec2f(along * 1.7, place.at.y * 8))) * .22 * near;
+  // In the hollow between its ribs and at its rims little of the sky is seen. Then the slit to the next beam.
+  let hollow = mix(.88, .76 + .24 * wave, ribs);
+  let slit = wire(fract(beam + .5) - .5, .045, max(fp.y / .325, .0001)) * step(.2, beam) * step(beam, 2.8);
   // The end of each sheet lies over the next one, with bolts through both.
-  let end = (fract(along / 4) - .5) * 4 + 2;
-  let bolts = 1 - smoothstep(.011, .016 + place.footprint.x, length(vec2f(min(abs(end - .1), abs(end - .2)), (abs(t / .95 - .5) - .0) * .325)));
-  let lap = 1 - smoothstep(.004, .012 + place.footprint.x, end);
-  let gap = beam < 0 ;
-  let post = step(abs(fract(along / 2) - .5), .025);
-  (*s).base = select(steel * crease * (1 - .5 * lap) * (1 - .55 * bolts), mix(vec3f(.018), steel * .25, post), gap);
-  (*s).metal = select(.75, 0, gap);
-  (*s).rough = .5 + .16 * spangle;
-  if (!gap) { scuffed(s, place.at); }
+  let end = fract(along / 4) * 4;
+  let bolt = (1 - smoothstep(.012, .017 + fp.x, length(vec2f(min(abs(end - .1), abs(end - .22)), (abs(fract(beam) - .5) - .25) * .325)))) * near;
+  let lap = (1 - smoothstep(.0, .012 + fp.x, end)) * min(1, .014 / max(fp.x, .0001));
+  let post = step(abs(fract(along / 2) - .5), .028) * near;
+  let under = beam < 0;
+  (*s).base = select(mix(bare, vec3f(.2, .11, .06), rust) * hollow * (1 - .8 * slit) * (1 - .45 * lap) * (1 - .4 * bolt),
+    mix(vec3f(.03, .032, .022), colour * .3, post), under);
+  (*s).metal = select(.22 * (1 - min(painted, 1)), 0, under);
+  (*s).rough = select(.56 - .12 * dull + .2 * spangle, .95, under);
+  if (!under) { scuffed(s, place.at); }
+}
+// Conveyor belt before the tyres, sheet after sheet, bolted to the stacks behind it.
+fn belt(s: ptr<function, Surface>, place: Place, colour: vec3f) {
+  let along = place.at.x;
+  let fp = place.footprint;
+  let end = fract(along / 9.3) * 9.3;
+  let near = 1 - smoothstep(.01, .05, fp.x);
+  let bolt = (1 - smoothstep(.02, .026 + fp.x, length(vec2f((fract(along / .62) - .5) * .62, abs(abs(place.at.y - .5) - .32))))) * near;
+  // It sags between the stacks that hold it.
+  let sag = sin(along / .62 * 6.2832) * near;
+  (*s).n = normalize((*s).n + cross(vec3f(0, 1, 0), (*s).n) * sag * .1);
+  (*s).base = colour * (.8 + .3 * noise(vec2f(along * .5, place.at.y * 3))) * (1 - .6 * (1 - smoothstep(.0, .02 + fp.x, end)) * min(1, .03 / max(fp.x, .0001)));
+  (*s).base = mix((*s).base, vec3f(.3), bolt * .6);
+  (*s).rough = .7;
+  (*s).metal = 0;
+  scuffed(s, place.at);
+}
+// A printed board. `uv` on the sheet of circuit/signs.ts: distance to the letters, and how much of a texel they cover.
+fn hoarding(s: ptr<function, Surface>, k: Slopes, uv: vec2f, colour: vec3f) {
+  let size = vec2f(textureDimensions(signs));
+  let at = textureSampleGrad(signs, tileSampler, uv, k.du, k.dv).rg;
+  // Nearer than one texel a pixel the edges come from the distance, farther off from the means.
+  let texels = max(length(k.du * size), length(k.dv * size));
+  let ink = mix(saturate(.5 + (at.r - .5) * 16 / max(texels, .25)), at.g, smoothstep(.6, 1.2, texels));
+  let light = dot(colour, LUMA);
+  (*s).base = mix(colour, select(vec3f(.78), vec3f(.02, .022, .03), light > .3), ink);
+  let height = 1 - fract(uv.y * size.y / 64);
+  // Dust from below. Nobody leaves a torn board hanging for a race.
+  (*s).base = mix((*s).base, vec3f(.075, .066, .05), .45 * exp(-height * 7) * noise(vec2f(k.wall.x * 1.3, height * 4)));
+  (*s).rough = .42;
+  (*s).metal = 0;
 }
 // Columns of tyres, 0.21 m each. Their mesh is a smooth half cylinder.
 fn tyreWall(s: ptr<function, Surface>, place: Place, color: vec3f) {
