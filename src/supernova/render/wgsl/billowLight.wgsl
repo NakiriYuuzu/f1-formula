@@ -16,7 +16,7 @@ fn reaching(p: vec3f, direction: vec3f, view: u32, thick: f32) -> f32 {
 @compute @workgroup_size(8, 8) fn lightSprites(@builtin(global_invocation_id) id: vec3u) {
   let uv = (vec2f(id.xy) + .5) / f32(SIZE) * 2 - 1;
   let mist = id.z >= 4u;
-  let thick = select(5.2, 2.4, mist);
+  let thick = select(5.2, 1.2, mist);
   var light: array<f32, 6>;
   var seen = 1.;
   var weight = 0.;

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { CarRenderState, SurfaceKind } from '../src/core/types';
-import { createGather, WIND } from '../src/supernova/effects/gather';
+import { createGather, LAMP, WIND } from '../src/supernova/effects/gather';
 import { BIT, EffectsRecorder, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
 import { momentOf, strike } from '../src/supernova/effects/work';
@@ -129,6 +129,53 @@ test('puffs are drawn from the farthest to the nearest, those behind the eye not
   expect(distances.every((d, i) => i === 0 || d <= distances[i - 1] + .3)).toBe(true);
   expect(look(200).count).toBe(0);
   expect(look(-10, 20).count).toBeLessThan(.6 * count);
+});
+
+test('spray climbs above the rear wing, hangs for seconds, and grows with speed and water', () => {
+  /** Square metres of shade in the air for each metre of road `from` to `to` seconds after the car, and the height that a tenth of it is above. */
+  const wake = (speed: number, spray: number, from: number, to: number) => {
+    const recorder = new EffectsRecorder(), { puffs } = recorder, heights: [height: number, shade: number][] = [];
+    run(recorder, 0, 6, 60, { speed, spray }, 1);
+    for (let i = puffs.since(6, PUFF_LIFE); i < puffs.head; i++) {
+      const o = puffs.at(i), { data } = puffs, age = 6 - data[o + 3], drag = data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;
+      if (age >= from && age < to && age < data[o + 7]) heights.push([data[o + 1] + data[o + 5] * thrown + data[o + 15] * (age - thrown), data[o + 11] * (1 - age / data[o + 7])]);
+    }
+    const all = heights.reduce((sum, [, shade]) => sum + shade, 0);
+    let above = 0;
+    const top = heights.sort((a, b) => b[0] - a[0]).find(([, shade]) => (above += shade) > all / 10);
+    return { shade: all / (speed * (to - from)), top: top?.[0] ?? 0 };
+  };
+  const young = wake(60, .6, .15, .5), old = wake(60, .6, 2, 2.5);
+  expect(young.top).toBeGreaterThan(1.5);
+  expect(old.shade).toBeWithin(.05 * young.shade, .6 * young.shade);
+  expect(wake(83, .6, .05, .3).shade).toBeWithin(1, 6);
+  expect(wake(30, .6, .15, .5).shade).toBeLessThan(.7 * young.shade);
+  expect(wake(60, .2, .15, .5).shade).toBeLessThan(.5 * young.shade);
+});
+
+test('puffs are born all along the way of the car, not in heaps from tick to tick', () => {
+  const recorder = new EffectsRecorder(), { puffs } = recorder;
+  run(recorder, 0, 1, 60, { slips: [-.9, -.9, 0, 0] });
+  const inTick = Array.from({ length: puffs.head }, (_, i) => (puffs.data[puffs.at(i) + 2] - 60 * puffs.data[puffs.at(i) + 3]));
+  // From the front axle back by the length of the contact patch and what leaves it, wherever in a tick a puff was born.
+  expect(Math.max(...inTick) - Math.min(...inTick)).toBeLessThan(.5);
+});
+
+test('red lamps take their place among the puffs, and the wet road mirrors a share of the spray', () => {
+  const recorder = new EffectsRecorder(), { puffs } = recorder;
+  run(recorder, 0, 2, 60, { spray: 1 }, 1);
+  const gather = createGather(recorder), clip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+  const { count, mirrored } = gather(2, [5, 1, -10], clip, 1000, undefined, undefined, [5, .4, 60, 5, .4, -60], .25);
+  const order = Array.from(gather.order.subarray(0, count)), lamp = order.indexOf(LAMP);
+  expect(order.filter(slot => slot >= LAMP)).toEqual([LAMP]);
+  const ahead = (slot: number) => {
+    const o = slot * puffs.floats, age = 2 - puffs.data[o + 3], drag = puffs.data[o + 14], thrown = (1 - Math.exp(-drag * age)) / drag;
+    return puffs.data[o + 2] + puffs.data[o + 6] * thrown + WIND[1] * (age - thrown);
+  };
+  expect(ahead(order[lamp - 1])).toBeGreaterThan(60 - .3);
+  expect(ahead(order[lamp + 1])).toBeLessThan(60 + .3);
+  expect(mirrored).toBeWithin(.15 * count, .35 * count);
+  expect(Array.from(gather.order.subarray(count, count + mirrored)).every(slot => order.includes(slot) && slot < LAMP)).toBe(true);
 });
 
 test('the more spray there is before the car one follows, the less of it stays; what is behind the car does not count', () => {

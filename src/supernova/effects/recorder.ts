@@ -22,9 +22,18 @@ const DT = 1 / TICKS;
 const GAP = .5, FASTEST = 140;
 /** A contact harder than this throws something up (N s). */
 const CONTACT = 300;
+/**
+ * Square metres of shade that a car at 300 km/h leaves over each metre of a road under 1.44 mm of water, as heavy rain keeps it: .4 to 2 where
+ * intermediates would, 2.5 to 12 for full wets (extinction in a wake of 5 m2). A slower car throws less water, less of it stays up, and in
+ * larger drops. The spray of a wheel is water / (water + 1 mm).
+ */
+const LOFT = 3.2, FULL = 83, DEEP = 1.44;
+const lofted = (speed: number, amount: number) => LOFT * (speed / FULL) ** 1.2 * Math.min(3, amount / Math.max(.05, 1 - amount) / DEEP);
+/** The shares of it that the rear and the front tyres throw as sheets. The rest is the rooster tail. */
+const SHEETS = .2, THREADS = .05;
 const lastTick = (time: number) => Math.floor(time * TICKS + 1e-6);
 /** No puff and no bit lives longer (s). */
-export const PUFF_LIFE = 5, BIT_LIFE = 2.5, WET_LIFE = 7;
+export const PUFF_LIFE = 5.4, BIT_LIFE = 2.5, WET_LIFE = 7;
 /** Splinters stay on the road for so long (s). */
 export const LITTER_LIFE = 70;
 
@@ -36,7 +45,7 @@ export const BIT = { spark: 0, stone: 1, clod: 2, flash: 3, drop: 4, shard: 5 } 
 export const MARK = { rubber: 0, soil: 1, gravel: 2, dirt: 3, wet: 4, scar: 5 } as const;
 
 type Colour = readonly [number, number, number];
-const SMOKE: Colour = [.76, .8, .86], WATER: Colour = [.9, .92, .94], CARBON: Colour = [.035, .033, .032], CONCRETE: Colour = [.42, .4, .38], FOAM: Colour = [.86, .87, .85], RUBBER: Colour = [.022, .021, .021];
+const SMOKE: Colour = [.76, .8, .86], WATER: Colour = [.95, .97, 1], CARBON: Colour = [.035, .033, .032], CONCRETE: Colour = [.42, .4, .38], FOAM: Colour = [.86, .87, .85], RUBBER: Colour = [.022, .021, .021];
 const GRAVEL: Colour = [.52, .41, .28];
 /** Bare ground under the grass. */
 export const SOIL: Record<Biome, Colour> = {
@@ -83,7 +92,7 @@ export class EffectsRecorder {
 
   /** `paint`: the colour of a car's bodywork. */
   constructor(private readonly track?: BuiltTrack, private readonly axles?: Axles, marks = 16384, readonly wreck?: Wreckage, private readonly paint: (id: number) => Colour | undefined = () => undefined) {
-    this.puffs = new Ring(24576, PUFF_FLOATS, 3);
+    this.puffs = new Ring(32768, PUFF_FLOATS, 3);
     this.bits = new Ring(16384, BIT_FLOATS, 3);
     this.litter = new Ring(6144, BIT_FLOATS, 3);
     this.marks = new Ring(marks, MARK_FLOATS, 15);
@@ -264,13 +273,15 @@ export class EffectsRecorder {
 
   /** `up`, `out`: velocity upwards and to the left on top of `follow` times the car's. */
   private puff(at: Place, x: number, y: number, z: number, ground: number, follow: number, up: number, out: number, shape: Shape, colour: Colour, mass: number) {
+    // The car drives on within the tick, and its puffs are born along that way: no gaps between the ticks.
+    const late = this.random() * DT;
     this.puffs.push([
-      x, y, z, at.born + this.random() * DT,
+      x + at.vx * late, y + at.vy * late, z + at.vz * late, at.born + late,
       at.vx * follow + at.cos * out, at.vy * follow + up, at.vz * follow - at.sin * out, shape.life,
       ...colour, mass,
       shape.size, shape.growth, shape.drag, shape.rise,
-      ground, at.grade, shape.left ?? 0, shape.height ?? 0,
-      shape.swirl ?? 0, shape.look, at.id, this.random(),
+      ground + at.vy * late, at.grade, shape.stretch ?? 1, follow,
+      0, shape.look, at.id, this.random(),
     ]);
   }
 
@@ -285,33 +296,41 @@ export class EffectsRecorder {
     }
   }
 
-  /** Water carried up by a tread and flung off behind it. */
+  /** Water carried up by a tread: a sheet of fine drops that leaves it backwards and upwards, and lumps that the wind breaks up at once. */
   private jet(at: Place, w: WheelWork, i: number, amount: number) {
-    const rear = i > 1, side = i % 2 ? -1 : 1, fast = Math.min(1, at.speed / 60);
-    for (let n = this.births((rear ? 84 : 44) * amount); n > 0; n--) {
-      const back = .2 + .35 * this.random(), high = this.random();
-      this.puff(at, w.x - w.dx * back + at.cos * w.half * this.spread(), w.y + .05 + .3 * high, w.z - w.dz * back - at.sin * w.half * this.spread(), w.y,
-        .1 + .25 * high, (1.6 + (rear ? 6.5 : 3) * high) * fast, side * (.4 + 1.7 * this.random()) + .5 * this.spread(),
-        { life: .35 + .65 * this.random(), size: .13, growth: rear ? 1.25 : .9, drag: 3.6, rise: -1.2, look: LOOK.mist },
-        WATER, .3 * amount);
+    const rear = i > 1, side = i % 2 ? -1 : 1, { speed } = at, share = rear ? SHEETS / 2 : THREADS / 2;
+    const rate = (rear ? 1.2 : .6) * speed * Math.min(1, 1.5 * amount), mass = share * lofted(speed, amount) * speed / Math.max(1, rate);
+    for (let n = this.births(rate); n > 0; n--) {
+      const back = .15 + .3 * this.random(), high = this.random();
+      // The front ones trail along the car up to the height of the helmet, the rear ones are thrown up between the wheels and the wing.
+      this.puff(at, w.x - w.dx * back + at.cos * w.half * this.spread(), w.y + .06 + .3 * high, w.z - w.dz * back - at.sin * w.half * this.spread(), w.y,
+        rear ? .3 + .25 * high : .5 + .3 * high, speed * (.015 + (rear ? .13 : .1) * high * high), side * (rear ? .3 + .8 * this.random() : .8 + 1.4 * this.random()) + .5 * this.spread(),
+        { life: rear ? .3 + .6 * this.random() : .25 + .4 * this.random(), size: .12 + .06 * this.random(), growth: 1.1, drag: 3, rise: -.8, look: LOOK.mist, stretch: 4.5 },
+        WATER, mass);
     }
+    const near = smoothstep(70, 15, speed);
     for (let n = this.births((rear ? 90 : 46) * amount); n > 0; n--) {
       const high = this.random();
       this.bit(at, w.x - w.dx * .3 + at.cos * w.half * this.spread(), w.y + .04 + .4 * high, w.z - w.dz * .3 - at.sin * w.half * this.spread(), w.y,
-        .1 + .3 * this.random(), (1 + 6 * high) * fast, side * 2.2 * this.random() + .6 * this.spread(), .25 + .45 * this.random(),
-        { kind: BIT.drop, size: .004 + .005 * this.random() ** 2, drag: 2.4, bounce: .05 }, WATER);
+        .1 + .3 * this.random(), (1 + 6 * high) * Math.min(1, speed / 60), side * 2.2 * this.random() + .6 * this.spread(), .08 + .06 * this.random() + near * .4 * this.random(),
+        { kind: BIT.drop, size: .002 + .003 * this.random() ** 2, drag: 2.4, bounce: .05 }, WATER);
     }
   }
 
-  /** The mist that the air behind the car rolls up and leaves hanging. */
+  /** The rooster tail: what the air behind the diffuser and under the wing lifts, carries along for a while and leaves hanging. */
   private wake(at: Place, m: Moment, amount: number) {
-    const tail = -1.9, x = m.x + at.sin * tail, z = m.z + at.cos * tail, ground = m.y + m.grade * tail;
-    for (let n = this.births(120 * amount); n > 0; n--) {
-      const left = .85 * (this.spread() + this.spread()), height = .25 + 1.1 * this.random();
-      this.puff(at, x, ground, z, ground, .16 + .3 * this.random(), 0, 0,
-        { life: .8 + 3.6 * this.random() ** 2.2, size: .5, growth: 1.3 + .5 * this.random(), drag: 1.15, rise: -.12, look: LOOK.mist,
-          left, height, swirl: 2.6 + 1.6 * this.random() },
-        WATER, 2.1 * amount);
+    const { speed } = at, rate = (1 + .015 * speed) * speed * Math.min(1, 1.5 * amount), mass = (1 - SHEETS - THREADS) * lofted(speed, amount) * speed / Math.max(1, rate);
+    // It leaves in lumps, two to six metres of road apart.
+    const lump = 1 + .5 * Math.sin(67 * at.born + 1.7 * at.id) + .35 * Math.sin(41 * at.born + 2.9 * at.id);
+    for (let n = this.births(rate); n > 0; n--) {
+      // Densest behind the two tyres; the highest comes from the middle, out of the diffuser.
+      const tail = -1.9 - .6 * this.random(), high = this.random(), left = (this.random() < .5 ? -1 : 1) * (.72 - .4 * high) + .4 * this.spread(), old = this.random();
+      const ground = m.y + m.grade * tail;
+      this.puff(at, m.x + at.sin * tail + at.cos * left, ground + .2 + .9 * high * this.random(), m.z + at.cos * tail - at.sin * left, ground,
+        .32 + .3 * this.random(), speed * (.02 + .3 * high ** 1.8) * (.75 + .25 * lump), left * (.8 + 3 * high) + .8 * this.spread(),
+        { life: 1.4 + 4 * old ** 1.7, size: .3 + .14 * this.random(), growth: 1.45 + .65 * this.random(), drag: 2.4 + .8 * this.random(), rise: -.12 - .25 * this.random(),
+          look: LOOK.mist, stretch: 3.2 },
+        WATER, mass * lump * (.6 + .8 * old));
     }
   }
 
@@ -442,6 +461,6 @@ interface Shape {
   /** seconds, metres, metres after a second, 1/s, m/s */
   life: number; size: number; growth: number; drag: number; rise: number;
   look: number;
-  /** place in the wake: metres left of its middle and above the road, and how fast the vortices turn it (rad/s) */
-  left?: number; height?: number; swirl?: number;
+  /** how many times longer it is born along the stream behind the car than across it */
+  stretch?: number;
 }

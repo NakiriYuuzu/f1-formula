@@ -49,6 +49,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     shadow: { inputs: casting.layout, targets: [],
       depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.2 } },
     mirror: single,
+    mirrorOver: { ...single, targets: [{ format: HDR, blend: { color: over, alpha: over }, writeMask: 7 }], depthStencil: { ...visible, depthWriteEnabled: false } },
     opaque: { ...main, depthStencil: visible },
     // Its alpha is spent on coverage: it takes no ambient occlusion.
     cutout: { ...main, targets: [{ format: HDR, blend: uncovered }], depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },

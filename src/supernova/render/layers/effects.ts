@@ -24,7 +24,9 @@ const FX = uniformStruct('Fx', {
   wind: 'vec2f', // near the ground, east and south (m/s)
   small: 'vec2f', // pixels of the picture the puffs are drawn in
   thinning: 'f32', // see gather.ts
+  mirrored: 'f32', // share of the spray in the wet road, see puffsMirrored.wgsl
   clear: 'vec2f', // up to this distance along the view (m) only this share of the puffs is there
+  follow: 'vec3f', // from the eye towards the car one follows, a unit vector
   soil: 'vec3f', // bare ground under the grass
   marks: 'f32', // tyre marks are drawn up to this distance (m)
   worn: 'f32', // the oldest of them fade out up to this time of their birth (s)
@@ -56,7 +58,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   const values = new Float32Array(FX.floats);
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
   const [puffs, bits, marks, weather, props, finale] = await Promise.all([
-    createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx, lap), createWeather(gpu, fx),
+    createPuffs(gpu, recorder, data, fx, lap), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx, lap), createWeather(gpu, fx),
     wreck && createProps(gpu, { furniture, wreck, signals, loose, lap }), racing && createFinale(gpu, track, data.frame, fx),
   ]);
 
@@ -90,7 +92,8 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     const exposed = onboard ? 1 : .35, rain = 'rain' in view.view ? view.view.rain : 0;
     soaked = exposed * Math.min(1, .75 * rain + spray);
     falling = rain && !roofed(at) ? rain : 0;
-    FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
+    FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, mirrored: tier.puffMirror || 1, clear: [reach, 1 - riding + riding * clear],
+      follow: subject.map(v => v / Math.hypot(...subject)),
       soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
       fallen: fallen(time, at, WIND), soaked, lens: lensSize(view), blown: riding * Math.min(1, Math.abs(focus.speed) / 45) });
     device.queue.writeBuffer(uniform, 0, values);
@@ -120,6 +123,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     draw: {
       shadow(pass, view, sees, map) { props?.draw.shadow(pass, view, sees, map); },
       mirror(pass, view, sees) { props?.draw.mirror(pass, view, sees); },
+      mirrorOver(pass) { puffs.mirror(pass); },
       opaque(pass, view, sees) { props?.draw.opaque(pass, view, sees); bits.opaque(pass, view); },
       transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass, view); weather.transparent(pass, falling); },
       air(pass, view) { puffs.compose(pass, view); },
