@@ -58,7 +58,8 @@ test('a car is drawn at the road under it, its body riding on its springs above 
     for (const [i, car] of buildRenderFrame(world, track).cars.entries()) {
       const p = world.cars[i].phys;
       expect(car.y).toBeCloseTo(p.y, 6);
-      expect(car.heave).toBe(p.internal.suspension!.heave);
+      // (they count from the plane through the axles, the frame from the road in the middle: up to 7 mm above that over a crest)
+      expect(Math.abs(car.heave! - p.internal.suspension!.heave)).toBeLessThan(0.008);
       lowest = Math.min(lowest, car.heave!);
     }
   }
@@ -70,9 +71,14 @@ test('race launch uses one displacement, the shared gears, ERS, fuel and wear, w
   const p = world.cars[0].phys;
   const initial = snapshotWorld(world).cars[0].phys;
   let distance = 0;
+  // (over half a second: at any one moment a bump loads a wheel more or less)
+  const load = { front: 0, rear: 0 };
   for (let i = 0; i < 6 / SIM_DT; i++) {
     stepWorld(world, track, [gas], SIM_DT);
     distance += p.speed * SIM_DT;
+    if (i < 5.5 / SIM_DT) continue;
+    load.front += p.internal.suspension!.wheels[0].load;
+    load.rear += p.internal.suspension!.wheels[2].load;
   }
   expect(Math.hypot(p.x - initial.x, p.z - initial.z)).toBeCloseTo(distance, 2);
   expect(p.speed * 3.6).toBeGreaterThan(180);
@@ -84,7 +90,7 @@ test('race launch uses one displacement, the shared gears, ERS, fuel and wear, w
   const wheels = frame.cars[0].wheels!;
   expect(wheels).toHaveLength(4);
   expect(wheels[2].spin).toBeGreaterThan(wheels[0].spin);
-  expect(wheels[2].load).toBeGreaterThan(wheels[0].load);
+  expect(load.rear).toBeGreaterThan(load.front);
   expect(wheels.every(w => w.spray === 0 && w.water === 0 && w.load > 0)).toBe(true);
   // Free-rolling fronts lag slightly while accelerating due to wheel inertia and longitudinal slip.
   expect(Math.abs(wheels[0].spin * world.cars[0].spec.wheelRadius / distance - 1)).toBeLessThan(0.01);
@@ -125,11 +131,19 @@ test('wet slicks brake less effectively, emit spray and load the front axle', ()
   for (let i = 0; i < 5 / SIM_DT; i++) stepWorld(dry, track, [gas], SIM_DT);
   const rain = snapshotWorld(dry);
   rain.weather = launch('heavyRain').weather;
-  for (const w of [dry, rain]) for (let i = 0; i < 0.6 / SIM_DT; i++) stepWorld(w, track, [stop], SIM_DT);
+  let front = 0, rear = 0;
+  for (const w of [dry, rain]) for (let i = 0; i < 0.6 / SIM_DT; i++) {
+    stepWorld(w, track, [stop], SIM_DT);
+    if (w === dry) continue;
+    const [fl, , rl] = w.cars[0].phys.internal.suspension!.wheels;
+    front += fl.load;
+    rear += rl.load;
+  }
   expect(rain.cars[0].phys.speed - dry.cars[0].phys.speed).toBeGreaterThan(3);
   const wheels = buildRenderFrame(rain, track).cars[0].wheels!;
   expect(wheels.every(w => w.spray > 0 && w.water > 0)).toBe(true);
-  expect(wheels[0].load).toBeGreaterThan(wheels[2].load);
+  // (over the whole stop: at any one moment a bump loads a wheel more or less)
+  expect(front).toBeGreaterThan(rear);
   expect(wheels[0].slip).toBeLessThan(0);
 });
 

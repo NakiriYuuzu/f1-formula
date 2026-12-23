@@ -22,13 +22,14 @@
  * front pivots rotation.y = -s. Wheels roll forward with rotation.x = +wheelSpin.
  */
 import * as THREE from 'three';
-import type { CarRenderState, Livery, LiveryFinish, QualityLevel, TireCompound } from '../../core/types';
+import type { BuiltTrack, CarRenderState, Livery, LiveryFinish, QualityLevel, TireCompound } from '../../core/types';
 import { clamp, clamp01, damp } from '../../core/math';
 import { liveryTexture, paintLiveryCanvas, type LiveryPaint } from './atlas';
 import { acquireCarGeometry, releaseCarGeometry, type CarGeometrySet } from './carGeometry';
 import { designForTeam, type CarDesign } from './designs';
 import { createDamageLook, damageLook, scuffAfterImpact } from './carDamage';
 import { tyreHalf } from '../../physics/hull';
+import { footings } from '../../track/road';
 import { hangingWheel, wheelTravel } from './wreckPose';
 import { applyLodFade, lodFadeUniform, CarSharedResources } from './carMaterials';
 import {
@@ -85,6 +86,8 @@ export interface CarApplyContext {
   rain?: number;
   /** track wetness 0..1 (the spray keeps the cars wet after the rain) */
   wetness?: number;
+  /** the lap it drives on: each wheel stands on the ground under it. Without it on the plane of groundPitch and groundRoll */
+  track?: BuiltTrack;
 }
 
 export interface CarNodes {
@@ -139,18 +142,18 @@ function poseWheels(set: WheelSet, steer: number, spin: number): void {
 /**
  * Keep the tyres on the road while the body pitches / rolls: the root rotation lifts one axle (up to ~6 cm at the
  * +-0.035 rad braking / launch pitch) and sinks the other, so each wheel pivot is moved along the car's local up
- * axis until its centre is at tyre-radius height above the ground plane again. `dynPitch` = body pitch relative to
- * the ground plane (rad, nose up), `roll` as in CarRenderState. Exact for the wheel centre (world height of a local
- * point = x cos p sin r + y cos p cos r + z sin p for the 'YXZ' root), tyre-bottom error is O(R * angle^2).
+ * axis until its centre is at tyre-radius height above the ground again. `pitch` and `roll`: of the body, against the
+ * ground plane where the `heights` of the ground under the wheels are not known. Exact for the wheel centre (world height
+ * of a local point = x cos p sin r + y cos p cos r + z sin p for the 'YXZ' root), tyre-bottom error is O(R * angle^2).
  */
-function seatWheels(set: WheelSet, radii: readonly number[], dynPitch: number, roll: number): void {
-  const sp = Math.sin(dynPitch);
-  const cp = Math.cos(dynPitch);
+function seatWheels(set: WheelSet, radii: readonly number[], pitch: number, roll: number, heights?: readonly number[]): void {
+  const sp = Math.sin(pitch);
+  const cp = Math.cos(pitch);
   const sr = Math.sin(roll);
   const cr = Math.cos(roll);
   for (let i = 0; i < set.pivots.length; i++) {
     const p = set.pivots[i].position;
-    p.y = (radii[i] - p.x * cp * sr - p.z * sp) / (cp * cr);
+    p.y = (radii[i] + (heights?.[i] ?? 0) - p.x * cp * sr - p.z * sp) / (cp * cr);
   }
 }
 
@@ -508,6 +511,7 @@ export function createCarModel(opts: CarModelOptions): CarModel {
     [d.rearHalfTrack, d.rearAxleZ, false],
     [-d.rearHalfTrack, d.rearAxleZ, false],
   ];
+  const treads = corners.map(([left, ahead], i) => ({ left, ahead, half: tyreHalf(i) }));
   let compound: TireCompound = 'medium';
   const wheelSets = crossFade ? [shared.fadedWheelMaterials(lodDistances, 0), shared.fadedWheelMaterials(lodDistances, 1)] : [shared.wheelMaterials, shared.wheelMaterials];
   const wheelMat = (c: TireCompound, level: number): THREE.Material => {
@@ -659,10 +663,11 @@ export function createCarModel(opts: CarModelOptions): CarModel {
       if (w1) poseWheels(w1, steer, spin);
       deformWheels(w0);
       if (w1) deformWheels(w1);
-      const dynPitch = pitch - groundPitchOf(state);
+      const heights = wreck || !ctx?.track ? undefined : footings(ctx.track, state, treads).map(({ height }, i) => height + (state.wheels?.[i].gap ?? 0));
       for (const set of w1 ? [w0, w1] : [w0]) {
         if (wreck) hangWheels(set, wheelRadii, state);
-        else seatWheels(set, wheelRadii, dynPitch, roll);
+        else if (heights) seatWheels(set, wheelRadii, pitch, roll, heights);
+        else seatWheels(set, wheelRadii, pitch - groundPitchOf(state), roll - fin(state.groundRoll));
       }
       steeringWheel.rotation.z = clamp(steer * STEER_RATIO, -2.4, 2.4);
 

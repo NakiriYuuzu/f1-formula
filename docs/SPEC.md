@@ -248,8 +248,8 @@
   投影往返（poseAt→projectToTrack 誤差 < 0.05 m）；原創賽道 referenceLapTime 在 65–110 秒；DRS / 計時段 / 維修道在反向後順序正確。
 
 ### 6.2 physics
-- 四輪各自的荷重（彈簧、防傾桿、下壓力、縱向與側向轉移）與複合滑移胎力（`tyreForce.ts`，荷重敏感），低速（< 3 m/s）
-  平滑混入運動學模型以避免奇異；翼面依賽道（`trim.ts`）；下壓力隨底板高度、側滑與側傾變化，太低時底板失速、彈跳、觸底（`aero.ts`）；極限由同一套力解出（`limits.ts`），AI、煞車輔助、排位模擬、參考圈速共用；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
+- 四輪各自的荷重（彈簧、防傾桿、下壓力、縱向與側向轉移）與複合滑移胎力（`carcass.ts`，荷重敏感，力隨胎體彎曲建立，
+  低速不需要另一套模型；`body.ts` 每步分 4 小步積分）；翼面依賽道（`trim.ts`）；下壓力隨底板高度、側滑與側傾變化，太低時底板失速、彈跳、觸底（`aero.ts`）；極限由同一套力解出（`limits.ts`），AI、煞車輔助、排位模擬、參考圈速共用；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
   模式 none/medium/hotlap/overtake；`overtakeHeld` 且 `overtakeAvailable` 時 100% 輸出）；
   DRS 開啟時降阻；煞車或離開區域即關閉；`drsAssist` 自動開。
 - 輔助：煞車輔助（`assistTargetSpeed`）、ABS、TC（off/medium/full）、自排、限速器（80 km/h）。
@@ -368,7 +368,7 @@
 - 輸入：鍵盤（可重綁）+ Gamepad 標準映射（RT 油門、LT 煞車、左搖桿轉向、A=DRS、X=ERS、B=回溯、Y=鏡頭、LB/RB 降/升檔、Start=暫停、
   Back=MFD、十字鍵上=Box、R3=後視）；數位轉向平滑（含回正）；one-shot 鎖存；P2 路由；視窗失焦時 reset；文字輸入時暫停擷取。
 - 觸控：`TouchDriver`（`src/input/touch.ts`，不用 DOM）每幀產生一筆 `TouchReading`（拖曳或體感的類比轉向、手指按住的動作、上一幀以來按下的動作），
-  `InputCore.update(dt, pads, touch)` 像手把一樣合併：按下走和按鍵相同的 one-shot 鎖存與佇列，踏板與 ◀ ▶ 走鍵盤的平滑（踏板每秒 8、轉向依車速），
+  `InputCore.update(dt, pads, touch)` 像手把一樣合併：按下走和按鍵相同的 one-shot 鎖存與佇列，踏板與 ◀ ▶ 走鍵盤的平滑（踏板每秒 8、轉向每秒 5），
   轉向取鍵盤、手把、觸控三者絕對值最大的一個。觸控只驅動玩家 0；`ControlInput`、物理、連線與重播都沒有改。
 - 體感（`src/input/tilt.ts`，純函式）：重力向量轉到螢幕座標，取螢幕平面內的側傾角；螢幕與地平線平行為直行，不需要校正。
   `InputManager` 是 `devicemotion` 監聽與權限狀態（`TiltStatus`）的唯一擁有者，只在選了體感時監聽；常數與狀態見 6.9。

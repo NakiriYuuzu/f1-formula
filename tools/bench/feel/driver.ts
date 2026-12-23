@@ -74,7 +74,8 @@ export class Driver {
     this.drift += (this.rng.normal(this.stray) - this.drift) * slow * 1.4;
     this.bias += (this.rng.normal(this.misjudge) - this.bias) * slow * 1.4;
     const aim = course.aim(s + 8 + 0.42 * speed);
-    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    // (he looks along the way the car goes, not along its nose)
+    const way = yaw - seen.beta, sin = Math.sin(way), cos = Math.cos(way);
     const ahead = (aim.x - x) * sin + (aim.z - z) * cos, right = (aim.z - z) * sin - (aim.x - x) * cos + this.drift;
     const bend = (2 * right) / (ahead * ahead + right * right);
     // the steering the bend takes, and half of what would put his turning right again

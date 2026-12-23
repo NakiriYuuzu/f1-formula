@@ -1,15 +1,16 @@
 /**
  * Digital (keyboard) axis smoothing (pure). Keys are on/off; these ramps turn them into progressive inputs.
- * Steering: the demand grows toward the key held, faster the longer it is held, and goes back to the centre faster still.
+ * Steering: the demand grows toward the key held and goes back to the centre at the same pace. A key that is tapped then asks
+ * for what its taps come to; going back faster would ask for less, and the car would run wide of the bend.
  * Pedals: ramp toward 0/1 at ~8/s.
  */
 import { clamp, clamp01, moveToward } from '../core/math';
 
 /** How fast (1/s) the demand of a held key grows from the centre, and how much faster at its end. */
-export const KEY_STEER_RATE = 7;
+export const KEY_STEER_RATE = 5;
 export const KEY_STEER_GAIN = 2;
 /** How fast (1/s) it goes back to the centre when the key is let go or the other one is held. */
-export const KEY_RELEASE_RATE = 10;
+export const KEY_RELEASE_RATE = 5;
 export const PEDAL_RAMP_RATE = 8;
 
 function safeSensitivity(sensitivity: number): number {

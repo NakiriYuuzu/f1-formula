@@ -346,6 +346,34 @@ export function sc(netSeed = 9) {
   return { frames: place.length, placeMean: mean(place), placeP99: pct(place, 0.99), placeMax: max(place), jumpP99: pct(jumps, 0.99), jumpMax: max(jumps) };
 }
 
+/**
+ * The sparks of the other cars: what the friction of their skids on the road turns into heat (MJ, all of them together) by the
+ * host's physics and by the guest's own springs under the poses it is sent, and which share of the host's cars that strike the
+ * road in some second the guest has striking within a second of it.
+ */
+export function skids(layout: string, netSeed: number, secs: number) {
+  const s = session({ layout, netSeed });
+  const heat = { host: 0, guest: 0 };
+  const struck = { host: new Set<string>(), guest: new Set<string>() };
+  const add = (who: 'host' | 'guest', c: any, t: number, dt: number) => {
+    if (!c.skid) return;
+    heat[who] += (0.3 * (c.skid[0] + c.skid[1]) * c.speed * dt) / 1e6;
+    struck[who].add(`${c.carId} ${Math.floor(t)}`);
+  };
+  while (s.world.time < secs) {
+    s.step();
+    for (const c of R.buildRenderFrame(s.world, s.track).cars) if (c.carId > 1) add('host', c, s.world.time, SIM_DT);
+    if (s.steps % 2) continue;
+    const fr = s.frame();
+    for (const [id, c] of fr.cars) if (id > 1) add('guest', c, fr.time, 2 * SIM_DT);
+  }
+  const shared = [...struck.host].filter((key) => {
+    const [id, t] = key.split(' ').map(Number);
+    return [t! - 1, t!, t! + 1].some((at) => struck.guest.has(`${id} ${at}`));
+  });
+  return { host: heat.host, guest: heat.guest, strikes: struck.host.size, shared: shared.length / Math.max(1, struck.host.size) };
+}
+
 const RUNS: Record<string, [string, () => object][]> = {
   spin: ([[9, 20], [9, 26], [9, 31], [9, 37], [9, 44], [11, 26]] as const).map(([seed, at]) => [`spin ${seed} ${at}`, () => spin(seed, at)] as [string, () => object]),
   height: [
@@ -357,6 +385,7 @@ const RUNS: Record<string, [string, () => object][]> = {
   wall: [['wall 9 20 1.2', () => wall(9, 20, 1.2)]],
   flight: [['flight 9 14 1500', () => flight(9, 14, 1500)], ['flight 9 20 1500', () => flight(9, 20, 1500)]],
   outage: [1000, 1600, 1900].map((ms) => [`outage ${ms} ms`, () => outage(ms, 9)] as [string, () => object]),
+  skids: [['skids spa 9 45', () => skids('spa', 9, 45)], ['skids las-vegas 9 40', () => skids('las-vegas', 9, 40)]],
   sc: [['sc 9', () => sc(9)], ['sc 10', () => sc(10)]],
 };
 

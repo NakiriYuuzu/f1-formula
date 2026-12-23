@@ -3,11 +3,14 @@
  * battery bookkeeping. Operates on CarPhysicsState in place; no chassis dynamics here.
  */
 import type { CarPhysicsState, CarSpec, ErsMode } from '../core/types';
-import { clamp, clamp01 } from '../core/math';
+import { TAU, clamp, clamp01, smoothstep } from '../core/math';
 import { powerCurve, rpmForSpeed, totalRatio } from './spec';
 
-export const UPSHIFT_TIME = 0.05;
-export const DOWNSHIFT_TIME = 0.07;
+/** A gear change takes this long (s), and this share of the torque at its middle: together the impulse of a cut of 58 ms. */
+export const SHIFT_TIME = 0.2;
+const SHIFT_DIP = 0.58;
+/** Travel (0..1) of the throttle or brake pedal over which the engine's braking and the coasting harvest fade away. */
+const COASTING = 0.05;
 const AUTO_SHIFT_COOLDOWN = 0.25;
 /** brake held at standstill for this long (s), throttle released ⇒ reverse */
 export const REVERSE_HOLD_TIME = 0.6;
@@ -60,9 +63,9 @@ export interface GearboxInput {
   dt: number;
 }
 
-function engage(car: CarPhysicsState, gear: number, shiftTime: number): void {
+function engage(car: CarPhysicsState, gear: number): void {
   car.gear = gear;
-  car.internal.shiftTimer = shiftTime;
+  car.internal.shiftTimer = SHIFT_TIME;
   car.internal.shiftCooldown = AUTO_SHIFT_COOLDOWN;
 }
 
@@ -72,7 +75,7 @@ function autoShift(car: CarPhysicsState, spec: CarSpec, g: GearboxInput): void {
   const u = Math.max(0, g.u);
   const rpm = rpmForSpeed(spec, car.gear, u);
   if (car.gear < maxGear && u > 1 && ((rpm >= spec.shiftRpm && g.throttle > 0.05) || rpm >= spec.maxRpm - 100)) {
-    engage(car, car.gear + 1, UPSHIFT_TIME);
+    engage(car, car.gear + 1);
     return;
   }
   if (car.gear <= 1) return;
@@ -82,7 +85,7 @@ function autoShift(car: CarPhysicsState, spec: CarSpec, g: GearboxInput): void {
   if (rpm >= low) return;
   let target = car.gear - 1;
   while (target > 1 && rpmForSpeed(spec, target, u) < low && rpmForSpeed(spec, target - 1, u) < ceiling) target--;
-  if (rpmForSpeed(spec, target, u) < ceiling) engage(car, target, DOWNSHIFT_TIME);
+  if (rpmForSpeed(spec, target, u) < ceiling) engage(car, target);
 }
 
 /**
@@ -147,10 +150,10 @@ export function updateGearbox(car: CarPhysicsState, spec: CarSpec, g: GearboxInp
   const maxGear = spec.gearRatios.length;
   if (car.gear > maxGear) car.gear = maxGear;
   if (!g.auto) {
-    if (g.shiftUp && car.gear < maxGear) engage(car, car.gear + 1, UPSHIFT_TIME);
+    if (g.shiftUp && car.gear < maxGear) engage(car, car.gear + 1);
     else if (g.shiftDown) {
       if (car.gear > 1) {
-        if (rpmForSpeed(spec, car.gear - 1, g.u) <= spec.maxRpm * 1.02) engage(car, car.gear - 1, DOWNSHIFT_TIME);
+        if (rpmForSpeed(spec, car.gear - 1, g.u) <= spec.maxRpm * 1.02) engage(car, car.gear - 1);
       } else if (absU < 1) {
         car.gear = -1;
         it.revDriven = false;
@@ -161,6 +164,10 @@ export function updateGearbox(car: CarPhysicsState, spec: CarSpec, g: GearboxInp
   }
   if (it.shiftTimer <= 0 && it.shiftCooldown <= 0) autoShift(car, spec, g);
 }
+
+/** Share of the torque a gear change lets through: down and up again, without a step at either end. */
+export const shiftShare = (car: CarPhysicsState): number =>
+  1 - (SHIFT_DIP / 2) * (1 - Math.cos((TAU * clamp(car.internal.shiftTimer, 0, SHIFT_TIME)) / SHIFT_TIME));
 
 export interface DriveResult {
   /** tractive force demand at the rear wheels (N, + forward) */
@@ -213,17 +220,16 @@ export function computeDrive(
   const wheelRpm = rpmForSpeed(spec, car.gear, Math.max(0, u));
   const clutchRpm = thr > 0.05 ? spec.idleRpm + (spec.launchRpm - spec.idleRpm) * Math.min(1, thr * 1.4) : spec.idleRpm;
   const rpm = clamp(Math.max(wheelRpm, clutchRpm), spec.idleRpm * 0.9, spec.maxRpm * 1.02);
-  if (it.shiftTimer > 0) return { force: 0, rpm, iceW: 0, ersW: 0, overtakeActive: false };
 
-  const limiter = clamp((spec.maxRpm - wheelRpm) / 150, 0, 1);
+  const limiter = clamp((spec.maxRpm - wheelRpm) / 150, 0, 1) * shiftShare(car);
   const perf = clamp(Number.isFinite(performance) ? performance : 1, 0.5, 1.5);
   const fuelFactor = car.fuelKg > 0 ? 1 : EMPTY_TANK_POWER;
   const iceW = spec.icePower * powerCurve(spec, rpm) * thr * limiter * perf * fuelFactor;
   const overtake = overtakeHeld && car.ers.overtakeAvailable && car.ers.charge > 0.001 && thr > 0.1;
   let ersW = 0;
-  if (u > 3 && thr > 0.1 && car.ers.charge > 0) {
+  if (u > 2 && car.ers.charge > 0) {
     const energyLeft = car.ers.charge * spec.batteryCapacity;
-    ersW = Math.min(ersDeployPower(car, spec, thr, overtake) * limiter * perf, dt > 0 ? energyLeft / dt : 0);
+    ersW = Math.min(ersDeployPower(car, spec, thr, overtake) * smoothstep(2, 8, u) * smoothstep(0.05, 0.2, thr) * limiter * perf, dt > 0 ? energyLeft / dt : 0);
   }
   const omega = (rpm * 2 * Math.PI) / 60;
   const force = omega > 1 ? (((iceW + ersW) / omega) * ratio * spec.drivetrainEfficiency) / spec.wheelRadius : 0;
@@ -233,13 +239,13 @@ export function computeDrive(
 /** Peak engine-braking torque (N·m at the crank); kept modest so lifting mid-corner does not overload the rear tyres. */
 const ENGINE_BRAKE_TORQUE = 40;
 
-/** Engine-braking force magnitude (N) at the rear wheels when off throttle in a forward gear. */
+/** Engine-braking force magnitude (N) at the rear wheels off the throttle in a forward gear. */
 export function engineBrakeForce(car: CarPhysicsState, spec: CarSpec, throttle: number, u: number): number {
-  if (car.internal.held || car.gear < 1 || throttle > 0.05 || car.internal.shiftTimer > 0 || u <= 1) return 0;
+  if (car.internal.held || car.gear < 1 || throttle >= COASTING || u <= 1) return 0;
   const ratio = totalRatio(spec, car.gear);
   const rpm = rpmForSpeed(spec, car.gear, u);
   const torque = ENGINE_BRAKE_TORQUE * (0.4 + 0.6 * clamp(rpm / spec.maxRpm, 0, 1.1));
-  return (torque * ratio) / spec.wheelRadius;
+  return ((torque * ratio) / spec.wheelRadius) * (1 - smoothstep(0, COASTING, throttle)) * smoothstep(1, 3, u) * shiftShare(car);
 }
 
 export interface HarvestInput {
@@ -254,8 +260,7 @@ export interface HarvestInput {
 export function harvestPower(car: CarPhysicsState, spec: CarSpec, h: HarvestInput): { watts: number; coastDrag: number } {
   if (car.gear < 1 || car.internal.held || h.u <= 3) return { watts: 0, coastDrag: 0 };
   const brakeW = h.brake > 0.05 ? Math.min(spec.ersHarvestBrake, 0.5 * h.brakeForce * h.u) : 0;
-  let coastW = 0;
-  if (h.throttle < 0.05 && h.brake < 0.05 && h.u > 15) coastW = 0.25 * spec.ersHarvestBrake;
+  const coastW = 0.25 * spec.ersHarvestBrake * (1 - smoothstep(0, COASTING, h.throttle)) * (1 - smoothstep(0, COASTING, h.brake)) * smoothstep(10, 20, h.u);
   const throttleW =
     h.throttle > 0.3 && h.u > 20 ? spec.ersHarvestThrottle * ERS_THROTTLE_HARVEST[car.ers.mode] * h.throttle : 0;
   const watts = brakeW + coastW + throttleW;

@@ -172,8 +172,10 @@ function noviceLaps(layoutId: string, device: 'pad' | 'keys', margin: number) {
     const s = (p.s + 8 + 0.42 * p.speed) % track.length;
     const edge = sampleAt(track, track.halfWidth, s) - margin;
     const aim = poseAt(track, s, Math.max(-edge, Math.min(edge, sampleAt(track, track.racingLine, s))));
-    const ahead = (aim.x - p.x) * Math.sin(p.yaw) + (aim.z - p.z) * Math.cos(p.yaw);
-    const right = (aim.z - p.z) * Math.sin(p.yaw) - (aim.x - p.x) * Math.cos(p.yaw);
+    // (seen along the way the car goes, not along its nose)
+    const way = p.yaw - Math.atan2(p.vLat, Math.max(1, p.vLong));
+    const ahead = (aim.x - p.x) * Math.sin(way) + (aim.z - p.z) * Math.cos(way);
+    const right = (aim.z - p.z) * Math.sin(way) - (aim.x - p.x) * Math.cos(way);
     const arc = (2 * right) / (ahead * ahead + right * right);
     const wanted = Math.max(-1, Math.min(1, (arc * p.speed) / turnLimit(car.spec, p.speed, 1, p.fuelKg) + arc * p.speed + p.yawRate));
     if (device === 'pad') steer += Math.max(-6 * SIM_DT, Math.min(6 * SIM_DT, wanted - steer));

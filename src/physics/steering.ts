@@ -12,25 +12,25 @@ import type { CarPhysicsState, CarSpec, ControlInput } from '../core/types';
 import { clamp, damp, lerp, moveToward, smoothstep } from '../core/math';
 import { axleLimits } from './limits';
 import { NOMINAL_FUEL_KG } from './spec';
-import { PEAK_SLIP_RATIO, slipForUse, tyreShape } from './tyreForce';
+import { PEAK_SLIP_RATIO, slipForUse, tyreShape } from './carcass';
 
 /** Turn of a full demand over what the tyres can hold: a little beyond it, so that all of their grip is used. */
 const FULL_TURN = 1.05;
 /** The full turn is asked for a little before the end of the key's or the stick's travel. */
-const HEADROOM = 1.2;
+const HEADROOM = 1.05;
 /** Most of the front tyres' peak that is ever used: past the peak they only scrub. */
 const PEAK_USE = 0.98;
 /** Front force over the one that balances the rear: what turns the car in against its own damping. */
 const LEAD = 1.04;
 /** How fast (1/s) the yaw rate closes on the one asked for. */
-const RESPONSE = 30;
+const RESPONSE = 40;
 /** Speeds (m/s) between which a demand changes from a share of the lock to a share of the turn. */
 const CRAWL = 3;
 const ROLLING = 8;
 /** Slowest full turn (rad/s): a car in the air or on ice still has one to ask for. */
 const LEAST_TURN = 0.05;
 /** Time constant (s) of the steering gear, and the fastest it turns the wheels (rad/s). */
-const GEAR = 0.03;
+const GEAR = 0.02;
 const GEAR_RATE = 3;
 
 /** What a car can do in a corner just now: its fastest turn (rad/s), and the share of the front tyres that balances the rear ones at their peak. */

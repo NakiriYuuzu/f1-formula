@@ -38,6 +38,10 @@ export interface Wheel {
   water: number;
   height: number;
   spray: number; // normalised emission 0..1
+  rate?: number; // speed of the hub upwards (m/s), against the road under the car; absent: at rest there
+  taken?: number; // load beside weight and downforce its tyre has taken up (N): grip follows it with a delay; absent: all of it
+  bendX?: number; // how far the road holds the tread ahead of its rim, along the wheel, and to its right (m); absent: as far as its slip bends it
+  bendY?: number;
 }
 export interface Vehicle {
   x: number; y: number; z: number; // model origin at road level at rest

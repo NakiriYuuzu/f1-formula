@@ -197,7 +197,7 @@ describe('smoothing', () => {
     expect(v).toBe(1);
   });
 
-  test('let go, or the other key: back through every value to the centre, faster than it grew', () => {
+  test('let go, or the other key: back through every value to the centre, at the pace it grew from there', () => {
     for (const target of [0, -1]) {
       let v = 0.9;
       let steps = 0;
@@ -207,9 +207,10 @@ describe('smoothing', () => {
         v = next;
       }
       expect(v).toBe(0);
-      expect(steps / 120).toBeLessThan(0.12);
+      expect(steps / 120).toBeLessThan(0.2);
     }
-    expect(1 - stepKeySteer(1, 0, 0.05)).toBeGreaterThan(stepKeySteer(0, 1, 0.05));
+    // (a key tapped evenly then asks for the half it is down)
+    expect(1 - stepKeySteer(1, 0, 0.05)).toBeCloseTo(stepKeySteer(0, 1, 0.05), 9);
   });
 
   test('the sensitivity setting scales the rates', () => {
@@ -235,7 +236,7 @@ describe('smoothing', () => {
     core.keyDown('KeyA');
     core.update(1 / 60);
     expect(core.getControl(0).steer).toBeGreaterThan(0.8);
-    run(core, 9, 1 / 60);
+    run(core, 15, 1 / 60);
     expect(core.getControl(0).steer).toBeLessThan(0);
     core.keyUp('KeyA');
     run(core, 60, 1 / 60);

@@ -17,7 +17,7 @@ const tree = await loadTree(resolve(process.env.FEEL_ROOT ?? `${import.meta.dir}
 const skill = learn(tree, 'intermediate', 'dry', 'medium');
 const FAST = [90, 150, 220, 290], ALL = [60, ...FAST];
 const HOLDS = [0.5, 1, 2], PEDALS = ['hold', 'full'] as const;
-/** Open on 8f25506, which this branch still drives. Once the new steering and engine keep them, they fail here: then make them plain tests. */
+/** Not kept yet: it fails here once it is, then make it a plain test. */
 const open = process.env.FEEL_ROOT ? test : test.failing;
 const mean = (xs: readonly number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 
@@ -40,19 +40,19 @@ describe('no stutter', () => {
 });
 
 describe('through the gears', () => {
-  open('foot down out of a bend: a gear change is no blow to the nose', () => {
+  test('foot down out of a bend: a gear change is no blow to the nose', () => {
     // b0c1758 .7 to 2.5 rad/s2 in one step, 8f25506 3.6 to 8
     for (const v of [90, 120, 150]) expect(pull(tree, 'intermediate', skill, v).yaw).toBeLessThan(4);
   });
 });
 
 describe('it answers', () => {
-  open('half a stick: the car turns within a sixth of a second', () => {
+  test('half a stick: the car turns within a sixth of a second', () => {
     // b0c1758 .08 to .12 s, 8f25506 .23 to .77 s
     for (const v of FAST) expect(step(tree, 'intermediate', skill, v, 'half').yaw.t90).toBeLessThan(0.16);
   });
 
-  open('a stick moved to and fro once a second: the car is with the hand', () => {
+  test('a stick moved to and fro once a second: the car is with the hand', () => {
     // b0c1758 29 to 35 ms, 8f25506 67 to 115 ms
     for (const v of FAST) expect(sine(tree, 'intermediate', skill, v, 1).yaw.ms).toBeLessThan(50);
   });
@@ -60,7 +60,8 @@ describe('it answers', () => {
 
 describe('out of full lock', () => {
   open('the key let go: straight within half a second, and no swing to the other side', () => {
-    // b0c1758 .21 to .34 s, 8f25506 .53 to 1.39 s
+    // b0c1758 .21 to .34 s, 8f25506 .53 to 1.39 s. Now .24 to .27 s; flat out from 90 and 150 km/h a gear change falls into it
+    // and swings the nose back by 8 to 9 % for a twentieth of a second.
     for (const v of ALL) {
       const all = HOLDS.flatMap((hold) => PEDALS.map((p) => release(tree, 'intermediate', v, hold, p)));
       expect(mean(all.map((x) => x.settled))).toBeLessThan(0.45);
@@ -71,7 +72,7 @@ describe('out of full lock', () => {
     }
   });
 
-  open('tapped straight by a player: he is there within a second, without swaying', () => {
+  test('tapped straight by a player: he is there within a second, without swaying', () => {
     // b0c1758 .51 to .79 s with .5 to .8 swings, 8f25506 1.6 to 2.9 s with 1.7 to 2.3, ef4fa75 up to 1.4 s with 4
     for (const v of ALL) {
       const all = HOLDS.flatMap((hold) => PEDALS.flatMap((p) => [-0.08, -0.04, 0.04, 0.08].map((miss) => straighten(tree, 'intermediate', skill, v, hold, p, miss))));

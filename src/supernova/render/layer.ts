@@ -173,6 +173,8 @@ export interface PipelineOptions {
   primitive?: GPUPrimitiveState;
   /** write the depth in the transparent stage too: the air and what is drawn later end here */
   solid?: boolean;
+  /** in place of the stage's own */
+  blend?: GPUBlendState;
 }
 
 /** A pass that fills its target from textures: groups 0 and `input`, without MSAA, and without depth unless given. */

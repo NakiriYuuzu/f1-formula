@@ -6,6 +6,7 @@ import { lightBarPhase } from '../render/car/safetyCarMath';
 import { hangingWheel, shadeOf, wheelTravel } from '../render/car/wreckPose';
 import { CREW_SERVICE, serviceClock } from '../render/track/pitCrewMath';
 import { projectToTrack } from '../track/project';
+import { footings } from '../track/road';
 import { FILM_GRID } from '../data/filmGrid';
 import { tyreHalf } from '../physics/hull';
 import type { axleGeometry } from '../physics/spec';
@@ -23,7 +24,7 @@ import { SHARP, type Exposure } from './shutter';
 export const FLEET = FILM_GRID.teams.length * 2;
 export const RACE_CAPACITY = 24 + 2; // grid, ghost, safety car
 export const SAFETY_CAR = -2;
-type Contact = Pick<Wheel, 'compression' | 'load' | 'spin' | 'slip' | 'spray' | 'water'>;
+type Contact = Pick<Wheel, 'compression' | 'load' | 'spin' | 'slip' | 'spray' | 'water'> & { gap?: number };
 export type DrawCar = Vehicle | (CarRenderState & {
   wheels?: readonly Contact[];
   /** the pieces it has lost, see car/pieces.ts: by default those its damage costs */
@@ -91,6 +92,15 @@ const hiddenWheel = new Vector3(0, 0, 0);
 const LEAN = { roll: .045, pitch: .022 }, FLAT = { share: .4, sink: .075 };
 /** What a tyre gives under its load: N per metre, at most so much (m). Estimates, the maker publishes neither. On its wheels at rest a car presses with some 2 kN each. */
 const TYRE = { stiffness: 270_000, most: .038, resting: 2000 };
+/** The slopes of the ground under a tyre, along the car and to its left, as one number for the shader: 1/4096 each, 0 is level. mesh.wgsl takes it apart. */
+export function packSlopes(along: number, across: number) {
+  const steps = (slope: number) => Math.round(4096 * Math.max(-.499, Math.min(.499, slope)));
+  return 4096 * steps(along) + steps(across);
+}
+export function unpackSlopes(packed: number): [along: number, across: number] {
+  const along = Math.round(packed / 4096);
+  return [along / 4096, packed / 4096 - along];
+}
 /** The DRS opens its gap from 12 to 85 mm. How long the flap takes (s) is an estimate. */
 const DRS = { angle: 24 * Math.PI / 180, time: .15 };
 
@@ -205,13 +215,20 @@ export class SceneData {
         poses[start + 8 * POSE_FLOATS + 19] = tyreState(changed ? { laps: 0, wear: 0 } : state.tyre ?? USED);
       }
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), grade = state?.groundPitch ?? car.pitch;
+      const places = CORNERS.map((corner, w) => safety ? { x: w % 2 ? -SC_WHEEL_X : SC_WHEEL_X, z: w < 2 ? SC_AXLE_Z : -SC_AXLE_Z }
+        : { x: corner.x * (axles ? axles.width / 2 : 1), z: axles ? (w < 2 ? axles.cgToFront : -axles.cgToRear) : corner.z });
+      // The ground where each tyre is drawn, over that under the middle of the car: this is what it stands on.
+      const ground = this.layout && (state || safety) && !wreck && !state?.carried ? footings(this.layout, car, places.map(({ x, z }, w) => {
+        const { outer, inner, tread } = w < 2 ? TYRES.front : TYRES.rear;
+        return { left: safety ? x : x + Math.sign(x) * (outer - inner) / 2, ahead: z, half: tread / 2 };
+      })) : undefined;
       for (let w = 0; w < 4; w++) {
-        const wheel = safety ? undefined : car.wheels?.[w];
-        const x = safety ? (w % 2 ? -SC_WHEEL_X : SC_WHEEL_X) : CORNERS[w].x * (axles ? axles.width / 2 : 1);
-        const z = safety ? (w < 2 ? SC_AXLE_Z : -SC_AXLE_Z) : axles ? (w < 2 ? axles.cgToFront : -axles.cgToRear) : CORNERS[w].z;
+        const wheel: Contact | undefined = safety ? undefined : car.wheels?.[w];
+        const { x, z } = places[w];
         const offset = start + (1 + w) * POSE_FLOATS;
         const hub = offset + 4 * POSE_FLOATS;
-        const ride = wheel ? car.pitch * z + car.roll * x + wheel.compression : grade * z;
+        const { along, across: tilt, height } = ground?.[w] ?? { along: Math.tan(grade), across: 0, height: undefined }, gap = wheel?.gap ?? 0;
+        const ride = height !== undefined ? height + gap + car.y - body : wheel ? car.pitch * z + car.roll * x + wheel.compression : grade * z;
         const radius = safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS, camber = safety ? 0 : (w < 2 ? TYRES.front : TYRES.rear).camber;
         const loose = wreck && hangingWheel(wreck, w, x, z, WHEEL_RADIUS, tyreHalf(w));
         const sink = safety || wheelsOff || loose ? 0 : flat && w === corner ? FLAT.sink : Math.min(TYRE.most, (wheel?.load ?? (wreck ? 0 : TYRE.resting)) / TYRE.stiffness);
@@ -228,10 +245,10 @@ export class SceneData {
         const spin = wheel?.spin ?? ('wheelSpin' in car ? car.wheelSpin : 0);
         if (wheelsOff) transform.scale(hiddenWheel);
         transform.multiply(rotation.makeRotationX(spin)).toArray(poses, offset);
-        // Heat of the disc (1000 degrees C), how far the tyre is pressed in (m), slope of the road along the car, speed of the tread (m/s).
+        // Heat of the disc (1000 degrees C), how far the tyre is pressed in (m, negative: so far off the ground), slopes of the ground, speed of the tread (m/s).
         poses[offset + 16] = (state?.discs?.[w] ?? 0) / 1000;
-        poses[offset + 17] = sink;
-        poses[offset + 18] = grade;
+        poses[offset + 17] = sink || -gap;
+        poses[offset + 18] = packSlopes(along, tilt);
         poses[offset + 19] = car.speed * (1 + (wheel?.slip ?? 0));
       }
     }

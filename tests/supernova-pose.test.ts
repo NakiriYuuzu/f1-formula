@@ -5,8 +5,12 @@ import { cameraBar } from '../src/supernova/car/body';
 import { brokenOff, harmOf, PIECE } from '../src/supernova/car/pieces';
 import { plainSky } from '../src/supernova/daylight';
 import { JOINTS, pack } from '../src/supernova/mesh';
-import { POSE_FLOATS, SceneData, tyreState, type RaceView } from '../src/supernova/pose';
+import { packSlopes, POSE_FLOATS, SceneData, tyreState, unpackSlopes, type RaceView } from '../src/supernova/pose';
 import { FRAME } from '../src/supernova/render/frame';
+import { getLayout } from '../src/data/tracks/index';
+import { axleGeometry } from '../src/physics/spec';
+import { poseAt, projectToTrack } from '../src/track/project';
+import { kerbRise, kerbUnder } from '../src/track/road';
 
 /** The followed car stands at (x, z), the camera 7 m behind it. */
 function show(scene: SceneData, x: number, z: number, near: number) {
@@ -69,6 +73,38 @@ test('the shader learns how old and how worn the tyres are, and that a stop puts
   expect(seen({})).not.toEqual({ laps: 0, wear: 0 });
   // Whole numbers of 32-bit floats, however long the stint.
   expect(Math.fround(tyreState({ laps: 1000, wear: 1 }))).toBe(tyreState({ laps: 1000, wear: 1 }));
+});
+
+test('each tyre stands on the ground under it: on the road, across a steep one and on a kerb', () => {
+  const track = getLayout('spa'), scene = new SceneData(new Float32Array(), track), axles = axleGeometry();
+  // La Source and the way down to Eau Rouge: 5 % and more of slope, and a car that slides across it.
+  for (const s of [330, 700, 900]) for (const lateral of [0, 3]) for (const turned of [0, .6, 1.5]) {
+    const at = poseAt(track, s, lateral), car = { ...at, yaw: at.yaw + turned, pitch: .02, roll: -.03, heave: -.01, speed: 0, steerAngle: 0, wheelSpin: 0, carId: 1, visible: true, compound: 'soft',
+      damage: { frontWing: 0, rearWing: 0 } } as unknown as CarRenderState;
+    scene.update([car], { target: car, axles, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    for (let w = 0; w < 4; w++) {
+      const [x, y, z] = scene.poses.subarray((2 + w) * POSE_FLOATS + 12), sink = scene.poses[(2 + w) * POSE_FLOATS + 17];
+      const hit = projectToTrack(track, x, z, undefined, at.y);
+      if (Math.abs(hit.lateral) < hit.halfWidth - .5) expect(Math.abs(y - .36 + sink - hit.height)).toBeLessThan(.004);
+    }
+  }
+  // The tread over a kerb: the plane it is pressed on leaves out nothing that is higher, and touches.
+  const kerb = track.kerbRight.findIndex(width => width > 1), s = track.s[kerb], half = .2;
+  for (let beside = -.3; beside < track.kerbRight[kerb] + .3; beside += .05) {
+    const at = poseAt(track, s, track.halfWidth[kerb] + beside), { rise, tilt } = kerbUnder(track, projectToTrack(track, at.x, at.z, kerb), at.yaw, half);
+    const gaps = Array.from({ length: 41 }, (_, i) => { const left = half * (i / 20 - 1); return rise + tilt * left - kerbRise(beside - left, track.kerbRight[kerb]); });
+    expect(Math.min(...gaps)).toBeGreaterThan(-1e-3);
+    expect(Math.min(...gaps)).toBeLessThan(2e-3);
+  }
+});
+
+test('the slopes under a tyre survive the way to the shader', () => {
+  for (const [along, across] of [[0, 0], [.18, -.09], [-.11, .14], [-.2, -.2]]) {
+    const [a, b] = unpackSlopes(Math.fround(packSlopes(along, across)));
+    expect(a).toBeCloseTo(along, 3);
+    expect(b).toBeCloseTo(across, 3);
+  }
+  expect(packSlopes(0, 0)).toBe(0);
 });
 
 test('a picture taken from the car does not show what it is taken from, only the same part of other cars', () => {

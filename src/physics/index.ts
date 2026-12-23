@@ -31,9 +31,11 @@ export { circuitTrim } from './trim';
 export { tyreGrip, wetGrip, dampGrip, temperatureGrip, wearGrip, rubberGrip, COMPOUND_PARAMS, SURFACE_GRIP, SURFACE_DRAG_DECEL } from './tyres';
 export { MID_STOP, brakeBite, seenWork, stepHeat, tyrePressure } from './heat';
 export { filmUnder } from './film';
-export { stepCarPhysics, SUBSTEPS, isBroken } from './step';
+export { stepCarPhysics, isBroken, rideAlong } from './step';
+export { SUBSTEPS } from './body';
+export { PLANK_FRICTION } from './suspension';
 export { collideWithBarrier, collideCars, liftWheel, applyImpactDamage, contactCorner, isFrontalContact } from './collision';
-export { REVERSE_HOLD_TIME, REVERSE_MAX_SPEED, UPSHIFT_TIME, DOWNSHIFT_TIME, assistedErsMode, nextErsMode } from './powertrain';
+export { REVERSE_HOLD_TIME, REVERSE_MAX_SPEED, SHIFT_TIME, assistedErsMode, nextErsMode } from './powertrain';
 
 /** 'running' = 1st gear, free to move; 'grid' = neutral and held until setCarHeld(car, false). */
 export type CarStartMode = 'running' | 'grid';
