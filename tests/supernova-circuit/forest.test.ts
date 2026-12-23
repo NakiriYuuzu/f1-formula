@@ -15,8 +15,6 @@ const tracks = [...real, ...TRACK_DEFS.map(d => d.id).filter(id => !real.has(id)
 for (const id of tracks) test(`${id}: plants stand on free land, clear of the barriers, roads, buildings and water`, async () => {
   const track = real.has(id) ? buildLayout(id) : getLayout(id), { data, woods } = await landOf(track), { trees, plants, chunks } = woods;
   const floats = new Float32Array(trees.buffer), count = trees.length / 4, frame = new TrackFrame(track), { heightAt } = groundOf(data), { ctx } = siteOf(track);
-  // The desert that exists nowhere is bare.
-  if (id === 'mirage-sands') { expect(count).toBe(0); return; }
   expect(count).toBeGreaterThan(1000);
   // Fewer than what one byte and five bits hold.
   expect(plants.length).toBeLessThanOrEqual(32);

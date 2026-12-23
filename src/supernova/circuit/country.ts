@@ -38,7 +38,21 @@ export function fictionalGeo({ def: { id, biome, street }, bounds, py }: BuiltTr
     }
     return { step, x0, z0, heights, cover };
   };
-  const near = ring(10), far = ring(80), canopy = Uint8Array.from(near.cover, (value, k) => value === COVER.forest ? 11 + 6 * (rough(k * .37, k * .011) + 1) : 0);
+  const near = ring(10), far = ring(80);
+  // Out in the country a few villages stand around the lap, in the desert each in its oasis.
+  const villages = street ? [] : [0, 1, 2, 3, 4].map(k => {
+    const turn = seed + k * 1.9, out = 300 + 70 * (k * 3 % 5), dx = Math.cos(turn), dz = Math.sin(turn);
+    const edge = Math.min((bounds.maxX - bounds.minX) / 2 / Math.abs(dx), (bounds.maxZ - bounds.minZ) / 2 / Math.abs(dz));
+    return [cx + dx * (edge + out), cz + dz * (edge + out)];
+  });
+  const canopy = Uint8Array.from(near.cover, (value, k) => {
+    const chance = (rough(k * .37, k * .011) + 1) / 2;
+    if (value === COVER.forest) return 11 + 12 * chance;
+    if (biome !== 'desert') return 0;
+    // Date palms around the houses, scrub where the ground holds some water.
+    const x = near.x0 + k % SIZE * 10, z = near.z0 + Math.floor(k / SIZE) * 10, away = Math.min(...villages.map(([a, b]) => Math.hypot(x - a, z - b)));
+    return away < 150 && chance > .3 + away / 300 ? 8 + 5 * chance : relief(x / 420, z / 420 + seed, 4) > .24 && chance > .74 ? 2 : 0;
+  });
   const place = (grid: typeof near, x: number, z: number) => Math.round(Math.min(SIZE - 1, Math.max(0, (z - grid.z0) / grid.step))) * SIZE
     + Math.round(Math.min(SIZE - 1, Math.max(0, (x - grid.x0) / grid.step)));
   const buildings: Building[] = [];
@@ -47,6 +61,12 @@ export function fictionalGeo({ def: { id, biome, street }, bounds, py }: BuiltTr
     if (rough(x * .53, z * .47) < -.45 || level <= low - 9) continue;
     buildings.push({ height: Math.round(22 + 17 * rough(x / 190, z / 190) + 9 * rough(x * .9, z * .9)), base: 0, source: 'estimate', kind: 'apartments', roof: 'flat',
       ring: Float32Array.of(x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d), holes: [] });
+  }
+  for (const [x, z] of villages) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+    const at = (n: number) => rough(x + 7.3 * i + n, z + 9.1 * j - n), turn = seed + .3 * at(1), c = Math.cos(turn), s = Math.sin(turn), u = 27 * i + 4 * at(2), v = 25 * j + 4 * at(3), w = 6.5 + 2.5 * at(4), d = 5.5 + 1.5 * at(5);
+    const ring = Float32Array.from([[-w, -d], [w, -d], [w, d], [-w, d]].flatMap(([a, b]) => [x + c * (u + a) - s * (v + b), z + s * (u + a) + c * (v + b)]));
+    if (at(6) < -.4 || heightAt(x + c * u - s * v, z + s * u + c * v) <= low - 8) continue;
+    buildings.push({ height: Math.round(5 + 2 * at(7)), base: 0, source: 'estimate', kind: 'house', roof: biome === 'desert' ? 'flat' : 'gabled', ring, holes: [] });
   }
   const inside = (x: number, z: number) => Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= HALF * 10;
   return {

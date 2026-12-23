@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { getLayout } from '../../src/data/tracks';
 import { COVER } from '../../src/geo';
 import { layTown, WALL_WORDS, type Town } from '../../src/supernova/city';
 import { areaOf, convexPieces, inset, reversed } from '../../src/supernova/city/outline';
@@ -81,6 +82,14 @@ test('Suzuka has its wheel by the final corner', async () => {
   for (let v = 0; v < at.length; v += 5) if (Math.hypot(at[v] - x, at[v + 2] - z) < 10) top = Math.max(top, at[v + 1] - ground);
   expect(top).toBeGreaterThan(45);
   expect(top).toBeLessThan(65);
+}, 30000);
+
+for (const id of ['mirage-sands', 'isola-verde']) test(`${id}: villages stand around the lap, in the desert each in its palms`, async () => {
+  const track = getLayout(id), land = await landOf(track), { trees, plants } = land.woods, at = floats(trees), homes = [...wallsOf(layTown(track, land))];
+  expect(homes.length).toBeGreaterThan(200);
+  if (track.def.biome !== 'desert') return;
+  const palms = Array.from({ length: trees.length / 4 }, (_, i) => 4 * i).filter(i => plants[(trees[i + 3] >>> 19) & 31].name === 'datePalm');
+  expect(homes.filter(([x, z]) => palms.some(i => Math.hypot(at[i] - x, at[i + 1] - z) < 40)).length / homes.length).toBeGreaterThan(.9);
 }, 30000);
 
 test('an outline splits into convex pieces of the same area, and a roof set back past its middle is refused', () => {
