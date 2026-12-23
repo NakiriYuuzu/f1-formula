@@ -3,7 +3,7 @@
  * clock runs, follow the safety car round and restart from the grid (dry) or at the line (wet); who does not make it back
  * is out; with too few laps left the race ends as it stands.
  */
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { computeAIInput } from '../src/ai';
 import { SIM_DT } from '../src/core/defaults';
 import type { GameEvent, WeatherKind, WorldState } from '../src/core/types';
@@ -15,8 +15,10 @@ import { buildSessionResult, createWorld, forceIncident, isSessionOver, requestP
 import { BROKEN_REASON } from '../src/race/damageRules';
 import { forwardDistance, poseAt, sampleAt } from '../src/track/track';
 import { stripSpec } from '../src/ui/hud/raceControl';
+import { useRealGrid } from './rosterFixture';
 import { useSeasonTracks } from './seasonFixture';
 
+beforeEach(useRealGrid);
 useSeasonTracks();
 const track = getLayout('zandvoort');
 
@@ -172,7 +174,8 @@ describe('red flag', () => {
         w.events.length = 0;
         if (start === 0 && w.session.leaderLap === 2 && racing(w)[0]!.phys.s > t.length * 0.4 && forceIncident(w, t, 'red')) start = w.time;
       }
-      expect(retired(events).map((e) => e.reason)).toEqual(['撞車退賽']);
+      expect(retired(events).map((e) => e.carId)).toEqual([w.race.incidents.find((i) => i.response === 'red')!.carId]);
+      expect(w.cars).toHaveLength(22);
       expect(racing(w)).toHaveLength(21);
       expect(w.time - start).toBeLessThan(t.referenceLapTime * 1.5);
     }
