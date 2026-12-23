@@ -12,7 +12,7 @@ import { MATERIALS, SHEETS } from '../../people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../people/palette';
 import { OUTFITS, type Gather, type Kit, type Person } from '../../people/person';
 import { handsUp } from '../../people/motion/driver';
-import { span } from '../../people/motion/math';
+import { norm, span } from '../../people/motion/math';
 import { CALM, cheering, mingle, turnHead, type Mood, type Stands } from '../../people/motion/stands';
 import { DRIVER, drive, headLean } from '../../people/poses';
 import { createFigure, JOINT_FLOATS, JOINTS, type Figure } from '../../people/skeleton';
@@ -340,7 +340,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     if (view.first) everybody = source.gather.flatMap(from => [...from(view)]);
     bodies = []; count = 0; palette = CAST.length * MOMENTS; used = 0;
     for (const person of [...everybody, ...source.beside]) {
-      const { x, y, z, scale, outfit, seed, kit } = person, far = Math.hypot(x - ex, y + 1 - ey, z - ez), pixels = perMetre * 1.78 * scale / Math.max(.3, far);
+      const { x, y, z, scale, outfit, seed, kit } = person, far = norm(x - ex, y + 1 - ey, z - ez), pixels = perMetre * 1.78 * scale / Math.max(.3, far);
       if (pixels < 5 || palette >= AT_WORK - view.cars.length || (far > AROUND && !shows(x, y + 1, z, 1.4))) continue;
       standing(add(lookFor(outfit, seed, kit), person.figure, scale, { x, y: y + .95 * scale, z }, 1.35, pixels), person, scale);
     }
@@ -365,9 +365,9 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     let reach = Math.min(260, perMetre * 1.35 * share / SEATED);
     const near: { i: number; far: number }[] = [];
     for (const block of blocks) {
-      if (Math.hypot(block.x - ex, block.y - ey, block.z - ez) > reach + block.radius || !shows(block.x, block.y, block.z, block.radius)) continue;
+      if (norm(block.x - ex, block.y - ey, block.z - ez) > reach + block.radius || !shows(block.x, block.y, block.z, block.radius)) continue;
       for (let i = block.first; i < block.first + block.count; i++) {
-        const { x, y, z } = seats[i], size = audience[(bits[i * 4 + 3] >>> 16 & 255) + ((bits[i * 4 + 3] >>> 24) / 255 < wet ? LOOKS : 0)].scale, far = Math.hypot(x - ex, y + MIDDLE_AT * size - ey, z - ez) / early(bits[i * 4 + 3] >>> 24);
+        const { x, y, z } = seats[i], size = audience[(bits[i * 4 + 3] >>> 16 & 255) + ((bits[i * 4 + 3] >>> 24) / 255 < wet ? LOOKS : 0)].scale, far = norm(x - ex, y + MIDDLE_AT * size - ey, z - ez) / early(bits[i * 4 + 3] >>> 24);
         if (far < reach && shows(x, y + .8, z, 1)) near.push({ i, far });
       }
     }

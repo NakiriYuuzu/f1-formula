@@ -25,6 +25,8 @@ export const DROOP = .014;
 const G = 9.81;
 /** The crew starts from the garage this long before the car stands, and is back at this moment of the script. */
 export const CALL = 15.5, AWAY = 16;
+/** The time of a crew that has nothing to do. */
+export const IDLE = -100;
 /** The last of them is there (s). */
 const HOME = AWAY - 1.4;
 
@@ -192,6 +194,7 @@ export class PitCrew {
   /** turn of the guns' sockets (rad) */
   readonly sockets = new Float64Array(4);
   private readonly corners: Corner[] = [];
+  private waits = false;
   private clock: Clock = { u: -100, length: SCRIPT, live: 0 };
 
   /** lane: the side (x) on which the pit lane runs; garage: from the middle of the box to the door (m). */
@@ -399,8 +402,12 @@ export class PitCrew {
 
   /** Sets every thing for a moment. Then the people can be posed, in any order. */
   set(clock: Clock): void {
+    // While all of them wait, every thing stays where it was put when that began.
+    const waits = clock.u <= IDLE && !clock.job && clock.nose === undefined && clock.tail === undefined, still = waits && this.waits;
     this.jobs.prepare(clock);
     this.clock = clock;
+    this.waits = waits;
+    if (still) return;
     const { u, length } = clock, slack = Math.max(0, length - SCRIPT);
     const centre = scripted(u, length);
     this.times.fill(centre);

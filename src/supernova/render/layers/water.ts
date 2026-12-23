@@ -1,6 +1,7 @@
 import { DEEPEST, FASTEST, FETCHES, tonesOf, WIND } from '../../circuit/waterMaps';
 import { RING } from '../../circuit/landMaps';
 import { BODIES, SHORE_REACH } from '../../circuit/water';
+import { norm } from '../../people/motion/math';
 import { bindings } from '../bindings';
 import type { FrameView, LayerFactory, Sees } from '../layer';
 import { LIGHTING } from '../shaders';
@@ -83,8 +84,8 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
       if (calm <= 0) return;
       // The level of the water that fills most of the picture, unless that is a glint in the distance.
       const seen = new Map<number, { share: number; height: number }>();
-      for (const [i, piece] of maps.pieces.entries()) {
-        const { x, y, z, radius } = piece, d = Math.max(radius, Math.hypot(x - eye.x, z - eye.z)), height = eye.y - y;
+      for (let i = 0; i < maps.pieces.length; i++) {
+        const piece = maps.pieces[i], { x, y, z, radius } = piece, d = Math.max(radius, norm(x - eye.x, 0, z - eye.z)), height = eye.y - y;
         if (height <= 0 || d > 2500 + radius || !sees(piece, radius)) continue;
         // How large it looks at its slant, and how much of what it throws back it mirrors: little when seen from above.
         const share = areas[i] * height / d ** 3 * (.02 + .98 * (1 - height / Math.hypot(height, d)) ** 5), level = seen.get(Math.round(4 * y)) ?? { share: 0, height: 0 };

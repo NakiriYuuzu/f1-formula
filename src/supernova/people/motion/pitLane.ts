@@ -12,7 +12,7 @@ import { createFigure } from '../skeleton';
 import { THING_FLOATS } from './body';
 import { EXCHANGED, NOSE, OFF, ON, PART_AT } from './jobs';
 import { chance, qBody, qMul, qVector, span, turn } from './math';
-import { AWAY, CALL, FRONT_ARM, FRONT_BASE, FRONT_HANDLE, GUN, HELD, NEW, NOSE_NEW, NOSE_OLD, OLD, PitCrew, REAR_ARM, REAR_BASE, REAR_HANDLE, SCRIPT, SPARES, TAIL_NEW, TAIL_OLD, TOOL, type Clock } from './stop';
+import { AWAY, CALL, FRONT_ARM, FRONT_BASE, FRONT_HANDLE, GUN, HELD, IDLE, NEW, NOSE_NEW, NOSE_OLD, OLD, PitCrew, REAR_ARM, REAR_BASE, REAR_HANDLE, SCRIPT, SPARES, TAIL_NEW, TAIL_OLD, TOOL, type Clock } from './stop';
 
 export interface Bay { /** the cars that stop here */ cars: readonly number[]; kit?: Kit }
 /** The part of a frame the crews look at, and the same of an earlier time. */
@@ -147,7 +147,7 @@ export class PitLane {
       const { standing } = box, run = time - box.seen;
       if (!shown && !standing) { box.shown = false; continue; }
       const { crew } = box;
-      crew.set({ u: Math.max(-100, Math.min(100, box.u)), length: box.length, live: time, job: box.job, nose: box.nose === undefined ? undefined : box.nose + run, tail: box.tail === undefined ? undefined : box.tail + run });
+      crew.set({ u: Math.max(IDLE, Math.min(100, box.u)), length: box.length, live: time, job: box.job, nose: box.nose === undefined ? undefined : box.nose + run, tail: box.tail === undefined ? undefined : box.tail + run });
       const { front, rear, fitted } = crew;
       if (standing) {
         let gone = 0;

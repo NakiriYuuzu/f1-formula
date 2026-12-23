@@ -3,6 +3,7 @@ import { STREET_LIGHT } from '../../city/streets';
 import { HEIGHT_STEP } from '../../flora/planting';
 import { PLANT_VERTEX, UV_REACH } from '../../flora/shapes';
 import { seasonOf, speciesOf, SPRAY_COUNT, SPRAYS, type Colour } from '../../flora/species';
+import { norm } from '../../people/motion/math';
 import { bindings } from '../bindings';
 import { FRAME } from '../frame';
 import { imageTexture } from '../images';
@@ -173,10 +174,10 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
     const wide = 1 / (USUAL * Math.hypot(m[1], m[5], m[9])), reach = tier.treeDetail[2] / wide, found: number[] = [];
     const [whole, simple, seen] = tier.treeDetail, clear = 1000 * HIDDEN / (sky.haze + sky.mist), meshes = Math.min(1, wide * Math.max(1, Math.min(wide ** -ZOOM, clear / simple)));
     for (let i = 0; i < distances.length; i++) {
-      const x = chunks[6 * i + 2], y = chunks[6 * i + 3], z = chunks[6 * i + 4], r = chunks[6 * i + 5], away = distances[i] = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+      const x = chunks[6 * i + 2], y = chunks[6 * i + 3], z = chunks[6 * i + 4], r = chunks[6 * i + 5], away = distances[i] = norm(x - eye.x, y - eye.y, z - eye.z);
       if (away - r > reach) continue;
       // Shadows and mirrors show what stands beside and behind the view.
-      if (away - r < 200 || Math.hypot(x - focus.x, z - focus.z) - r < AROUND || planes.every(({ normal: n, constant }, k) => k > 3 || n.x * x + n.y * y + n.z * z + constant > -r)) found.push(i);
+      if (away - r < 200 || norm(x - focus.x, 0, z - focus.z) - r < AROUND || planes.every(({ normal: n, constant }, k) => k > 3 || n.x * x + n.y * y + n.z * z + constant > -r)) found.push(i);
     }
     found.sort((a, b) => distances[a] - distances[b]);
     let many = 0;
