@@ -8,7 +8,7 @@ import { projectToTrack } from '../track/project';
 import { FILM_GRID } from '../data/filmGrid';
 import type { axleGeometry } from '../physics/spec';
 import { brokenOff, frontSag, harmOf, PIECE, PUNCTURE } from './car/pieces';
-import { CORNERS, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
+import { CORNERS, TYRES, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
 import { DiscHeat } from './discs';
 import type { Recall } from './effects/recall';
@@ -84,6 +84,8 @@ const up = new Vector3(0, 1, 0);
 const hiddenWheel = new Vector3(0, 0, 0);
 /** How far the body leans to a corner without its wheel (rad), and the share of that with a flat tyre there. A flat tyre is so much lower (m). */
 const LEAN = { roll: .045, pitch: .022 }, FLAT = { share: .4, sink: .075 };
+/** What a tyre gives under its load: N per metre, at most so much (m). Estimates, the maker publishes neither. On its wheels at rest a car presses with some 2 kN each. */
+const TYRE = { stiffness: 270_000, most: .038, resting: 2000 };
 
 export class SceneData {
   readonly satelliteId?: string;
@@ -162,23 +164,30 @@ export class SceneData {
         this.compound.set(COMPOUND_INFO[compound].color).toArray(poses, lights + POSE_FLOATS);
         poses[lights + POSE_FLOATS + 3] = TREADS[compound] ?? 0;
       }
-      const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
+      const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), grade = state?.groundPitch ?? car.pitch;
       for (let w = 0; w < 4; w++) {
         const wheel = safety ? undefined : car.wheels?.[w];
         const x = safety ? (w % 2 ? -SC_WHEEL_X : SC_WHEEL_X) : CORNERS[w].x * (axles ? axles.width / 2 : 1);
         const z = safety ? (w < 2 ? SC_AXLE_Z : -SC_AXLE_Z) : axles ? (w < 2 ? axles.cgToFront : -axles.cgToRear) : CORNERS[w].z;
         const offset = start + (1 + w) * POSE_FLOATS;
         const hub = offset + 4 * POSE_FLOATS;
-        const ride = wheel ? car.pitch * z + car.roll * x + wheel.compression : (state?.groundPitch ?? car.pitch) * z;
-        const y = body + ride + (safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS) - (flat && w === corner ? FLAT.sink : 0);
+        const ride = wheel ? car.pitch * z + car.roll * x + wheel.compression : grade * z;
+        const radius = safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS, camber = safety ? 0 : (w < 2 ? TYRES.front : TYRES.rear).camber;
+        const sink = safety || wheelsOff ? 0 : flat && w === corner ? FLAT.sink : Math.min(TYRE.most, (wheel?.load ?? TYRE.resting) / TYRE.stiffness);
+        // The wheel leans about the place where it stands, so its hub moves in.
+        const across = x - Math.sign(x) * Math.sin(camber) * (radius - sink);
         transform.makeRotationY(car.yaw - (w < 2 ? car.steerAngle : 0));
-        if (harm?.suspension && w === corner) transform.multiply(rotation.makeRotationZ(Math.sign(x) * harm.suspension * .48));
-        transform.setPosition(car.x + x * cos + z * sin, y, car.z + z * cos - x * sin);
+        transform.multiply(rotation.makeRotationZ(Math.sign(x) * (camber + (harm && w === corner ? harm.suspension * .48 : 0))));
+        transform.setPosition(car.x + across * cos + z * sin, body + ride + radius - sink, car.z + z * cos - across * sin);
         transform.toArray(poses, hub);
         const spin = wheel?.spin ?? ('wheelSpin' in car ? car.wheelSpin : 0);
         if (wheelsOff) transform.scale(hiddenWheel);
         transform.multiply(rotation.makeRotationX(spin)).toArray(poses, offset);
+        // Heat of the disc (1000 degrees C), how far the tyre is pressed in (m), slope of the road along the car, speed of the tread (m/s).
         poses[offset + 16] = (discs?.[w] ?? 0) / 1000;
+        poses[offset + 17] = sink;
+        poses[offset + 18] = grade;
+        poses[offset + 19] = car.speed * (1 + (wheel?.slip ?? 0));
       }
     }
     const car = 'target' in view ? view.target : cars[0];

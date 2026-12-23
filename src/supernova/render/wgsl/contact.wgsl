@@ -4,15 +4,17 @@ struct Contact { @builtin(position) clip: vec4f, @location(0) local: vec2f, @loc
 @vertex fn chassisShadow(@builtin(vertex_index) vertex: u32, @builtin(instance_index) car: u32) -> Contact {
   let body = poses[1u + 9u * car].model;
   let corners = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(1,1), vec2f(-1,-1), vec2f(1,1), vec2f(-1,1));
-  let p = corners[vertex] * vec2f(1.55, 3.1);
+  let p = corners[vertex] * vec2f(1.55, 3.25);
   let point = body * vec4f(p.x, .022, p.y, 1);
   return Contact(projectWorld(point.xyz), p, car);
 }
 // The share of the light that gets there. Metres sideways and forward from the middle of the car.
 fn underCar(place: vec2f) -> f32 {
   let p = abs(place);
-  let underbody = 1 - smoothstep(.08, .89, length(max(p - vec2f(.62, 1.84), vec2f(0))));
-  let tyre = 1 - smoothstep(.12, .51, length((p - vec2f(.82, 1.8)) * vec2f(1.15, .82)));
+  let front = place.y > 0;
+  let underbody = 1 - smoothstep(.08, .89, length(max(p - vec2f(.62, select(1.84, 2.06, front)), vec2f(0))));
+  // The middle of each tread, TYRES in contract.ts.
+  let tyre = 1 - smoothstep(.12, .51, length((p - vec2f(select(.7725, .82, front), 1.8)) * vec2f(select(.96, 1.08, front), .82)));
   let floor = 1 - smoothstep(.27, .92, length(max(p - vec2f(.28, 1.03), vec2f(0))));
   return pow(1 - max(underbody * .62 + floor * .24, tyre * .94), 2.2);
 }

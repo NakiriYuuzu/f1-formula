@@ -2,8 +2,9 @@ import type { CarDesign } from '../../render/car/designs';
 import type { Part } from '../contract';
 import {
   alloy, carbon, dark, glass, grid, gunmetal, loft, matte, oval, paint, pair, part, plate, raceNumber, rod,
-  seam, section, sheet, smooth, topAt, tube, turn, type Corner, type Detail, type Point, type Station,
+  seam, section, sheet, sideAt, smooth, topAt, tube, turn, type Corner, type Detail, type Point, type Station,
 } from './geometry';
+import { CONE } from './floor';
 import { ink, type Paints } from './livery';
 
 /** Where the nose cone bolts to the survival cell. */
@@ -40,6 +41,18 @@ const tubShape = (q: Detail) => ({ along: q.n(4, 1, 1), around: q.n(6, 2, 1), sy
 export function tubTop(design: CarDesign): (x: number, z: number) => number {
   const at = section(tub(design), { along: 1, around: 8, symmetric: true });
   return (x, z) => topAt(at(z), x);
+}
+
+/** Half width of the bodywork that the front suspension goes into. */
+export function tubSide(design: CarDesign): (y: number, z: number) => number {
+  const at = section(tub(design), { along: 1, around: 6, symmetric: true });
+  return (y, z) => sideAt(at(z), y);
+}
+
+/** The same for the rear suspension: engine cover or gearbox, whichever is wider. */
+export function tailSide(design: CarDesign): (y: number, z: number) => number {
+  const shape = { along: 1, around: 4, symmetric: true }, over = section(cover(design), shape), box = section(CONE, shape);
+  return (y, z) => Math.max(sideAt(over(z), y), z < CONE[CONE.length - 1].z ? sideAt(box(z), y) : -Infinity);
 }
 
 /** The far mesh needs every second station only. */

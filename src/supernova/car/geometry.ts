@@ -341,6 +341,11 @@ export function topAt(ring: Point[], x: number): number {
   return y;
 }
 
+/** How far a section ring reaches to the side at height y; -Infinity above and below it. */
+export function sideAt(ring: Point[], y: number): number {
+  return topAt(ring.map(([x, h, z]): Point => [h, x, z]), y);
+}
+
 // ── wings, arms and vanes ──
 /** One aerofoil section: leading and trailing edge, thickness, camber depth towards the lower side. */
 export interface Blade { le: Point; te: Point; t: number; bow?: number }
@@ -543,7 +548,7 @@ export function cut(geometry: BufferGeometry, field: Field): [inside: BufferGeom
   return [done(sides[0]), done(sides[1])];
 }
 
-function join(list: BufferGeometry[]): BufferGeometry {
+export function join(list: BufferGeometry[]): BufferGeometry {
   if (list.length === 1) return list[0];
   const count = list.reduce((n, g) => n + g.getAttribute('position').count, 0);
   const p = new Float32Array(count * 3), n = new Float32Array(count * 3);

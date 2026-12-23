@@ -3,11 +3,19 @@ import type { BufferGeometry } from 'three';
 // Metres, seconds, radians. +Y up, +Z forward, -X driver right. Positive yaw turns left.
 export const DT = 1 / 120;
 export const WHEEL_RADIUS = 0.36;
-// Tyre centres of a 2.0 m wide car on a 3.6 m wheelbase: 305 mm front, 405 mm rear tyres.
+// Wheel hubs of a 2.0 m wide car on a 3.6 m wheelbase.
 export const CORNERS = [
   { x: 0.8475, z: 1.80 }, { x: -0.8475, z: 1.80 },
   { x: 0.7975, z: -1.80 }, { x: -0.7975, z: -1.80 },
 ] as const;
+/**
+ * The tyres of the 2023 rules: 305 and 405 mm of tread between walls that stand 360 and 455 mm apart (10.8: 345 to 375, 440 to
+ * 470). `outer` and `inner`: from the hub's x to each face (m), the outer one 1.000 m from the middle of the car. `camber`: the top leans in (rad).
+ */
+export const TYRES = {
+  front: { outer: 0.1525, inner: 0.2075, tread: 0.305, camber: 3 * Math.PI / 180 },
+  rear: { outer: 0.2025, inner: 0.2525, tread: 0.405, camber: 1.75 * Math.PI / 180 },
+} as const;
 /** Trailing edge of the DRS flap (y, z): render/wgsl/mesh.wgsl turns the flap about it. */
 export const FLAP_HINGE = [0.955, -2.505] as const;
 /** Steering wheel hub, the column's tilt and how far the rim turns per road-wheel angle, as in mesh.wgsl. */

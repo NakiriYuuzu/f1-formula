@@ -144,6 +144,9 @@ function patternLayout({ pattern }: Livery, { secondary, accent }: Palette): Lay
   }
 }
 
+/** Teams that paint a ring on their wheel covers. */
+const WHEEL_RINGS: Record<string, string> = { apxgp: '#c9a24b', ferrari: '#d8e02a', mclaren: '#ff8000', 'red-bull': '#d81f2e', mercedes: '#00a19b', alpine: '#ff87bc' };
+
 export function livery(team: TeamDef) {
   const { primary, secondary, accent, parts, finish = 'gloss' } = team.livery;
   const roughness = { gloss: 0.23, satin: 0.44, matte: 0.62 }[finish];
@@ -161,6 +164,8 @@ export function livery(team: TeamDef) {
     halo: parts?.halo ? tint(parts.halo) : film || team.id === 'mercedes' ? carbon : tint(), frontWing: tint(parts?.frontWing), wingLower: carbon,
     rearWing: tint(parts?.rearWing), rearMain: carbon, rearFlap: tint(parts?.rearFlap ?? secondary), beam: carbon,
     airbox: team.id === 'red-bull' ? tint('#ffc400') : tint(parts?.engineCover), mirrors: tint(), wheels: { ...carbon, color: 0x101114, roughness: 0.46 } as Finish,
+    // the shoulder of the wheel covers and the free edge of the sheets over the front tyres: colours of the team, where it has them there
+    wheelRing: WHEEL_RINGS[team.id] ? enamel(WHEEL_RINGS[team.id], 0.35) : undefined, wheelLine: palette.accent,
     // race suits: APXGP's are silvery white
     suit: { color: Number.parseInt((film ? '#d5d8da' : primary).slice(1), 16), roughness: 0.85 } as Finish,
     rearNumber: film ? enamel('#f1ead8', 0.4) : undefined,

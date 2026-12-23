@@ -17,7 +17,7 @@ import type { BuiltTrack, SurfaceKind } from '../../core/types';
 import { angleDiff, clamp, clamp01, lerp, smoothstep } from '../../core/math';
 import { projectToTrack } from '../../track/project';
 import { brokenOff, harmOf, type Harm } from '../car/pieces';
-import { CORNERS, type Wheel } from '../contract';
+import { CORNERS, TYRES, type Wheel } from '../contract';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 
 type Contact = Pick<Wheel, 'slip' | 'load' | 'spray' | 'compression'>;
@@ -85,8 +85,8 @@ export interface WheelWork {
   spray: number;
 }
 const GRIP: Record<SurfaceKind, number> = { asphalt: 1.6, kerb: 1.5, runoff: 1.5, pitlane: 1.6, grass: .8, gravel: .7 };
-/** Tread widths as car/corners.ts builds them (m). */
-const TREAD = [.305, .405];
+/** Half the tread, and how far its middle stands outside the hub (m). */
+const TREAD = [TYRES.front, TYRES.rear].map(({ outer, inner, tread }) => ({ half: tread / 2, middle: (outer - inner) / 2 }));
 
 /** `turn` is the yaw rate, `vx` and `vz` the velocity over the ground. */
 export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: number, wet: number, axles: Axles = plain, track?: BuiltTrack, hint?: number) {
@@ -95,7 +95,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
   const hit = track && projectToTrack(track, m.x, m.z, hint, m.y);
   const wheels = CORNERS.map((corner, i): WheelWork => {
     const front = i < 2;
-    const left = corner.x * axles.width / 2, z = front ? axles.cgToFront : -axles.cgToRear;
+    const { half, middle } = TREAD[+!front], left = corner.x * axles.width / 2 + Math.sign(corner.x) * middle, z = front ? axles.cgToFront : -axles.cgToRear;
     const x = m.x + left * cos + z * sin, depth = m.z + z * cos - left * sin;
     const contact = m.wheels?.[i];
     const steer = front ? m.steer : 0, c = Math.cos(steer), s = Math.sin(steer);
@@ -115,7 +115,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
     if (!contact) across = clamp(across, -.2 * m.slip * Math.abs(rolling), .2 * m.slip * Math.abs(rolling));
     const sliding = Math.hypot(along, across);
     return {
-      x, z: depth, y: m.y + m.grade * z + (contact ? m.heave + m.pitch * z + m.roll * left + contact.compression : 0), half: TREAD[+!front] / 2, kind,
+      x, z: depth, y: m.y + m.grade * z + (contact ? m.heave + m.pitch * z + m.roll * left + contact.compression : 0), half, kind,
       dx: sin * c - cos * s, dz: cos * c + sin * s, along, across,
       power: load * GRIP[kind] * (1 - .45 * wet) * sliding / 1000, gross: smoothstep(.12, .5, sliding / Math.max(6, Math.abs(rolling))) * +(load > 0),
       spray: contact?.spray ?? wet / (wet + .625) * clamp01((Math.abs(ahead) - 1) / 25),

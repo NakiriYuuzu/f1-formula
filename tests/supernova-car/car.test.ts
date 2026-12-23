@@ -6,7 +6,7 @@ import { REAL_TEAM_DESIGNS } from '../../src/render/car/designs';
 import { buildCar, buildNumbers, lodAt, TRIANGLES } from '../../src/supernova/car';
 import { buildHelmet } from '../../src/supernova/car/cockpit';
 import { DETAILS, plate } from '../../src/supernova/car/geometry';
-import { CORNERS, FLAP_HINGE, STEERING, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
+import { CORNERS, FLAP_HINGE, STEERING, TYRES, WHEEL_RADIUS, type Part } from '../../src/supernova/contract';
 
 const grid = FILM_GRID.teams.map(team => ({ team, parts: buildCar(team) }));
 
@@ -26,7 +26,7 @@ function triangles(g: BufferGeometry): number {
   return (g.index?.count ?? g.getAttribute('position').count) / 3;
 }
 
-function checkMesh({ name, geometry: g, group }: Part): void {
+function checkMesh({ name, geometry: g, group, corner }: Part): void {
   const p = g.getAttribute('position'), n = g.getAttribute('normal');
   const count = triangles(g);
   if (!Number.isInteger(count) || count < 1 || p.itemSize !== 3 || n.itemSize !== 3 || p.count !== n.count) {
@@ -39,9 +39,13 @@ function checkMesh({ name, geometry: g, group }: Part): void {
     if (!Number.isFinite(a.lengthSq()) || !(Math.abs(normal.lengthSq() - 1) < 0.0001)) {
       throw new Error(`${name}: invalid vertex or non-unit normal at ${i}`);
     }
-    // the winglets of the wheel bodywork stand just outside the tyre and do not spin
-    const reach = group === 'hub' ? 0.4 : WHEEL_RADIUS + 0.00001;
-    if (group !== 'body' && (Math.abs(a.x) > 0.28 || Math.hypot(a.y, a.z) > reach)) {
+    if (group === 'body') continue;
+    // What spins stays within the tyre. The bodywork of the wheel does not spin: it reaches 150 mm inboard of the tyre (3.13.3)
+    // and over it up to 425 mm above the axle 100 mm from its inner side (3.15.14).
+    const { outer, inner } = TYRES[corner! < 2 ? 'front' : 'rear'], across = a.x * Math.sign(CORNERS[corner!].x);
+    const [low, reach] = group === 'hub' ? [-inner - 0.15, 0.43] : [-inner, WHEEL_RADIUS];
+    const paint = /-compound-/.test(name) ? 0.0015 : 0; // it lies on the wall
+    if (across < low - 0.00001 || across > outer + paint + 0.00001 || Math.hypot(a.y, a.z) > reach + 0.00001) {
       throw new Error(`${name}: outside the wheel's local rotation envelope`);
     }
   }
@@ -120,12 +124,15 @@ for (const { team, parts } of grid) {
       const tyres = corner.filter(p => p.group === 'wheel' && p.finish === 'rubber');
       expect(tyres).toHaveLength(1);
       const tyre = bounds(tyres[0]);
-      expect(tyre.getCenter(new Vector3()).length()).toBeCloseTo(0, 6);
+      // 10.8 of the 2023 rules: 345 to 375 mm wide in front, 440 to 470 mm behind, over the walls
+      expect(tyre.max.x - tyre.min.x).toBeCloseTo(i < 2 ? 0.36 : 0.455, 6);
+      expect([(tyre.max.y + tyre.min.y) / 2, (tyre.max.z + tyre.min.z) / 2]).toEqual([0, 0]);
       expect(tyre.max.y).toBeCloseTo(0.36, 6);
       expect(tyre.max.z).toBeCloseTo(0.36, 6);
-      expect(Math.abs(x) + tyre.max.x).toBeCloseTo(1, 6);
+      expect(Math.max(Math.abs(x + tyre.max.x), Math.abs(x + tyre.min.x))).toBeCloseTo(1, 6);
       expect(z).toBe(i < 2 ? 1.8 : -1.8);
-      expect(corner.some(p => p.group === 'wheel' && p.finish === 'brake')).toBe(true);
+      // closed covers hide the disc (3.13.7): one sees it through the air scoop, which does not spin
+      expect(corner.filter(p => p.finish === 'brake').map(p => p.group)).toEqual(['hub']);
       expect(corner.some(p => p.group === 'hub' && p.name.endsWith('-drum'))).toBe(true);
       expect(corner.some(p => p.group === 'hub' && bounds(p).containsPoint(new Vector3()))).toBe(true);
     });
@@ -138,7 +145,7 @@ for (const { team, parts } of grid) {
       for (const [x, y] of [[0, 0.9], [0.03, 0.89], [-0.04, 0.88], [0.02, 0.86], [-0.05, 0.93]]) expect(along(x, y, -0.05), lod).toBe('airbox');
       for (const [x, y] of [[0, 0.503], [0.03, 0.505], [-0.02, 0.51], [0.01, 0.55]]) expect(along(x, y, -2.6), lod).toBe('exhaust-throat');
       const outer = car.filter(p => p.group === 'wheel' && /-(cover|lock-nut|rim-lip|compound-\d)$/.test(p.name));
-      expect(outer).toHaveLength({ full: 20, mid: 16, far: 4 }[lod]);
+      expect(outer).toHaveLength({ full: 20, mid: 20, far: 4 }[lod]);
       for (const part of outer) expect(facing(part).x * Math.sign(CORNERS[part.corner!].x), part.name).toBeGreaterThan(0.4);
       for (const name of ['exhaust-throat', 'exhaust-lip']) expect(facing(named(car, name)).z, name).toBeLessThan(0);
     }
@@ -182,8 +189,27 @@ test('all eleven cars have distinct physical profiles and paint layouts, without
   expect(roughness('satin')).toBeLessThan(roughness('matte'));
 });
 
-// Check sight lines against the triangles themselves, with back-face culling and no renderer.
-function firstBodyHit(parts: Part[], target: Vector3, eye = new Vector3(0, 1.95, -6.5)): string {
+test('one looks at a closed wheel at every level: lip, well, cover, funnel and nut, never the inside of the rim', () => {
+  for (const lod of ['full', 'mid', 'far'] as const) {
+    const wheels = buildCar(FILM_GRID.teams[0], false, lod).filter(p => p.group === 'wheel');
+    for (const corner of [0, 2]) {
+      const wheel = wheels.filter(p => p.corner === corner).map((p): Part => ({ ...p, group: 'body' }));
+      const seen = new Set<string>();
+      for (let r = 0.004; r < 0.35; r += 0.006) for (let k = 0; k < 7; k++) {
+        const y = r * Math.cos(k + r), z = r * Math.sin(k + r);
+        seen.add(firstBodyHit(wheel, new Vector3(0, y, z), new Vector3(1, y, z), false).replace(/^(front|rear)-left-/, ''));
+      }
+      expect([...seen].sort(), lod).toEqual({
+        full: ['compound-0', 'compound-1', 'cover', 'cover-ring', 'cover-throat', 'lock-nut', 'rim-lip', 'rim-well', 'slick', 'spindle'],
+        mid: ['compound-0', 'compound-1', 'cover', 'cover-ring', 'cover-throat', 'lock-nut', 'rim-lip', 'rim-well', 'slick'],
+        far: ['cover', 'slick'],
+      }[lod]);
+    }
+  }
+});
+
+// Check sight lines against the triangles themselves, with back-face culling unless told otherwise and no renderer.
+function firstBodyHit(parts: Part[], target: Vector3, eye = new Vector3(0, 1.95, -6.5), cull = true): string {
   const ray = new Ray(eye, target.clone().sub(eye).normalize());
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
   let depth = Infinity, name = '';
@@ -192,7 +218,7 @@ function firstBodyHit(parts: Part[], target: Vector3, eye = new Vector3(0, 1.95,
     const g = part.geometry;
     const read = (v: Vector3, i: number) => v.fromBufferAttribute(g.getAttribute('position'), g.index?.getX(i) ?? i);
     for (let i = 0; i < triangles(g) * 3; i += 3) {
-      if (ray.intersectTriangle(read(a, i), read(b, i + 1), read(c, i + 2), true, hit) && hit.distanceTo(eye) < depth) {
+      if (ray.intersectTriangle(read(a, i), read(b, i + 1), read(c, i + 2), cull, hit) && hit.distanceTo(eye) < depth) {
         depth = hit.distanceTo(eye);
         name = part.name;
       }
