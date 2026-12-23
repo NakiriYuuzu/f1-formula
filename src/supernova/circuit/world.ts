@@ -194,7 +194,7 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
   const decks = [...t.deck.keys()].filter(i => t.deck[i]);
   /** Where a mast can stand beside sample i: its distance from the middle of the road, 0 if nowhere. */
   function mastAt(i: number, side: number) {
-    const off = (side === 1 ? f.barrierR[i] : f.barrierL[i]) + .5, x = t.px[i] + side * off * t.rx[i], z = t.pz[i] + side * off * t.rz[i];
+    const off = (side === 1 ? f.barrierR[i] : f.barrierL[i]) + (t.deck[i] ? .15 : .5), x = t.px[i] + side * off * t.rx[i], z = t.pz[i] + side * off * t.rz[i];
     if (garages(i, side) || ctx.tunnels.some(r => inRangeS(t, t.s[i], r.s0, r.s1))) return 0;
     // Close to a bridge above it, its head would hang beside the upper road.
     if (decks.some(j => t.py[j] - t.py[i] > 3 && Math.hypot(t.px[j] - x, t.pz[j] - z) < t.halfWidth[j] + 12)) return 0;
@@ -212,7 +212,8 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
     const { i, side, off } = place, y = t.py[i], yaw = Math.atan2(t.tx[i], t.tz[i]);
     const at = frame(t.px[i], t.pz[i], yaw);
     const base = at(-side * off, y, 0), top = at(-side * off, y + 13, 0), bulb = at(-side * (off - 2.5), y + 12.4, 0);
-    metal.beam([base[0], Math.min(y, height(base[0], base[2])), base[2]], top, .24);
+    // On a bridge it is bolted to the barrier.
+    metal.beam([base[0], t.deck[i] ? y - .5 : Math.min(y, height(base[0], base[2])), base[2]], top, .24);
     metal.beam(top, bulb, .19);
     metal.box(...bulb, 1.9, .55, 4.5, yaw);
     bulb[1] -= .31;

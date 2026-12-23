@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { bindings } from '../src/supernova/render/bindings';
 import { FRAME, FRAME_FLOATS, FRAME_WGSL, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
+import { LAYERS } from '../src/supernova/render/layers';
+import { atmosphere } from '../src/supernova/render/layers/atmosphere';
 import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
 import { VERTEX_FLOATS, finishes } from '../src/supernova/mesh';
 import { batchTrack } from '../src/supernova/trackBatches';
@@ -111,4 +113,8 @@ test('a view size is kept while a frame uses it, and freed one frame later', () 
   expect(freed).toEqual(['8x4']);
   sized.dispose();
   expect(freed).toEqual(['8x4', '4x4']);
+});
+
+test('the haze is drawn before the layers that bring their own: over the wire fence it would count a second time', () => {
+  expect(LAYERS[0]).toBe(atmosphere);
 });

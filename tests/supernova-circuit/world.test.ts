@@ -80,17 +80,24 @@ test('Baku concrete walls stay outside both roadways along the shared boulevard'
   expect(clearance).toBeGreaterThan(.5);
 });
 
-test('no lighting mast on the lower road pierces the Suzuka bridge', () => {
+test('no lighting mast on the lower road pierces the Suzuka bridge, and those above it are its own', () => {
   const t = buildLayout('suzuka');
   const frame = new TrackFrame(t);
-  const masts = buildWorld(t, 'practice').filter(p => p.assembly?.startsWith('Mast-'));
-  expect(masts.length).toBeGreaterThan(0);
-  for (const mast of masts) {
-    const pos = mast.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      if (pos.getY(i) >= frame.deckUnderside(pos.getX(i), pos.getZ(i), .55, 0)) throw Error(mast.name);
+  const masts = Map.groupBy(buildWorld(t, 'practice').filter(p => p.assembly?.startsWith('Mast-')), p => p.assembly!);
+  expect(masts.size).toBeGreaterThan(0);
+  let own = 0;
+  for (const [name, parts] of masts) {
+    let below = 0, above = 0, over = Infinity;
+    for (const { geometry: { attributes: { position: pos } } } of parts) for (let i = 0; i < pos.count; i++) {
+      const underside = frame.deckUnderside(pos.getX(i), pos.getZ(i), .55, 0);
+      if (underside === Infinity) continue;
+      if (pos.getY(i) < underside) below++; else { above++; over = underside; }
     }
+    if (below && above) throw Error(name);
+    // The upper road's masts are 13 m high. One of the lower road ends less than 7 m above it.
+    if (above) { own++; expect(Math.max(...parts.map(({ geometry }) => { geometry.computeBoundingBox(); return geometry.boundingBox!.max.y; })) - over).toBeGreaterThan(12); }
   }
+  expect(own).toBeGreaterThan(0);
 });
 
 test('Suzuka contact stays on the correct level on both sides of the crossover', () => {
