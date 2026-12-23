@@ -234,7 +234,7 @@ interface ReplayDetail {
   /** per car: the body's heave, then six fields of each wheel (NaN: a car without them) */
   wheels: Float32Array;
   safetyCar: RenderFrame['safetyCar'];
-  work?: Record<number, CarRenderState['pitWork']>;
+  work?: Record<number, Pick<CarRenderState, 'pitWork' | 'pitNext'>>;
   /** flags and light panels; the same object as long as nothing changes */
   control?: RenderFrame['raceControl'];
 }
@@ -242,12 +242,12 @@ interface ReplayDetail {
 const DETAIL_FIELDS = 1 + 4 * 6;
 
 function captureDetail(frame: RenderFrame, last?: ReplayDetail): ReplayDetail | undefined {
-  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar && !frame.raceControl) return;
+  if (!frame.cars.some(c => c.wheels || c.pitWork || c.pitNext) && !frame.safetyCar && !frame.raceControl) return;
   const control = last?.control && JSON.stringify(last.control) === JSON.stringify(frame.raceControl) ? last.control : frame.raceControl;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
   let work: ReplayDetail['work'];
   frame.cars.forEach((car, i) => {
-    if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
+    if (car.pitWork || car.pitNext) (work ??= {})[car.carId] = { pitWork: car.pitWork && { ...car.pitWork }, pitNext: car.pitNext };
     let j = i * DETAIL_FIELDS;
     if (!car.wheels) { wheels[j] = NaN; return; }
     wheels[j++] = car.heave ?? 0;
@@ -273,8 +273,13 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   };
   else if (near.safetyCar) frame.safetyCar = { ...near.safetyCar };
   frame.cars.forEach((car, i) => {
-    const work = near.work?.[car.carId];
-    if (work) car.pitWork = { ...work };
+    const { pitWork: work, pitNext } = near.work?.[car.carId] ?? {}, before = first?.work?.[car.carId]?.pitWork, after = last?.work?.[car.carId]?.pitWork;
+    if (pitNext) car.pitNext = pitNext;
+    // The clock of a job runs on between two frames, as pitService does.
+    if (before && after && before.kind === after.kind) {
+      const between = (key: 'activeSeconds' | 'progress' | 'left') => lerp(before[key], after[key], f);
+      car.pitWork = { ...before, activeSeconds: between('activeSeconds'), progress: between('progress'), left: between('left') };
+    } else if (work) car.pitWork = { ...work };
     let j = i * DETAIL_FIELDS;
     if (!Number.isFinite(near.wheels[j])) return;
     const o = HEADER + i * CAR_FIELDS;

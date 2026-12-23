@@ -8,7 +8,7 @@ import { sampleAt } from '../track/track';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
-import { pitWork } from './pitWork';
+import { pitNext, pitWork } from './pitWork';
 
 /** Half the distance (m) over which the road grade under a car is measured (≈ half its wheelbase). */
 const GRADE_HALF_SPAN = 1.8;
@@ -35,7 +35,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   const grade = gradePitch(track, p.s);
   // (online host: a held / extra step of a remote player's car drawn spread out)
   const d = car.race.netDraw;
-  const suspension = p.internal.suspension;
+  const suspension = p.internal.suspension, next = pitNext(world, track, car);
   return {
     carId: car.id,
     x: fin(p.x + (d ? d.x : 0)),
@@ -59,6 +59,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     rainLight: w.rain > 0.12 || w.wetness > 0.25 || wet,
     limiter: p.limiter,
     ...(car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold ? { pitService: pitService(car), pitWork: pitWork(car) } : {}),
+    ...(next && { pitNext: next }),
     damage: {
       frontWing: clamp01(fin(p.damage.frontWing)),
       rearWing: clamp01(fin(p.damage.rearWing)),

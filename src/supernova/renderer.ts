@@ -82,7 +82,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, floodlit: sky.night > LAMPS_ON, cars, focus, sky, view };
     const casting = shadows.place(current);
     device.queue.writeBuffer(uniforms, 0, data.frame);
-    device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
+    device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + (cars.length + (race?.sets?.length ?? 0)) * JOINTS) * POSE_FLOATS);
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();

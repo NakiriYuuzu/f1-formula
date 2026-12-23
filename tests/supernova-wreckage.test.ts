@@ -82,7 +82,9 @@ test('cutting a car at its tears loses none of it, and every piece can come off'
   };
   for (const lod of ['full', 'mid', 'far'] as Lod[]) {
     const whole = buildCar(FILM_GRID.teams[0], false, lod), parts = breakable(whole);
-    expect(area(parts) / area(whole)).toBeCloseTo(1, 3);
+    // The two dark walls where the nose comes off are not part of the car as it was.
+    expect(parts.filter(({ name }) => name === 'bulkhead').length).toBe(2);
+    expect(area(parts.filter(({ name }) => name !== 'bulkhead')) / area(whole)).toBeCloseTo(1, 3);
     if (lod !== 'mid') continue;
     const mesh = pack(parts);
     for (const piece of PIECES) {

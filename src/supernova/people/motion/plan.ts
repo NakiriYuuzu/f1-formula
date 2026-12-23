@@ -2,8 +2,8 @@
  * What one person does, written down once as stances, steps and holds, and read at any moment. The feet follow by themselves: a
  * move takes the steps its length and time ask for, and the weight goes over the standing foot before the other one lifts.
  */
-import type { Figure } from '../skeleton';
-import { BODY, CHEST, FOOT, KNEE_L, goals, solve, THING_FLOATS, type Goal } from './body';
+import { createFigure, type Figure } from '../skeleton';
+import { atEase, BODY, CHEST, FOOT, KNEE_L, goals, solve, THING_FLOATS, wrists, type Goal } from './body';
 import { chance, Curve, ease, excess, glide, hump, span, turn, wander, within } from './math';
 
 /** How somebody stands: the pelvis over a point of the ground, the back, and where the balls of the feet are from that point. */
@@ -65,15 +65,16 @@ export const HANDS = {
   knee: goal(KNEE_L, .01, .07, .075, 0, 0, -1, { flat: true, close: .4 }),
 };
 /** the same for the right hand */
-const mirrored = (g: Goal): Goal => g.on >= 0 ? g : { ...g, on: g.on === CHEST ? CHEST : KNEE_L + 0 === g.on ? g.on - 1 : g.on, x: -g.x, ax: -g.ax, fx: -g.fx };
+const mirrored = (g: Goal): Goal => g.on >= 0 ? g : { ...g, on: g.on === CHEST ? CHEST : KNEE_L + 0 === g.on ? g.on - 1 : g.on, x: -g.x, ax: -g.ax, fx: -g.fx, wrist: undefined };
 
-interface Hold { a: number; b: number; goal: Goal; via: readonly [number, number, number]; swing: number }
+const same = (g: Goal, h: Goal) => g.on === h.on && g.x === h.x && g.y === h.y && g.z === h.z && g.ax === h.ax && g.ay === h.ay && g.az === h.az;
+interface Hold { a: number; b: number; goal: Goal; via: readonly [number, number, number]; swing: number; /** the wrist as the hold begins and as it ends */ first?: Float64Array; last?: Float64Array }
 interface Look { a: number; b: number; on: number; x: number; y: number; z: number }
 /** `ahead`: how far forward the step went that ends here */
 interface Plant { a: number; b: number; x: number; z: number; yaw: number; heel: number; land: number; off: number; ahead: number; /** time the heel takes before the foot lifts */ roll?: number }
 interface Move { a: number; b: number; from: Stance; to: Stance }
 const NOWHERE = [0, 0, 0] as const;
-const nearest = (yaw: number, to: number) => yaw + 2 * Math.PI * Math.round((to - yaw) / (2 * Math.PI));
+export const nearest = (yaw: number, to: number) => yaw + 2 * Math.PI * Math.round((to - yaw) / (2 * Math.PI));
 /** Longer than this he turns, goes and turns again (m). */
 const FAR = 1.1;
 /** The way he faces while he goes from here to there between two moments, when he starts, and when he is there. */
@@ -84,6 +85,7 @@ export function legs(a: number, b: number, from: Stance, to: Stance): readonly [
 /** How far he is at some shares of that time. */
 export const PACE = [[0, 0], [.2, .1067], [.35, .3], [.65, .7], [.8, .8933], [1, 1]];
 const body = new Float64Array(BODY + 1), aim = new Float64Array(3), soft = new Float64Array(3);
+const trial = createFigure(), spare = new Float64Array(2);
 const moving: Goal[] = Array.from({ length: 4 }, () => ({ ...HANDS.hang }));
 
 export class Plan {
@@ -100,22 +102,25 @@ export class Plan {
     this.last = first;
     this.scale = .965 + .07 * chance(seed, 3);
     this.key(from, first);
-    hands.forEach((g, i) => this.holds[i].push({ a: -Infinity, b: Infinity, goal: i ? mirrored(g) : g, via: NOWHERE, swing: g === HANDS.hang ? 1 : 0 }));
+    hands.forEach((g, i) => this.holds[i].push({ a: -Infinity, b: Infinity, goal: atEase(i ? mirrored(g) : g, i), via: NOWHERE, swing: g === HANDS.hang ? 1 : 0 }));
     this.looks.push({ a: -Infinity, b: Infinity, on: -1, x: 0, y: -.25, z: 2.5 });
   }
   private key(t: number, s: Stance): void {
     const at = [t, s.x, s.y * this.scale, s.z, s.yaw, s.lean, s.roll, s.bend, s.side, s.twist, ...s.knees, s.idle], last = this.keys.at(-1);
     if (last && t - last[0] < 1e-6) this.keys[this.keys.length - 1] = at; else this.keys.push(at);
   }
+  /** when the last move ends */
+  get end(): number { return this.moves[this.moves.length - 1]?.b ?? 0; }
   /** where the last move ended */
   get here(): Stance { return this.last; }
   /** From one stance to the next between two moments, on as many steps as that takes. straight: does not turn to where he goes. */
   go(a: number, b: number, to: Stance, straight = false): this {
     const from = this.last, dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz);
     this.key(a, from);
-    if (d > FAR && !straight) {
+    const [way, t0, t1] = legs(a, b, from, to);
+    if (d > FAR && !straight && t1 - t0 > .3) {
       // Turn, go, turn: a turn takes its own steps.
-      const [way, t0, t1] = legs(a, b, from, to), end = nearest(to.yaw, way), speed = d / (t1 - t0);
+      const end = nearest(to.yaw, way), speed = d / (t1 - t0);
       const upright = (s: Stance): Partial<Stance> => ({ feet: STANCES.stand.feet, y: Math.max(.88, s.y), lean: Math.min(.2, s.lean), bend: Math.min(.2, s.bend), knees: [0, 0], idle: 0 });
       if (t0 > a) this.move(a, t0, { ...from, ...upright(from), yaw: way });
       const stride = { ...STANCES.stand, yaw: way, y: .925 - .012 * speed, lean: .03 + .05 * speed, bend: .04 + .03 * speed, idle: 0 };
@@ -135,12 +140,32 @@ export class Plan {
     const stay = ([side, ahead, out, heel]: Stance['feet'][0]) => [side - dx * cos + dz * sin, ahead - dx * sin - dz * cos, out, heel] as const;
     return this.go(a, b, { ...to, feet: [stay(last.feet[0]), stay(last.feet[1])] });
   }
+  /** A plan for something in between: he begins as he stands here at a moment at which nothing of him moves. */
+  branch(t: number): Plan {
+    const plan = new Plan(this.seed, this.stood(t));
+    for (const i of [0, 1] as const) plan.holds[i][0] = { ...this.holds[i].findLast(h => h.a <= t)!, a: -Infinity, b: Infinity };
+    plan.looks[0] = { ...this.looks.findLast(l => l.a <= t)!, a: -Infinity, b: Infinity };
+    return plan;
+  }
+  private stood(t: number): Stance { return this.moves.findLast(m => m.b <= t)?.to ?? this.first; }
+  /** Back to how `other` stands at moment `t`: the feet and the back from `leave`, the hands from `hands` on, all there at `arrive`. */
+  resume(leave: number, arrive: number, other: Plan, t: number, hands = leave, straight = false): this {
+    this.go(leave, arrive, other.stood(t), straight);
+    for (const i of [0, 1] as const) {
+      const list = this.holds[i], next = other.holds[i].findLast(h => h.a <= t)!;
+      if (same(list[list.length - 1].goal, next.goal)) continue;
+      list[list.length - 1].b = hands;
+      list.push({ ...next, a: arrive, b: Infinity, via: NOWHERE });
+    }
+    const { on, x, y, z } = other.looks.findLast(l => l.a <= t)!;
+    return this.look(leave, arrive, on, x, y, z);
+  }
   /** One hand leaves its goal at `leave` and has the next at `arrive`. via: swerve in the middle of the way, away from the body, up and forward (m). */
   hand(i: 0 | 1, leave: number, arrive: number, to: Goal, via: readonly [number, number, number] = NOWHERE): this {
     const list = this.holds[i];
     if (leave < list[list.length - 1].a || arrive <= leave) throw new Error(`hand ${i} is not free at ${leave}`);
     list[list.length - 1].b = leave;
-    list.push({ a: arrive, b: Infinity, goal: i ? mirrored(to) : to, via, swing: to === HANDS.hang ? 1 : 0 });
+    list.push({ a: arrive, b: Infinity, goal: atEase(i ? mirrored(to) : to, i), via, swing: to === HANDS.hang ? 1 : 0 });
     return this;
   }
   hands(leave: number, arrive: number, left: Goal, right: Goal = left, via?: readonly [number, number, number]): this { return this.hand(0, leave, arrive, left, via).hand(1, leave, arrive, right, via); }
@@ -165,14 +190,16 @@ export class Plan {
       if (!moved[0] && !moved[1]) continue;
       // the foot on the side he goes to steps first
       const turned = to.yaw - from.yaw, lead = (now[0].x - now[1].x) * dx + (now[0].z - now[1].z) * dz + (turned > 0 ? .02 : -.02) >= 0 ? 0 : 1;
+      // but not the one that has only just come down
+      const fresh = now[0].a > now[1].a ? 0 : 1, first = a - now[fresh].a < .25 ? 1 - fresh : lead;
       let feet: number[];
-      if (d < .8 && Math.abs(turned) < 1.1) feet = moved[0] && moved[1] ? [lead, 1 - lead] : [moved[0] ? 0 : 1];
+      if (d < .8 && Math.abs(turned) < 1.1) feet = moved[0] && moved[1] ? [first, 1 - first] : [moved[0] ? 0 : 1];
       else {
         const count = Math.max(2, Math.min(Math.max(Math.round(d / Math.min(.9, .4 + .2 * d / time)) + 1, Math.round(Math.abs(turned) / .7)), Math.floor(time / .2)));
-        feet = Array.from({ length: count }, (_, j) => (count - 1 - j) % 2 ? lead : 1 - lead);
+        feet = Array.from({ length: count }, (_, j) => j % 2 ? 1 - first : first);
       }
       const n = feet.length, beat = time / n, swing = beat * (n > 3 && beat < .42 ? 1.12 : .86);
-      const lands = feet.map((_, j) => a + beat * (j + 1) - beat * .04), lifts = lands.map(at => Math.max(a, at - swing));
+      const lands = feet.map((_, j) => a + beat * (j + 1) - beat * .04), lifts = lands.map((at, j) => Math.max(a, at - swing, j < 2 ? Math.min(now[feet[j]].a + .14, at - .16) : a));
       feet.forEach((i, j) => {
         const list = this.plants[i], before = list[list.length - 1], final = j >= n - 2;
         let at = end[i];
@@ -228,7 +255,7 @@ export class Plan {
     curve.read(t, body);
     const idle = body[BODY], breath = Math.sin(live * (1.5 + .5 * chance(seed, 11)) + 6.28 * chance(seed, 12));
     const wl = this.foot(0, t), wr = this.foot(1, t);
-    const cos = Math.cos(body[3]), sin = Math.sin(body[3]), apart = (feet[0] - feet[FOOT]) * cos - (feet[2] - feet[FOOT + 2]) * sin;
+    const cos = Math.cos(body[3]), sin = Math.sin(body[3]), apart = within((feet[0] - feet[FOOT]) * cos - (feet[2] - feet[FOOT + 2]) * sin, .3);
     const over = .5 * (wl - wr) / (wl + wr + .15) * .62 * apart + idle * .03 * wander(live * .45, seed, 1), sway = idle * .012 * wander(live * .6, seed, 2);
     const to = goals.body;
     for (let c = 0; c < BODY; c++) to[c] = body[c];
@@ -244,6 +271,7 @@ export class Plan {
       const h = list[n], next = t > h.b ? list[n + 1] : h;
       hand.from = this.swung(h, i, 0); hand.to = next === h ? hand.from : this.swung(next, i, 1);
       hand.s = next === h ? 0 : ease((t - h.b) / (next.a - h.b));
+      hand.left = h.last; hand.taken = next.first;
       const out = i ? -next.via[0] : next.via[0];
       hand.vx = out * cos + next.via[2] * sin; hand.vy = next.via[1]; hand.vz = next.via[2] * cos - out * sin;
     }
@@ -256,6 +284,14 @@ export class Plan {
       for (let c = 0; c < 3; c++) look[c] += (soft[c] - look[c]) * s;
     }
     solve(figure, this.scale, things, at);
+  }
+  /** Looks once how the wrists are where a hold on a thing begins and ends: between two holds they turn evenly. `things`: those of a moment. */
+  settle(things: (t: number) => Float64Array): void {
+    const read = (i: number, t: number) => { this.pose(t, 0, things(t), trial, spare); return wrists[i].slice(); };
+    this.holds.forEach((list, i) => { for (const h of list) if (!h.goal.wrist) {
+      if (h.a > -Infinity) h.first = read(i, h.a);
+      if (h.b < Infinity) h.last = read(i, h.b);
+    } });
   }
   /** An arm that hangs swings against the leg of its side. */
   private swung(h: Hold, i: number, slot: number): Goal {

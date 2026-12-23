@@ -26,9 +26,17 @@ export interface Goal {
   fx: number; fy: number; fz: number;
   /** elbow away from the body: 0 as it hangs, 1 about level with the shoulder */
   out: number;
+  /** the wrist of a hand held free, see atEase */
+  wrist?: Float64Array;
 }
 /** A hand on its way from one goal to the next; s = 0 or 1 while it holds. */
-export interface Hand { from: Goal; to: Goal; s: number; /** swerve in the middle of the way (m) */ vx: number; vy: number; vz: number }
+export interface Hand {
+  from: Goal; to: Goal; s: number;
+  /** swerve in the middle of the way (m) */
+  vx: number; vy: number; vz: number;
+  /** the wrist as he leaves the one and as he has the other: on the way from one to the other it is the joints that turn */
+  left?: Float64Array; taken?: Float64Array;
+}
 
 /** The pelvis: x, y, z, yaw, lean forward, lean to the left (-); the back on top of it: bend, side, twist; how much each knee is on the ground. */
 export const BODY = 11;
@@ -43,7 +51,7 @@ const between = (a: Joint, b: Joint) => REST[of(b)].map((v, i) => v - REST[of(a)
 const long = (v: number[]) => Math.hypot(...v);
 const THIGH = long(between('thighL', 'shinL')), SHIN = long(between('shinL', 'footL'));
 const UPPER = long(between('upperArmL', 'foreArmL')), FORE = long(between('foreArmL', 'handL'));
-const LEG = (THIGH + SHIN) * .997, ARM = UPPER + FORE;
+const LEG = (THIGH + SHIN) * .99, ARM = UPPER + FORE;
 /** height of the joint of a knee on the ground */
 const KNEE = .058;
 /** how far a loaded ankle bends, toes up and toes down (rad) */
@@ -109,6 +117,8 @@ function direct(goal: Goal, x: number, y: number, z: number, things: Float64Arra
   if (goal.on >= 0) turn(out, 0, things, goal.on * THING_FLOATS + 3, x, y, z);
   else turn(out, 0, Q, (goal.on === CHEST ? CHEST_J : SIDES[goal.on === KNEE_L ? 0 : 1].thigh) * 4, x, y, z);
 }
+/** Half a turn is as far to one side as to the other: what asks for nearly that asks for nothing. */
+const fading = (angle: number) => 1 - span(angle, 2.4, 3.1);
 /** The hand's turn for a goal: from where it lies half pronated on this forearm the shortest way to what the goal asks. */
 function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: Float64Array): void {
   const sign = SIDES[i].sign;
@@ -123,9 +133,9 @@ function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: 
   }
   qMul(out, 0, Q, fore * 4, HALFWAY, i * 4);
   if (goal.flat) turn(w, 0, out, 0, -sign * Math.SQRT1_2, -Math.SQRT1_2, 0); else turn(w, 0, out, 0, 0, 0, 1);
-  q0[0] = w[1] * v[2] - w[2] * v[1]; q0[1] = w[2] * v[0] - w[0] * v[2]; q0[2] = w[0] * v[1] - w[1] * v[0]; q0[3] = Math.max(.02, 1 + w[0] * v[0] + w[1] * v[1] + w[2] * v[2]);
-  const l = 1 / Math.hypot(q0[0], q0[1], q0[2], q0[3]);
-  q0[0] *= l; q0[1] *= l; q0[2] *= l; q0[3] *= l;
+  const x = w[1] * v[2] - w[2] * v[1], y = w[2] * v[0] - w[0] * v[2], z = w[0] * v[1] - w[1] * v[0], n = Math.max(1e-6, Math.hypot(x, y, z)), angle = Math.atan2(n, w[0] * v[0] + w[1] * v[1] + w[2] * v[2]);
+  const half = angle * fading(angle) / 2, l = Math.sin(half) / n;
+  q0[0] = x * l; q0[1] = y * l; q0[2] = z * l; q0[3] = Math.cos(half);
   qMul(out, 0, q0, 0, out, 0);
 }
 /** Elbow for a wrist, turned by `swing` about the line from the shoulder from where it would hang. The wrist comes back within reach. */
@@ -172,7 +182,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
     for (let i = 0; i < 2; i++) {
       const { thigh } = SIDES[i];
       turn(v, 0, Q, 0, O(thigh, 0), O(thigh, 1), O(thigh, 2));
-      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = Math.hypot(dx, dy, dz), e = excess(d - LEG, .012) / d;
+      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = Math.hypot(dx, dy, dz), e = excess(d - LEG, .024) / d;
       px += dx * e; py += dy * e; pz += dz * e;
     }
     // A knee on the ground carries the pelvis.
@@ -208,7 +218,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
     }
     px += mx; py += my; pz += mz;
   }
-  // Legs: the knee towards where hip and foot point.
+  // Legs: the knee bends the way that hip and foot point.
   for (let i = 0; i < 2; i++) {
     const { thigh, shin, foot } = SIDES[i], o = i * FOOT, yaw = body[3] + (feet[o + 3] - body[3]) * .6;
     carry(thigh);
@@ -219,9 +229,9 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
       const far = Math.hypot(dx, dy, dz);
       d = Math.min(Math.max(far, .2), THIGH + SHIN - 1e-4);
       dx /= far; dy /= far; dz /= far;
-      fx = Math.sin(yaw); fy = .5; fz = Math.cos(yaw);
-      const along = fx * dx + fy * dy + fz * dz;
-      fx -= along * dx; fy -= along * dy; fz -= along * dz;
+      // square to the leg and to the hinge, whichever way the leg goes
+      const cos = Math.cos(yaw), sin = Math.sin(yaw);
+      fx = -dy * sin; fy = dz * cos + dx * sin; fz = -dy * cos;
       const l = 1 / Math.max(1e-6, Math.hypot(fx, fy, fz));
       fx *= l; fy *= l; fz *= l;
       const a = (THIGH * THIGH - SHIN * SHIN + d * d) / (2 * d), h = Math.sqrt(Math.max(0, THIGH * THIGH - a * a));
@@ -230,7 +240,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
       // An ankle bends only so far: then the heel comes up, or down again. The ball of the foot stays where it is.
       turn(v, 0, Q, foot * 4, 0, 0, 1);
       const up = Math.asin(Math.max(-1, Math.min(1, (v[0] * (kx - dx * d) + v[1] * (ky - dy * d) + v[2] * (kz - dz * d)) / SHIN)));
-      const more = 1.15 * (excess(up - ANKLE_UP, .12) - excess(-up - ANKLE_DOWN, .12));
+      const more = .5 * (excess(up - ANKLE_UP, .12) - excess(-up - ANKLE_DOWN, .12));
       if (Math.abs(more) < 1e-4 || (more < 0 && heel <= 0)) break;
       footing(i, heel = more < 0 ? Math.max(0, heel + more) : heel + more, k);
     }
@@ -246,7 +256,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
   unturn(w, 0, Q, CHEST_J * 4, look[0] * k - v[0] - P[J(CHEST_J)], look[1] * k - v[1] - P[J(CHEST_J) + 1], look[2] * k - v[2] - P[J(CHEST_J) + 2]);
   const flat = Math.hypot(w[0], w[2]) + 1e-6, front = w[2] > .2 * flat ? w[2] : .2 * flat * Math.exp(w[2] / (.2 * flat) - 1);
   // What is behind him he does not turn to.
-  const yaw = within(Math.atan2(w[0], front), 1.35) * (1 - span(Math.abs(Math.atan2(w[0], w[2])), 2.1, 3.1)), nod = within(-Math.atan2(w[1], flat), 1.15);
+  const yaw = within(Math.atan2(w[0], front), 1.35) * (1 - span(Math.abs(Math.atan2(w[0], w[2])), 2.1, 3.1)) * span(flat / Math.hypot(flat, w[1]), .1, .5), nod = within(-Math.atan2(w[1], flat), 1.15);
   qBody(q0, 0, yaw * .45, nod * .45, -body[7] * .3); qMul(Q, NECK * 4, Q, CHEST_J * 4, q0, 0);
   qBody(q0, 0, yaw, nod, -body[7] * .6); qMul(Q, HEAD * 4, Q, CHEST_J * 4, q0, 0);
 
@@ -278,16 +288,30 @@ function joints(i: number, fore: number, out: Float64Array): void {
   qMul(q1, 0, q0, 0, palm, 0);
   if (q1[3] < 0) { q1[0] = -q1[0]; q1[1] = -q1[1]; q1[2] = -q1[2]; q1[3] = -q1[3]; }
   const along = (sign * q1[0] - q1[1]) * Math.SQRT1_2, l = Math.hypot(along, q1[3]);
-  if (l < 1e-6) { out[0] = Math.PI; out[1] = out[2] = 0; return; }
+  if (l < 1e-6) { out[0] = out[1] = out[2] = 0; return; }
   out[0] = 2 * Math.atan2(along, q1[3]);
+  out[0] *= fading(Math.abs(out[0]));
   q0[0] = -sign * along / l * Math.SQRT1_2; q0[1] = along / l * Math.SQRT1_2; q0[2] = 0; q0[3] = q1[3] / l;
   qMul(q1, 0, q0, 0, q1, 0);
-  const n = Math.hypot(q1[0], q1[1], q1[2]), k = n < 1e-9 ? 2 : 2 * Math.atan2(n, q1[3]) / n;
+  const n = Math.hypot(q1[0], q1[1], q1[2]), bent = 2 * Math.atan2(n, q1[3]), k = n < 1e-9 ? 2 : bent * fading(bent) / n;
   out[1] = -sign * q1[2] * k;
   out[2] = (-sign * q1[0] - q1[1]) * Math.SQRT1_2 * k;
 }
 
-function reach(i: number, { from, to, s, vx, vy, vz }: Hand, k: number, things: Float64Array): void {
+/** Of each hand in the last figure the wrist: its twist, towards the palm, sideways, and the swing of the elbow. */
+export const wrists = [new Float64Array(4), new Float64Array(4)] as const;
+/** A hand held free keeps wrist and elbow as they are when he stands straight, wherever the arm goes from there. */
+export function atEase(goal: Goal, i: number): Goal {
+  if (goal.on !== CHEST || goal.wrist) return goal;
+  Q.fill(0, CHEST_J * 4, CHEST_J * 4 + 3); Q[CHEST_J * 4 + 3] = 1;
+  for (let c = 0; c < 3; c++) P[J(CHEST_J) + c] = REST[CHEST_J][c];
+  reach(i, { from: goal, to: goal, s: 0, vx: 0, vy: 0, vz: 0 }, 1, nothing);
+  goal.wrist = wrists[i].slice();
+  return goal;
+}
+const nothing = new Float64Array(0);
+
+function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: number, things: Float64Array): void {
   const side = SIDES[i], { sign, clavicle, upper, fore, hand } = side, hump = 4 * s * (1 - s), r = 1 - s;
   place(from, k, things, aim);
   if (s > 0) { place(to, k, things, spot); for (let c = 0; c < 3; c++) aim[c] = aim[c] * r + spot[c] * s; }
@@ -300,7 +324,9 @@ function reach(i: number, { from, to, s, vx, vy, vz }: Hand, k: number, things: 
   qMul(Q, clavicle * 4, Q, CHEST_J * 4, q0, 0);
   carry(clavicle); carry(upper);
   const sx = P[J(upper)], sy = P[J(upper) + 1], sz = P[J(upper) + 2];
-  let swing = sign * 1.2 * (from.out * r + to.out * s);
+  const a = from.wrist ?? left, b = s > 0 ? to.wrist ?? taken : a, known = (s > 0 || from.wrist) && a && b;
+  let swing = known ? a[3] * r + b[3] * s : sign * 1.2 * (from.out * r + to.out * s);
+  if (known) for (let c = 0; c < 3; c++) wristA[c] = a[c] * r + b[c] * s;
   const flat = (from.flat ? r : 0) + (to.flat ? s : 0), close = from.close * r + to.close * s;
   const gx = GRIP[0] + (PALM[0] - GRIP[0]) * flat, gy = GRIP[1] + (PALM[1] - GRIP[1]) * flat, gz = GRIP[2] + (PALM[2] - GRIP[2]) * flat;
   // Forearm and hand depend on each other: a few times round, the first time from the bare point. The hand is held as the joints of
@@ -309,9 +335,11 @@ function reach(i: number, { from, to, s, vx, vy, vz }: Hand, k: number, things: 
   bend(sx, sy, sz, sign, swing);
   for (let round = 0; ; round++) {
     forearm(i, sx, sy, sz, fore);
-    orient(from, i, fore, things, palm);
-    joints(i, fore, wristA);
-    if (s > 0) { orient(to, i, fore, things, palm); joints(i, fore, wristB); for (let c = 0; c < 3; c++) wristA[c] += (wristB[c] - wristA[c]) * s; }
+    if (!known) {
+      orient(from, i, fore, things, palm);
+      joints(i, fore, wristA);
+      if (s > 0) { orient(to, i, fore, things, palm); joints(i, fore, wristB); for (let c = 0; c < 3; c++) wristA[c] += (wristB[c] - wristA[c]) * s; }
+    }
     const twist = wristA[0];
     // twist about the forearm, then the wrist: to the palm about the thumb's axis, sideways about the palm's
     const t = limit(twist, TWIST) / 2, sin = Math.sin(t) * Math.SQRT1_2, side = limit(wristA[2], SIDEWAYS) * Math.SQRT1_2;
@@ -324,10 +352,11 @@ function reach(i: number, { from, to, s, vx, vy, vz }: Hand, k: number, things: 
     wrist[0] = aim[0] - v[0]; wrist[1] = aim[1] - v[1]; wrist[2] = aim[2] - v[2];
     // A forearm twisted far lets the elbow swing out or in.
     const size = Math.abs(twist);
-    if (round < 2) swing += Math.sign(twist) * within(excess(size - .8, .3) * .9, 1.2) * (1 - span(size, 2.2, 3));
+    if (!known && round < 2) swing += Math.sign(twist) * within(excess(size - .8, .3) * .9, 1.2) * (1 - span(size, 2.2, 3));
     bend(sx, sy, sz, sign, swing);
     if (round === 3) break;
   }
+  wrists[i].set(wristA); wrists[i][3] = swing;
   forearm(i, sx, sy, sz, fore);
   let ax = wrist[0] - sx, ay = wrist[1] - sy, az = wrist[2] - sz;
   const d = 1 / Math.hypot(ax, ay, az);

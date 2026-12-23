@@ -84,8 +84,8 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
   assert(CAMERAS.includes(camera) || SKYWARD.test(camera) || STAND.test(camera), `${name}: camera is one of ${CAMERAS}, sky and a compass bearing like sky270, or a place like s1200_8_2_to1230_-4_1`);
-  assert(/^(\d+(\.\d+)?[sm](\+\w+(@[\d.]+)?)?|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
-  const [, stunt] = moment.split(/[+@]/);
+  assert(/^(\d+(\.\d+)?[sm](\+\w+(@[\d.]+)?)?|lights|pit(@-?[\d.]+)?)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  const [, stunt] = moment.startsWith('pit') ? [] : moment.split(/[+@]/);
   assert(!stunt || STUNTS[stunt], `${name}: after a + comes one of ${Object.keys(STUNTS)}`);
   return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
 });
@@ -237,7 +237,7 @@ function invite(frame: RenderFrame, track: ReturnType<typeof getLayout>, target:
 
 /** Runs the race up to the moment and records the frames to draw. Cameras and runs share one recording. */
 function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
-  const [moment, stunt, after = '1.7'] = when.split(/[+@]/), crash = stunt === 'crash';
+  const [moment, stunt, after = '1.7'] = when.startsWith('pit@') ? [when.slice(4)] : when.split(/[+@]/), crash = stunt === 'crash', stop = when.startsWith('pit@');
   const track = getLayout(id);
   const world = createWorld(session(id, timeOfDay, weather, cars, stunt === 'crash' ? 'normal' : 'off'), track);
   const input = { throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...STUNTS[stunt] };
@@ -250,9 +250,13 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
       step();
     }
   };
-  if (moment === 'lights') until(({ startLights }) => startLights.lit === 3);
+  if (when.startsWith('pit')) {
+    requestPit(world, target, weather === 'clear' || weather === 'overcast' ? 'hard' : 'inter');
+    if (flags.damage !== '{}') Object.assign(world.cars.find(c => c.id === target)!.phys.damage, JSON.parse(flags.damage));
+  }
+  if (stop) until(({ cars }) => cars.find(car => car.carId === target)?.pitNext !== undefined);
+  else if (moment === 'lights') until(({ startLights }) => startLights.lit === 3);
   else if (moment === 'pit') {
-    requestPit(world, target, 'hard');
     until(({ cars }) => cars.find(car => car.carId === target)?.pitService !== undefined);
   }
   else if (moment.endsWith('s')) for (let i = Math.round(value / SIM_DT); i > 0; i--) step();
@@ -278,7 +282,7 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     // The rain has stopped, and this much of the water is left.
     if (flags.wetness) Object.assign(frame.weather, { kind: 'overcast', rain: 0, wetness: Number(flags.wetness) });
     if (flags.control !== '{}') frame.raceControl = { ...frame.raceControl!, ...JSON.parse(flags.control) };
-    if (flags.damage !== '{}') Object.assign(frame.cars.find(c => c.carId === target)!.damage, JSON.parse(flags.damage));
+    if (flags.damage !== '{}' && !when.startsWith('pit')) Object.assign(frame.cars.find(c => c.carId === target)!.damage, JSON.parse(flags.damage));
     return frame;
   };
   const recorded: RenderFrame[] = [];
@@ -290,6 +294,12 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     }
     recorded.splice(0, recorded.length - BEFORE);
     Object.assign(input, { throttle: 0, steer: 0, brake: .3 });
+  }
+  if (stop) {
+    while (recorded.at(-1)?.cars.find(c => c.carId === target)!.pitService === undefined) recorded.push(film());
+    const from = recorded.length + Math.round(value * 60) - WARM;
+    while (recorded.length < from) recorded.push(film());
+    recorded.splice(0, from);
   }
   const warm = crash ? BEFORE + Math.round(Number(after) * 60) : WARM;
   while (recorded.length < warm + frames) {

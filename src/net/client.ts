@@ -355,6 +355,7 @@ export class ClientSession {
         const car = local.cars.find((l) => l.carId === c.carId);
         if (car?.pitService !== undefined) c.pitService = car.pitService;
         if (car?.pitWork) c.pitWork = car.pitWork;
+        if (car?.pitNext) c.pitNext = car.pitNext;
       }
     }
     const car = this.car;

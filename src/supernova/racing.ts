@@ -1,4 +1,4 @@
-import { Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
+import { Color, Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { BuiltTrack, RacingLineMode, RenderFrame, TeamDef, ViewSpec } from '../core/types';
 import { FILM_GRID } from '../data/filmGrid';
 import { axleGeometry } from '../physics/spec';
@@ -12,8 +12,7 @@ import type { SceneryContext } from '../render/track/context';
 import { layoutFeatures } from '../render/track/features';
 import { RacingLineOverlay } from '../render/track/racingLine';
 import { TrackFrame } from '../render/track/trackFrame';
-import { PitCrew } from '../render/track/pitCrew';
-import { crewInstances } from './crew';
+import { crewInstances, type Stack } from './crew';
 import { COVER, siteOf, skyAt, startHour } from './daylight';
 import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
@@ -34,6 +33,8 @@ import type { Part } from './contract';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
+import { PitLane } from './people/motion/pitLane';
+import { kitOf } from './people/person';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
 import { createRenderer } from './renderer';
 import { DynamicResolution, renderTier } from './render/quality';
@@ -148,12 +149,19 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
     layout: track, track: trackMesh(track, lamps, city, opts.teamColors), lamps: new Float32Array(lamps), teams: [], circuits: [],
     race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
   };
-  const disposer = new Disposer();
-  const carBox = new Map<number, number>();
-  for (const car of opts.cars) if (car.pitBox !== undefined) carBox.set(car.carId, car.pitBox);
-  const crew = new PitCrew({ ...ctx, disposer, quality: { ...ctx.quality, crewRig: true, crewDrawDistance: 95 } },
-    { ...dims, rearAxleZ: -axles.cgToRear }, carBox, true);
-  return { models, rig, axles, crew, disposer };
+  const lane = new PitLane(track, frame, (opts.teamColors ?? []).map((colour, i) => {
+    const cars = opts.cars.filter(({ pitBox }) => pitBox === i);
+    return { cars: cars.map(({ carId }) => carId), kit: kitOf(cars[0]?.livery ?? { primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
+  }));
+  return { models, rig, axles, lane, tools: crewInstances(lane, blankets(lane, opts.teamColors ?? [])) };
+}
+
+/** Two stacks of four wheels in their blankets stand beside every garage door. */
+function blankets(lane: PitLane, colours: readonly string[]): Stack[] {
+  return lane.doors.flatMap(({ x, y, z, yaw, side }, i) => [-5.2, 5.2].flatMap(along => {
+    const { r, g, b } = new Color(colours[i]).lerp(new Color('#2a2c31'), .55), sin = Math.sin(yaw), cos = Math.cos(yaw);
+    return [0, 1, 2, 3].map((level): Stack => ({ x: x + along * sin + side * .75 * cos, y: y + .2 + level * .41, z: z + along * cos - side * .75 * sin, colour: [r, g, b] }));
+  }));
 }
 
 export function viewportRect(v: ViewSpec['viewport'], width: number, height: number) {
@@ -177,13 +185,12 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
-  const { models, rig, axles, crew, disposer } = prepare(track, opts, await loadCity(track.def.id));
-  const people = crewInstances(crew);
+  const { models, rig, axles, lane, tools } = prepare(track, opts, await loadCity(track.def.id));
   let tier = renderTier(opts.settings);
-  let draw = await createRenderer(device, format, models, tier, people).catch(error => { disposer.dispose(); throw error; });
+  let draw = await createRenderer(device, format, models, tier, tools);
   let resolution = new DynamicResolution(tier.minScale);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
-  catch (error) { draw.dispose(); disposer.dispose(); throw error; }
+  catch (error) { draw.dispose(); throw error; }
   const rigs: CameraRig[] = [], motions: CameraMotion[] = [];
   const lines: RacingLineMode[] = [];
   let defaultLine = opts.racingLine;
@@ -202,7 +209,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
     building = true;
     tier = next;
     try {
-      const replacement = await createRenderer(device, format, models, next, people);
+      const replacement = await createRenderer(device, format, models, next, tools);
       if (disposed) { replacement.dispose(); return; }
       draw.dispose();
       draw = replacement;
@@ -243,7 +250,6 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       const seek = !(elapsed >= 0 && elapsed <= .5) || (dt === 0 && elapsed > 0);
       if (seek) {
         for (const camera of rigs) camera.reset();
-        crew.reset();
         breakage.forget();
       }
       const recall = jumps.next(seek, now);
@@ -259,16 +265,16 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       cover = seek ? clouding : cover + (clouding - cover) * (1 - Math.exp(-(elapsed > 0 ? elapsed : 0) / CLOUDING));
       const sky = skyAt(site, start + frame.time / 3600, { cover, rain, wet });
       const fallback = frame.cars.find(c => c.visible && !c.ghost) ?? frame.cars[0];
-      crew.update(frame.cars, frame.time, list.map(({ view, index }) => {
+      lane.update(frame.cars, frame.time, list.map(({ view, index }) => {
         if (!seek && rigs[index]) return rigs[index].camera.position;
         const targetCar = frame.cars.find(c => c.carId === view.carId) ?? fallback;
         return new Vector3(targetCar.x, targetCar.y, targetCar.z);
-      }));
+      }), seek && past ? past : undefined);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
         if (!('damage' in car) || car.ghost) continue;
-        const gone = breakage.follow(car.carId, harmOf(car));
-        cars[i] = { ...car, gone, y: car.y + (car.pitService === undefined ? 0 : crew.liftFor(car.carId)) };
+        const service = lane.service(car.carId), gone = breakage.follow(car.carId, harmOf(car)) | (service?.gone ?? 0);
+        cars[i] = { ...car, gone, service };
       }
       for (const car of recovery.carried(frame.time)) {
         const i = cars.findIndex(c => 'carId' in c && c.carId === car.carId), known = cars[i];
@@ -277,12 +283,12 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       const trucks = recovery.trucks(frame.time);
       list.forEach(({ view, index, rect }, i) => {
         const car = frame.cars.find(c => c.carId === view.carId) ?? fallback;
-        const camera = rigs[index] ??= new CameraRig();
+        const camera = rigs[index] ??= new CameraRig(), jacked = lane.service(car.carId);
         if (camera.camera.coordinateSystem !== WebGPUCoordinateSystem) {
           camera.camera.coordinateSystem = WebGPUCoordinateSystem;
           camera.camera.updateProjectionMatrix();
         }
-        camera.update(view.camera, view.lookBack, car.carId, { ...car, y: car.y + (car.heave ?? 0) }, rect.w / rect.h, dt, rig);
+        camera.update(view.camera, view.lookBack, car.carId, { ...car, y: car.y + (car.heave ?? 0) + (jacked ? (jacked.front + jacked.rear) / 2 : 0) }, rect.w / rect.h, dt, rig);
         if (car.pitService !== undefined && !view.lookBack && (view.camera === 'chase' || view.camera === 'chaseFar')) {
           const cam = camera.camera, side = track.pit.side;
           const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
@@ -297,7 +303,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', hoop: view.camera === 'tcam' && !view.lookBack, rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
-          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history, recall,
+          sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, sets: lane.sets, history, recall,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });
@@ -314,7 +320,6 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       if (disposed) return;
       disposed = true;
       draw.dispose();
-      disposer.dispose();
       context.unconfigure();
       rigs.length = 0;
     },

@@ -624,6 +624,9 @@ export interface PitWork {
   left: number;
   corner: number;
   compound: TireCompound;
+  /** length of this job, and of the change of tyres that ends the stop (s) */
+  seconds: number;
+  tyres: number;
 }
 
 export interface PitState {
@@ -1037,6 +1040,8 @@ export interface CarRenderState {
    * car is held before it (an unserved time penalty, then its repairs) */
   pitService?: number;
   pitWork?: PitWork;
+  /** in the pits with its stop to come: the tyres that wait for it, and whether something else is done or served before them */
+  pitNext?: { compound: TireCompound; held: boolean };
   /** 0..1 per part (DamageState); floor / suspension optional (absent = intact): the renderer shows them as scuffs and a
    * splayed wheel at `corner`, the wings bending to its side (CarPhysicsState.damageCorner, absent = 0) */
   damage: { frontWing: number; rearWing: number; floor?: number; suspension?: number; corner?: number };

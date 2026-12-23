@@ -6,7 +6,9 @@
 import type { Figure } from '../skeleton';
 import { THING_FLOATS } from './body';
 import { chance, Curve, excess, qBody, qMix, qMul, qVector, span } from './math';
-import { grip, HANDS, legs, PACE, Plan, press, stance, swapped, type Stance } from './plan';
+import type { PitWork } from '../../../core/types';
+import { Jobs } from './jobs';
+import { grip, HANDS, legs, nearest, PACE, Plan, press, stance, swapped, type Stance } from './plan';
 
 /** Length of the script (s); the rules allow no shorter change of tyres. */
 export const SCRIPT = 2;
@@ -17,10 +19,11 @@ const DROP = 1.8;
 /** Moments at which a corner may be stuck, the gun on the nut: it does not come loose, or does not bite. Front; the rear is a little later. */
 const STUCK = [.26, 1.34], LATE = .09;
 /** What the jacks lift the axles (m), and by how much the wheels come down on their springs meanwhile. */
-const LIFT = .055, DROOP = .014;
+const LIFT = .055;
+export const DROOP = .014;
 const G = 9.81;
 /** The crew starts from the garage this long before the car stands, and is back at this moment of the script. */
-export const CALL = 9.5, AWAY = 12;
+export const CALL = 15.5, AWAY = 14;
 
 export const FRONT = 0, REAR = 2;
 /** Where the wheels are, standing on the ground: x of the middle, z, camber, radius. The left one of each axle. */
@@ -32,10 +35,22 @@ const TREAD = [[-.2075, .1525], [-.2025, .2025]];
 /** The things a group handles, in the order of its array. */
 export const CAR = 0, HUB = 1, OLD = 2, NEW = 3, GUN = 4, TOOL = 5;
 export const FRONT_BASE = 1, FRONT_HANDLE = 2, REAR_BASE = 3, REAR_HANDLE = 4, FRONT_ARM = 5, REAR_ARM = 6;
-const THINGS = 8;
+/** What is exchanged or worked with besides: the old nose or rear wing, the new one, and a point that a hand works at. */
+export const NOSE_OLD = 7, NOSE_NEW = 8, TAIL_OLD = 9, TAIL_NEW = 10, WORK = 11;
+const THINGS = 12;
+/** While other work is done, or a penalty is served, nobody moves for the wheels: the clock stands here until the change is this near (s). */
+export const HELD = -1.3;
 
 /** Where a stop is: `u` seconds since the car stands (negative while it comes), the length of its change of tyres, and a time that never stops. */
-export interface Clock { u: number; length: number; live: number }
+export interface Clock {
+  u: number; length: number; live: number;
+  /** what is done before the wheels at the moment: seconds into it, and how long it takes */
+  job?: { kind: PitWork['kind']; t: number; seconds: number; corner: number };
+  /** the second of the exchange of a nose, of a rear wing: negative before it begins, running on after it */
+  nose?: number; tail?: number;
+}
+/** Somebody who does something else than the change of wheels asks of him, and where on that plan he is. */
+export interface Act { plan: Plan; time: number }
 
 export interface Member { plan: Plan; group: number; /** -1: written for the left side, seen in a mirror */ side: 1 | -1 }
 
@@ -57,14 +72,14 @@ export function scripted(u: number, length: number, at = 0, stuck = 0): number {
 
 const q0 = new Float64Array(4), q1 = new Float64Array(4), v = new Float64Array(3), row = new Float64Array(8), root = new Float64Array(4);
 /** A thing at x, y, z, turned about the vertical, tipped about its long axis z, rolled about x. */
-function put(things: Float64Array, at: number, x: number, y: number, z: number, yaw: number, tilt: number, spin: number): void {
+export function put(things: Float64Array, at: number, x: number, y: number, z: number, yaw: number, tilt: number, spin: number): void {
   const o = at * THING_FLOATS;
   things[o] = x; things[o + 1] = y; things[o + 2] = z;
   qBody(q0, 0, yaw, 0, tilt); qVector(q1, 0, spin, 0, 0); qMul(q0, 0, q0, 0, q1, 0);
   things.set(q0, o + 3);
 }
 /** From where it is now to where it belongs in the axes of a walking man: `s` of the way. */
-function carried(things: Float64Array, at: number, plan: Plan, t: number, x: number, y: number, z: number, yaw: number, tilt: number, spin: number, s: number): void {
+export function carried(things: Float64Array, at: number, plan: Plan, t: number, x: number, y: number, z: number, yaw: number, tilt: number, spin: number, s: number): void {
   if (s <= 0) return;
   const o = at * THING_FLOATS, a = things[o], b = things[o + 1], c = things[o + 2];
   things.copyWithin(THINGS * THING_FLOATS, o, o + THING_FLOATS);
@@ -77,7 +92,7 @@ function carried(things: Float64Array, at: number, plan: Plan, t: number, x: num
 }
 
 /** The way a wheel rolls before a man, as its turn (rad). */
-function rolling(plan: Plan, from: number, to: number): Curve {
+export function rolling(plan: Plan, from: number, to: number): Curve {
   const keys: number[][] = [];
   let way = 0;
   plan.root(from, root);
@@ -91,18 +106,21 @@ function rolling(plan: Plan, from: number, to: number): Curve {
   return new Curve(keys.map(([t, a]) => [t, a - way / RADIUS]));
 }
 
-/** Where a man on his way is, and the wheel he may roll, every TICK from FIRST on: x, z, x, z. */
+/** Where a man on his way is, and the wheel he may roll (none: NaN), every TICK from FIRST on: x, z, x, z. */
 type Way = Float32Array;
 const FIRST = -14, TICK = .1, TICKS = 300;
-/** He sets out at `a` and is there at `b`. wheel: one beside him, on his left or right (-1). */
-function way(a: number, b: number, x0: number, z0: number, x1: number, z1: number, wheel: number): Way {
+/** He sets out at `a` and is there at `b`. wheel: one beside him, on his left or right (-1). yaw: he has turned this way at `end`, with that before him. */
+function way(a: number, b: number, x0: number, z0: number, x1: number, z1: number, wheel: number, yaw?: number, end = b): Way {
   const out = new Float32Array(TICKS * 4), k = 1 / Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) * k, dz = (z1 - z0) * k;
   for (let n = 0, o = 0, i = 1; n < TICKS; n++, o += 4) {
     const s = Math.max(0, Math.min(1, (FIRST + n * TICK - a) / (b - a)));
     while (s > PACE[i][0]) i++;
     const [u, v] = PACE[i - 1], [w, y] = PACE[i], share = v + (y - v) * (s - u) / (w - u);
     out[o] = x0 + (x1 - x0) * share; out[o + 1] = z0 + (z1 - z0) * share;
-    out[o + 2] = out[o] + (wheel && dx * ROLL + dz * BESIDE * wheel); out[o + 3] = out[o + 1] + (wheel && dz * ROLL - dx * BESIDE * wheel);
+    if (!wheel || (yaw === undefined && FIRST + n * TICK < a - .6)) { out[o + 2] = NaN; continue; }
+    const t = FIRST + n * TICK, along = Math.atan2(dx, dz), facing = along + (yaw === undefined ? 0 : (nearest(yaw, along) - along) * span(t, b, end));
+    const before = yaw === undefined ? 0 : span(t, end - 1.1, end - .3), ahead = ROLL + (AHEAD - ROLL) * before, beside = BESIDE * wheel * (1 - before);
+    out[o + 2] = out[o] + ahead * Math.sin(facing) + beside * Math.cos(facing); out[o + 3] = out[o + 1] + ahead * Math.cos(facing) - beside * Math.sin(facing);
   }
   return out;
 }
@@ -110,7 +128,7 @@ function way(a: number, b: number, x0: number, z0: number, x1: number, z1: numbe
 function clash(p: Way, q: Way): number {
   let worst = 0;
   for (let o = 0; o < p.length; o += 4) for (let i = 0; i < 4; i += 2) for (let j = 0; j < 4; j += 2) {
-    const dx = p[o + i] - q[o + j], dz = p[o + i + 1] - q[o + j + 1], room = i + j ? .7 : .56, d = dx * dx + dz * dz;
+    const dx = p[o + i] - q[o + j], dz = p[o + i + 1] - q[o + j + 1], room = i + j ? .84 : .68, d = dx * dx + dz * dz;
     if (d < room * room) worst = Math.max(worst, room - Math.sqrt(d));
   }
   return worst;
@@ -124,12 +142,20 @@ const SWIVEL = .85;
 /** A spot of the tread: `a` from the top towards the front (rad), `x` across. The palm on it. */
 const tread = (on: number, a: number, x: number) => press(on, x, RADIUS * Math.cos(a), RADIUS * Math.sin(a), 0, -Math.cos(a), -Math.sin(a), { close: .2 });
 /** Where a man has the wheel: before him, ready to take it up; and beside and a little before him while it rolls. */
-const AHEAD = .8, BESIDE = .5, ROLL = .45;
+export const AHEAD = .8;
+const BESIDE = .53, ROLL = .45;
 
-/** Where along the garage everyone waits, in the order of PitCrew.people. */
-const HOMES = [1.5, .5, 2.5, 1.5, .5, 2.5, -2.5, -3.5, -1.5, -2.5, -3.5, -1.5, 2, -2, 5, -4, 4, -.5, 3.5, -.5, 3.5];
+/** Where everyone waits in the garage, between its door and the cabinets: the row, and where along it (m). Those of the lane's side, those of the other, each gun, off and on in front, the same at the rear, who steadies and
+ *  who sets the wing; and those of the middle, in the order of PitCrew.people. Found by trying: so they get into each other's way the least. */
+export const HOMES = {
+  lane: [[2, -2.2], [0, -1.1], [1, -2.2], [1, 0], [1, 1.1], [0, 0], [0, -2.2], [0, 1.1]],
+  other: [[2, 3.3], [2, 2.2], [2, -4.4], [2, -3.3], [2, -1.1], [1, 4.4], [2, 1.1], [2, 0]],
+  middle: [[0, 3.3], [0, 2.2], [0, 4.4], [0, -3.3], [2, 4.4], [0, -4.4]],
+};
 
-interface Corner { gunner: Plan; off: Plan; on: Plan; old: Curve; fresh: Curve; gun: Curve; coming: Curve; going: Curve; late: number; axle: typeof AXLES[number] }
+/** Somebody may have more than one: another for the time that he does something else. */
+interface Went { who: number; way: Way; job?: string }
+interface Corner { gunner: Plan; off: Plan; on: Plan; old: Curve; fresh: Curve; gun: Curve; coming: Curve; going: Curve; /** when the old wheel is there */ home: number; late: number; axle: typeof AXLES[number] }
 
 export class PitCrew {
   readonly people: Member[] = [];
@@ -137,6 +163,8 @@ export class PitCrew {
   readonly times = new Float64Array(7);
   /** what the front and the rear axle are lifted by (m), and how far the wheels hang */
   front = 0; rear = 0;
+  /** of each corner: 0 the old wheel is on its hub, 1 none is, 2 the new one is */
+  readonly fitted = new Uint8Array(4);
   /** turn of the guns' sockets (rad) */
   readonly sockets = new Float64Array(4);
   private readonly corners: Corner[] = [];
@@ -144,46 +172,74 @@ export class PitCrew {
 
   /** lane: the side (x) on which the pit lane runs; garage: from the middle of the box to the door (m). */
   constructor(readonly seed: number, readonly lane: 1 | -1, readonly garage: number) {
+    // One stays in the garage and brings a rear wing if one is asked for; one is back early if there is an old nose to take home.
+    for (const who of [14, 21]) {
+      const { x, z } = this.home(who, 1, 4), there = { who, way: way(0, 1, x, z, x, z + .01, 0) };
+      this.homeward.push(there);
+      if (who === 21) this.ways.push(there);
+    }
     for (let c = 0; c < 4; c++) this.corner(c);
     this.jacks();
     for (const side of [1, -1] as const) this.flank(side);
+    this.person(21, 1, 4);
+    this.jobs = new Jobs(this);
+    for (const { plan, group } of this.people) plan.settle(u => { this.set({ u, length: SCRIPT, live: 0 }); return this.groups[group]; });
   }
+  private readonly jobs: Jobs;
+  /** what the men do who have other work than the wheels, by their number */
+  acts: readonly (Act | undefined)[] = [];
 
-  /** Somebody of the crew, written for `side`. In the garage those who have the longest way wait in front, all about in the order of their posts. */
+  /** Somebody of the crew, written for `side`. */
   private person(place: number, side: 1 | -1, group: number): Plan {
-    const r = (n: number) => chance(this.seed, place * 3 + n) - .5, row = group === 4 ? 0 : side === this.lane ? 1 : 2;
-    const home = stance('stand', -this.lane * side * (this.garage + 1.4 + row * 1.5 + r(0) * .2), HOMES[place] * 1.15 + r(1) * .06, side * (this.lane * HALF + r(2) * .7));
-    const plan = new Plan(chance(this.seed, 100 + place), home);
+    const plan = new Plan(chance(this.seed, 100 + place), this.home(place, side, group));
     this.people.push({ plan, group, side });
     return plan;
   }
+  private home(place: number, side: 1 | -1, group: number): Stance {
+    const r = (n: number) => chance(this.seed, place * 3 + n) - .5, own = side === this.lane ? HOMES.lane : HOMES.other;
+    const [row, along] = group === 4 ? HOMES.middle[place === 21 ? 5 : place - 12] : own[place < 12 ? Math.floor(place / 6) * 3 + place % 3 : 6 + (place + 1) % 2];
+    return stance('stand', -this.lane * side * (this.garage + .3 + row * .95 + r(0) * .1), along + r(1) * .06, side * (this.lane * HALF + r(2) * .7));
+  }
   /** Out to his post at a jog, there at `t` or a little earlier. */
-  private out(plan: Plan, t: number, to: Stance, wheel = 0): Plan {
+  out(plan: Plan, t: number, to: Stance, wheel = 0): Plan {
     const [a, b] = this.free(this.ways, plan, to, 1.1 + Math.hypot(to.x - plan.here.x, to.z - plan.here.z) / 2.3, t, -.15, wheel);
     return plan.go(a, b, to);
   }
-  /** Back to where he came from, at a walk from `t` on or a little later. */
-  private back(plan: Plan, t: number, wheel = 0): number {
-    const to = plan.first, time = 1.2 + Math.hypot(to.x - plan.here.x, to.z - plan.here.z) / 1.7, [a, b] = this.free(this.homeward, plan, to, time, t + time, .15, wheel);
-    plan.go(a, b, to).look(a, a + .7, -1, 0, -.15, 4);
+  /** Back to where he came from, at a walk from `t` on or a little later. A plan that began `shift` earlier than the change of wheels has its own clock. */
+  back(plan: Plan, t: number, wheel = 0, shift = 0): number {
+    // A wheel stays where it has rolled to, and he turns round without it.
+    const { first, here } = plan, to = wheel ? { ...first, yaw: Math.atan2(first.x - here.x, first.z - here.z) } : first, time = 1.2 + Math.hypot(to.x - here.x, to.z - here.z) / 1.7;
+    const [a, b] = this.free(this.homeward, plan, to, time, t + time, .15, wheel).map(at => at + shift);
+    plan.go(a, b, to);
+    if (wheel) plan.hands(b, b + .5, HANDS.hang).go(b + .1, b + 1, first);
+    plan.look(a, a + .7, -1, 0, -.15, 4);
     return b;
   }
-  private readonly ways: Way[] = [];
-  private readonly homeward: Way[] = [];
+  /** Home with something before the wheels are changed, past the others at their posts. */
+  retire(plan: Plan, t: number): number {
+    const to = { ...plan.first, yaw: Math.PI / 2 * -this.lane }, time = 1 + Math.hypot(to.x - plan.here.x, to.z - plan.here.z) / 1.8, [a, b] = this.free(this.ways, plan, to, time, t + time, .15, 0);
+    plan.go(a, b, to);
+    return b;
+  }
+  /** The exchange that is planned at the moment, and who has other ways out and home in it than for the wheels alone. */
+  other: { job?: string; out: readonly number[]; home: readonly number[] } = { out: [], home: [] };
+  private meets(ways: Went[], who: number, { who: him, job }: Went): boolean { return him !== who && (job ? job === this.other.job : !this.other[ways === this.ways ? 'out' : 'home'].includes(him)); }
+  private readonly ways: Went[] = [];
+  private readonly homeward: Went[] = [];
   /** When to go so as to run into nobody who goes already: from the moment asked for in small steps to another. */
-  private free(ways: Way[], plan: Plan, to: Stance, time: number, end: number, step: number, wheel: number): readonly [number, number] {
-    const { side } = this.people.find(p => p.plan === plan)!, { here } = plan;
+  private free(ways: Went[], plan: Plan, to: Stance, time: number, end: number, step: number, wheel: number): readonly [number, number] {
+    const who = this.people.findIndex(p => p.plan === plan || p.plan.first === plan.first), { side } = this.people[who], { here } = plan;
     let best: Way | undefined, least = Infinity, there = end;
     for (let i = 0; i < 40 && least > 0; i++) {
       // later and earlier by turns where one may; nobody leaves before the car has
       const by = step < 0 ? i * step : (i % 2 ? (i + 1) / 2 : -i / 2) * step;
       if (step > 0 && end + by - time < 2.85) continue;
-      const [, a, b] = legs(end + by - time, end + by, here, to), path = way(a, b, here.x * side, here.z, to.x * side, to.z, wheel * side);
+      const [, a, b] = legs(end + by - time, end + by, here, to), path = way(a, b, here.x * side, here.z, to.x * side, to.z, wheel * side, wheel && step < 0 ? to.yaw * side : undefined, end + by);
       let sum = 0;
-      for (const other of ways) if ((sum += clash(path, other)) >= least) break;
+      for (const other of ways) if (this.meets(ways, who, other) && (sum += clash(path, other.way)) >= least) break;
       if (sum < least) { best = path; least = sum; there = end + by; }
     }
-    ways.push(best!);
+    ways.push({ who, way: best!, job: this.other.job });
     return [there - time, there];
   }
 
@@ -195,7 +251,7 @@ export class PitCrew {
     const g = late + j(0, .025), o = late + j(1, .02);
 
     const gunner = this.person(place, side, c), kneel = { ...stance('kneel', 2.04 + j(2, .03), z - .02, -HALF), lean: .26, bend: .2 };
-    this.out(gunner, -2.5 + j(3, .1), stance('ready', 2.12, z + .05, -HALF)).go(-2.3, -1.5 + j(4, .1), kneel)
+    this.out(gunner, -2.5 + j(3, .1), stance('ready', 2.16, z - .3, -HALF)).go(-2.35, -1.6 + j(4, .08), kneel)
       .look(-3, -2.5, GUN).shift(-.35, .05 + (rear ? .08 : 0), { x: kneel.x - .06, lean: .36 })
       .shift(g + .29, g + .5, { x: kneel.x + .06, lean: .16, twist: -.1 }).shift(g + .84, g + 1.07, { x: kneel.x - .06, lean: .36, twist: 0 })
       .shift(g + 1.38, DONE - .02 + late * .1, { x: kneel.x + .1, lean: .1, bend: .06 });
@@ -225,13 +281,11 @@ export class PitCrew {
       [o + .88, 1.46, .43, z - .82, -.40, -.36], flat]);
 
     const on = this.person(place + 2, side, c), out = rear && !lane ? .36 : 0, hold = stance('stoop', 2.0 + out, z + 1.32, -2.36, { y: .82, lean: .56, bend: .42, idle: .3 });
-    this.out(on, -2.2, hold, -1).look(-6, -5, NEW).look(-2.4, -1.9, CAR, .9, .4, z)
-      .go(o + .27, o + .78, stance('stoop', 1.68, z + .93, -2.45, { y: .74 }))
+    this.fetch(c, on, hold);
+    on.go(o + .27, o + .78, stance('stoop', 1.68, z + .93, -2.45, { y: .74 }))
       .look(o + .1, o + .35, HUB)
       .shift(o + .80, o + 1.05, { x: 1.56, z: z + .87, lean: .86 })
-      .go(o + 1.24, DONE - .02, stance('ready', 1.82, z + 1.15, -2.3, { y: .84, lean: .32 }));
-    const right = tread(NEW, .35, .04), left = tread(NEW, 1.2, -.03);
-    on.hand(0, -3.1, -2.4, left).hand(1, -100, -99, right);
+      .go(o + 1.24, DONE - .02, stance('ready', rear ? 1.95 : 1.82, z + (rear ? 1.02 : 1.15), -2.3, { y: .84, lean: .32 }));
     on.hands(o + 1.14, DONE - .02, HANDS.ready, HANDS.ready, [.08, .05, 0]).look(1.4, DONE - .02, CAR, .5, .6, z);
     const wx = hold.x + Math.sin(hold.yaw) * AHEAD, wz = hold.z + Math.cos(hold.yaw) * AHEAD, turned = hold.yaw + Math.PI;
     const fresh = new Curve([[o + .28, wx, RADIUS, wz, turned, 0, 0], [o + .5, (rear ? 1.36 : 1.3) + out * .55, .395, z + .68, .5, 0, -.1], [o + .68, 1.25, high, z + .34, .2, 0, -.24], [o + .84, 1.2, high, z + .015, 0, axle.camber * .5, -.32],
@@ -240,14 +294,23 @@ export class PitCrew {
     // Away: back from the car, then to the garage; the old wheel is stood up and rolled home, the lane side goes round behind.
     const away = lane && !rear ? 1.0 : .45;
     off.go(2.02, 2.5, stance('stoop', x + .06, z - 1.62, -.25, { y: .72, lean: .88, bend: .5 })).go(2.6, 3.3, stance('stoop', x - .1, z - 1.55, -.2, { y: .82, lean: .4 }));
-    on.go(1.98, 2.62, stance('ready', 1.9 + away, z + 1.12, -2.2, { y: .9, lean: .12 }), true);
+    on.go(1.98, 2.62, stance('ready', rear ? 2.7 : 1.9 + away, z + (rear ? .74 : 1.12), -2.2, { y: .9, lean: .12 }), true);
     on.hands(2.3, 2.9, HANDS.hang).look(2.2, 2.7, -1, 0, -.1, 4);
     off.hand(0, 2.1, 2.5, top, [0, .1, 0]).hand(1, 2.45, 2.9, HANDS.hang).look(2.2, 2.6, OLD);
     const leave = 3.3 + (lane ? .7 : 0) + j(12, .2);
     this.back(on, leave); this.back(gunner, leave + .2);
     const home = this.back(off, leave + .1, 1);
-    this.corners.push({ gunner, off, on, old, fresh, gun: new Curve(gunKeys), coming: rolling(on, -CALL, -2), going: rolling(off, 3.3, home), late, axle });
+    this.corners.push({ gunner, off, on, old, fresh, gun: new Curve(gunKeys), coming: rolling(on, -CALL, -2), going: rolling(off, 3.3, home), late, axle, home });
   }
+
+  /** Rolls a new wheel out to where he waits. */
+  fetch(c: number, on: Plan, hold: Stance): Plan {
+    const there = this.out(on, -2.2, hold, -1).end;
+    this.brought.set(on, there);
+    return on.look(-10, -9, NEW).look(-2.4, -1.9, CAR, .9, .4, AXLES[+(c > 1)].z).hand(0, there - .9, there - .2, tread(NEW, 1.2, -.03)).hand(1, -100, -99, tread(NEW, .35, .04));
+  }
+  /** when each of them is there with it */
+  private readonly brought = new Map<Plan, number>();
 
   /** The men at the jacks, the two who stand by with another jack, and the one who lets the car go. */
   private jacks(): void {
@@ -277,15 +340,15 @@ export class PitCrew {
   private flank(side: 1 | -1): void {
     const lane = side === this.lane, group = side > 0 ? 5 : 6, j = (n: number, by: number) => (chance(this.seed, group * 31 + n) - .5) * 2 * by;
     const steady = this.person(side > 0 ? 17 : 19, side, group);
-    this.out(steady, -2.3 + j(0, .1), stance('ready', 2.9, .25, -HALF)).hands(-100, -99, HANDS.ready).look(-3, -2, CAR, .1, .8, 0)
-      .go(-1.5, -.04 + j(1, .03), swapped(stance('lunge', 1.2, -.03, -HALF - .1)), true)
+    this.out(steady, -1.75 + j(0, .05), stance('ready', 2.9, .25, -HALF)).hands(-100, -99, HANDS.ready).look(-3, -2, CAR, .1, .8, 0)
+      .go(-1.13, -.04 + j(1, .03), swapped(stance('lunge', 1.2, -.03, -HALF - .1)), true)
       .hand(0, -.36, .1 + j(2, .02), press(CAR, .318, .80, .22, -.93, -.2, 0, { fx: 0, fy: .5, fz: .4 })).hand(1, -.36, .08 + j(3, .02), press(CAR, .125, .955, -.27, -1, 0, 0))
-      .hands(1.84, 2.24, HANDS.ready).go(1.84, 2.4, stance('ready', 1.6, -.25, -HALF + .3, { y: .9 }), true).hands(2.5, 3, HANDS.hang)
+      .hands(1.84, 2.24, HANDS.ready).go(1.84, 2.4, stance('ready', 1.52, -.36, -HALF + .3, { y: .9 }), true).hands(2.5, 3, HANDS.hang)
       .look(2.1, 2.6, -1, 0, -.1, 4);
     this.back(steady, 2.5 + (lane ? .7 : 0));
     const wing = this.person(side > 0 ? 18 : 20, side, group), at = stance('kneel', 1.36, 3.5, -2.45, { lean: .24, bend: .28 });
     const driver = grip(TOOL, 0, -.07, -.46, 0, .97, -.24), aside = stance('ready', 2.0, 3.7, -2.2, { y: .9, lean: .14 });
-    this.out(wing, -2.7 + j(4, .1), stance('ready', 1.3, 4.3, -2.45)).go(-2.4, -1.6, at).hand(1, -100, -99, driver).hands(-3, -3 + .4, HANDS.ready, driver)
+    this.out(wing, -2.85 + j(4, .1), stance('ready', 1.3, 4.3, -2.45)).go(-2.6, -1.5, at).hand(1, -100, -99, driver).hands(-3, -3 + .4, HANDS.ready, driver)
       .look(-2, -1.6, TOOL).shift(-.05, .2, { lean: .46 }).shift(.86, 1.06, { lean: .2 }).go(1.06, DONE - .02, aside, true)
       .go(1.98, 2.5, { ...aside, x: lane ? 2.6 : 2.3 }, true).look(1.3, 1.6, CAR, .5, .4, 2).hands(2.7, 3.2, HANDS.hang, driver);
     this.back(wing, 3.2 + (lane ? .7 : 0));
@@ -293,6 +356,7 @@ export class PitCrew {
 
   /** Sets every thing for a moment. Then the people can be posed, in any order. */
   set(clock: Clock): void {
+    this.jobs.prepare(clock);
     this.clock = clock;
     const { u, length } = clock, slack = Math.max(0, length - SCRIPT);
     const centre = scripted(u, length);
@@ -300,6 +364,7 @@ export class PitCrew {
     // One corner has the trouble that makes a stop long.
     const bad = Math.floor(chance(this.seed + length, 5) * 4), which = chance(this.seed + length, 6) < .45 ? 0 : 1, stuck = slack * (.55 + .4 * chance(this.seed + length, 7));
     this.front = raised(centre, false); this.rear = raised(centre, true);
+    this.jobs.choose(clock, centre);
     for (let c = 0; c < 4; c++) {
       const late = c > 1 ? LATE : 0, t = this.times[c] = c === bad ? scripted(u, length, STUCK[which] + late, stuck) : centre;
       this.setCorner(c, t);
@@ -308,14 +373,16 @@ export class PitCrew {
     for (const g of this.groups) { g[0] = 0; g[1] = middle; g[2] = 0; qBody(g, 3, 0, pitch, 0); }
     this.setJacks(centre);
     for (const side of [1, -1] as const) this.setFlank(side, centre);
+    this.jobs.set(clock);
   }
   /** height of a hub, the wheel standing or hanging */
   private hub(rear: boolean): number { return RADIUS + excess((rear ? this.rear : this.front) - DROOP, .012); }
 
   private setCorner(c: number, t: number): void {
-    const { gun, old, fresh, on, off, gunner, coming, going, axle } = this.corners[c], things = this.groups[c], rear = c > 1, y = this.hub(rear), high = RADIUS + LIFT - DROOP;
+    const { gun, old, fresh, on, off, gunner, coming, going, axle, home } = this.corners[c], things = this.groups[c], rear = c > 1, y = this.hub(rear), high = RADIUS + LIFT - DROOP;
     const hubX = axle.x - Math.sin(axle.camber) * RADIUS;
     put(things, HUB, hubX, y, axle.z, 0, axle.camber, 0);
+    this.fitted[c] = t <= old.start ? 0 : t < fresh.end ? 1 : 2;
     old.read(t, row);
     if (t <= old.start) row[1] = y;
     else {
@@ -328,11 +395,9 @@ export class PitCrew {
     if (t >= fresh.end) row[1] = y;
     coming.read(t, v);
     put(things, NEW, row[0], row[1], row[2], row[3], row[4], row[5]);
-    // beside him while he runs, before him to take it up
-    const near = span(t, -2.95, -2.3);
-    if (t < -1.9) carried(things, NEW, on, t, BESIDE * (near - 1), RADIUS, ROLL + (AHEAD - ROLL) * span(t, -3.3, -2.6), Math.PI, 0, 0, 1);
-    if (t > 2.6) carried(things, OLD, off, t, BESIDE, RADIUS, ROLL, 0, 0, 0, span(t, 2.6, 3.3));
-    this.rolls[c] = t < 0 ? v[0] : 0;
+    if (t < -1.9 || this.acts[c * 3 + 2]) this.roll(c, on, t, things);
+    if (t > 2.6) carried(things, OLD, off, Math.min(t, home), BESIDE, RADIUS, ROLL, 0, 0, 0, span(t, 2.6, 3.3));
+    this.rolls[c] = t < 0 && !this.acts[c * 3 + 2] ? v[0] : 0;
     going.read(t, v);
     this.rolls[c + 4] = t > 3 ? v[0] : 0;
     gun.read(t, row);
@@ -345,11 +410,16 @@ export class PitCrew {
     if (t > 1.95) carried(things, GUN, gunner, t, -.17, .92, .62, 0, 0, .35, span(t, 1.95, 2.7));
     this.sockets[c] = -40 * span(t, STUCK[0] - .15 + LATE * +rear, STUCK[0] + .06 + LATE * +rear) + 40 * span(t, 1.08 + LATE * +rear, 1.37 + LATE * +rear);
   }
+  /** A new wheel is beside its man while he runs, before him to take it up. */
+  private roll(c: number, on: Plan, t: number, things: Float64Array): void {
+    const { plan, time } = this.acts[c * 3 + 2] ?? { plan: on, time: t }, left = time - this.brought.get(plan)!;
+    carried(things, NEW, plan, time, BESIDE * (span(left, -.75, -.1) - 1), RADIUS, ROLL + (AHEAD - ROLL) * span(left, -1.1, -.4), Math.PI, 0, 0, 1);
+  }
   /** how far each wheel has rolled besides its own turn on the car (rad): the new ones, then the old ones */
   readonly rolls = new Float64Array(8);
 
   private setJacks(t: number): void {
-    const things = this.groups[4], s = -this.lane, [, , , , , , , , , , , , { plan: front }, { plan: rear }] = this.people;
+    const things = this.groups[4], s = -this.lane, [, , , , , , , , , , , , { plan: front }, { plan: rear }] = this.people, act = this.acts[12];
     // Before and after the stop a jack is where its man pulls it.
     const jack = (plan: Plan, pull: number, base: number, handle: number, arm: number, still: boolean, x: number, z: number, yaw: number, swing: number, pad: number, down: number) => {
       if (!still) {
@@ -365,7 +435,11 @@ export class PitCrew {
     };
     let under = .197 + this.front + (this.front - this.rear) / 3.6 * 1.18;
     let pad = Math.min(under - .004, .185 + (LIFT + .02) * span(t, .02, .28)) - .12 * span(t, DROP, DROP + .1);
-    jack(front, PULL[0], FRONT_BASE, FRONT_HANDLE, FRONT_ARM, t > -2.6 && t < 1.82, 0, 3.33, 0, s * SWIVEL * span(t, .8, 1.36), pad, .84 - .24 * span(t, .02, .28) + .24 * span(t, 1.9, 2.5));
+    if (act) {
+      act.plan.root(act.time, root);
+      const x = root[0] + PULL[0] * Math.sin(root[2]), z = root[1] + PULL[0] * Math.cos(root[2]), yaw = root[2] + Math.PI;
+      put(things, FRONT_BASE, x, .09, z, yaw, 0, 0); put(things, FRONT_ARM, x, .09, z, yaw, 0, Math.asin((pad - .09) / .36)); put(things, FRONT_HANDLE, x, .09, z, yaw, 0, -.84);
+    } else jack(front, PULL[0], FRONT_BASE, FRONT_HANDLE, FRONT_ARM, t > -2.6 && t < 1.82, 0, 3.33, 0, s * SWIVEL * span(t, .8, 1.36), pad, .84 - .24 * span(t, .02, .28) + .24 * span(t, 1.9, 2.5));
     under = .284 + this.rear - (this.front - this.rear) / 3.6 * .6;
     pad = Math.min(under - .004, .272 + (LIFT + .015) * span(t, .12, .42)) - .14 * span(t, DROP, DROP + .1);
     jack(rear, PULL[1], REAR_BASE, REAR_HANDLE, REAR_ARM, t > .06 && t < 1.84, 0, -2.72, Math.PI, 0, pad, 1.0 - .26 * span(t, .12, .42) + .26 * span(t, 1.9, 2.4));
@@ -379,13 +453,13 @@ export class PitCrew {
     things[o] = x; things[o + 1] = y; things[o + 2] = z;
     qBody(things, o + 3, Math.PI + .45, .52, 0);
     if (t < -1.6) carried(things, TOOL, wing, t, -.2, .92, .72, 0, 0, .5, 1 - span(t, -2.6, -1.8));
-    if (t > 1.2) carried(things, TOOL, wing, t, -.2, .92, .72, 0, 0, .5, span(t, 1.06, DONE - .02));
+    if (t > 1.06) carried(things, TOOL, wing, t, -.2, .92, .72, 0, 0, .5, span(t, 1.06, DONE - .02));
   }
 
   /** Writes the figure of one member; `at` gets x and z of its origin in the box. */
   pose(i: number, figure: Figure, at: Float64Array): void {
-    const { plan, group, side } = this.people[i];
-    plan.pose(this.times[group], this.clock.live, this.groups[group], figure, at);
+    const { plan, group, side } = this.people[i], act = this.acts[i];
+    (act?.plan ?? plan).pose(act?.time ?? this.times[group], this.clock.live, this.groups[group], figure, at);
     if (side < 0) { mirror(figure); at[0] = -at[0]; }
   }
 }

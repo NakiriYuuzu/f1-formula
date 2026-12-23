@@ -43,8 +43,6 @@ fn articulated(v: Vertex, p: vec3f, point: f32) -> vec3f {
     let d = yz - hinge;
     yz = hinge + vec2f(cos(state.z) * d.x + sin(state.z) * d.y, cos(state.z) * d.y - sin(state.z) * d.x);
   }
-  let repair = poses[8u + v.instance * 9u].data.xy;
-  yz += select(vec2f(.11, -.08) * repair.y, vec2f(.16, .33) * repair.x, kind == FRONT_WING) * point;
   // The front wing hangs on the side that was hit, the rear wing leans to it.
   if (kind == FRONT_WING) { return vec3f(p.x, yz.x - select(0., state.x, v.p.x * state.x > 0) * (p.x - .1 * sign(v.p.x) * point), yz.y); }
   return vec3f(p.x, yz.x - state.y * (p.x + .5 * sign(state.y) * point), yz.y);

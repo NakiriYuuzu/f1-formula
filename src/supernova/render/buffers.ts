@@ -30,5 +30,18 @@ export function uploadMesh(device: GPUDevice, mesh: Mesh) {
     pass.setIndexBuffer(indices, 'uint32');
   };
   draw.destroy = () => { vertices.destroy(); indices.destroy(); };
+  /** Some of its triangles, by the first float of their first vertex. Draws from the vertices of the whole, which has to stay. */
+  draw.part = (keep: (vertex: number) => boolean) => {
+    const some: number[] = [];
+    for (let i = 0; i < count; i += 3) if (keep(mesh.indices[i] * VERTEX_FLOATS)) some.push(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]);
+    const index = device.createBuffer({ size: some.length * 4, usage: GPUBufferUsage.INDEX, mappedAtCreation: true });
+    new Uint32Array(index.getMappedRange()).set(some);
+    index.unmap();
+    return Object.assign((pass: GPURenderPassEncoder, first: number) => {
+      pass.setVertexBuffer(0, vertices);
+      pass.setIndexBuffer(index, 'uint32');
+      pass.drawIndexed(some.length, 1, 0, 0, first);
+    }, { destroy: () => index.destroy() });
+  };
   return draw;
 }

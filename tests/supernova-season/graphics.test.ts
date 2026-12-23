@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test';
 import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { CarRenderState, PitWork } from '../../src/core/types';
-import { carDims } from '../../src/render/car/dims';
-import { PitCrew } from '../../src/render/track/pitCrew';
+import { TrackFrame } from '../../src/render/track/trackFrame';
 import { CORNERS } from '../../src/supernova/contract';
 import { crewInstances } from '../../src/supernova/crew';
-import { makeContext } from '../renderHarness';
+import { PitLane } from '../../src/supernova/people/motion/pitLane';
 import { FILM_GRID } from '../../src/data/filmGrid';
 import { axleGeometry, createCarSpec } from '../../src/physics/spec';
 import { DEFAULT_SETUP } from '../../src/core/defaults';
@@ -28,49 +27,47 @@ function state(carId: number, s: number): CarRenderState {
   };
 }
 
-test('WebGPU pit box: 16 mechanics wait, service the right car, pause, and clear the box after release', () => {
-  const { ctx, disposer } = makeContext(track);
-  ctx.teamColors = ['#f04c04'];
-  const crew = new PitCrew(ctx, carDims(), new Map([[3, 0], [4, 0]]), true);
-  const data = crewInstances(crew);
-  const box = crew.boxInfo(0)!;
-  const c = { ...state(3, 0), ...box, speed: 0 };
-  const other = { ...c, carId: 4, z: c.z + 22 };
-  function capture(kind?: PitWork['kind'], service = -.5, time = 1) {
-    const work = kind && { kind, progress: .5, activeSeconds: kind === 'penalty' ? 0 : 1, left: 1, corner: 2, compound: c.compound };
-    crew.update([{ ...c, pitService: kind ? service : undefined, pitWork: work }, other], time, []);
-    const count = data.update();
-    expect(count).toBeLessThanOrEqual(data.poses.length / 20);
+test('WebGPU pit box: 22 people wait, serve the right car, stand still with the clock, and clear the box after release', () => {
+  const lane = new PitLane(track, new TrackFrame(track), [{ cars: [3, 4] }]), data = crewInstances(lane, []);
+  const { x, z, yaw, side } = lane.doors[0], away = 8, box = poseAt(track, 0, 0);
+  const c = { ...state(3, 0), x: x - side * away * Math.cos(yaw), z: z + side * away * Math.sin(yaw), yaw, y: box.y, speed: 0 }, other = { ...c, carId: 4, z: c.z + 22 };
+  const count = (name: string) => data.batches.find(b => b.mesh === names.get(name))!.source.count, names = new Map(data.batches.map((b, i) => [i === 0 ? 'torso' : `${i}`, b.mesh]));
+  function capture(kind?: PitWork['kind'], service = -2, time = 1) {
+    const work = kind && { kind, progress: .5, activeSeconds: kind === 'penalty' ? 0 : 3, left: 3, corner: 2, compound: c.compound, seconds: 8, tyres: 2.5 };
+    lane.update([{ ...c, pitService: kind ? service : undefined, pitWork: work }, other], time, []);
+    const total = data.update();
+    expect(total).toBeLessThanOrEqual(data.poses.length / 20);
     expect(data.poses.every(Number.isFinite)).toBe(true);
-    expect(crew.liftFor(4)).toBe(0);
-    return data.poses.slice(0, count * 20);
+    expect(lane.service(4)).toBeUndefined();
+    return data.poses.slice(0, total * 20);
   }
   capture();
-  expect(crew.liftFor(3)).toBe(0);
-  expect(data.batches.find(b => b.source.name === 'crewRig-torso')?.source.count).toBe(16);
-  crew.reset(); capture('penalty');
-  expect(crew.boxInfo(0)?.phase).toBe('ready');
-  expect(crew.liftFor(3)).toBe(0);
-  const poses = new Set<string>();
+  expect(lane.service(3)).toBeUndefined();
+  expect(count('torso')).toBe(22);
+  const waiting = capture('penalty');
+  expect(lane.service(3)).toEqual({ front: 0, rear: 0, off: 0, gone: 0 });
+  const poses = new Set([waiting.join(',')]);
   for (const job of ['frontWing', 'rearWing', 'floor', 'suspension', 'fuel'] as const) {
-    crew.reset();
     const pose = capture(job);
-    expect(crew.liftFor(3)).toBeGreaterThan(.05);
     expect(capture(job)).toEqual(pose);
     poses.add(pose.join(','));
-    expect(capture(job, -.4, 1.05)).not.toEqual(pose);
+    expect(capture(job, -1.9, 1.25)).not.toEqual(pose);
   }
-  expect(poses.size).toBe(5);
-  crew.reset(); capture('tyres', .45);
-  expect(data.batches.find(b => b.source.name === 'crewTyres')?.source.count).toBe(8);
-  capture('tyres', .92, 1.3);
-  expect(data.batches.find(b => b.source.name === 'crewTyres')?.source.count).toBe(4);
-  capture(undefined, 0, 1.38);
-  expect(crew.liftFor(3)).toBe(0);
-  expect(crew.boxInfo(0)?.phase).toBe('release');
-  crew.reset(); capture();
-  expect(crew.boxInfo(0)?.phase).not.toBe('service');
-  disposer.dispose();
+  expect(poses.size).toBe(6);
+  // On the jacks, with four wheels in hands and four on the ground: on none of the hubs.
+  capture('tyres', .3);
+  expect(lane.service(3)!.front).toBeGreaterThan(.05);
+  expect(lane.service(3)!.off).toBe(15);
+  const sets = () => lane.sets.filter(({ part }) => !part);
+  expect(sets().map(({ shown }) => shown)).toEqual([15, 15]);
+  capture('tyres', .95, 2.6);
+  expect(sets().map(({ seated }) => seated)).toEqual([0, 15]);
+  capture(undefined, 0, 2.8);
+  expect(lane.service(3)!.off).toBe(0);
+  capture(undefined, 0, 4);
+  expect(lane.service(3)).toBeUndefined();
+  capture(undefined, 0, 30);
+  expect(sets().map(({ shown, seated }) => [shown, seated])).toEqual([[15, 0]]);
 });
 
 test('live GP motion samples both split views between ticks and never blends a replacement driver', () => {

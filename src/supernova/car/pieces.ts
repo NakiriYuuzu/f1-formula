@@ -1,12 +1,15 @@
+import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { smoothstep } from '../../core/math';
 import type { CarRenderState } from '../../core/types';
 import type { Part } from '../contract';
 import { VERTEX_FLOATS, type Mesh } from '../mesh';
+import { EXCHANGED, NOSE, ON, TAIL } from '../people/motion/jobs';
 import { cut, type Field } from './geometry';
 
 /** What can come off a car, by its bit in the mask of what is gone. The left of a pair is even, the right one more; wheels are in the order FL, FR, RL, RR. */
 export const PIECE = { tip: 2, wing: 4, floorEdge: 6, mirror: 8, wheel: 10, endplate: 14, rearWing: 16,
-  /** the bar on the roll hoop, and the driver's head: never break off, but the picture filmed from there does not show them */ camera: 17, head: 18 } as const;
+  /** the bar on the roll hoop, and the driver's head: never break off, but the picture filmed from there does not show them */ camera: 17, head: 18,
+  /** the rest of a nose with its wing: only the crew takes it off */ nose: 19 } as const;
 /** Every piece that can break off. */
 export const PIECES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 export const isWheel = (piece: number) => piece >= PIECE.wheel && piece < PIECE.wheel + 4;
@@ -20,15 +23,19 @@ const AT = {
   floor: bits(PIECE.floorEdge, PIECE.floorEdge + 1, PIECE.mirror, PIECE.mirror + 1),
   suspension: bits(PIECE.wheel, PIECE.wheel + 1, PIECE.wheel + 2, PIECE.wheel + 3),
 };
+/** What a crew carries away and brings anew as one. */
+export const EXCHANGE = { nose: AT.frontWing | bit(PIECE.nose), tail: AT.rearWing };
 export type Harm = Required<CarRenderState['damage']>;
 
 /** The damage that still shows: the crew takes the broken parts off and puts new ones on in the course of its jobs. */
-export function harmOf({ damage: { frontWing, rearWing, floor = 0, suspension = 0, corner = 0 }, pitWork: job }: Pick<CarRenderState, 'damage' | 'pitWork'>): Harm & { front: number; rear: number } {
+export function harmOf({ damage: { frontWing, rearWing, floor = 0, suspension = 0, corner = 0 }, pitWork: job }: Pick<CarRenderState, 'damage' | 'pitWork'>): Harm {
   const after = (kind: string, ...earlier: string[]) => !job || job.kind === 'penalty' || earlier.includes(job.kind) ? 0 : job.kind === kind ? job.progress : 1;
   const front = after('frontWing'), rear = after('rearWing', 'frontWing'), aligned = after('suspension', 'frontWing', 'rearWing', 'floor');
+  // a new wing is whole from the moment it is on, scratches go bit by bit
+  const left = (damage: number, done: number, on: number) => damage * (damage >= EXCHANGED ? +(done < on) : 1 - smoothstep(.3, .65, done));
   return {
-    frontWing: frontWing * (1 - smoothstep(.3, .65, front)), rearWing: rearWing * (1 - smoothstep(.3, .65, rear)), floor,
-    suspension: suspension - Math.max(0, suspension - .25) * aligned, corner, front, rear,
+    frontWing: left(frontWing, front, ON.nose / NOSE), rearWing: left(rearWing, rear, ON.tail / TAIL), floor,
+    suspension: suspension - Math.max(0, suspension - .25) * aligned, corner,
   };
 }
 
@@ -80,6 +87,9 @@ const saw = (v: number) => Math.abs(v - Math.floor(v) - .5);
 /** A torn edge: positive beyond `at` metres from the middle, on one side of the car. */
 const torn = (side: 1 | -1, at: number): Field => (x, y, z) => side * x - at - .06 * saw(z * 9.7 + y * 4) - .034 * saw(z * 27.1 + 3 * y);
 const MIDDLE = .13, TIP = .56, ARM = .4, SLAB = .64;
+/** The nose comes off here, just ahead of the front tyres (m). */
+const BULKHEAD = 2.17;
+const ahead: Field = (_x, _y, z) => z - BULKHEAD;
 /** The strip of the floor that ends in the edge wing. */
 const strip = (side: 1 | -1): Field => {
   const outside = torn(side, SLAB);
@@ -105,7 +115,10 @@ export function breakable(parts: Part[]): Part[] {
     const right = +name.includes('-right'), side = right ? -1 : 1;
     if (corner !== undefined && group !== 'body') out.push({ ...part, piece: PIECE.wheel + corner });
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) {
-      divide(part, [torn(1, TIP), PIECE.tip], [torn(-1, TIP), PIECE.tip + 1], [torn(1, MIDDLE), PIECE.wing], [torn(-1, MIDDLE), PIECE.wing + 1]);
+      divide(part, [torn(1, TIP), PIECE.tip], [torn(-1, TIP), PIECE.tip + 1], [torn(1, MIDDLE), PIECE.wing], [torn(-1, MIDDLE), PIECE.wing + 1], [ahead, PIECE.nose]);
+    } else if (/^(front-)?nose/.test(name)) {
+      divide(part, [ahead, PIECE.nose]);
+      if (name === 'nose') out.push(...closed(part, out[out.length - 1].geometry));
     } else if (/^rear-(scroll|marker)/.test(name)) out.push({ ...part, piece: PIECE.endplate + right });
     else if (/^rear-(cranked|swept|flight)|^flap-/.test(name)) out.push({ ...part, piece: PIECE.rearWing });
     else if (/^floor-(edge|bargeboard)/.test(name)) out.push({ ...part, piece: PIECE.floorEdge + right });
@@ -115,6 +128,21 @@ export function breakable(parts: Part[]): Part[] {
     else out.push(part);
   }
   return out;
+}
+
+/** What shows where the nose has come off: a dark wall on the car, and one on the nose. */
+function closed(part: Part, geometry: BufferGeometry): Part[] {
+  const at = geometry.getAttribute('position').array, rim: [number, number][] = [];
+  for (let i = 0; i < at.length; i += 3) if (Math.abs(at[i + 2] - BULKHEAD) < 1e-4) rim.push([at[i], at[i + 1]]);
+  const middle = rim.reduce((sum, [, y]) => sum + y / rim.length, 0);
+  rim.sort((a, b) => Math.atan2(a[1] - middle, a[0]) - Math.atan2(b[1] - middle, b[0]));
+  return ([[1, 0], [-1, PIECE.nose]] as const).map(([side, piece]) => {
+    const wall = new BufferGeometry(), index = rim.flatMap((_, i) => side > 0 ? [0, i + 1, (i + 1) % rim.length + 1] : [0, (i + 1) % rim.length + 1, i + 1]);
+    wall.setAttribute('position', new Float32BufferAttribute([0, middle, BULKHEAD, ...rim.flatMap(([x, y]) => [x, y, BULKHEAD])], 3));
+    wall.setAttribute('normal', new Float32BufferAttribute([...rim, 0].flatMap(() => [0, 0, side]), 3));
+    wall.setIndex(index);
+    return { ...part, name: 'bulkhead', geometry: wall, color: 0x101113, finish: 'carbon', ...(piece && { piece }) };
+  });
 }
 
 export interface Loose {

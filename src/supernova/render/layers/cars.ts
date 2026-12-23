@@ -1,4 +1,5 @@
 import { lodAt } from '../../car';
+import { EXCHANGE } from '../../car/pieces';
 import type { Mesh, Models } from '../../mesh';
 import type { DrawCar } from '../../pose';
 import { uploadMesh, type DrawMesh } from '../buffers';
@@ -6,8 +7,11 @@ import type { FrameView, Sees } from '../layer';
 
 /** Radius of a sphere around a car, wings and all. */
 export const CAR_RADIUS = 3.2;
+/** The wheels of a crew are never farther than this from the middle of its box. */
+const SET_RADIUS = 14;
 /** Cars farther from the followed one than this do not show in its paint (m). */
 const MIRRORED = 26;
+type Loose = Record<'wheels' | 'nose' | 'tail', ReturnType<DrawMesh['part']>>;
 const isGhost = (car: DrawCar) => 'ghost' in car && car.ghost;
 const isHidden = (car: DrawCar) => 'visible' in car && !car.visible;
 
@@ -16,15 +20,24 @@ export function createCars(device: GPUDevice, models: Models) {
   const teams = models.teams.map(({ car, numbers }) => ({
     car: uploadMesh(device, car), numbers: numbers.map(mesh => uploadMesh(device, mesh)),
   }));
-  const entries = new Map<number, { full: DrawMesh; mid: DrawMesh; far: DrawMesh; decals?: DrawMesh }>();
+  const entries = new Map<number, { full: DrawMesh; mid: DrawMesh; far: DrawMesh; decals?: DrawMesh; loose: Record<'full' | 'mid', Loose> }>();
   const bodies = new Map<Mesh, DrawMesh>();
   const body = (mesh: Mesh) => {
     const shared = bodies.get(mesh) ?? uploadMesh(device, mesh);
     bodies.set(mesh, shared);
     return shared;
   };
+  /** The parts of a car that are drawn when they are not on it. */
+  const loose = new Map<DrawMesh, Loose>();
+  function looseOf(mesh: DrawMesh, { vertices }: Mesh) {
+    const piece = (mask: number) => mesh.part(v => vertices[v + 12] === 1 && (mask >> vertices[v + 13] & 1) === 1);
+    const known = loose.get(mesh) ?? { wheels: mesh.part(v => vertices[v + 12] >= 2 && vertices[v + 12] <= 5), nose: piece(EXCHANGE.nose), tail: piece(EXCHANGE.tail) };
+    loose.set(mesh, known);
+    return known;
+  }
   for (const [id, { car, mid = car, far = mid, decals }] of models.race?.cars ?? []) {
-    entries.set(id, { full: body(car), mid: body(mid), far: body(far), decals: decals && uploadMesh(device, decals) });
+    const full = body(car), middle = body(mid);
+    entries.set(id, { full, mid: middle, far: body(far), decals: decals && uploadMesh(device, decals), loose: { full: looseOf(full, car), mid: looseOf(middle, mid) } });
   }
   // The showroom field: two cars per team, with one body mesh for both.
   function drawTeams(pass: GPURenderPassEncoder, cars: readonly DrawCar[], first: number, sees: Sees, decals: boolean) {
@@ -54,6 +67,11 @@ export function createCars(device: GPUDevice, models: Models) {
         entry[lod](pass, 1, i);
         if (decals && lod !== 'far') entry.decals?.(pass, 1, i);
       });
+      view.sets?.forEach((set, i) => {
+        if (!sees(set, SET_RADIUS)) return;
+        const { position: eye, fov } = view.camera, near = lodAt(Math.hypot(set.x - eye.x, set.y - eye.y, set.z - eye.z) / scale, fov) === 'full' && texel <= .02;
+        entries.get(set.carId)?.loose[near ? 'full' : 'mid'][set.part ?? 'wheels'](pass, cars.length + i);
+      });
     },
     /** The other cars around the followed one, in simple shapes. */
     drawNear(pass: GPURenderPassEncoder, { cars, focus }: FrameView) {
@@ -77,6 +95,7 @@ export function createCars(device: GPUDevice, models: Models) {
     dispose() {
       for (const team of teams) { team.car.destroy(); for (const number of team.numbers) number.destroy(); }
       for (const { decals } of entries.values()) decals?.destroy();
+      for (const parts of loose.values()) for (const part of Object.values(parts)) part.destroy();
       for (const body of bodies.values()) body.destroy();
     },
   };
