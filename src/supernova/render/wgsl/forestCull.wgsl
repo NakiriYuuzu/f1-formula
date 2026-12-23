@@ -29,6 +29,13 @@ fn shades(centre: vec3f, radius: f32) -> bool {
   return all(abs(p.xy) < vec2f(1 + across)) && p.z < 1.05 && p.z > -.05;
 }
 
+// Does the view hold any of its shadow? Crowns ask for their light some metres nearer to the sun than they are.
+fn shadowSeen(centre: vec3f, height: f32, radius: f32) -> bool {
+  let end = centre - f.sun * ((height + 30) / max(f.sun.y, .1));
+  for (var i = 0; i < 4; i++) { if (max(dot(cull.planes[i], vec4f(centre, 1)), dot(cull.planes[i], vec4f(end, 1))) < -radius - 15) { return false; } }
+  return true;
+}
+
 fn sort(tree: vec4u) {
   let plant = (tree.w >> 19) & 31;
   let looks = cull.plants[plant]; // half its width for each metre of height, 1 for a bush
@@ -60,7 +67,7 @@ fn sort(tree: vec4u) {
     put(SHADES, tree);
   }
   if (cull.focus.w > 0 && distance(foot.xz, cull.focus.xz) < cull.focus.w && height > 3) { put(AROUND, giving(tree, 0, false)); }
-  if (CASTING && (!bush || away < 60) && shades(centre, bound)) { put(CASTERS + plant, tree); }
+  if (CASTING && (!bush || away < 60) && shades(centre, bound) && shadowSeen(centre, height, bound)) { put(CASTERS + plant, tree); }
   if (f.wet > 0 && away < MIRRORED) {
     let image = centre - f.roadPlane.xyz * (2 * dot(f.roadPlane, vec4f(centre, 1)));
     if (seen(image, bound) && dot(f.roadPlane, vec4f(foot, 1)) > -4) { put(IMAGES, giving(tree, 0, false)); }
