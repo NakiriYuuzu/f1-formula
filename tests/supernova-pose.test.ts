@@ -53,6 +53,24 @@ test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in th
   expect(heat[3]).toBe(heat[2]);
 });
 
+test('the load of each wheel reaches the shader: how far its tyre is pressed in, and its hub as much lower', () => {
+  const loads = [2700, 5400, 8100, 27000], wheels = loads.map(load => ({ spin: 0, compression: 0, load, water: 0, slip: 0, spray: 0 }));
+  const car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 70, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
+    damage: { frontWing: 0, rearWing: 0 } } as unknown as CarRenderState;
+  const seen = (target: CarRenderState) => {
+    const scene = new SceneData(new Float32Array());
+    scene.update([target], { target, camera: new PerspectiveCamera(), sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView, 100, 100);
+    return [0, 1, 2, 3].map(w => ({ sink: scene.poses[(2 + w) * POSE_FLOATS + 17], hub: scene.poses[(6 + w) * POSE_FLOATS + 13] }));
+  };
+  // 270 N per mm, and never deeper than 38 mm
+  for (const [w, { sink, hub }] of seen({ ...car, wheels }).entries()) {
+    expect(sink).toBeCloseTo([.01, .02, .03, .038][w], 6);
+    expect(hub).toBeCloseTo(.36 - sink, 6);
+  }
+  // a replay without wheel loads shows a resting car
+  for (const { sink } of seen(car)) expect(sink).toBeCloseTo(2000 / 270_000, 6);
+});
+
 test('the DRS flap takes .15 s to turn 24 degrees; a car seen for the first time or after a jump has it where it belongs', () => {
   const scene = new SceneData(new Float32Array()), car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 80, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
     damage: { frontWing: 0, rearWing: 0 } } as unknown as CarRenderState;
