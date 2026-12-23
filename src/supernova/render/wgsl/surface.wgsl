@@ -37,7 +37,7 @@ fn laid(s: ptr<function, Surface>, k: Slopes, footprint: f32, layer: u32) -> Til
   let tile = tileAt(layer, uv / TILE_SIZE, k.dx / TILE_SIZE, k.dz / TILE_SIZE);
   let broad = broadTile(layer, uv, k.dx, k.dz);
   let far = nearBroad(footprint);
-  (*s).base *= (.9 + .2 * noise(uv / 14)) * mix(vec3f(1), tile.tint, near * .85) * mix(vec3f(1), broad.tint, .6 * far);
+  (*s).base *= mix(vec3f(1), tile.tint, near * .85) * mix(vec3f(1), broad.tint, .6 * far);
   let lean = tile.lean * near + broad.lean * .35 * far;
   (*s).n = normalize((*s).n + vec3f(lean.x, 0, lean.y));
   (*s).rough = .96;
@@ -45,35 +45,37 @@ fn laid(s: ptr<function, Surface>, k: Slopes, footprint: f32, layer: u32) -> Til
   (*s).dielectric = .022;
   return tile;
 }
-// `place`: metres from the tarmac or its kerb, metres along the lap. Without a lap its second part is below 1.
-fn grass(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f) {
+// `place`: metres from the tarmac or its kerb, metres along the lap + 1. Without a lap its second part is below 1. `wear`: how much cars
+// drive over it, and below 0 how near the barrier is. Returns the share of bare earth.
+fn grass(s: ptr<function, Surface>, k: Slopes, footprint: f32, place: vec2f, wear: f32) -> f32 {
   let uv = (*s).p.xz;
   let lap = place.y >= 1;
   let tile = laid(s, k, footprint, TILE_TURF);
   let beside = select(20., place.x, lap);
-  // Mowers go along the track, and earth shows where cars run wide.
-  (*s).base *= 1 + .1 * sin(beside * 1.7) * (1 - smoothstep(.4, 2, footprint));
-  let worn = saturate(wornAt(beside, place.y, uv) * (1 + (tile.height - .5) * nearTile(footprint)));
+  let way = (k.dz * k.du.x - k.dx * k.dv.x) * sign(k.du.x * k.dv.y - k.dv.x * k.du.y);
+  (*s).base *= sward(beside, place.y - 1, uv, select(vec2f(0), way / max(length(way), 1e-9), lap), (*s).v, saturate(-wear), footprint);
+  let worn = saturate(wornAt(beside, place.y - 1, uv, saturate(wear)) * (1 + (tile.height - .5) * 1.6 * nearTile(footprint)));
   let earth = vec3f(.135, .102, .067) * mix(1, dot(tile.tint, LUMA), .5);
-  (*s).base = mix((*s).base, earth, worn * .85);
+  (*s).base = mix((*s).base, earth, worn * .9);
+  return worn;
 }
-// Rain darkens the ground, and it shines where it lies level: as the land that goes on behind it.
-fn damp(s: ptr<function, Surface>) {
+// Rain darkens the ground, as the land that goes on behind it. Water stands on bare earth: between blades of grass nobody sees it.
+fn damp(s: ptr<function, Surface>, bare: f32) {
   if (f.wet <= 0) { return; }
   let at = (*s).p.xz;
-  let pool = smoothstep(.52, .75, noise(at / 3.1) * .7 + .3 * noise(at / 11)) * smoothstep(.985, .999, (*s).face.y);
-  (*s).base *= 1 - .45 * f.wet * (.55 + .45 * pool);
-  (*s).rough = mix((*s).rough, mix(.62, .12, pool * .55), f.wet);
-  (*s).dielectric = mix((*s).dielectric, .04, f.wet);
+  let pool = bare * smoothstep(.52, .75, noise(at / 3.1) * .7 + .3 * noise(at / 11)) * smoothstep(.985, .999, (*s).face.y);
+  (*s).base = mix((*s).base, drenched((*s).base) * mix(vec3f(.95, 1.02, .9), vec3f(1), bare), f.wet);
+  (*s).rough = mix((*s).rough, mix(mix(.8, .62, bare), .12, pool * .55), f.wet);
+  (*s).dielectric = mix((*s).dielectric, mix(.03, .04, bare), f.wet);
 }
 fn solid(in: Fragment) -> vec4f {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
   let footprint = max(length(k.dx), length(k.dz));
   switch (in.kind) {
-    case GRASS: { grass(&s, k, footprint, in.material.xy); damp(&s); }
-    case SAND: { _ = laid(&s, k, footprint, TILE_SAND); damp(&s); }
-    case TERRAIN: { _ = laid(&s, k, footprint, TILE_PAVED); }
+    case GRASS: { damp(&s, grass(&s, k, footprint, in.material.xy, in.material.w)); }
+    case SAND: { _ = laid(&s, k, footprint, TILE_SAND); s.base *= .9 + .2 * noise(s.p.xz / 14); damp(&s, 1); }
+    case TERRAIN: { _ = laid(&s, k, footprint, TILE_PAVED); s.base *= .9 + .2 * noise(s.p.xz / 14); }
     case BARRIER: { barrier(&s, k, placeOn(in, k)); }
     case GUARD_RAIL: { guardRail(&s, placeOn(in, k)); }
     case TYRE_WALL: { tyreWall(&s, placeOn(in, k), in.color); }

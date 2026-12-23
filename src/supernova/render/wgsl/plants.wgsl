@@ -96,7 +96,9 @@ fn leafLight(base: vec3f, thin: f32, n: vec3f, v: vec3f, toSun: vec3f, sun: vec3
 }
 
 // Which samples of a pixel a surface with holes covers. `giving`: how far it has given way to another level, negative for the
-// one that takes over: together the two cover every sample once.
+// one that takes over. The new one comes before the old one goes: their leaves are not in the same places, and where each had
+// half the samples one saw through both.
+fn arrived(giving: f32) -> f32 { return saturate(2 * (-1 - giving)); }
 fn covered(alpha: f32, giving: f32, pixel: vec2f, salt: f32) -> u32 {
   let turn = hash(floor(pixel));
   let noise = fract(turn * 7.3 + salt * .618);
@@ -105,7 +107,7 @@ fn covered(alpha: f32, giving: f32, pixel: vec2f, salt: f32) -> u32 {
   for (var i = 0u; i < samples; i++) {
     let step = f32(i) / f32(samples);
     let here = fract(turn + step);
-    let shown = select(-1 - giving > here, here >= giving, giving >= 0);
+    let shown = select(arrived(giving) > here, here >= 2 * giving - 1, giving >= 0);
     if (shown && alpha > (fract(noise + step) * .92 + .04)) { mask |= 1u << i; }
   }
   return mask;
@@ -155,24 +157,27 @@ struct Shown { @location(0) colour: vec4f, @location(1) water: vec4f, @builtin(s
 @fragment fn leaf(in: Leaf) -> Shown {
   let dx = dpdx(in.uv);
   let dy = dpdy(in.uv);
+  let px = dpdx(in.p);
+  let py = dpdy(in.p);
   let picture = textureSampleGrad(foliage, leafSampler, in.uv, in.kind.x, dx, dy);
-  let relief = textureSampleGrad(foliageRelief, leafSampler, in.uv, in.kind.x, dx, dy).rgb;
-  let across = cross(dpdx(in.p), dpdy(in.p));
+  let across = cross(px, py);
   let level = log2(max(length(dx), length(dy)) * 512);
   // Sharp outlines close by, and leaves that grow as they shrink, so that crowns stay as dense from afar.
   let sharp = saturate((picture.a - .45) / max(fwidth(picture.a), .001) + .5);
   // A card seen from its edge would be a streak.
   let size = max(.000001, length(across));
-  let edgeways = smoothstep(.23, .32, abs(dot(across / size, normalize(f.eye - in.p))));
+  let v = normalize(f.eye - in.p);
+  let edgeways = smoothstep(.23, .32, abs(dot(across / size, v)));
   let alpha = select(1, edgeways * mix(sharp, picture.a * (1 + .07 * max(0, level)), saturate(level + .5)), in.kind.y == 1);
   let mask = covered(alpha, in.wood.a, in.clip.xy, f32(in.kind.x) + floor(in.base.r * 400));
-  if (mask == 0) { discard; }
+  // Two thirds of a card are holes. `discard` alone would light them all the same.
+  if (mask == 0) { discard; return Shown(vec4f(0), vec4f(0), 0); }
 
-  let v = normalize(f.eye - in.p);
+  let relief = textureSampleGrad(foliageRelief, leafSampler, in.uv, in.kind.x, dx, dy).rgb;
   let rel = picture.rgb / .214;
   var n = normalize(in.n);
   // The lean of a single leaf, along the edges of its card.
-  let right = normalize(dpdx(in.p) * dy.y - dpdy(in.p) * dx.y + vec3f(.00001));
+  let right = normalize(px * dy.y - py * dx.y + vec3f(.00001));
   let up = normalize(cross(across / size, right));
   let lean = relief.xy * 2 - 1;
   n = normalize(n + (right * lean.x + up * lean.y) * 1.5);
@@ -242,18 +247,21 @@ fn picture(tree: vec4u, corner: u32, eye: vec3f) -> Picture {
     uv[i] = vec2f(dot(on, right), -dot(on, cross(view, right))) / plant.frame.y * .5 + .5;
   }
   let p = middle + turnedBy(q * t.scale, t.turn);
+  // Mostly the nearest view: a mean of three has neither branches nor hollows.
+  let shares = pow(vec3f(1 - max(part.x, part.y), min(part.x, part.y), abs(part.x - part.y)), vec3f(2.5));
   let giving = select(.502 - .498 * (1 + t.giving), .498 * t.giving, t.giving >= 0);
   let beside = ambient(normalize(vec3f(v.x, .15, v.z))) + lampsOn(t.foot + vec3f(0, t.height * .6, 0), v, t.street);
   let above = ambient(vec3f(0, 1, 0));
   return Picture(vec4f(0), p + sway(t.foot, t.height, p.y - t.foot.y), vec4f(uv[0], uv[1]), vec4f(uv[2], plant.frame.x + q.y, at.x * plant.frame.z),
     vec4u(u32(first.x) | (u32(first.y) << 4) | (u32(third.x) << 8) | (t.plant << 16),
-      pack4x8unorm(vec4f(1 - max(part.x, part.y), min(part.x, part.y), giving, pow(saturate(-dot(v, f.sun)), 4))),
+      pack4x8unorm(vec4f(shares.xy / (shares.x + shares.y + shares.z), giving, pow(saturate(-dot(v, f.sun)), 4))),
       pack4x8unorm(vec4f(sqrt(leafColour(plant, t.dice, t.foot.xz) * 2), 1)), pack4x8snorm(vec4f(turnedBack(f.sun, t.turn), 0))),
     vec4u(pack2x16float(above.rg), pack2x16float(vec2f(above.b, t.closed)), pack2x16float(beside.rg), pack2x16float(vec2f(beside.b, t.height * .11 / max(f.sun.y, .2)))));
 }
 struct Seen { n: vec3f, shade: f32, alpha: f32, giving: f32 } // shade: wood below .2, leaves from .25
 // `small`: every pixel shows one of the three views, which is enough where a picture is drawn smaller than it is.
-fn seenIn(in: Picture, small: bool) -> Seen {
+// `aside`: looks this far beside the place, in shares of the picture.
+fn seenIn(in: Picture, small: bool, aside: vec2f) -> Seen {
   let layer = in.packed.x >> 16;
   let first = vec2f(f32(in.packed.x & 15), f32((in.packed.x >> 4) & 15));
   let step = f32((in.packed.x >> 8) & 1);
@@ -261,9 +269,9 @@ fn seenIn(in: Picture, small: bool) -> Seen {
   let dx = dpdx(in.uv01.xy) / VIEWS;
   let dy = dpdy(in.uv01.xy) / VIEWS;
   let edge = vec2f(.012);
-  let a = (first + clamp(in.uv01.xy, edge, 1 - edge)) / VIEWS;
-  let b = (first + 1 + clamp(in.uv01.zw, edge, 1 - edge)) / VIEWS;
-  let c = (first + vec2f(step, 1 - step) + clamp(in.uv2.xy, edge, 1 - edge)) / VIEWS;
+  let a = (first + clamp(in.uv01.xy + aside, edge, 1 - edge)) / VIEWS;
+  let b = (first + 1 + clamp(in.uv01.zw + aside, edge, 1 - edge)) / VIEWS;
+  let c = (first + vec2f(step, 1 - step) + clamp(in.uv2.xy + aside, edge, 1 - edge)) / VIEWS;
   var sum: vec4f;
   if (small) {
     let turn = hash(floor(in.clip.xy) + 7);
@@ -308,26 +316,31 @@ fn litPicture(in: Picture, s: Seen) -> vec3f {
   return out;
 }
 @fragment fn crown(in: Picture) -> Shown {
-  var s = seenIn(in, false);
   // From close by a picture is too coarse for leaves: a pattern of them gives it their outlines and the dark between them.
   let at = vec2f(in.uv2.w, -in.uv2.z) * min(.4, 4.5 / forest.plants[in.packed.x >> 16].crown.w) + vec2f(f32(in.packed.z & 0xFF), f32((in.packed.z >> 8) & 0xFF)) / 7;
   let dx = dpdx(at);
   let dy = dpdy(at);
   let near = saturate(5 - log2(max(length(dx), length(dy)) * 512));
+  // Each leaf shows a place some way off, about a texel of the picture: so an outline breaks up into leaves. Needles are finer.
+  let lean = textureSampleGrad(foliageRelief, leafSampler, at, LEAVES, dx, dy).rg * 2 - 1;
+  var s = seenIn(in, false, lean * (near * (1 + 3.4 * smoothstep(.1, .35, forest.plants[in.packed.x >> 16].green.a)) / PICTURE));
   if (near > 0 && s.shade > .25) {
     let leaves = textureSampleGrad(foliage, leafSampler, at, LEAVES, dx, dy);
     s.alpha += (leaves.a - .7) * .6 * near;
     s.shade = .25 + (s.shade - .25) * mix(1, .4 + .6 * min(2.4, leaves.a * dot(leaves.rgb, LUMA) / .16), near);
   }
-  let mask = covered(saturate(s.alpha * 1.7 - .3), s.giving, in.clip.xy, f32(in.packed.z & 0xFFFF));
-  if (mask == 0) { discard; }
+  // Where it is drawn larger than it is, its soft edges would spread over many pixels, and the samples in them would show as a grid.
+  let texel = log2(max(length(dpdx(in.uv01.xy)), length(dpdy(in.uv01.xy))) * PICTURE);
+  let alpha = mix(saturate(s.alpha * 1.7 - .3), saturate((s.alpha - .47) / max(fwidth(s.alpha), .02) + .5), saturate(.5 - texel));
+  let mask = covered(alpha, s.giving, in.clip.xy, f32(in.packed.z & 0xFFFF));
+  if (mask == 0) { discard; return Shown(vec4f(0), vec4f(0), 0); }
   return Shown(vec4f(litPicture(in, s), 0), vec4f(0), mask);
 }
 
 // Far away the hardware spreads the samples, and a picture has more leaves than the screen.
 @fragment fn crownSmall(in: Picture) -> Drawn {
-  let s = seenIn(in, true);
-  let alpha = saturate(s.alpha * 1.7 - .3) * select(-s.giving - 1, 1 - s.giving, s.giving >= 0);
+  let s = seenIn(in, true, vec2f(0));
+  let alpha = saturate(s.alpha * 1.7 - .3) * select(arrived(s.giving), 1, s.giving >= 0);
   if (SAMPLES < 2 && alpha < hash(floor(in.clip.xy))) { discard; }
   return Drawn(vec4f(litPicture(in, s), alpha), vec4f(0));
 }
@@ -344,7 +357,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   return greenOf(in).rgb * .8 * (skylight.sun.rgb * saturate(dot(s.n, unpack4x8snorm(in.packed.w).xyz)) * .25 + mix(beside, above, s.n.y * s.n.y) * .8);
 }
 @fragment fn crownMirrored(in: Picture) -> @location(0) vec4f {
-  let s = seenIn(in, true);
+  let s = seenIn(in, true, vec2f(0));
   if (s.alpha < .45) { discard; }
   let above = in.p.y - f.mirrorLevel;
   if (above < .025) { discard; }
@@ -358,7 +371,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   return out;
 }
 @fragment fn crownAround(in: Picture) -> @location(0) vec4f {
-  let s = seenIn(in, true);
+  let s = seenIn(in, true, vec2f(0));
   let away = length(in.p - f.probe);
   if (s.alpha < .45 || in.p.y - f.probe.y < -.16 * away) { discard; }
   let fade = 1 - smoothstep(65, 100, away);
@@ -371,7 +384,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   out.clip = castShadow(out.p);
   return out;
 }
-@fragment fn crownShadow(in: Picture) { if (seenIn(in, true).alpha < .4) { discard; } }
+@fragment fn crownShadow(in: Picture) { if (seenIn(in, true, vec2f(0)).alpha < .4) { discard; } }
 
 // ---- Shadows of single trees and of the edge of a wood, where the shadow maps do not reach ----
 @vertex fn cardCast(@builtin(vertex_index) corner: u32, @location(4) tree: vec4u) -> Picture {
@@ -389,7 +402,7 @@ fn plainly(in: Picture, s: Seen) -> vec3f {
   return out;
 }
 @fragment fn crownCast(in: Picture) -> @location(0) vec4f {
-  return vec4f(0, 0, 0, greenOf(in).a * seenIn(in, true).alpha);
+  return vec4f(0, 0, 0, greenOf(in).a * seenIn(in, true, vec2f(0)).alpha);
 }
 
 // ---- The ground is dark around a trunk, and damp leaves lie there ----

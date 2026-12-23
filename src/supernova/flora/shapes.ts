@@ -65,7 +65,7 @@ function growCrown(g: Growth, form: CrownForm, height: number) {
   const light: V[] = [], count = Math.round(380 + 160 * Math.min(2, across * depth / 60));
   const groups = Array.from({ length: form.clumps }, (_, i) => spot(.06 + .88 * ((i * .618 + g.range(0, .2)) % 1), g.range(.5, .92), i * 2.4 + g.range(-.4, .4)));
   for (let i = 0; i < count; i++) {
-    const inGroup = groups.length && g.random() > .12, spreadAcross = across * .19, t = g.random();
+    const inGroup = groups.length && g.random() > form.filled, spreadAcross = across * .19, t = g.random();
     const p = inGroup ? add(groups[i % groups.length], [g.normal() * spreadAcross, g.normal() * Math.min(spreadAcross, depth * .13), g.normal() * spreadAcross])
       : spot(t, g.random() ** .4, g.range(0, TAU));
     if (p[1] > base * .92 && p[1] < height) light.push(p);
@@ -144,14 +144,16 @@ function growFir(g: Growth, { base, radius, whorls, boughs, droop, trunk }: FirF
   const steps = 9, points = Array.from({ length: steps + 1 }, (_, i) => axis(-.3 + (height * .97 + .3) * i / steps));
   g.tubes.push({ points, radii: points.map((_, i) => trunk * height / 2 * (1.03 - i / steps) * (i ? 1 : 1.5)), phase: 0 });
   for (let i = 0; i < whorls; i++) {
-    // Closer together towards the top, where they are short.
-    const t = base + (1 - base) * (Math.max(0, i + g.range(-.25, .25)) / whorls) ** .82, y = t * height * .965;
-    // Widest a little above the ground, where the lowest boughs are old and thin.
-    const long = radius * height * ((1 - t) ** .82 * (.72 + .28 * smoothstep(0, .16, t - base)) + .035) * g.range(.86, 1.1), turn = g.range(0, TAU);
-    const many = Math.max(3, Math.round(boughs * (t > .85 ? .7 : 1)));
-    for (let k = 0; k < many; k++) {
-      const angle = turn + TAU * k / many + g.range(-.32, .32), length = long * g.range(.72, 1.14), out: V = [Math.cos(angle), 0, Math.sin(angle)];
-      const pitch = lerp(-droop, .55, smoothstep(.35, 1, t)) + g.range(-.13, .13), wide = length * g.range(.7, .86), phase = g.random(), root = axis(y);
+    const turn = g.range(0, TAU);
+    for (let k = 0; k < boughs; k++) {
+      // Between the whorls of each year smaller boughs grow all along the trunk: no two leave it at the same height, else a tree is a stack of discs.
+      // They stand closer towards the top, where they are short.
+      const t = Math.min(.985, 1 - (1 - base) * (1 - clamp01((i + (k + g.range(-.3, .3)) / boughs + g.range(-.3, .3)) / whorls)) ** 1.3), y = t * height * .985;
+      // Widest a little above the ground, where the lowest boughs are old and thin. The last ones are as long as a hand and the crown ends in a point.
+      const long = radius * height * ((1 - t) ** .86 * (.72 + .28 * smoothstep(0, .16, t - base)) + .026), old = g.random();
+      const angle = turn + TAU * (k * .618 + g.range(-.07, .07)), length = long * (old < .16 ? g.range(1.1, 1.3) : g.range(.66, 1.06)), out: V = [Math.cos(angle), 0, Math.sin(angle)];
+      // Old boughs hang, young ones reach for the light.
+      const pitch = lerp(-droop, .8, smoothstep(.4, 1, t) ** 1.5) + g.range(-.2, .2), wide = length * g.range(.62, .86), phase = g.random(), root = axis(y);
       // Down from the trunk and up again at the tip, the twigs hanging to both sides.
       const near = unit([out[0], pitch - .16, out[2]]), far = unit([out[0], pitch + .3, out[2]]), elbow = add(root, near, length * .5);
       for (const side of [-1, 1]) {
@@ -162,12 +164,12 @@ function growFir(g: Growth, { base, radius, whorls, boughs, droop, trunk }: FirF
         }
       }
       // What hangs under it, seen from the side.
-      g.card({ at: add(root, [0, -.05 * length, 0]), up: add(near, far), face: [-out[2], 0, out[0]], width: wide * .8, height: length * .97, phase, flutter: .5 });
+      g.card({ at: add(root, [0, -.07 * length, 0]), up: add(add(near, far), [0, -.16, 0]), face: [-out[2], 0, out[0]], width: wide * .95, height: length * .97, phase, flutter: .5 });
     }
   }
   for (let k = 0; k < 3; k++) {
     const angle = Math.PI * k / 3;
-    g.card({ at: axis(height * .935), up: [0, 1, 0], face: [Math.cos(angle), 0, Math.sin(angle)], width: height * .021, height: height * .065, flutter: .4 });
+    g.card({ at: axis(height * .96), up: [0, 1, 0], face: [Math.cos(angle), 0, Math.sin(angle)], width: height * .017, height: height * .04, flutter: .4 });
   }
 }
 

@@ -6,7 +6,7 @@ import { buildLayout } from '../../src/supernova/circuit/catalog';
 import { distances, groundOf } from '../../src/supernova/circuit/ground';
 import { bakedLight, CLIMATES, LAND, mapLand } from '../../src/supernova/circuit/landMaps';
 import { buffersOf, loadLand } from '../../src/supernova/circuit/loadGround';
-import { besideTrack } from '../../src/supernova/circuit/verge';
+import { besideTrack, cutEdges } from '../../src/supernova/circuit/verge';
 import { landOf } from './land';
 
 test('the ground is the survey itself away from the lap, in its own scale and height datum', async () => {
@@ -65,6 +65,21 @@ test('blades grow on the verges only: not in gravel, on paved run-off, in the pi
     else expect(side).toBe(frame.pitSign);
   }
   expect([...kinds].sort()).toEqual(['gravel', 'pit', 'runoff', 'verge']);
+});
+
+test('cars wear the grass down where the racing line touches the edge of a bend, and not along a straight', () => {
+  const track = buildLayout('monza'), { left, right } = cutEdges(track), bends = Array.from(track.curvature, Math.abs);
+  let worn = 0;
+  for (let i = 0; i < track.count; i++) for (const [side, cut] of [[-1, left], [1, right]] as const) {
+    expect(cut[i] >= 0 && cut[i] <= 1).toBe(true);
+    const near = Array.from({ length: 7 }, (_, k) => (i + k - 3 + track.count) % track.count);
+    if (near.every(k => bends[k] < 1 / 5000)) expect(cut[i]).toBeLessThan(.08);
+    if (cut[i] < .7) continue;
+    worn++;
+    expect(Math.min(...near.map(k => track.halfWidth[k] - side * track.racingLine[k]))).toBeLessThan(2.4);
+  }
+  expect(worn).toBeGreaterThan(20);
+  expect(worn).toBeLessThan(track.count * .3);
 });
 
 test('a message hands every buffer over once', () => {

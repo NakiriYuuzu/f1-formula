@@ -2,8 +2,8 @@ import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 import type { Part } from '../contract';
 
 export type Point = [number, number, number];
-/** A corner with what mesh.ts packs as `roadUV` and `roadState`: see wgsl/road.wgsl and wgsl/barriers.wgsl. */
-export interface Laid { p: Point; u: number; v: number; state?: Point }
+/** A corner with what mesh.ts packs as `roadUV`, `roadState` and `roadWear`: see wgsl/road.wgsl, wgsl/surface.wgsl and wgsl/barriers.wgsl. */
+export interface Laid { p: Point; u: number; v: number; state?: Point; wear?: number }
 
 export function frame(x: number, z: number, yaw: number) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -17,6 +17,7 @@ export class Batch {
   private readonly indices: number[] = [];
   private readonly places: number[] = [];
   private readonly states: number[] = [];
+  private readonly wears: number[] = [];
 
   constructor(readonly name: string, readonly color: number, readonly roughness = 0.8,
     readonly finish?: Part['finish'], readonly metalness = 0) {}
@@ -36,9 +37,10 @@ export class Batch {
   /** A quad, or a triangle without `d`, that tells its shader where on the lap it lies. A batch has these on all of its faces or on none. */
   lay(a: Laid, b: Laid, c: Laid, d?: Laid) {
     if (d) this.quad(a.p, b.p, c.p, d.p); else this.tri(a.p, b.p, c.p);
-    for (const { u, v, state } of d ? [a, b, c, d] : [a, b, c]) {
+    for (const { u, v, state, wear } of d ? [a, b, c, d] : [a, b, c]) {
       this.places.push(u, v);
       if (state) this.states.push(...state);
+      if (wear !== undefined) this.wears.push(wear);
     }
   }
 
@@ -86,9 +88,10 @@ export class Batch {
     geometry.computeVertexNormals();
     if (this.places.length) geometry.setAttribute('roadUV', new Float32BufferAttribute(this.places, 2));
     if (this.states.length) geometry.setAttribute('roadState', new Float32BufferAttribute(this.states, 3));
+    if (this.wears.length) geometry.setAttribute('roadWear', new Float32BufferAttribute(this.wears, 1));
     const { color, roughness, finish, metalness } = this;
     const name = assembly ? `${assembly} - ${this.name}` : this.name;
     this.parts.push({ name, assembly, geometry, color, roughness, finish, metalness });
-    this.positions.length = this.indices.length = this.places.length = this.states.length = 0;
+    this.positions.length = this.indices.length = this.places.length = this.states.length = this.wears.length = 0;
   }
 }

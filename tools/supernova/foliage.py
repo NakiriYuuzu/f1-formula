@@ -154,8 +154,8 @@ class Spray:
         return np.dstack([encoded(colour * MEAN / light), alpha]), np.dstack([.5 + .5 * lean / length, leaf])
 
 
-def branching(sprites, count, size, spread=1.05, ragged=.3, twigs=9, gap=.52, width=1., droop=0.):
-    """Leaves on a twig with side twigs, denser towards the ends."""
+def branching(sprites, count, size, spread=1.05, ragged=.3, twigs=11, gap=.42, width=1., droop=0.):
+    """Leaves on a twig with side twigs and twiglets on those, denser towards the ends."""
     spray = Spray()
     anchors = []
     bend = lambda t: (.5 + .05 * np.sin(2.6 * t + 1), .02 + .74 * t)
@@ -172,11 +172,17 @@ def branching(sprites, count, size, spread=1.05, ragged=.3, twigs=9, gap=.52, wi
             p = (a[0] + reach * q * np.sin(angle * (1 - .25 * q)), a[1] + reach * q * np.cos(angle * (1 - .25 * q)) * .75 - droop * q * q * reach)
             spray.twig(last, p, .0065 * (1.1 - .7 * q))
             anchors += [(p, angle, q)] * 2
+            for turn in (-1, 1) if k > 1 else ():
+                # The tips reach out unevenly: that is the outline of a tree against the sky.
+                b, far = angle * (1 - .25 * q) + turn * random.uniform(.45, 1.05), gap * random.uniform(.12, .36) * (1.1 - .5 * q)
+                end = (p[0] + far * np.sin(b), p[1] + far * np.cos(b) * .85 - droop * far)
+                spray.twig(p, end, .0035)
+                anchors += [((p[0] + (end[0] - p[0]) * h, p[1] + (end[1] - p[1]) * h), b, q) for h in (.35, .6, .8, 1.)]
             last = p
     anchors += [(bend(t), 0, t) for t in np.linspace(.35, 1, 12)]
     order = random.permutation(count)
     for i, n in enumerate(order):
-        (x, y), angle, q = anchors[n % len(anchors)]
+        (x, y), angle, q = anchors[n % len(anchors) if count > len(anchors) else n * len(anchors) // count]
         deep = i / count
         turn = angle + random.choice([-1, 1]) * random.uniform(.2, spread) + random.normal(0, .15)
         spray.lay(sprites[random.integers(len(sprites))], (x + random.normal(0, .012), y + random.normal(0, .012)), turn + droop * 1.7 * np.sign(turn),
@@ -193,15 +199,20 @@ def needles(count, spread, length, tilt=0.):
     needle[..., 4] = x
     spray = Spray()
     for n in range(14):
-        a = (.5 + .05 * np.sin(2 * n / 14), .02 + .5 * n / 14)
-        spray.twig(a, (.5 + .05 * np.sin(2 * (n + 1) / 14), .02 + .5 * (n + 1) / 14), .02 * (1.2 - .5 * n / 14))
-    tufts = [(.5, .46), (.32, .4), (.69, .42), (.41, .6), (.6, .62), (.5, .72), (.22, .55), (.79, .57)]
-    for x, y in tufts[1:]:
-        spray.twig((.5 + .04 * np.sign(x - .5), min(y, .5) - .14), (x, y), .011)
+        a = (.5 + .05 * np.sin(2 * n / 14), .02 + .72 * n / 14)
+        spray.twig(a, (.5 + .05 * np.sin(2 * (n + 1) / 14), .02 + .72 * (n + 1) / 14), .02 * (1.2 - .8 * n / 14))
+    tufts = [(.55, .76), (.5, .88)]
+    for n in range(9):
+        t, side = .16 + .06 * n, 1 if n % 2 else -1
+        reach = side * (.36 - .3 * abs(t - .42)) * random.uniform(.55, 1.1)
+        ends = [(.52 + reach * q, t + .24 * abs(reach) * q * (1 + q) + random.normal(0, .015)) for q in (.35, .7, 1.)]
+        for a, b in zip([(.52, t - .03)] + ends, ends):
+            spray.twig(a, b, .008)
+        tufts += ends + [(ends[2][0] - .08 * side, ends[2][1] + .08), (.52 + random.normal(0, .06), t + .2)]
     for i in range(count):
         x, y = tufts[random.integers(len(tufts))]
         angle = random.uniform(-spread, spread) + (x - .5) * 1.6
-        spray.lay(needle, (x + random.normal(0, .012), y + random.normal(0, .02)), angle, length * random.uniform(.65, 1.1), .35 + .8 * i / count, .42, fold=.2)
+        spray.lay(needle, (x + random.normal(0, .008), y + random.normal(0, .02)), angle, length * random.uniform(.65, 1.1), .35 + .8 * i / count, .5, fold=.2)
     return spray
 
 
@@ -265,22 +276,22 @@ def fan(sprites):
 
 
 def clump(spray, turn=.9):
-    """Several sprays at half their size, with the ragged outline of a part of a crown: for the simpler version of a tree."""
+    """Several sprays at half to two thirds of their size, with the ragged outline of a part of a crown: for the simpler version of a tree."""
     one = np.dstack([spray.colour, spray.alpha, np.zeros((FINE, FINE), np.float32)])
     out = Spray()
-    for i, (x, y) in enumerate([(.3, .24), (.72, .27), (.5, .1), (.18, .5), (.83, .52), (.33, .66), (.66, .7), (.5, .42), (.52, .84)]):
+    for i, (x, y) in enumerate([(.3, .27), (.7, .24), (.24, .56), (.76, .56), (.36, .76), (.62, .8), (.5, .46)]):
         angle = turn * (x - .5) * 2 + random.normal(0, .35)
-        size = random.uniform(.32, .42)
-        out.lay(one, (x - .5 * size * np.sin(angle), y - .28 * size * np.cos(angle)), angle, size, random.uniform(.62, 1) + .3 * i / 9, tilt=(.5 * (x - .5), .3 * (y - .3)), fold=0)
+        size = random.uniform(.42, .56)
+        out.lay(one, (x - .5 * size * np.sin(angle), y - .4 * size * np.cos(angle)), angle, size, random.uniform(.62, 1) + .3 * i / 7, tilt=(.5 * (x - .5), .3 * (y - .3)), fold=0)
     return out
 
 
 def foliage(sprites):
     """Leaves without an end in any direction, with gaps between them: what a picture of a tree is too coarse for."""
     spray = Spray()
-    for i, n in enumerate(random.permutation(400)):
-        x, y = (n % 20 + random.uniform(0, 1)) / 20, (n // 20 + random.uniform(0, 1)) / 20
-        angle, size, light = random.uniform(-np.pi, np.pi), random.uniform(.065, .11), random.uniform(.35, .75) + .75 * i / 400
+    for i, n in enumerate(random.permutation(1600)):
+        x, y = (n % 40 + random.uniform(0, 1)) / 40, (n // 40 + random.uniform(0, 1)) / 40
+        angle, size, light = random.uniform(-np.pi, np.pi), random.uniform(.03, .052), random.uniform(.35, .75) + .75 * i / 1600
         s, tilt = sprites[random.integers(len(sprites))], random.normal(0, .28, 2)
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
@@ -316,18 +327,19 @@ def main():
     photos = polyhaven('jacaranda_tree', 'leaves_diff', 'leaves_alpha')
     pinnate = leaves(*photos, turn=1, boxes=boxes((78, 8, 478, 226))) + leaves(*photos, turn=3, boxes=boxes((112, 282, 480, 478)))
     sprays = {
-        'beech': branching(beech, 250, .085),
-        'oak': branching(oak, 215, .1, ragged=.35),
-        'maple': branching(maple, 150, .13, spread=1.3),
-        'glossy': branching(glossy, 150, .14, spread=.9),
-        'sickle': branching(sickle, 230, .2, spread=.55, twigs=8, gap=.46, width=.42, droop=.35),
-        'pinnate': fronds(pinnate),
+        # Leaves of 7 cm on a beech, 9 on an oak, 10 on a maple, 15 on the evergreens of the tropics: a card is 1.2 to 1.4 m high.
+        'beech': branching(beech, 640, .055),
+        'oak': branching(oak, 470, .07, ragged=.35),
+        'maple': branching(maple, 420, .078, spread=1.3),
+        'glossy': branching(glossy, 300, .11, spread=.9),
+        'sickle': branching(sickle, 430, .14, spread=.55, twigs=10, gap=.4, width=.42, droop=.35),
+        'pinnate': branching(pinnate, 110, .21, spread=.8, gap=.36),
         'spruce': bough(fir),
-        'pine': needles(2600, 1.5, .22),
+        'pine': needles(5200, 1.5, .115),
         'cypress': scales(thuja),
         'feather': feather(sickle),
         'fan': fan(sickle),
-        'box': branching(box, 130, .13, spread=.7),
+        'box': branching(box, 330, .09, spread=.7),
         'fern': fronds(fern),
     }
     layers = [

@@ -30,7 +30,9 @@ const MESHED = 2, LEAF = .15;
 const USUAL = .466;
 /** A long lens takes meshes for farther by this power of its zoom, and not beyond where the air hides so much (scattering by the km, times km):
  * there nobody can tell them from pictures, which cost a fifth. */
-const ZOOM = .75, HIDDEN = .6;
+const ZOOM = .3, HIDDEN = .6;
+/** And pictures for no farther than this many times their usual reach: the land behind has the colours of the crowns, see terrain.wgsl. */
+const LONGEST = 1.5;
 
 const PLANT = { arrayStride: PLANT_VERTEX, attributes: [
   { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'snorm8x4' },
@@ -171,8 +173,8 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
   /** Squares of land that any of the lists may take plants from, the near ones first. */
   function before(encoder: GPUCommandEncoder, { eye, focus, sky }: FrameView) {
     const { planes } = frustum.setFromProjectionMatrix(matrix.fromArray(data.frame, FRAME.clip), WebGPUCoordinateSystem), { elements: m } = matrix;
-    const wide = 1 / (USUAL * Math.hypot(m[1], m[5], m[9])), reach = tier.treeDetail[2] / wide, found: number[] = [];
-    const [whole, simple, seen] = tier.treeDetail, clear = 1000 * HIDDEN / (sky.haze + sky.mist), meshes = Math.min(1, wide * Math.max(1, Math.min(wide ** -ZOOM, clear / simple)));
+    const wide = 1 / (USUAL * Math.hypot(m[1], m[5], m[9])), reach = tier.treeDetail[2] * Math.min(1 / wide, LONGEST), found: number[] = [];
+    const [whole, simple] = tier.treeDetail, clear = 1000 * HIDDEN / (sky.haze + sky.mist), meshes = Math.min(1, wide * Math.max(1, Math.min(wide ** -ZOOM, clear / simple)));
     for (let i = 0; i < distances.length; i++) {
       const x = chunks[6 * i + 2], y = chunks[6 * i + 3], z = chunks[6 * i + 4], r = chunks[6 * i + 5], away = distances[i] = norm(x - eye.x, y - eye.y, z - eye.z);
       if (away - r > reach) continue;
@@ -187,7 +189,7 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
     }
     encoder.copyBufferToBuffer(empty, 0, counts, 0, counts.size);
     if (!many) return;
-    CULL.set(values, { planes: planes.slice(0, 4).flatMap(({ normal: n, constant }) => [n.x, n.y, n.z, constant]), levels: [whole * meshes, simple * meshes, seen, wide], ground: [woods.base, woods.step, many, 0], focus: [focus.x, focus.y, focus.z, AROUND] });
+    CULL.set(values, { planes: planes.slice(0, 4).flatMap(({ normal: n, constant }) => [n.x, n.y, n.z, constant]), levels: [whole * meshes, simple * meshes, reach * wide, wide], ground: [woods.base, woods.step, many, 0], focus: [focus.x, focus.y, focus.z, AROUND] });
     device.queue.writeBuffer(cull, 0, values);
     device.queue.writeBuffer(jobs, 0, groups, 0, many);
     const pass = gpu.computePass(encoder, 'forest');

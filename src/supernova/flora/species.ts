@@ -25,6 +25,8 @@ export interface CrownForm {
   leader: number;
   /** groups that the leaves gather in, 0: spread evenly */
   clumps: number;
+  /** the share of its leaves that hang between those groups: little in pines, more where one hardly sees through */
+  filled: number;
   /** thickness of the trunk, and how much the branches hang or rise */
   trunk: number; rise: number;
   /** cards of leaves and the height of one (m), and how much they hang */
@@ -52,7 +54,7 @@ export interface Species {
   autumn?: { colours: readonly [Colour, Colour]; share: number };
 }
 
-const crown = (form: Partial<CrownForm>): CrownForm => ({ kind: 'crown', base: .22, radius: .27, widest: .42, below: .5, above: .5, leader: .55, clumps: 0, trunk: .026, rise: .25, cards: 1070, size: 1.2, hang: 0, ...form });
+const crown = (form: Partial<CrownForm>): CrownForm => ({ kind: 'crown', base: .22, radius: .27, widest: .42, below: .5, above: .5, leader: .55, clumps: 0, filled: .45, trunk: .026, rise: .25, cards: 1070, size: 1.2, hang: 0, ...form });
 const grey: Colour = [.11, .098, .082], brown: Colour = [.105, .078, .056], pale: Colour = [.24, .22, .185], russet: Colour = [.155, .09, .056];
 const gold: Colour = [.21, .13, .018], copper: Colour = [.16, .066, .017], scarlet: Colour = [.2, .035, .012], lemon: Colour = [.24, .185, .03];
 
@@ -73,19 +75,19 @@ export const SPECIES = {
     green: [.021, .037, .018], wood: brown, thin: .12 },
   cedar: { height: 20, tallest: 32, form: { kind: 'fir', base: .16, radius: .165, whorls: 30, boughs: 6, droop: .12, trunk: .024 }, leaf: 'cypress', bark: 'platedBark',
     green: [.024, .046, .014], wood: russet, thin: .12 },
-  pine: { height: 17, tallest: 28, form: crown({ base: .46, radius: .24, widest: .45, below: .5, above: .45, leader: .7, clumps: 17, trunk: .022, rise: .2, cards: 730, size: 1.16, lean: .5 }), leaf: 'pine', bark: 'platedBark',
+  pine: { height: 17, tallest: 28, form: crown({ base: .46, radius: .24, widest: .45, below: .5, above: .45, leader: .7, clumps: 17, filled: .12, trunk: .022, rise: .2, cards: 730, size: 1.16, lean: .5 }), leaf: 'pine', bark: 'platedBark',
     green: [.03, .054, .021], wood: russet, thin: .15 },
-  stonePine: { height: 16, tallest: 24, form: crown({ base: .6, radius: .4, widest: .35, below: .3, above: .5, leader: 0, clumps: 24, trunk: .026, rise: .3, cards: 1020, size: 1.2, lean: .3 }), leaf: 'pine', bark: 'platedBark',
+  stonePine: { height: 16, tallest: 24, form: crown({ base: .6, radius: .4, widest: .35, below: .3, above: .5, leader: 0, clumps: 24, filled: .12, trunk: .026, rise: .3, cards: 1020, size: 1.2, lean: .3 }), leaf: 'pine', bark: 'platedBark',
     green: [.032, .062, .019], wood: russet, thin: .15 },
   cypress: { height: 16, tallest: 26, form: crown({ base: .04, radius: .085, widest: .3, below: .3, above: .75, leader: 1, trunk: .018, rise: 3, cards: 810, size: 1.04 }), leaf: 'cypress', bark: 'roughBark',
     green: [.02, .04, .015], wood: grey, thin: .08 },
-  gum: { height: 21, tallest: 40, form: crown({ base: .34, radius: .3, widest: .6, below: .8, above: .45, leader: .3, clumps: 13, trunk: .024, rise: .6, cards: 800, size: 1.28, hang: .8, lean: .6 }), leaf: 'sickle', bark: 'smoothBark',
+  gum: { height: 21, tallest: 40, form: crown({ base: .34, radius: .3, widest: .6, below: .8, above: .45, leader: .3, clumps: 13, filled: .12, trunk: .024, rise: .6, cards: 800, size: 1.28, hang: .8, lean: .6 }), leaf: 'sickle', bark: 'smoothBark',
     green: [.037, .068, .037], wood: pale, thin: .35 },
   rainTree: { height: 17, tallest: 26, form: crown({ base: .34, radius: .62, widest: .4, below: .35, above: .5, leader: 0, clumps: 34, trunk: .042, rise: .1, cards: 1520, size: 1.36 }), leaf: 'pinnate', bark: 'roughBark',
     green: [.044, .078, .024], wood: grey, thin: .45 },
   tropical: { height: 18, tallest: 34, form: crown({ base: .24, radius: .32, widest: .5, below: .5, above: .45, leader: .4, clumps: 20, trunk: .028, rise: .3, cards: 1070, size: 1.36 }), leaf: 'glossy', bark: 'smoothBark',
     green: [.035, .065, .021], wood: grey, thin: .3 },
-  acacia: { height: 8, tallest: 13, form: crown({ base: .26, radius: .52, widest: .5, below: .4, above: .4, leader: 0, clumps: 17, trunk: .032, rise: .2, cards: 520, size: 0.92 }), leaf: 'pinnate', bark: 'roughBark',
+  acacia: { height: 8, tallest: 13, form: crown({ base: .26, radius: .52, widest: .5, below: .4, above: .4, leader: 0, clumps: 17, filled: .12, trunk: .032, rise: .2, cards: 520, size: 0.92 }), leaf: 'pinnate', bark: 'roughBark',
     green: [.062, .08, .034], wood: brown, thin: .35 },
   datePalm: { height: 11, tallest: 19, form: { kind: 'palm', fronds: 46, length: 4, arch: 1, width: .3, stem: .024, bend: .02, skirt: .25 }, leaf: 'feather', bark: 'ringedBark',
     green: [.05, .073, .034], wood: brown, thin: .25 },
@@ -115,6 +117,8 @@ export interface Flora {
   low: SpeciesName; floor?: SpeciesName;
   /** Metres that a stand of one species is across: plantations are large, a mixed wood changes from tree to tree. */
   stands: number;
+  /** The share of open ground that thickets of `low` cover, in dunes and on moors: the canopy map does not see what is so low. */
+  heath?: number;
 }
 const same = (trees: Flora['wood'], low: SpeciesName, floor?: SpeciesName, stands = 60): Flora => ({ wood: trees, town: trees, low, floor, stands });
 const gulf: Flora = same([['datePalm', .75], ['acacia', .25]], 'scrub', undefined, 25);
@@ -129,7 +133,7 @@ const FLORA: Record<string, Flora> = {
   imola: { wood: [['oak', .5], ['stonePine', .25], ['poplar', .15], ['cypress', .1]], town: [['stonePine', .4], ['cypress', .25], ['plane', .2], ['poplar', .15]], low: 'hedge', floor: 'fern', stands: 40 },
   mugello: { wood: [['oak', .7], ['stonePine', .2], ['cypress', .1]], town: [['cypress', .45], ['stonePine', .35], ['oak', .2]], low: 'bush', floor: 'fern', stands: 60 },
   suzuka: { wood: [['pine', .42], ['tropical', .33], ['cedar', .25]], town: [['pine', .5], ['tropical', .3], ['maple', .2]], low: 'hedge', floor: 'fern', stands: 80 },
-  zandvoort: { wood: [['pine', .68], ['oak', .32]], town: [['pine', .35], ['maple', .35], ['oak', .3]], low: 'scrub', floor: 'bush', stands: 130 },
+  zandvoort: { wood: [['pine', .68], ['oak', .32]], town: [['pine', .35], ['maple', .35], ['oak', .3]], low: 'scrub', floor: 'bush', stands: 130, heath: .62 },
   montreal: { wood: [['maple', .56], ['ash', .24], ['oak', .2]], town: [['maple', .6], ['ash', .4]], low: 'bush', floor: 'fern', stands: 30 },
   melbourne: { wood: [['gum', .7], ['plane', .3]], town: [['plane', .45], ['gum', .4], ['datePalm', .15]], low: 'hedge', stands: 35 },
   singapore: { wood: [['rainTree', .5], ['tropical', .36], ['royalPalm', .14]], town: [['rainTree', .52], ['tropical', .26], ['royalPalm', .22]], low: 'hedge', floor: 'fern', stands: 25 },

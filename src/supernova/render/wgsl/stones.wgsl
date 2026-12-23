@@ -63,7 +63,3 @@ fn stones(s: ptr<function, Surface>, dx: vec2f, dz: vec2f, filled: f32) -> f32 {
   paved(s, grain, roadMap.tar, filled);
   return grain.height;
 }
-
-// What a film of water leaves of the light that matt ground sends back: most of it is thrown down again from below the
-// surface, .475 of it, and lost there (Angstrom's film). The mirror of the film comes on top.
-fn drenched(base: vec3f) -> vec3f { return base * .525 / (1 - .475 * base); }

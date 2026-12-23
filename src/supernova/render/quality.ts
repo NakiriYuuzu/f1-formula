@@ -188,11 +188,11 @@ export const WEBGPU_GRAPHICS = {
     group: 'scene', label: '樹木', note: '多遠以內畫出整棵樹，更遠的以圖片代替', cost: 'medium',
     presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
     levels: {
-      low: { treeDetail: [18, 55, 1300], treePicture: 64 },
-      medium: { treeDetail: [28, 85, 1900], treePicture: 96 },
-      high: { treeDetail: [42, 110, 2600], treePicture: 128 },
-      ultra: { treeDetail: [65, 190, 3400], treePicture: 160 },
-      extreme: { treeDetail: [90, 280, 4400], treePicture: 192 },
+      low: { treeDetail: [10, 24, 1300], treePicture: 64 },
+      medium: { treeDetail: [14, 32, 1900], treePicture: 96 },
+      high: { treeDetail: [18, 40, 2600], treePicture: 128 },
+      ultra: { treeDetail: [30, 75, 3400], treePicture: 160 },
+      extreme: { treeDetail: [48, 130, 4400], treePicture: 192 },
     },
   },
   grass: {

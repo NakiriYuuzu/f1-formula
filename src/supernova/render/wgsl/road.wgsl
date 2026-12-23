@@ -149,17 +149,31 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
   return Bed(grain.height * .5, .25 + .3 * (g.clouds - .5), .4 * ridden);
 }
 
-// A trap of loose round stones. `at`: metres from the tarmac or its kerb, metres along the lap.
-fn gravel(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f) -> Bed {
+// A trap of loose round stones. `at`: metres from the tarmac or its kerb, metres along the lap. `way`: direction of the lap.
+fn gravel(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f) -> Bed {
   let uv = (*s).p.xz;
   let grain = strewn(SCAN_GRAVEL, uv, k.dx, k.dz);
   (*s).base *= grain.shade * (.8 + .4 * g.clouds) * mix(1, g.mottled, .5);
   (*s).n = normalize((*s).n + vec3f(grain.lean.x, 0, grain.lean.y) * .55);
   (*s).rough = blurred(.8, grain.blurred * .3);
-  // Raked along the lap.
-  let furrow = sin(at.x * 9 + 2 * noise(vec2f(at.y * .21, at.x * .3)));
-  (*s).base *= 1 + .08 * furrow * (1 - smoothstep(.06, .3, g.footprint));
-  return Bed(grain.height, 0, 0);
+  // Raked along the lap: furrows 28 cm apart and 4 cm deep, a rake 2.5 m wide at a time, each pass a little deeper or paler than the next.
+  let wander = .5 * (noise(vec2f(at.y * .11, at.x * .2)) - .5);
+  let across = at.x + wander;
+  let rake = floor(across / 2.5);
+  let depth = .55 + .45 * hash(vec2f(rake, 3));
+  let phase = across * 22.4 + 2.5 * hash(vec2f(rake, 5));
+  let fine = 1 - smoothstep(.05, .16, max(abs(k.du.x), abs(k.dv.x)));
+  // Cars that ran wide have ploughed through it: two ruts with a rim of stones, at a slant, where the marshals have not been yet.
+  let slant = vec2f(at.x - .16 * at.y, at.y);
+  let to = mat2x2f(1, 0, -.16, 1);
+  let run = wide(slant / LANE, to * k.du / LANE, to * k.dv / LANE).r * smoothstep(.5, .66, noise(vec2f(at.y * .017, 7)) + .1 * noise(at * .4));
+  let rut = smoothstep(.35, .7, run);
+  let rim = smoothstep(.12, .3, run) * (1 - rut);
+  let raked = depth * fine * (1 - max(rut, .7 * rim));
+  let outward = vec3f(-way.z, 0, way.x);
+  (*s).n = normalize((*s).n + outward * (cos(phase) * .42 * raked));
+  (*s).base *= (1 + .14 * sin(phase) * raked) * (.95 + .1 * hash(vec2f(rake, 9))) * mix(1, .72, rut) * mix(1, 1.12, rim);
+  return Bed(grain.height - .5 * rut, .5 * rut, 0);
 }
 
 // Water on the ground: it soaks the pores, then stands between the stones, then over them.
@@ -211,7 +225,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   switch (in.kind) {
     case ASPHALT: { bed = asphalt(&s, k, g, at, in.color.xy); }
     case KERB: { bed = kerb(&s, k, g, at, way, in.color.x); }
-    case GRAVEL_BED: { bed = gravel(&s, k, g, at); }
+    case GRAVEL_BED: { bed = gravel(&s, k, g, at, way); }
     default: { bed = coated(&s, k, g, at); }
   }
   // Seen flat the tips of the stones hide the dark between them.
