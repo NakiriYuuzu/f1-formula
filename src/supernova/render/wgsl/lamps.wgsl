@@ -1,5 +1,6 @@
 // The floodlights of the whole circuit, from the tables of lamps.ts. Reads group 1.
 
+override ON_ROAD: bool = false; // the clear layer is water on the road, see lensInWater()
 // Light on a surface that faces the lens, straight below it.
 const LAMP_LIGHT = 2.6;
 // The share of a layer of `shadowBlocks` that the map of a lamp fills, see shadows.ts.
@@ -86,6 +87,21 @@ fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, h: vec3f, far: f32, rough: f32) -> f
   let wide = pow(rough, 4) + size * size * vec2f(1, 1 / (nv * nv));
   return select(0., nl * exp(-dot(off * off, 1 / wide)) / (3.14159 * sqrt(wide.x * wide.y) * pow(up, 4) * 4 * mix(nl, 1, .15) * mix(nv, 1, .15)), nl > 0);
 }
+// The same for water on the road, for which a picture of the lens is right: as bright as the lens is, times the share of the slopes of the water
+// that show it. Those fill a small ellipse, long towards the eye. `level`, `aside`: along the water towards the eye, and across.
+fn lensInWater(film: Film, nv: f32, level: vec3f, aside: vec3f, h: vec3f, facing: f32, far: f32) -> f32 {
+  let off = vec2f(dot(h, level), dot(h, aside)) / max(dot(film.n, h), .05);
+  let size = LENS_SIZE / far;
+  let slopes = film.rough * film.rough;
+  let wide = slopes * slopes + size * size * vec2f(1, 1 / (nv * nv));
+  // Sides that lean towards the eye show more of themselves than those that lean away.
+  let shown = min(facing / (nv + .5 * slopes), 3);
+  let share = min(1, 1.27 * size * size / (nv * sqrt(wide.x * wide.y))) * exp(-dot(off * off, 1 / wide)) * shown;
+  // The picture shows a lens darker than it is. Its image is as bright as that at most, its faint sides are those of the real one.
+  return share * LENS_TRUTH / (1 + share * (LENS_TRUTH - 1)) * dot(LENS_GLOW, LUMA) / LAMP_LIGHT;
+}
+// How much the stone still shines under it. Under water it hardly does: both bend light nearly alike.
+fn drained(film: Film) -> f32 { return saturate(1 - film.share / .6); }
 // All of them on one surface. `face`: its normal without bumps.
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
   let p = s.p;
@@ -94,6 +110,10 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   // The light of the two lamps that have a shadow map.
   var first = vec3f(0);
   var second = vec3f(0);
+  let over = max(dot(film.n, s.v), .02);
+  let level = normalize(s.v - film.n * over + vec3f(1e-4, 0, 1e-4));
+  let aside = cross(film.n, level);
+  let gloss = select(1, drained(film), ON_ROAD);
   let list = lampsAt(p);
   for (var k = list.x; k < list.y; k++) {
     let index = floodlights.cells[k];
@@ -108,10 +128,17 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     let strength = power * sqrt(1 + dot(slopes, slopes));
     let h = normalize(s.v + dir);
     let nl = saturate(dot(s.n, dir));
-    let fr = fresnel(f0, dot(h, s.v));
-    let shine = noBrighter(strength * nl * microfacets(nl, max(.001, dot(s.n, s.v)), saturate(dot(s.n, h)), s.rough));
-    var light = (strength * nl * .31831 * (1 - fr) * diffuse + shine * fr) * (1 - seen);
-    if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
+    var light = strength * nl * .31831 * diffuse;
+    if (gloss > 0) {
+      let fr = fresnel(f0, dot(h, s.v));
+      let shine = noBrighter(strength * nl * microfacets(nl, max(.001, dot(s.n, s.v)), saturate(dot(s.n, h)), s.rough));
+      light = mix(light, vec3f(shine), fr * gloss);
+    }
+    light *= 1 - seen;
+    if (ON_ROAD) {
+      let facing = dot(h, s.v);
+      if (film.share > 0 && dot(film.n, dir) > 0) { light += power * film.share * schlick(film.f0, facing) * lensInWater(film, over, level, aside, h, facing, far); }
+    } else if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
     sum += light;
     first += light * f32(f.lampShadows.x == f32(index));
     second += light * f32(f.lampShadows.z == f32(index));

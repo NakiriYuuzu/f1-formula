@@ -31,7 +31,7 @@ fn film(c: vec3f) -> vec3f {
   let here = textureSampleLevel(scene, linearSampler, uv, 0);
   var keep = 1 - f.glow;
   // Alpha is the share of the light that comes from all around, see lit().
-  if (OCCLUSION) { keep *= 1 - here.a * (1 - opennessAt(uv * f.size)); }
+  if (OCCLUSION) { keep *= 1 - min(here.a, 1) * (1 - opennessAt(uv * f.size)); }
   let c = film(gain * (keep * mix(here.rgb, blurred, bent.z) + glow) * (1 - bent.w));
   var sharp = c;
   if (f.sharpen > 0 && bent.z < .06) {

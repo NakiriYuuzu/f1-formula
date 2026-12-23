@@ -33,7 +33,7 @@ fn leaves(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
   (*s).metal = 0;
   return smoothstep(.13, .73, card.a);
 }
-@fragment fn cutout(in: Fragment) -> @location(0) vec4f {
+@fragment fn cutout(in: Fragment) -> Drawn {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
   var coverage = 1.;
@@ -44,11 +44,11 @@ fn leaves(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
   }
   // Without MSAA a pixel is all or nothing.
   if (coverage < select(.5, .1, SAMPLES > 1)) { discard; }
-  return vec4f(shade(s), coverage);
+  return Drawn(vec4f(shade(s), coverage), vec4f(0));
 }
-@fragment fn ghost(in: Fragment) -> @location(0) vec4f {
+@fragment fn ghost(in: Fragment) -> Drawn {
   let color = mix(carLight(in).rgb, vec3f(.13, .62, 1.1), .6);
   // Without MSAA alpha does nothing: leave every other pixel to what is behind.
   if (SAMPLES == 1 && ((u32(in.clip.x) + u32(in.clip.y)) & 1) == 1) { discard; }
-  return vec4f(color, .45);
+  return Drawn(vec4f(color, .45), vec4f(0));
 }

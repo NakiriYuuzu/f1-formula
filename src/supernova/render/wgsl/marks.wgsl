@@ -51,7 +51,9 @@ struct Trail {
   return out;
 }
 
-@fragment fn worn(in: Trail) -> @location(0) vec4f {
+// `water`: how much of the water under it a mark hides, see waterOf() in wet.wgsl.
+struct Worn { @location(0) light: vec4f, @location(1) water: vec4f }
+@fragment fn worn(in: Trail) -> Worn {
   let x = in.at.x;
   let dx = dpdx(in.p.xz);
   let dz = dpdy(in.p.xz);
@@ -116,5 +118,6 @@ struct Trail {
     }
   }
   if (cover < .004) { discard; }
-  return vec4f(shade(s) * cover, cover);
+  // Rubber lies under the water.
+  return Worn(vec4f(shade(s) * cover, cover), vec4f(0, 0, 0, select(cover, 0, in.kind == RUBBER)));
 }

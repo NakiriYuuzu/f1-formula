@@ -38,22 +38,23 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, road, wet, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
-  const litPipelines = (stage: Stage, fragment: string) =>
-    gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups });
+  const litPipelines = (stage: Stage, fragment: string, water = false) =>
+    gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups, water, constants: { ON_ROAD: +water } });
   /** The stage that darkens the road under the cars. Without shadows of the sun its light has to go too. */
   const under = gpu.tier.occlusionSlices && gpu.tier.shadowSize ? 'occlusion' : 'transparent';
-  const [probed, probedCars, shaded, shadedLeaves, mirrored, solid, tarred, bodies, holed, fenced, ghost, contactShade] = await Promise.all([
+  const [probed, probedCars, shaded, shadedLeaves, mirrored, solid, tarred, grounded, bodies, holed, fenced, ghost, contactShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('probe', 'probeCar', 'probeLight'),
     pipeline('shadow', 'shadow'),
     pipeline('shadow', 'shadow', 'shadowLeaves'),
     pipeline('mirror', 'mirrorScene', 'reflected'),
     litPipelines('opaque', 'opaque'),
-    litPipelines('opaque', 'tarred'),
+    litPipelines('road', 'tarred', true),
+    litPipelines('road', 'grounded', true),
     litPipelines('opaque', 'car'),
-    litPipelines('cutout', 'cutout'),
+    litPipelines('cutout', 'cutout', true),
     litPipelines('air', 'fence'),
-    litPipelines('cutout', 'ghost'),
+    litPipelines('cutout', 'ghost', true),
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     data.satelliteId && uploadImage(device, satellite, `earth/${data.satelliteId}.jpg`),
     data.satelliteId && uploadImage(device, streets, `city/${data.satelliteId}.png`),
@@ -117,13 +118,11 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         cars.draw(pass, view, sees, { scale: gpu.tier.mirrorScale });
       },
       opaque(pass, view, sees) {
-        // The cars first: they hide a good part of the road, and the road of the land.
+        // The cars first: they hide a good part of the road.
         begin(pass, bodies[+view.floodlit]);
         cars.draw(pass, view, sees);
-        begin(pass, tarred[+view.floodlit]);
-        circuit.draw(pass, sees, 'road');
         begin(pass, solid[+view.floodlit]);
-        circuit.draw(pass, sees, 'solid', 'ground');
+        circuit.draw(pass, sees, 'solid');
         if ('target' in view.view && view.view.line !== 'off') lines[view.view.line]?.(pass, 1);
         drawCrew(pass, sees);
       },
@@ -131,6 +130,12 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         begin(pass, holed[+view.floodlit]);
         circuit.draw(pass, sees, 'leaves', 'crowd');
         cars.drawGhost(pass, view, sees, () => begin(pass, ghost[+view.floodlit]));
+      },
+      road(pass, view, sees) {
+        begin(pass, tarred[+view.floodlit]);
+        circuit.draw(pass, sees, 'road');
+        begin(pass, grounded[+view.floodlit]);
+        circuit.draw(pass, sees, 'ground');
       },
       [under]: drawContact,
       air(pass, view, sees) {
