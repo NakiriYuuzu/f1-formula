@@ -143,6 +143,17 @@ describe('a seat handed over', () => {
     }
   });
 
+  test('it starts last behind a team with a sanction, and behind its own team-mate when that team is APXGP', () => {
+    for (const [teamId, back] of [['ferrari', ['leclerc', 'sainz', 'cortez']], ['apxgp', ['hayes', 'cortez']]] as const) {
+      const save = sunday(raced({ [teamId]: 3 }));
+      handSeat(save, 'pearce');
+      const { grid } = raceConfig(save);
+      expect(grid).toHaveLength(22);
+      expect(grid.slice(-back.length).map((g) => g.driverId)).toEqual([...back]);
+      expect(grid.at(-1)!.qualified).toBeUndefined();
+    }
+  });
+
   test('the race is recorded with who drove it, and that pair opens the next weekend', () => {
     const save = sunday(rounds(1));
     handSeat(save, 'hayes');
@@ -177,13 +188,13 @@ describe('what the pages say', () => {
 
   test('the paddock: floor, package and the safety cars on the count of the player\'s own team', () => {
     const lines = (save: Championship) => Object.fromEntries(paddockLines(save));
-    expect(lines(sunday(raced({ apxgp: 2, ferrari: 1 })))).toEqual({ 底板: '舊底板', 升級套件: '已裝上', 碰撞造成的安全車: '近 3 站 2 次（滿 3 次受罰）' });
+    expect(lines(sunday(raced({ apxgp: 2, ferrari: 1 })))).toEqual({ 底板: '舊底板', 升級套件: '已裝上', 碰撞造成的安全車或紅旗: '近 3 站 2 次（滿 3 次受罰）' });
     expect(lines(sunday(rounds(3))).底板).toBe('戰鬥底板');
     expect(lines(sunday(rounds(7))).底板).toBe('舊底板（戰鬥底板停用中）');
-    expect(lines(sunday(raced({ apxgp: 2, ferrari: 1 }), 'leclerc'))).toEqual({ 碰撞造成的安全車: '近 3 站 1 次（滿 3 次受罰）' });
+    expect(lines(sunday(raced({ apxgp: 2, ferrari: 1 }), 'leclerc'))).toEqual({ 碰撞造成的安全車或紅旗: '近 3 站 1 次（滿 3 次受罰）' });
     const save = sunday(raced({ apxgp: 1 }));
     handSeat(save, 'hayes');
-    expect(lines(save).碰撞造成的安全車).toContain('1 次');
+    expect(lines(save).碰撞造成的安全車或紅旗).toContain('1 次');
   });
 
   test('the seat buttons name who comes in, and take a late change back', () => {

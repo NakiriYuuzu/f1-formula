@@ -28,7 +28,7 @@ export function paddockLines(save: Championship): [label: string, value: string]
     out.push(['底板', floor === 'combat' ? '戰鬥底板' : round + 1 < from ? '舊底板' : '舊底板（戰鬥底板停用中）']);
     if (round + 1 >= RULEBOOK.season.package.value.from) out.push(['升級套件', '已裝上']);
   }
-  if (team) out.push(['碰撞造成的安全車', `近 ${rounds} 站 ${sanctions(save.results).count(team.id)} 次（滿 ${safetyCars} 次受罰）`]);
+  if (team) out.push(['碰撞造成的安全車或紅旗', `近 ${rounds} 站 ${sanctions(save.results).count(team.id)} 次（滿 ${safetyCars} 次受罰）`]);
   return out;
 }
 

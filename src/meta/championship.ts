@@ -139,7 +139,7 @@ export function roundNews(round: number, results: readonly RoundRecord[]): strin
   if (round + 1 === floorBan.value) news.push('賽會接獲檢舉，APXGP 的戰鬥底板停用一站，裝回舊底板');
   if (round === floorBan.value) news.push('檢舉不成立，APXGP 恢復使用戰鬥底板');
   for (const id of sanctions(results.slice(0, round)).teams) {
-    news.push(`${teamName(id)} 近 ${sanction.value.rounds} 站的碰撞造成 ${sanction.value.safetyCars} 次以上安全車，本站兩台車從最後面起跑`);
+    news.push(`${teamName(id)} 近 ${sanction.value.rounds} 站的碰撞造成 ${sanction.value.safetyCars} 次以上安全車或紅旗，本站兩台車從最後面起跑`);
   }
   return news;
 }
@@ -214,7 +214,8 @@ export function championshipSession(save: Championship): SessionContext & { plan
     aiDifficulty: save.aiDifficulty, qualifying: 'knockout',
     rules: { ...DEFAULT_RULES, mandatoryPitStop: true, damage: 'full', formationLap: true },
     seed: Number(event.date.replaceAll('-', '')), roster, aiCount: null, gridOrder: null,
-    backOfGrid: roster.drivers.filter(d => penalised.includes(d.teamId)).map(d => d.id),
+    // (the substitute has not qualified: last of these too)
+    backOfGrid: roster.drivers.filter(d => penalised.includes(d.teamId) || d.id === save.substitute?.in).map(d => d.id),
     playerStartPosition: null, ghost: null, objective: null, development: { [APXGP]: parts },
     players: [{ playerIndex: 0, driverId: driver.id, teamId: driver.teamId, setup: loadSetup(event.id),
       assists: loadProfile().assists, startCompound: null }],
