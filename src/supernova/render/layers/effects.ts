@@ -37,8 +37,8 @@ const FX = uniformStruct('Fx', {
 const RIDING = [13.5, 16], ONBOARD = 2.6, AHEAD = 5;
 /** From the middle of a car to its nose, with some room (m). */
 const NOSE = 3;
-/** The air before it clears within this time (s). */
-const CLEARS = .25;
+/** The air before it clears within the first of these times when more spray comes, and fills again within the second (s). */
+const CLEARS = [.06, .4];
 
 /** When there is no room for more marks, those go that were born first: within this time (s). */
 const WEAR = 45;
@@ -83,7 +83,7 @@ export const effects: LayerFactory = async (gpu, { models, data }) => {
     const onboard = away < ONBOARD, ahead = onboard ? AHEAD : 0;
     const subject = [focus.x + Math.sin(focus.yaw) * ahead - at[0], focus.y + .5 - at[1], focus.z + Math.cos(focus.yaw) * ahead - at[2]];
     const id = 'carId' in focus ? focus.carId : 0, { spray, clear: now } = puffs.gather(view, riding ? id : undefined, riding ? subject : undefined);
-    const clear = last && !cut ? now + (last.clear - now) * Math.exp(-Math.max(0, passed) / CLEARS) : now;
+    const clear = last && !cut ? now + (last.clear - now) * Math.exp(-Math.max(0, passed) / (now < last.clear ? CLEARS[0] : CLEARS[1])) : now;
     eyes[slot] = { at, time, motion, clear };
     const { clip } = FRAME, reach = data.frame[clip + 3] * subject[0] + data.frame[clip + 7] * subject[1] + data.frame[clip + 11] * subject[2] + (onboard ? 0 : NOSE);
     // A visor or an onboard camera sits in the weather, a camera that floats behind the car is let off lightly.
