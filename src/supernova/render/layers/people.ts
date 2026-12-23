@@ -6,7 +6,7 @@ import { CAST, CROWD, LOOKS, lookOf, spectators, type Seat } from '../../people/
 import { GRID, PARTS, readPeople, type PartName } from '../../people/format';
 import { MATERIALS, SHEETS } from '../../people/materials';
 import { PALETTE_FLOATS, writePalette } from '../../people/palette';
-import type { Gather, Kit, Person } from '../../people/person';
+import { OUTFITS, type Gather, type Kit, type Person } from '../../people/person';
 import { DRIVER, drive, headLean } from '../../people/poses';
 import { createFigure, type Figure } from '../../people/skeleton';
 import { dice, dress, type Look } from '../../people/wardrobe';
@@ -218,10 +218,10 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     return { first: n * BLOCK, count: some.length, ...centre, radius: Math.max(...some.map(s => Math.hypot(s.x - centre.x, s.y + 1 - centre.y, s.z - centre.z))) + 1.4 };
   });
 
-  const looks = new Map<string, Look>(), kits = new Map<Kit | undefined, number>();
+  const looks = new Map<number, Look>(), kits = new Map<Kit | undefined, number>(), sorts = [...OUTFITS, 'driver'];
   function lookFor(outfit: Person['outfit'] | 'driver', seed: number, kit?: Kit) {
     if (!kits.has(kit)) kits.set(kit, kits.size);
-    const key = `${outfit} ${seed} ${kits.get(kit)}`, look = looks.get(key) ?? dress(outfit, seed, kit);
+    const key = seed + sorts.indexOf(outfit) + sorts.length * kits.get(kit)!, look = looks.get(key) ?? dress(outfit, seed, kit);
     looks.set(key, look);
     return look;
   }

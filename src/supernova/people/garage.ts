@@ -18,10 +18,15 @@ const AT_WALL: readonly { along: number; pose: Pose }[] = [{ along: -1.7, pose: 
 /** `wall`: how far the middle of the pit wall lies from the middle of the lap (m, signed). `kits` by bay. */
 export function engineers(track: BuiltTrack, kits: readonly (Kit | undefined)[]): Gather {
   const frame = new TrackFrame(track), side = frame.pitSign, { box, wallOffset } = track.pit, barrier = side > 0 ? frame.barrierR : frame.barrierL;
-  const people: { person: Omit<Person, 'figure'>; pose: Pose; phase: number }[] = [];
+  const people: Person[] = [];
+  let now = 0;
   const put = (s: number, lateral: number, outwards: boolean, pose: Pose, kit: Kit | undefined, turned = 0) => {
     const at = poseAt(track, wrapS(track, s), lateral), beyond = poseAt(track, wrapS(track, s), lateral + side), way = outwards ? 1 : -1, seed = (people.length * .61803399 + .29) % 1, roll = dice(seed + .4);
-    people.push({ pose, phase: seed * 50, person: { x: at.x, y: at.y, z: at.z, yaw: Math.atan2(way * (beyond.x - at.x), way * (beyond.z - at.z)) + turned + .3 * (roll() - .5), scale: .93 + .11 * roll(), outfit: 'engineer', seed, kit } });
+    const own = createFigure();
+    let posed = NaN;
+    people.push({ x: at.x, y: at.y, z: at.z, yaw: Math.atan2(way * (beyond.x - at.x), way * (beyond.z - at.z)) + turned + .3 * (roll() - .5), scale: .93 + .11 * roll(), outfit: 'engineer', seed, kit,
+      // Worked out only for those who are seen.
+      get figure() { if (posed !== now) ENGINEER[pose](own, (posed = now) + seed * 50); return own; } });
   };
   for (let i = 0; i < Math.min(PIT_BOX_COUNT, kits.length); i++) {
     const s = box + (i - (PIT_BOX_COUNT - 1) / 2) * PIT_BOX_SPACING, depth = Math.min(10, frame.garageDepth[indexAtS(track, wrapS(track, s))]), kit = kits[i];
@@ -31,8 +36,5 @@ export function engineers(track: BuiltTrack, kits: readonly (Kit | undefined)[])
     }
     for (const { along, pose } of AT_WALL) put(s + along, wallOffset + side * .64, false, pose, kit);
   }
-  return ({ view }) => people.map(({ person, pose, phase }): Person => {
-    let figure: Person['figure'] | undefined;
-    return { ...person, get figure() { if (!figure) ENGINEER[pose](figure = createFigure(), view.time + phase); return figure; } };
-  });
+  return ({ view }) => { now = view.time; return people; };
 }
