@@ -1,4 +1,5 @@
 import type { BuiltTrack } from '../../core/types';
+import { layTown, type Town } from '../city';
 import { hasGeo, loadGeo, type Geo } from '../../geo';
 import { fictionalGeo } from './country';
 import { plantWoods, type Woods } from '../flora/planting';
@@ -9,8 +10,8 @@ import { CLIMATES, mapLand, type LandMaps } from './landMaps';
 import { siteOf, standAt } from './site';
 import { mapWater, tonesOf, type WaterMaps } from './waterMaps';
 
-/** The ground of a circuit: what stands on it asks groundOf(data), the renderer draws the maps. */
-export interface Land { data: GroundData; maps: LandMaps; water: WaterMaps; woods: Woods; plants: Plant[] }
+/** The ground of a circuit: what stands on it asks groundOf(data), the renderer draws the maps, the water, the woods and the town. */
+export interface Land { data: GroundData; maps: LandMaps; water: WaterMaps; woods: Woods; plants: Plant[]; town?: Town }
 
 /** Colours of the land from space. Scripts and tests have no canvas and go without. */
 async function photograph(url: string) {
@@ -38,9 +39,15 @@ export async function makeLand(track: BuiltTrack, base: string): Promise<Land> {
   return { data, maps: mapLand(data, CLIMATES[biome], photo), water: mapWater(data, tonesOf(id, biome)), woods, plants: woods.plants.map(({ name, seed }) => buildPlant(name, seed)) };
 }
 
-/** Survey, blending and maps take half a second: in a worker, where there is one. */
+/** The ground with its buildings. */
+export async function settle(track: BuiltTrack, base: string): Promise<Land> {
+  const land = await makeLand(track, base);
+  return { ...land, town: layTown(track, land) };
+}
+
+/** Survey, blending, maps and buildings take a second: in a worker, where there is one. */
 export function loadLand(track: BuiltTrack): Promise<Land> {
-  if (typeof Worker === 'undefined' || typeof document === 'undefined') return makeLand(track, './');
+  if (typeof Worker === 'undefined' || typeof document === 'undefined') return settle(track, './');
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./ground.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<Land | { error: string }>) => {

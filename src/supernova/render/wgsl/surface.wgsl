@@ -34,28 +34,6 @@ fn barrier(s: ptr<function, Surface>, k: Slopes) {
   let joint = abs(fract(k.wall.x / 3.2) - .5);
   (*s).base *= mix(.39, 1., smoothstep(.002, .009, joint));
 }
-fn facade(s: ptr<function, Surface>, k: Slopes, tile: vec2f) {
-  // One seed per pane: taken before the concrete varies the colour from pixel to pixel.
-  let wall = (*s).base;
-  let variation = hash(floor(tile) + floor(wall.rb * 15));
-  let office = step(wall.r, wall.b);
-  concrete(s, k);
-  let base = (*s).base;
-  let edge = abs(fract(tile) - .5);
-  let span = mix(vec2f(.315, .325), vec2f(.47, .405), office);
-  let lod = smoothstep(.09, .42, max(length(k.du), length(k.dv)));
-  let pane = 1 - smoothstep(-.014, .014, max(edge.x - span.x, edge.y - span.y));
-  let glass = mix(pane, mix(.41, .75, office), lod);
-  let frame = (1 - smoothstep(.008, .022, edge.x)) * (1 - lod);
-  let blind = step(fract(tile.y), variation * .7) * step(.64, variation) * (1 - office);
-  let reflected = sky(reflect(-(*s).v, (*s).n), .1) * (.08 + .13 * variation);
-  let interior = mix(vec3f(.016, .027, .035) + reflected, vec3f(.28, .245, .21), blind * .68);
-  let overhang = mix(.6 + .4 * smoothstep(0, .18, fract(tile.y)), 1., lod);
-  (*s).base = mix(base, mix(interior, vec3f(.022), frame), glass) * overhang;
-  (*s).rough = mix(.79, .26, glass);
-  (*s).metal = 0;
-  (*s).glow = vec3f(1.0, .72, .39) * f.night * glass * step(.76, variation) * .82 * (1 - frame);
-}
 
 // What tarmac, kerbs, grass and open land have in common: patches and grain.
 struct Ground { coarse: f32, micro: f32, footprint: f32 }
@@ -164,7 +142,6 @@ fn solid(in: Fragment) -> vec3f {
     }
     case TERRAIN: { _ = laid(&s, k, max(length(k.dx), length(k.dz)), TILE_PAVED); }
     case BARRIER: { barrier(&s, k); }
-    case FACADE: { facade(&s, k, in.material.xy); }
     case RUBBER: { tyre(&s, in.local); }
     default: {}
   }

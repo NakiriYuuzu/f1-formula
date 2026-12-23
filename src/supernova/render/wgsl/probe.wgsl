@@ -17,10 +17,6 @@ struct ProbePoint {
   let d = length(i.delta);
   if (i.kind == ASPHALT || i.kind == GRASS || i.kind == KERB || i.kind == TERRAIN || i.kind == GRAVEL || i.kind == SAND || i.delta.y < -.16 * d || d > 100) { discard; }
   var c = i.color;
-  if (i.kind == FACADE) {
-    let pane = step(.12, fract(i.uv.x)) * step(.24, fract(i.uv.y));
-    c = mix(c, skylight.horizon.rgb * .12 + vec3f(.88, .6, .34) * f.night * step(.76, hash(floor(i.uv))), pane);
-  }
   if (i.kind == LAMP) { c = vec3f(1, .92, .81) * (.6 + 5 * f.night); }
   let fade = 1 - smoothstep(65, 100, d);
   return vec4f(c * fade, fade);

@@ -78,7 +78,7 @@ export interface LandMaps {
   colours: Colour[];
   /** Near, near, far, far: the channels of LAND. */
   cover: Picture[];
-  /** How the colour of a place differs from the mean of its kind of land, over TINT, near and far. */
+  /** How the colour of a place differs from the mean of its kind of land, over TINT, near and far. Alpha: light of street lamps, see ../city/streets.ts. */
   tint: Picture[];
   roads: Picture;
 }

@@ -1,6 +1,5 @@
 import { Color, Float32BufferAttribute, Mesh, type Group } from 'three';
 import type { BuiltTrack } from '../../core/types';
-import { Rng } from '../../render/core/canvas';
 import type { SceneryContext } from '../../render/track/context';
 import { buildLandmarks } from '../../render/track/landmarks';
 import type { TrackFrame } from '../../render/track/trackFrame';
@@ -8,14 +7,13 @@ import { inRangeS, signedDeltaS } from '../../track/loop';
 import { PIT_BOX_ROW_HALF } from '../../track/pit';
 import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
-import { buildCity } from './city';
 import { Batch, frame, type Point } from './geometry';
 import type { Ground } from './ground';
 import { CLIMATES, TILES } from './landMaps';
 import { buildQuays } from './quays';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
-import { siteOf, standAt } from './site';
+import { siteOf } from './site';
 import { tunnelShell } from './tunnel';
 import { besideTrack } from './verge';
 
@@ -29,9 +27,11 @@ function scenery(group: Group): Part[] {
     const lamp = /glow|light/.test(material.name);
     const glass = /windows|glass|towers/.test(node.name);
     const geometry = node.geometry.applyMatrix4(node.matrixWorld);
+    // The WebGL edition paints the light in a tunnel onto its walls. Here they are concrete.
+    const inner = material.name === 'tunnel-inner';
     parts.push({ name: `${group.name}-${parts.length}-${node.name}`, geometry,
-      color: material.color.getHex(), roughness: glass ? .21 : material.roughness ?? .85, metalness: material.metalness,
-      finish: lamp ? 'lamp' : glass ? 'glass' : undefined });
+      color: inner ? 0x7d776b : material.color.getHex(), roughness: glass ? .21 : material.roughness ?? .85, metalness: material.metalness,
+      finish: lamp ? 'lamp' : glass ? 'glass' : inner ? 'barrier' : undefined });
   });
   return parts;
 }
@@ -122,15 +122,13 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
 }
 
 function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], racing: boolean): Part[] {
-  const { track: t, frame: f, biome, seed } = ctx, height = ground.heightAt;
+  const { track: t, frame: f, biome } = ctx, height = ground.heightAt;
   const metal = new Batch('Steel', 0x35404c, .43, undefined, .48);
   const glass = new Batch('Glazing', 0x335c79, .19, 'glass', .38);
   const fascia = new Batch('Fascia', biome === 'desert' ? 0xa92744 : 0x036776);
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
-  const detail = new Rng(seed + 17);
-  const crowd = [0xc33526, 0x233245, 0xef9128, 0xd6d6ce, 0x345885].map(c => new Batch('Spectators', c, .9, 'spectator'));
-  const all = [metal, glass, fascia, white, light, ...crowd];
+  const all = [metal, glass, fascia, white, light];
   function finish(name: string) { for (const m of all) m.flush(name); }
   const home = poseAt(t, 0, 0);
   const p = frame(home.x, home.z, home.yaw);
@@ -138,12 +136,21 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   // Monaco's timing line cuts across the exit ramp. Anchor the post beyond it, not in the merge.
   const support = racing ? (f.pitStraight[0] ? Math.abs(t.pit.wallOffset) : f.barrierAt(0, f.pitSign)) : span;
   const centre = -f.pitSign * (support - span) / 2;
-  for (const sign of [-1, 1]) {
-    const u = sign * (sign === -f.pitSign ? support : span);
-    metal.beam(p(u, home.y - .5, 0), p(u, home.y + 7.2, 0), .4);
+  // A truss on two legs, with a plain board along its middle.
+  const ends = [centre - (span + support) / 2, centre + (span + support) / 2], [under, over] = [home.y + 6.16, home.y + 7.4];
+  for (const u of ends) for (const du of [-.2, .2]) for (const v of [-.5, .5]) {
+    metal.beam(p(u + du, home.y - .5, v), p(u + du, over, v), .11);
+    if (du > 0) for (let k = 0; k < 6; k++) metal.beam(p(u - du, home.y + k * 1.03, v), p(u + du, home.y + (k + 1) * 1.03, v), .06);
+    if (v > 0) for (let k = 0; k < 6; k++) metal.beam(p(u + du, home.y + k * 1.03, k % 2 ? v : -v), p(u + du, home.y + (k + 1) * 1.03, k % 2 ? -v : v), .06);
   }
-  fascia.box(...p(centre, home.y + 6.7, 0), span + support + .5, 1.4, 1.1, home.yaw);
-  white.box(...p(centre, home.y + 7.38, 0), span + support + .6, .14, 1.2, home.yaw);
+  const bays = Math.round((ends[1] - ends[0]) / 1.3), bay = (k: number) => ends[0] + (ends[1] - ends[0]) * k / bays;
+  for (const v of [-.5, .5]) {
+    for (const y of [under, over]) metal.beam(p(ends[0], y, v), p(ends[1], y, v), .12);
+    for (let k = 0; k < bays; k++) metal.beam(p(bay(k), k % 2 ? over : under, v), p(bay(k + 1), k % 2 ? under : over, v), .07);
+  }
+  for (let k = 0; k <= bays; k++) for (const y of [under, over]) metal.beam(p(bay(k), y, -.5), p(bay(k), y, .5), .07);
+  fascia.box(...p(centre, home.y + 6.78, 0), span + support - .6, .74, 1.16, home.yaw);
+  white.box(...p(centre, home.y + 6.38, 0), span + support - .6, .06, 1.18, home.yaw);
   for (let i = -2; i <= 2; i++) {
     metal.box(...p(i * .8, home.y + 5.6, 0), .72, .94, .46, home.yaw);
     light.box(...p(i * .8, home.y + 5.6, -.25), .4, .34, .08, home.yaw);
@@ -191,38 +198,7 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
       fascia.box(...at(off + 5 * side, y + 4.62, 0), 1.5, .56, length, yaw);
       light.box(...at(off + 5 * side, y + 4.2, 0), .45, .18, length - 1, yaw);
       finish(`Pit-bay-${i}`);
-      continue;
     }
-    if (!standAt(ctx, i, side)) continue;
-    const dist = f.occupiedTo(i, side) + 9;
-    const [x, , z] = at(-side * dist, 0, 0);
-    if (!f.isClear(x, z, 7) || ctx.exclusions.some(e => Math.hypot(x - e.x, z - e.z) < 7 + e.r)) continue;
-    const h = height(x, z);
-    const w = 5.9 * t.spacing;
-    for (let row = 0; row < 9; row++) {
-      const u = -side * (dist - 4 + row);
-      const level = y + 1 + row * .64;
-      metal.box(...at(u, level - .42, 0), 1.02, .85, w, yaw);
-      fascia.box(...at(u, level + .14, 0), .52, .28, w, yaw);
-      for (let v = -w / 2 + .35; v < w / 2 - .25; v += .61) {
-        if (detail.range(0, 1) < .14) continue;
-        const head = level + detail.range(.81, 1.07);
-        const shirt = crowd[detail.int(0, crowd.length - 1)];
-        shirt.quad(at(u, level + .2, v - .29), at(u, level + .2, v + .29), at(u, head + .26, v + .29), at(u, head + .26, v - .29));
-      }
-    }
-    for (const k of [-1, 1]) {
-      const rear = -side * (dist + 4), v = k * w * .46;
-      metal.beam(at(rear, h, v), at(rear, y + 11, v), .26);
-      metal.beam(at(rear, y + 8, v), at(-side * (dist - 5), y + 10.8, v), .17);
-    }
-    white.box(...at(-side * dist, y + 11, 0), 13, .4, w, yaw);
-    for (const u of [-5.9, 0, 5.9]) metal.box(...at(-side * (dist + u), y + 10.66, 0), .16, .3, w, yaw);
-    for (let v = -w * .5; v < w * .5; v += 3.4) {
-      metal.beam(at(-side * (dist + 6), y + 10.23, v), at(-side * (dist - 6), y + 10.65, v), .11, .24);
-    }
-    for (const dy of [1.45, 1.98]) metal.box(...at(-side * (dist - 4.67), y + dy, 0), .06, .064, w, yaw);
-    finish(`Stand-${i}`);
   }
   return all.flatMap(m => m.parts);
 }
@@ -232,6 +208,6 @@ export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: 
   const { ctx, plan } = siteOf(track, teamColors);
   const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
-  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildCity(ctx, ground), ...buildQuays(ground),
+  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildQuays(ground),
     ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing), ...(racing ? raceDetails(ctx) : [])];
 }
