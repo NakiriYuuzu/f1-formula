@@ -53,10 +53,45 @@ function maxBodySlip(kmh: number, throttle: number, brake: number, steer: number
   return worst;
 }
 
+/** Left and right in turn on the keys, half a second each, at a held speed; returns the hardest turn of the nose (rad/s²). */
+function hardestSwing(kmh: number): number {
+  const spec = createCarSpec(team, DEFAULT_SETUP);
+  const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'medium', 20, spec);
+  warmTyres(car.tire, 92);
+  const env: PhysicsEnv = {
+    wheelRoad: levelRoad(),
+    rubber: 0.3,
+    trackTemp: 30,
+    assists: ASSIST_PRESETS.intermediate,
+    slideHelp: true,
+    hands: true,
+    assistTargetSpeed: null,
+    wearMultiplier: 0,
+    fuelMultiplier: 1,
+    damageMultiplier: 0.5,
+    performanceScale: 1,
+  };
+  for (let i = 0; i < 120 * 40 && car.speed * 3.6 < kmh; i++) stepCarPhysics(car, spec, input(1, 0, 0), env, SIM_DT);
+  const held = car.speed;
+  let s = 0;
+  let worst = 0;
+  for (let i = 0; i < 120 * 5; i++) {
+    s = stepDigitalSteer(s, Math.floor(i / 60) % 2 ? 1 : -1, SIM_DT, 1, steerRampRate(car.speed));
+    const before = car.yawRate;
+    stepCarPhysics(car, spec, input(Math.min(1, Math.max(0, (held - car.speed) * 0.6 + 0.35)), 0, s), env, SIM_DT);
+    worst = Math.max(worst, Math.abs(car.yawRate - before) / SIM_DT);
+  }
+  return worst;
+}
+
 const SPIN = 0.5; // ≈ 29° body slip
 const SPEEDS = [80, 130, 180, 230, 280];
 
 describe('keyboard handling stays catchable', () => {
+  test('from left to right on the keys the nose swings over without a jolt', () => {
+    for (const kmh of [150, 220, 290]) expect(hardestSwing(kmh)).toBeLessThan(8);
+  });
+
   for (const preset of ['beginner', 'intermediate'] as const) {
     const assists = ASSIST_PRESETS[preset];
     test(`${preset}: lifting off at full lock never spins`, () => {

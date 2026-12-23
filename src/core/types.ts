@@ -614,6 +614,10 @@ export interface PhysicsEnv {
   /** air temperature °C; absent = ten degrees below the track's */
   airTemp?: number;
   assists: Assists;
+  /** a player's car with traction control: the front wheels also damp a slide as it begins and catch a rear that lets go */
+  slideHelp?: boolean;
+  /** a player's hands turn the wheel: smoothly, never in one jump */
+  hands?: boolean;
   /** braking-assist target speed (m/s) for the upcoming corner, null = no limit */
   assistTargetSpeed: number | null;
   /** 0 disables tyre wear, 1 normal */

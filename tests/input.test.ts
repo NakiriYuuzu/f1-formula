@@ -204,10 +204,17 @@ describe('smoothing', () => {
     expect(v).toBe(0);
   });
 
-  test('reversal snaps through centre', () => {
-    const v = stepDigitalSteer(0.9, -1, 0.05);
-    expect(v).toBeLessThan(0);
-    expect(v).toBeCloseTo(-STEER_RAMP_RATE * 0.05, 6);
+  test('reversal turns the wheel back through every angle, faster than letting go', () => {
+    let v = 0.9;
+    let steps = 0;
+    for (; v > 0; steps++) {
+      const next = stepDigitalSteer(v, -1, 1 / 120);
+      expect(v - next).toBeLessThan(0.1);
+      expect(next).toBeLessThan(stepDigitalSteer(v, 0, 1 / 120) + 1e-9);
+      v = next;
+    }
+    expect(steps / 120).toBeLessThan(0.15);
+    expect(stepDigitalSteer(0, -1, 0.05)).toBeCloseTo(-STEER_RAMP_RATE * 0.05, 6);
   });
 
   test('pedal ramps at ~8/s and stays in 0..1; bad numbers are safe', () => {
@@ -227,6 +234,8 @@ describe('smoothing', () => {
     core.keyUp('KeyD');
     core.keyDown('KeyA');
     core.update(1 / 60);
+    expect(core.getControl(0).steer).toBeGreaterThan(0.8);
+    run(core, 9, 1 / 60);
     expect(core.getControl(0).steer).toBeLessThan(0);
     core.keyUp('KeyA');
     run(core, 60, 1 / 60);

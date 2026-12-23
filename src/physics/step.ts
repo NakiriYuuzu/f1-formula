@@ -4,7 +4,7 @@
  * (g-forces, rpm, wheel spin, slip, pitch/roll, tyres, fuel, battery). Never leaves NaN/Infinity behind.
  */
 import type { CarPhysicsState, CarSpec, ControlInput, PhysicsEnv } from '../core/types';
-import { G, clamp, clamp01, damp, forwardX, forwardZ, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
+import { G, clamp, clamp01, damp, forwardX, forwardZ, lerp, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
 import { PIT_SPEED } from '../core/defaults';
 import { initialSuspension, raceContacts } from '../supernova/dynamics/race';
 import { type BodyState, type ChassisParams, chassisSubstep, createChassisOut } from './chassis';
@@ -26,6 +26,17 @@ import { updateTyre, wearGrip } from './tyres';
 export const SUBSTEPS = 2;
 
 const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
+
+/**
+ * Slide help (rad): the rear slip angle it starts at (short of the peak), where it is in full, and the front slip angle
+ * against the slide it then steers. Keys give all of the lock or none of it, and too late: a slide got away from them.
+ */
+const SLIDE_HELP = { from: 0.08, full: 0.16, counter: 0.06 };
+
+/** Time constant (s) of a player's hands on the wheel. */
+const HANDS = 0.04;
+/** Steering (rad) against the rate (rad/s) at which the body turns into a slip angle: damps a slide, nothing in a steady corner. */
+const SLIP_DAMPING = 0.15;
 
 /** Grip lost with a bent suspension (share of μ at 0.99). */
 const SUSPENSION_GRIP_LOSS = 0.08;
@@ -85,9 +96,14 @@ function steerTarget(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, steer
     target += clamp(0.6 * Math.sign(ar) * excess, -0.12, 0.12);
   }
   if (body.u > FRONT_SLIP_CAP_SPEED) {
+    if (env.slideHelp) target += clamp(SLIP_DAMPING * (num(car.internal.accelLat) / body.u - body.w), -0.06, 0.06);
     // lock beyond the front tyres' peak slip only scrubs speed: cap it around the zero-slip direction
     const zeroSlip = Math.atan2(body.v + body.w * spec.cgToFront, body.u);
-    target = clamp(target, zeroSlip - FRONT_SLIP_STEER_CAP, zeroSlip + FRONT_SLIP_STEER_CAP);
+    const cap = FRONT_SLIP_STEER_CAP;
+    // the slide help lets the front pull the nose further into a slide of the rear less and less, down to opposite lock
+    const slide = num(car.slipAngleRear);
+    const into = env.slideHelp ? lerp(cap, -SLIDE_HELP.counter, clamp01((Math.abs(slide) - SLIDE_HELP.from) / (SLIDE_HELP.full - SLIDE_HELP.from))) : cap;
+    target = clamp(target, zeroSlip - (slide > 0 ? into : cap), zeroSlip + (slide < 0 ? into : cap));
   }
   return clamp(target, -spec.maxSteer, spec.maxSteer);
 }
@@ -175,7 +191,8 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   });
 
   const speed0 = Math.hypot(body.u, body.v);
-  car.steerAngle = moveToward(car.steerAngle, steerTarget(car, spec, env, inp.steer, speed0, body), STEER_RATE * h);
+  const wanted = steerTarget(car, spec, env, inp.steer, speed0, body);
+  car.steerAngle = moveToward(car.steerAngle, env.hands ? damp(car.steerAngle, wanted, 1 / HANDS, h) : wanted, STEER_RATE * h);
 
   const mass = spec.mass + car.fuelKg;
   const perf = clamp(num(env.performanceScale, 1), 0.5, 1.5);
