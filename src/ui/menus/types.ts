@@ -1,6 +1,7 @@
 /**
  * Menu contract types shared by MenuSystem and its screens (re-exported from ui/menus/index.ts).
  */
+import type { RaceViewStats } from '../../app/sceneCars';
 import type { Livery, SessionConfig, Settings } from '../../core/types';
 import type { TiltStatus } from '../../input/touch';
 import type { SessionContext } from '../../meta/context';
@@ -12,6 +13,12 @@ export interface ShowroomCar {
   /** team (TeamDef.id): picks the car's body design */
   teamId?: string;
   helmet: Livery;
+}
+
+/** What the graphics settings describe: the renderer in use and, above a paused race, how it keeps up. */
+export interface GraphicsState {
+  webgpu: boolean;
+  frame?: RaceViewStats & { fps: number };
 }
 
 export interface MenuCallbacks {
@@ -30,4 +37,5 @@ export interface MenuCallbacks {
   /** Call synchronously inside the tap's click handler (user activation); resolves with the new status. */
   requestTilt(): Promise<TiltStatus>;
   tiltStatus(): TiltStatus;
+  graphics(): GraphicsState;
 }

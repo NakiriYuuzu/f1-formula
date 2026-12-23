@@ -37,7 +37,7 @@ import { ResultsScreen } from './screens/results';
 import { SettingsScreen } from './screens/settings';
 import { markPadEvent } from './keyCapture';
 import { ConfirmScreen } from './screens/confirm';
-import type { MenuCallbacks, ShowroomCar } from './types';
+import type { GraphicsState, MenuCallbacks, ShowroomCar } from './types';
 
 export type { MenuHome, SessionContext } from '../../meta/context';
 export type { MenuCallbacks, ShowroomCar } from './types';
@@ -398,6 +398,10 @@ export class MenuSystem implements Host {
 
   toggleFullscreen(): void {
     safe(() => this.cb.toggleFullscreen());
+  }
+
+  graphics(): GraphicsState {
+    return this.cb.graphics();
   }
 
   requestTilt(): Promise<TiltStatus> {

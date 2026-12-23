@@ -691,7 +691,7 @@ export class RaceScene {
       this.look.sharpen = SHARPEN_BY_QUALITY[this.quality.level] ?? 0;
       // speed blur follows the viewed car; trackside TV cameras stand still, so they get none
       const target = this.stateById.get(view.carId) ?? this.fallbackTarget(frame);
-      this.look.speedBlur = view.camera === 'tv' ? 0 : speedBlurAmount(target?.speed ?? 0, this.settings.speedBlur);
+      this.look.speedBlur = view.camera === 'tv' ? 0 : speedBlurAmount(target?.speed ?? 0, this.gr.knobs.speedBlur);
       // aerial perspective replaces the linear fog of this view (the fog stays for split-screen / direct rendering)
       const sky = this.env.skyMaterial.uniforms;
       const hi = this.hazeInput;

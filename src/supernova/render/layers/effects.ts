@@ -8,6 +8,7 @@ import { Past } from '../../effects/recall';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
 import { Signals } from '../../effects/signals';
 import { Wreckage } from '../../effects/wreckage';
+import type { Models } from '../../mesh';
 import { FRAME } from '../frame';
 import type { FrameView, LayerFactory } from '../layer';
 import { uniformStruct } from '../uniform';
@@ -45,13 +46,22 @@ const WEAR = 45;
 
 export interface EffectsUniform { wgsl: string; resource: GPUBindingResource }
 
+function begin(models: Models, marks: number) {
+  const { layout: track, furniture } = models, loose = loosePieces(models), wreck = track && models.race && new Wreckage(track, furniture, loose);
+  const recorder = new EffectsRecorder(track, models.race && axleGeometry(), marks, wreck);
+  return { loose, wreck, recorder, past: new Past(recorder) };
+}
+/** What has happened belongs to the race and not to its renderer: changed graphics settings bring a new one that draws on from here. */
+const happened = new WeakMap<Models, ReturnType<typeof begin>>();
+
 /** What the cars throw up and leave behind: smoke, dust, spray, sparks, stones and tyre marks, and the rain. One recorder for all views, see effects/recorder.ts. */
 export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   const { device, tier } = gpu, track = models.layout;
   const tunnels = track ? layoutFeatures(track, sites[track.def.id]).filter(feature => feature.kind === 'tunnel') : [];
   const racing = track && models.race, { furniture } = models, signals = racing && new Signals(track);
-  const loose = loosePieces(models), wreck = racing && new Wreckage(track, furniture, loose);
-  const recorder = new EffectsRecorder(track, models.race && axleGeometry(), tier.marks, wreck);
+  const race = happened.get(models) ?? begin(models, tier.marks), { loose, wreck, recorder, past } = race;
+  happened.set(models, race);
+  recorder.keep(tier.marks);
   const uniform = device.createBuffer({ label: 'effects', size: FX.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const values = new Float32Array(FX.floats);
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
@@ -67,7 +77,6 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     return Math.abs(lateral) < halfWidth + 3 && y < height + 6 && tunnels.some(({ s0, s1 }) => inRangeS(track, s, s0, s1));
   }
 
-  const past = new Past(recorder);
   let soaked = 0, falling = 0;
   const eyes: { at: Float32Array; time: number; motion: number[]; clear: number }[] = [];
   function describe(view: FrameView) {

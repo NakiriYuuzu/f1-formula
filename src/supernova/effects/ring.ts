@@ -5,6 +5,7 @@ export class Ring {
   head = 0;
   private lost = 0;
   private sent = 0;
+  private sentTo?: GPUBuffer;
 
   /** `born` is the place of the birth time in a record. */
   constructor(readonly capacity: number, readonly floats: number, private readonly born: number) {
@@ -46,8 +47,17 @@ export class Ring {
     this.sent = Math.min(this.sent, this.head);
   }
 
-  /** Copies what is new into `buffer`, which has the size of `data`. */
+  /** The same records under the same numbers in a ring of another size, as many of the last as it holds. */
+  resized(capacity: number) {
+    const next = new Ring(capacity, this.floats, this.born);
+    next.head = next.lost = Math.max(this.lost, this.head - capacity);
+    while (next.head < this.head) next.push(this.data.subarray(this.at(next.head), this.at(next.head) + this.floats));
+    return next;
+  }
+
+  /** Copies what is new into `buffer`, which has the size of `data`: into another buffer than last time, everything. */
   upload(queue: GPUQueue, buffer: GPUBuffer) {
+    if (buffer !== this.sentTo) { this.sentTo = buffer; this.sent = 0; }
     const { capacity, floats, head } = this;
     for (let i = Math.max(this.sent, this.lost); i < head;) {
       const slot = i % capacity, count = Math.min(head - i, capacity - slot);

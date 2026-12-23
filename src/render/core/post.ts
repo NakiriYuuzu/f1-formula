@@ -95,7 +95,7 @@ export interface PostLook {
 
 // ───────────────────────────── pipeline ─────────────────────────────
 
-/** MSAA samples of the composer's scene target when Settings.antialias is on (clamped to the GPU maximum). */
+/** MSAA samples of the composer's scene target when the player has antialiasing on (clamped to the GPU maximum). */
 export const POST_MSAA_SAMPLES = 4;
 
 // ───────────────────────────── ambient occlusion ─────────────────────────────
@@ -390,7 +390,7 @@ export function aoAmount(time: TimeOfDay, aoScale: number, cloud: number): numbe
 }
 
 /**
- * Radial speed blur for the followed car's speed (m/s) and the user's strength 0..1 (Settings.speedBlur, 0 = off):
+ * Radial speed blur for the followed car's speed (m/s) and the user's strength 0..1 (WebglKnobs.speedBlur, 0 = off):
  * 0 below SPEED_BLUR_MIN_SPEED, SPEED_BLUR_MAX * strength at full speed.
  */
 export function speedBlurAmount(speed: number, strength: number): number {
@@ -493,8 +493,8 @@ export class AdaptiveResolution {
   private sinceUpSec = Number.POSITIVE_INFINITY;
   private settle = false;
 
-  /** `minScale`: the floor, from the quality tier (QualityProfile.adaptiveMinScale). */
-  constructor(public minScale = ADAPTIVE_MIN_SCALE) {}
+  /** `minScale`: the floor, from the quality tier (QualityProfile.adaptiveMinScale). `frameRate`: what to hold, 60 at most. */
+  constructor(public minScale = ADAPTIVE_MIN_SCALE, public frameRate = 60) {}
 
   private slowAtFloor = 0;
   private crawl = 0;
@@ -535,7 +535,8 @@ export class AdaptiveResolution {
       this.settle = false;
       return false;
     }
-    if (avgMs > ADAPTIVE_SLOW_MS) {
+    const slower = 60 / this.frameRate;
+    if (avgMs > ADAPTIVE_SLOW_MS * slower) {
       this.fastSec = 0;
       if (this.scale <= this.minScale + 1e-6) {
         if (++this.slowAtFloor >= ADAPTIVE_STARVE_WINDOWS) this.starvedFlag = true;
@@ -545,7 +546,7 @@ export class AdaptiveResolution {
       return this.setScale(this.scale - ADAPTIVE_STEP);
     }
     this.slowAtFloor = 0;
-    if (avgMs < ADAPTIVE_FAST_MS && this.scale < 1) {
+    if (avgMs < ADAPTIVE_FAST_MS * slower && this.scale < 1) {
       this.fastSec += span;
       if (this.fastSec + 1e-6 < this.upHoldSec) return false;
       this.fastSec = 0;

@@ -6,17 +6,34 @@ import type { BuiltTrack, Livery, RenderFrame, Settings, WorldState } from '../c
 import { DRIVERS, TEAMS } from '../data/teams';
 import type { RaceScene, RaceSceneCar, RaceSceneOptions } from '../render/RaceScene';
 
+/** How the renderer keeps up, for the graphics settings above a paused race. */
+export interface RaceViewStats {
+  /** GPU time of a frame (ms), where the device can tell */
+  gpuMs?: number;
+  /** pixels the scene is drawn at */
+  width: number;
+  height: number;
+  /** changed settings are still being prepared */
+  building: boolean;
+}
+
 export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
   applySettings?(settings: Settings): void;
   /** Lets the effects look back from a moment the clock jumped to. */
   remember?(past: (time: number) => RenderFrame | null): void;
+  /** Only the WebGPU view has this. */
+  stats?(): RaceViewStats;
 };
 export interface RaceViewOptions extends RaceSceneOptions {
   /** the race stays too slow even at the renderer's lowest resolution (or crawls): the owner may step the quality tier down */
   onStarved?: () => void;
 }
 /** A race view of another renderer than App's own WebGL one; null = it cannot draw this race. */
-export type RaceViewFactory = (track: BuiltTrack, options: RaceViewOptions) => Promise<RaceView | null>;
+export interface RaceViewFactory {
+  (track: BuiltTrack, options: RaceViewOptions): Promise<RaceView | null>;
+  /** settles before the first race on whether this machine has the device */
+  readonly available?: Promise<boolean>;
+}
 
 export function sceneOptionsFor(world: WorldState): Omit<RaceSceneOptions, 'settings'> {
   const { config } = world;

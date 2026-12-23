@@ -9,12 +9,15 @@ import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { sceneOptionsFor } from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
-import type { CameraMode, ControlInput, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
+import { itemsOf, levelOf, type GraphicsTable } from '../../../src/core/graphics';
+import type { CameraMode, ControlInput, GraphicsItemId, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
 import { FILM_GRID } from '../../../src/data/filmGrid';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
 import { CameraRig } from '../../../src/render/cameras';
 import { createRaceScene } from '../../../src/supernova/racing';
+// All of it: an older revision behind BENCH_ROOT has no table, and only --sweep needs one.
+import * as quality from '../../../src/supernova/render/quality';
 import { installSeasonTracks } from '../../../src/supernova/seasonTracks';
 import { poseAt, projectToTrack } from '../../../src/track/project';
 import { openDevice } from './dawn';
@@ -62,7 +65,7 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, sweep: { type: 'string' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
 const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
@@ -270,6 +273,28 @@ async function measure(job: typeof jobs[number]) {
   const list: ViewSpec[] = race.followed.map((carId, i) => ({
     carId, camera: job.camera as CameraMode, lookBack: false, viewport: views === 4 ? { x: i % 2 / 2, y: (i >> 1) / 2, w: .5, h: .5 } : { x: i / views, y: 0, w: 1 / views, h: 1 },
   }));
+  const { cpu, samples, image } = await play(scene, race, list, display);
+  const memory = gpu.memory();
+  scene.dispose();
+  const labels = [...new Set(samples.flat().map(pass => pass.label))];
+  return {
+    image: PNG.sync.write(image), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
+    gpuMs: perPass(samples),
+    passes: Object.fromEntries(labels.map(label => {
+      const last = samples.at(-1)!, indirect = sum(last, label, 'indirect');
+      return [label, { draws: sum(last, label, 'draws'), triangles: Math.round(sum(last, label, 'triangles')), ...(indirect && { indirect }) }];
+    })),
+  };
+}
+
+const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
+  sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
+/** Times of the whole frame and of each pass, frame by frame. */
+const perPass = (samples: PassSample[][]) => new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
+  ...[...new Set(samples.flat().map(pass => pass.label))].map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]);
+
+/** Draws a recording from its start, takes the picture after `warm` frames and times the rest. */
+async function play(scene: Awaited<ReturnType<typeof createRaceScene>>, race: ReturnType<typeof record>, list: ViewSpec[], display: ReturnType<typeof screen>) {
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
   const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
@@ -286,20 +311,33 @@ async function measure(job: typeof jobs[number]) {
     cpu.push(after - before);
     samples.push(sample);
   }
-  const memory = gpu.memory();
+  return { cpu, samples, image };
+}
+
+/** One scene that is given every level of the named graphics items in turn, over --settings: what each of them costs. */
+async function sweep(job: typeof jobs[number], items: GraphicsItemId[]) {
+  const race = record(job), display = screen(), own = structuredClone(settings), table: GraphicsTable = quality.WEBGPU_GRAPHICS;
+  const scene = await createRaceScene(device, display.canvas, race.track, { ...race.options, settings: own }, { dynamicResolution: false, hour: job.hour });
+  const list: ViewSpec[] = [{ carId: race.followed[0], camera: job.camera as CameraMode, lookBack: false, viewport: { x: 0, y: 0, w: 1, h: 1 } }];
+  const rows: { item: string; level: string; preset: boolean; buildMs: number; gpuMs: Record<string, number>; median: number }[] = [];
+  async function time(item: string, level: string, preset: boolean) {
+    const began = performance.now();
+    own.graphics = item ? { ...settings.graphics, [item]: level } : settings.graphics;
+    scene.render(race.recorded[0], list, 0);
+    while (scene.stats().building) await new Promise(resolve => setTimeout(resolve, 5));
+    const buildMs = Math.round(performance.now() - began), passes = perPass((await play(scene, race, list, display)).samples);
+    rows.push({ item, level, preset, buildMs, median: round(median(passes.get('frame')!)), gpuMs: Object.fromEntries(Array.from(passes, ([label, ms]) => [label, round(Math.min(...ms))])) });
+    console.log(`${job.name} ${item || 'as set'} ${level}`.padEnd(70), rows.at(-1)!.gpuMs.frame.toFixed(2), rows.at(-1)!.median.toFixed(2), `${buildMs} ms to build`);
+  }
+  for (const item of items) {
+    // The same again before each item shows how far the machine drifts.
+    await time('', '', true);
+    const current = levelOf(table, item, settings);
+    for (const level of Object.keys(table[item]!.levels)) if (level !== current && !(level.endsWith('%') && parseInt(level) % 25)) await time(item, level, false);
+  }
+  await time('', '', true);
   scene.dispose();
-  const labels = [...new Set(samples.flat().map(pass => pass.label))];
-  const sum = (sample: PassSample[], label: string, key: 'ms' | 'draws' | 'triangles' | 'indirect') =>
-    sample.reduce((total, pass) => total + (pass.label === label ? pass[key] : 0), 0);
-  return {
-    image: PNG.sync.write(image), pixels: `${image.width}x${image.height}`, digest: createHash('sha1').update(image.data).digest('hex'), memory, loadMs, cpuMs: median(cpu), leakedMB: gpu.memory().megabytes.total,
-    gpuMs: new Map([['frame', samples.map(s => Math.max(...s.map(p => p.end)))],
-      ...labels.map((label): [string, number[]] => [label, samples.map(s => sum(s, label, 'ms'))])]),
-    passes: Object.fromEntries(labels.map(label => {
-      const last = samples.at(-1)!, indirect = sum(last, label, 'indirect');
-      return [label, { draws: sum(last, label, 'draws'), triangles: Math.round(sum(last, label, 'triangles')), ...(indirect && { indirect }) }];
-    })),
-  };
+  return { job: job.name, rows };
 }
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -308,6 +346,15 @@ const report = {
   gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
+if (flags.sweep !== undefined) {
+  const items = flags.sweep === 'all' ? itemsOf(quality.WEBGPU_GRAPHICS).filter(item => item !== 'frameRate') : flags.sweep.split(',') as GraphicsItemId[];
+  for (const job of jobs) report.jobs.push(await sweep(job, items));
+  report.machineLoad.push(loadavg()[0]);
+  writeFileSync(join(dir, 'sweep.json'), JSON.stringify(report, null, 1));
+  for (const error of new Set(errors)) console.error(error);
+  device.destroy();
+  process.exit(errors.length ? 1 : 0);
+}
 const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);
 let failed = false;
 // Every run repeats the whole list, so that a busy minute on the machine is spread over the jobs and shows as spread.

@@ -236,7 +236,7 @@
   幽靈車半透明。
 - 特效：雨滴（跟隨鏡頭）、溼地水霧（車後）、輪胎煙（鎖死/打滑）、碰撞火花、碰撞碎片（重擊噴出碳纖維/塗裝碎片，翼片斷裂掉落大塊殘骸，彈跳後留在路面一段時間）、
   刹車碟發光、溼路面反光（降 roughness）。
-- 鏡頭：chase / chaseFar / tcam / cockpit / nose / tv（電視轉播：沿賽道固定機位自動切換），後視（lookBack），平滑跟隨、速度感 FOV、可選震動、強度可調的速度模糊（post chain 徑向模糊，隨跟隨車速增強，0% 關閉，電視鏡頭不套用）。
+- 鏡頭：chase / chaseFar / tcam / cockpit / nose / tv（電視轉播：沿賽道固定機位自動切換），後視（lookBack），平滑跟隨、速度感 FOV、可選震動、強度可調的速度模糊（只有 WebGL：post chain 徑向模糊，隨跟隨車速增強，0% 關閉，電視鏡頭不套用）。
 - 分割畫面：每個 ViewSpec 各自相機與 viewport（scissor），CSS 座標左上原點。
 - `ShowroomScene`：轉台展示車 + 頒獎台模式。
 - 品質：low/medium/high/ultra 影響陰影解析度、物件密度、特效數量；20 台車 high 畫質目標 60 fps（draw call < 500）。
@@ -272,9 +272,13 @@
 ### 6.6 menus + meta
 - 第 4.2 節所有畫面；滑鼠 + 鍵盤（方向鍵 / Enter / Esc）+ 觸控操作；焦點可見；原創視覺（使用 tokens.css，非模仿任何商業遊戲 UI）。
   觸控模式：不顯示按鍵提示（頁尾整列隱藏，高度讓給內容），用頁首的「返回」返回；聚焦即預覽的清單第一下預覽、同一項再點一下才選定（`nav.ts` 的 `tapChooses`）。
-- 設定：畫質、解析度比例、陰影、FPS、FOV、音量、單位、預設鏡頭、震動、速度模糊強度、轉向靈敏度、死區、按鍵重新綁定（P1/P2）、HUD 元件開關、
+- 設定：畫質（五個等級加逐項調整，見下）、FPS、FOV、音量、單位、預設鏡頭、震動、轉向靈敏度、死區、按鍵重新綁定（P1/P2）、HUD 元件開關、
   觸控轉向方式（`Settings.touchSteering`：`drag`／`tilt`／`buttons`，預設 `drag`；觸控模式或手機、平板才顯示）、全螢幕（只在手機與平板）。
   觸控模式不顯示按鍵重新綁定。
+- 畫質設定的模型（`src/core/graphics.ts`）：`Settings.quality` 是等級（`low`／`medium`／`high`／`ultra`／`extreme`），`Settings.graphics` 只放玩家自己改過的項目（每項一個等級代號）。
+  每個繪圖器有一張表（WebGPU：`src/supernova/render/quality.ts` 的 `WEBGPU_GRAPHICS`；WebGL：`src/render/core/quality.ts` 的 `WEBGL_GRAPHICS`），寫明每項的等級、各等級給的參數、五個等級各用哪一級，以及面板上的文字；
+  實際參數逐項由「自己選的，否則跟隨等級」組成。新功能的參數加進表裡某一項或新的一項，面板不必改。`LIVE` 列出每幀讀取的參數，其他參數改變時在背景建新的繪圖器，舊的先畫著。
+  沒有第五級的 WebGL 把 `extreme` 當 `ultra`（`webglLevel`）。沒有 `graphics` 欄位的舊存檔由 `readGraphics` 把關過的開關與改過的比例轉成項目。
 - meta：`save.ts`（版本化 localStorage、壞資料回預設）、生涯（自創車手 DriverDef id `'player'`、取代所選車隊一位車手、10 站、
   積分（POINTS_TABLE）、車手/車隊積分榜、AI 也依模擬成績累積積分、研發點數）、我的車隊（額外一隊，TeamDef id `'myteam'`、資金、研發專案、
   簽約候補車手；評分固定為基礎車 + 動力單元）、劇情 6 章 + 挑戰賽 6 個（StoryObjective）、計時賽紀錄 + 幽靈、成就 12 項。

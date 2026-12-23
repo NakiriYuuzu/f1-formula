@@ -45,8 +45,11 @@ const built = await Bun.build({
     // Vite's ?raw, and BENCH_ROOT: the tools come from here, the game from the other checkout.
     build.onResolve({ filter: /\?raw$/ }, ({ path, importer }) => ({ path: resolve(importer, '..', path.slice(0, -4)), namespace: 'raw' }));
     build.onLoad({ filter: /.*/, namespace: 'raw' }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: 'text' }));
-    build.onResolve({ filter: /^(\.\.\/)+src\// }, ({ path, importer }) => importer.startsWith(resolve(HERE, '..'))
-      ? { path: Bun.resolveSync('./' + path.replace(/^(\.\.\/)+/, ''), ROOT) } : undefined);
+    build.onResolve({ filter: /^(\.\.\/)+src\// }, ({ path, importer }) => {
+      const wanted = path.replace(/^(\.\.\/)+/, '');
+      // What an older revision does not have yet comes from here.
+      return importer.startsWith(resolve(HERE, '..')) && existsSync(join(ROOT, `${wanted}.ts`)) ? { path: join(ROOT, `${wanted}.ts`) } : undefined;
+    });
   } }],
 });
 if (!built.success) throw new AggregateError(built.logs, 'Bundle failed');

@@ -4,6 +4,7 @@
  */
 import type { CameraMode, CarSetup, GhostData, KeyAction, PlayerIndex, Settings } from '../core/types';
 import { DEFAULT_KEY_BINDINGS, DEFAULT_SETTINGS, DEFAULT_SETUP } from '../core/defaults';
+import { PRESETS, readGraphics } from '../core/graphics';
 import { sanitizeAchievements, type AchievementSave } from './achievements';
 import { sanitizeCareer, type CareerSave } from './career';
 import { asRecord, bool, isRecord, num, oneOf, sanitizeGhost, sanitizeSetup, stringArray } from './guards';
@@ -18,7 +19,6 @@ import { compactGhost, sanitizeTimeTrialRecords, type TimeTrialRecords } from '.
 /** Every rebindable action, in display order. */
 export const KEY_ACTIONS: readonly KeyAction[] = Object.keys(DEFAULT_KEY_BINDINGS) as KeyAction[];
 
-const QUALITY = ['low', 'medium', 'high', 'ultra'] as const;
 const CAMERAS: readonly CameraMode[] = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv'];
 const MAX_KEYS_PER_ACTION = 4;
 /** a pasted YouTube link (watch / playlist URLs stay far below this) */
@@ -44,7 +44,7 @@ export function cloneSettings(s: Settings): Settings {
     const keys = s.keyBindingsP2[action];
     if (keys) keyBindingsP2[action] = [...keys];
   }
-  return { ...s, musicYoutubeExtra: [...s.musicYoutubeExtra], keyBindings, keyBindingsP2, hud: { ...s.hud } };
+  return { ...s, graphics: { ...s.graphics }, musicYoutubeExtra: [...s.musicYoutubeExtra], keyBindings, keyBindingsP2, hud: { ...s.hud } };
 }
 
 /** Validate every Settings field; unknown / invalid values fall back to defaults. */
@@ -79,12 +79,10 @@ export function sanitizeSettings(v: unknown): Settings {
   }
   const hud = asRecord(r.hud);
   return {
-    quality: oneOf(r.quality, QUALITY, d.quality),
+    quality: oneOf(r.quality, PRESETS, d.quality),
     // settings saved before the option existed keep the tier the player saved
     qualityAuto: bool(r.qualityAuto, false),
-    resolutionScale: num(r.resolutionScale, 0.5, 1, d.resolutionScale),
-    shadows: bool(r.shadows, d.shadows),
-    antialias: bool(r.antialias, d.antialias),
+    graphics: readGraphics(r),
     showFps: bool(r.showFps, d.showFps),
     fov: num(r.fov, 50, 90, d.fov),
     masterVolume: num(r.masterVolume, 0, 1, d.masterVolume),
@@ -106,8 +104,6 @@ export function sanitizeSettings(v: unknown): Settings {
     defaultCamera: oneOf(r.defaultCamera, CAMERAS, d.defaultCamera),
     cameraShake: bool(r.cameraShake, d.cameraShake),
     reduceMotion: bool(r.reduceMotion, asksForCalm()),
-    // `false` = the earlier on/off toggle switched off
-    speedBlur: r.speedBlur === false ? 0 : num(r.speedBlur, 0, 1, d.speedBlur),
     steeringSensitivity: num(r.steeringSensitivity, 0.5, 1.5, d.steeringSensitivity),
     deadzone: num(r.deadzone, 0, 0.3, d.deadzone),
     vibration: bool(r.vibration, d.vibration),

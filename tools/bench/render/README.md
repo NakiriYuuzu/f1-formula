@@ -30,7 +30,8 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--cars` | cars on the grid | all 22 |
 | `--follow` | driver id of the followed car. It starts tenth, or last on a shorter grid | `hayes` (APXGP) |
 | `--views` | `2` or `4` for split screen | `1` |
-| `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","antialias":false}'` | `{}` |
+| `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","graphics":{"antialias":"off"}}'`. The items and their levels are in `WEBGPU_GRAPHICS` (`src/supernova/render/quality.ts`) | `{}` |
+| `--sweep` | instead of pictures: what every level of the graphics items costs, see below. `all`, or some of them: `occlusion,smoke` | |
 | `--guests` | adds a ghost beside the followed car and the safety car ahead of it | |
 | `--wetness` | a drying road: no rain falls, and this share (0 to 1) of the water is left on it | |
 | `--control` | race control for every frame, as JSON over what the race has: `'{"mode":"vsc"}'`, `'{"blue":[4]}'`, `'{"chequered":24}'` (the flag fell at second 24) | `{}` |
@@ -49,6 +50,14 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 - `memoryMB`, `largestMB`: buffers and textures alive while drawing, without the canvas. `largestMB` groups by label, else by format and size.
 - `cpuMs`: the `render()` call, median per run. `loadMs`: `createRaceScene`, including this harness's slow image scaling, so it is not the game's loading time.
 - `machineLoad`: the one-minute load average before and after.
+
+### --sweep: the price of each graphics item
+
+```sh
+bun run tools/bench/render/run.ts race /tmp/costs singapore:night:heavyRain:chase:10s --sweep all --frames 40
+```
+
+One scene is given every level of an item in turn, over `--settings`, as when a player changes it above a paused race. `sweep.json` has a row for each: the fastest frame, the fastest time of each pass, the median frame, and how long the new renderer took to build. The unchanged settings are timed again before every item (`"item": ""`): compare a row with those next to it, because the machine gets warmer and busier. Of the levels in per cent it takes every fifth. The cost classes on the settings panel and the table in `docs/FEATURES.md` come from here.
 
 The most expensive view found so far is `singapore:night:heavyRain:chase:10s`, the whole field in its own spray under floodlights: 11.8 ms at 2560x1440 on the high tier of an M2 Pro (load 60), over the 9 ms a frame may take. Check there what a change costs.
 

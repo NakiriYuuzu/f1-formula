@@ -2,8 +2,6 @@
 
 // Light on a surface that faces the lens, straight below it.
 const LAMP_LIGHT = 2.6;
-// The share of a layer of `shadowBlocks` that the map of a lamp fills, see shadows.ts.
-const LAMP_BLOCKS = vec2f(.5, .25);
 // The lens is this long along the road and this wide across it (m).
 const LENS = vec2f(4.16, 1.65);
 // Half the edge of a square lens as large, halved again: a mirror turns light by twice its own turn.
@@ -91,9 +89,8 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   let p = s.p;
   let seen = film.share * schlick(film.f0, dot(film.n, s.v));
   var sum = vec3f(0);
-  // The light of the two lamps that have a shadow map.
-  var first = vec3f(0);
-  var second = vec3f(0);
+  // The light of each lamp that has a shadow map.
+  var shaded: OfLampMaps;
   let list = lampsAt(p);
   for (var k = list.x; k < list.y; k++) {
     let index = floodlights.cells[k];
@@ -113,14 +110,12 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     var light = (strength * nl * .31831 * (1 - fr) * diffuse + shine * fr) * (1 - seen);
     if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
     sum += light;
-    first += light * f32(f.lampShadows.x == f32(index));
-    second += light * f32(f.lampShadows.z == f32(index));
+    for (var map = 0u; map < LAMP_MAPS; map++) { shaded[map] += light * f32(f.lampShadows[map] == f32(index)); }
   }
-  for (var map = 0u; map < 2; map++) {
-    let light = select(first, second, map > 0);
-    let owner = select(f.lampShadows.xy, f.lampShadows.zw, map > 0);
-    if (dot(light, LUMA) * owner.y <= .02 * dot(sum, LUMA)) { continue; }
-    sum -= light * owner.y * (1 - lampVisibility(map, floodlights.lamps[u32(owner.x)], p, face));
+  for (var map = 0u; map < LAMP_MAPS; map++) {
+    let light = shaded[map] * f.lampStrength[map];
+    if (dot(light, LUMA) <= .02 * dot(sum, LUMA)) { continue; }
+    sum -= light * (1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face));
   }
   return sum * LAMP_LIGHT * vec3f(.98, .97, .92);
 }

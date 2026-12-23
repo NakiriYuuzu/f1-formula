@@ -3,8 +3,9 @@ import { lampClip, LAMP_REACH } from '../lamps';
 import type { SceneData } from '../pose';
 import { bindings } from './bindings';
 import { boxClip, SunCascades } from './cascades';
-import { CASCADES, FRAME, setFrame } from './frame';
+import { CASCADES, FRAME, LAMP_MAPS, setFrame } from './frame';
 import type { FrameView, SceneGpu, Sees, ShadowMap } from './layer';
+import type { RenderTier } from './quality';
 import { uniformStruct } from './uniform';
 import reduceSource from './wgsl/reduce.wgsl?raw';
 
@@ -12,6 +13,20 @@ export const SHADOW_DEPTH = 'depth32float';
 /** The map a shadow pass draws: world to its clip space, and whether the light is the sun. */
 const CASTER = uniformStruct('Caster', { clip: 'mat4x4f', sun: 'f32' });
 export const CASTER_WGSL = CASTER.wgsl;
+
+/** Edge of a layer of the shadow blocks: an eighth of the largest map. A smaller one fills a corner of its layer. */
+const blockEdge = ({ shadowSize, lampShadows, lampShadowSize }: RenderTier) => Math.max(8, shadowSize, lampShadows && lampShadowSize) / 8;
+/** What shadows.wgsl and lamps.wgsl know about the maps. */
+export function shadowConstants(tier: RenderTier) {
+  const { shadowSize, shadowReach, shadowTaps, lampShadows, lampShadowSize } = tier, whole = 8 * blockEdge(tier);
+  return `const CASCADES = ${shadowReach.length}u;
+const TAPS = ${shadowTaps}u;
+const SOFT = ${shadowTaps > 8};
+const SUN_BLOCKS = f32(${shadowSize / whole});
+const LAMP_MAPS = ${lampShadows}u;
+alias OfLampMaps = array<vec3f, ${Math.max(1, lampShadows)}>;
+const LAMP_BLOCKS = vec2f(${lampShadowSize / whole}, ${lampShadowSize / 2 / whole});`;
+}
 
 /** One shadow pass: the map with what it shows. */
 export interface ShadowPass { map: ShadowMap; sees: Sees; target: GPUTextureView; inputs: GPUBindGroup }
@@ -22,7 +37,7 @@ export interface ShadowPass { map: ShadowMap; sees: Sees; target: GPUTextureView
  */
 export async function createShadows(gpu: SceneGpu, data: SceneData) {
   const { device, tier, casting } = gpu;
-  const { shadowSize: size, shadowReach, lampShadows } = tier;
+  const { shadowSize: size, shadowReach, lampShadows, lampShadowSize } = tier;
   const input = bindings(device, 1, 'shadow blocks', { whole: 'texture_depth_2d', texels: 'nearest sampler' });
   const module = gpu.module('shadow blocks', input.wgsl, reduceSource);
   const reduce = await device.createRenderPipelineAsync({ label: 'shadow blocks', layout: gpu.layout('shadow blocks', input.layout),
@@ -33,8 +48,8 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
     format: SHADOW_DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const layer = (texture: GPUTexture, baseArrayLayer: number) => texture.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 });
   const levels = shadowReach.length;
-  // The blocks of the lamps follow those of the sun. Their maps are smaller, so they fill a corner: LAMP_BLOCKS in wgsl/lamps.wgsl.
-  const blocks = stack('shadow blocks', size / 8, size / 8, levels + lampShadows);
+  // The blocks of the lamps follow those of the sun.
+  const blocks = stack('shadow blocks', blockEdge(tier), blockEdge(tier), levels + lampShadows);
   const maps = (label: string, width: number, height: number, count: number, first: number) => {
     const whole = stack(label, width, height, count);
     return { whole, layers: Array.from({ length: count }, (_, i) => {
@@ -43,7 +58,7 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
       return { caster, target, inputs: casting.bind({ caster: { buffer: caster } }), blocks: layer(blocks, first + i), reduced: input.bind({ whole: target, texels }) };
     }) };
   };
-  const sun = maps('shadow sun', size, size, size ? levels : 0, 0), lamps = maps('shadow lamp', size / 2, size / 4, lampShadows, levels);
+  const sun = maps('shadow sun', size, size, size ? levels : 0, 0), lamps = maps('shadow lamp', lampShadowSize, lampShadowSize / 2, lampShadows, levels);
   const packed = data.floodlights.pack();
   const floodlights = device.createBuffer({ label: 'floodlights', size: packed.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(floodlights, 0, packed);
@@ -84,15 +99,15 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
           }));
         });
       }
-      // Lamp and strength for each of the two maps.
-      const owners = [-1, 0, -1, 0];
+      const owners = new Array<number>(LAMP_MAPS).fill(-1), strengths = new Array<number>(LAMP_MAPS).fill(0);
       if (floodlit) data.floodlights.casting(focus, lampShadows).forEach(({ lamp, index: owner, strength }, index) => {
-        owners.splice(2 * index, 2, owner, strength);
+        owners[index] = owner;
+        strengths[index] = strength;
         const clip = lampClip(lamp), frustum = new Frustum().setFromProjectionMatrix(clip, WebGPUCoordinateSystem), bounds = new Sphere();
-        passes.push(drawn({ light: 'lamp', index, texel: 2 * LAMP_REACH / size }, lamps.layers[index], clip,
+        passes.push(drawn({ light: 'lamp', index, texel: LAMP_REACH / lampShadowSize }, lamps.layers[index], clip,
           ({ x, y, z }, radius) => frustum.intersectsSphere(bounds.set(bounds.center.set(x, y, z), radius))));
       });
-      setFrame(frame, { cascades: places, lampShadows: owners });
+      setFrame(frame, { cascades: places, lampShadows: owners, lampStrength: strengths });
       return passes;
     },
     /** After the passes of place(). */

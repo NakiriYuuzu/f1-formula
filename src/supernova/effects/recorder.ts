@@ -70,7 +70,7 @@ export class EffectsRecorder {
   readonly bits: Ring;
   /** splinters of carbon and foam that stay where they fall */
   readonly litter: Ring;
-  readonly marks: Ring;
+  marks: Ring;
   /** tyre tracks in standing water: they close again */
   readonly tracks: Ring;
   private readonly traces = new Map<number, Trace>();
@@ -134,6 +134,9 @@ export class EffectsRecorder {
     for (const ring of [this.puffs, this.bits, this.litter, this.marks, this.tracks]) ring.forget(time);
     this.wreck?.forget(time);
   }
+
+  /** Room for so many marks from now on. */
+  keep(marks: number) { if (marks !== this.marks.capacity) this.marks = this.marks.resized(marks); }
 
   private random() { return hash(this.car, this.tick, this.count++); }
   private spread() { return this.random() * 2 - 1; }

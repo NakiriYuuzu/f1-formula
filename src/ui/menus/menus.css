@@ -2444,6 +2444,119 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   min-height: 20em;
 }
 
+/* ───────────────────────── settings: 畫質 item by item ───────────────────────── */
+
+.nvm-gfx__now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3em 0.8em;
+  min-height: var(--nv-row-h);
+  margin: 0;
+  color: var(--nv-text-2);
+}
+
+.nvm-gfx__name {
+  color: var(--nv-text);
+  font-size: var(--nv-fs-figure);
+  font-weight: 800;
+}
+
+.nvm-gfx__now .nvm-btn {
+  margin-left: auto;
+}
+
+.nvm-gfx__presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4em;
+}
+
+.nvm-gfx__preset {
+  justify-content: center;
+  padding: 0 0.4em;
+  background: var(--nv-panel-hi);
+  color: var(--nv-text);
+  text-align: center;
+}
+
+.nvm-gfx__preset.is-active {
+  background: var(--nv-active);
+  box-shadow: inset 0 -0.2em 0 var(--nv-accent);
+}
+
+.nvm-gfx__preset:focus,
+.nvm-gfx__preset.is-active:focus {
+  background: var(--nv-focus-bg);
+  box-shadow: var(--nv-ring);
+}
+
+.nvm-gfx__live {
+  margin: 0;
+  color: var(--nv-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nvm-gfx__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2em 0.8em;
+  font-size: var(--nv-fs-small);
+  color: var(--nv-text-3);
+}
+
+.nvm-row.is-own .nvm-gfx__foot {
+  color: var(--nv-accent-2);
+}
+
+.nvm-row:focus-within .nvm-gfx__foot {
+  color: var(--nv-focus-sub);
+}
+
+.nvm-gfx__cost::before {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.45em;
+  border-radius: 50%;
+  background: var(--nv-ok);
+}
+
+.nvm-gfx__cost.is-medium::before {
+  background: var(--nv-warning);
+}
+
+.nvm-gfx__cost.is-heavy::before {
+  background: var(--nv-danger);
+}
+
+.nvm-gfx__restore {
+  min-height: max(2.4em, var(--nv-hit));
+  margin-left: auto;
+  background: var(--nv-panel-hi);
+  color: var(--nv-text);
+}
+
+/* the row is pink already while one of its controls has the focus */
+.nvm-gfx__restore:focus {
+  background: rgba(16, 17, 28, 0.45);
+  box-shadow: var(--nv-ring);
+}
+
+/* above a paused race the picture that is being tuned stays in sight, beside the panel */
+.nvm-root.is-overlay:has(.nvm-gfx) .nvm-bg {
+  background: linear-gradient(90deg, rgba(6, 7, 16, 0.86) 0%, rgba(6, 7, 16, 0.72) 40%, rgba(6, 7, 16, 0) 62%);
+  backdrop-filter: none;
+}
+
+.nvm-root.is-overlay .nvm-wide:has(.nvm-gfx) {
+  max-width: 46em;
+  margin-left: 0;
+}
+
 /* 音效 → YouTube 音樂: the links played in turn */
 .nvm-ytlist {
   display: flex;

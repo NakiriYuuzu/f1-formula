@@ -1,6 +1,5 @@
 // How much of the sun a point sees. Reads group 1 and what cascades.ts puts into `f`.
 
-const TAPS = select(8u, 16u, SOFT);
 // Vogel's spiral: evenly spread over a disc at every count. `turn` goes on by the golden angle from sample to sample, which is
 // faster than a table. It starts the same everywhere, because noise would show without temporal filtering.
 const FIRST_TURN = vec2f(1, 0);
@@ -22,7 +21,7 @@ fn within(level: u32, q: vec3f) -> f32 {
 // Nothing stands in the light within 4 texels of the map around the point: see reduce.wgsl.
 fn openToSun(level: u32, q: vec3f) -> bool {
   let box = f.cascades[level];
-  return textureSampleCompareLevel(shadowBlocks, shadowSampler, (q.xy - box.xy) / box.z * vec2f(.5, -.5) + .5, level, q.z - (.02 + .5 * box.w) / f.sunDepth) >= 1;
+  return textureSampleCompareLevel(shadowBlocks, shadowSampler, ((q.xy - box.xy) / box.z * vec2f(.5, -.5) + .5) * SUN_BLOCKS, level, q.z - (.02 + .5 * box.w) / f.sunDepth) >= 1;
 }
 
 // The land's own shadow: see `terrainShade` in layer.ts.

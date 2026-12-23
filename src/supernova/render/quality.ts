@@ -1,64 +1,200 @@
-import type { QualityLevel } from '../../core/types';
+import { knobsOf, percentLevels, type GraphicsTable, type Made } from '../../core/graphics';
+import type { Settings } from '../../core/types';
 import { AdaptiveResolution } from '../../render/core/post';
 
-/** What each graphics setting buys in the WebGPU renderer. A layer reads its own row once, when it is built. */
+/** What the graphics settings buy in the WebGPU renderer. A layer reads its knobs once, when it is built; LIVE names those that are read in every frame. */
 export interface RenderTier {
   /** most pixels the canvas may have, and its largest device pixel ratio */
   maxPixels: number;
   pixelRatio: number;
   /** smallest share of the width and height that dynamic resolution may fall to */
   minScale: number;
-  /** MSAA samples of the main pass: 4, or 1 with antialiasing switched off */
+  /** share of the width and height of the canvas that the scene is drawn at */
+  scale: number;
+  /** frames per second that dynamic resolution holds. 0: always the full size */
+  frameRate: number;
+  /** MSAA samples of the main pass: 4, or 1 without antialiasing */
   samples: 1 | 4;
+  /** halvings of the glow, from a quarter of the view down. The exposure reads the smallest */
+  bloomLevels: number;
+  /** strength of the glow */
+  glow: number;
+  /** contrast-adaptive sharpening 0..1 */
+  sharpen: number;
+  /** drops on the lens or the visor, and the shimmer of hot air behind exhausts */
+  lensDrops: boolean;
+  heatHaze: boolean;
   /** edge of each of the sun's shadow maps. 0: no shadows */
   shadowSize: number;
   /** half the edge of the box each of them covers (m), smallest first. At most CASCADES of frame.ts, each a whole multiple of the one before */
   shadowReach: readonly number[];
-  /** shadows of the sun and the lamps grow softer with the distance to what casts them */
-  softShadows: boolean;
-  /** floodlights near the car that cast shadows at night */
+  /** samples of these maps at each point. With more than 8 a shadow grows softer with the distance to what casts it */
+  shadowTaps: number;
+  /** floodlights near the car that cast shadows at night, at most LAMP_MAPS of frame.ts, and the length of the map of each */
   lampShadows: number;
+  lampShadowSize: number;
   /** directions in which ambient occlusion looks for what hides the sky. 0: none, only a dark patch under each car */
   occlusionSlices: number;
   /** size of the wet-road mirror relative to the view. 0: none */
   mirrorScale: number;
   /** edge of the two maps that surfaces mirror: the sky, and what stands around the followed car */
   probeSize: number;
-  /** what only shows up close: flakes in the paint, the weave of carbon, stones and ripples of the road, streaks in its mirror */
-  fineSurfaces: boolean;
   /** columns of the cloud panorama */
   cloudWidth: number;
+  /** what only shows up close: flakes in the paint, the weave of carbon, stones and ripples of the road, streaks in its mirror */
+  fineSurfaces: boolean;
   anisotropy: number;
-  /** halvings of the glow, from a quarter of the view down */
-  bloomLevels: number;
-  /** contrast-adaptive sharpening 0..1 */
-  sharpen: number;
   /** smoke, dust and spray: metres up to which every puff is drawn, and the size of their picture relative to the view */
   puffReach: number;
   puffScale: number;
+  /** drops in the air round the eye in the heaviest rain */
+  rainDrops: number;
   /** stretches of tyre mark that a race keeps, and the distance they are drawn at (m) */
   marks: number;
   markReach: number;
-  /** drops in the air round the eye in the heaviest rain */
-  rainDrops: number;
+  /** how far lost parts, marshals and boards are drawn, as a share of what REACH in layers/props.ts says */
+  debrisReach: number;
 }
 
-const TIERS: Record<QualityLevel, RenderTier> = {
-  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, shadowReach: [22, 110], softShadows: false, lampShadows: 0, occlusionSlices: 0, mirrorScale: .25, probeSize: 128, fineSurfaces: false, cloudWidth: 2048, anisotropy: 2, bloomLevels: 4, sharpen: 0, puffReach: 14, puffScale: .25, marks: 8192, markReach: 120, rainDrops: 1200 },
-  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1536, shadowReach: [15, 60, 240], softShadows: false, lampShadows: 1, occlusionSlices: 1, mirrorScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 3072, anisotropy: 4, bloomLevels: 5, sharpen: .4, puffReach: 25, puffScale: .33, marks: 16384, markReach: 200, rainDrops: 2500 },
-  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 2, mirrorScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 4096, anisotropy: 8, bloomLevels: 6, sharpen: .5, puffReach: 30, puffScale: .4, marks: 32768, markReach: 300, rainDrops: 4500 },
-  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 3072, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 3, mirrorScale: .75, probeSize: 512, fineSurfaces: true, cloudWidth: 6144, anisotropy: 16, bloomLevels: 6, sharpen: .5, puffReach: 70, puffScale: .5, marks: 65536, markReach: 450, rainDrops: 7000 },
-};
+/** Costs are measured: see the table in docs/FEATURES.md, and measure again (tools/bench/render, `sweep`) when a knob changes. */
+export const WEBGPU_GRAPHICS = {
+  resolution: {
+    group: 'image', label: '解析度上限', note: '畫面最多畫多少像素；螢幕比它小時沒有差別', cost: 'heavy',
+    presets: ['768p', '1080p', '1440p', '4K', '4K'],
+    levels: {
+      '768p': { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6 },
+      '1080p': { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6 },
+      '1440p': { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6 },
+      '4K': { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5 },
+    },
+  },
+  scale: {
+    group: 'image', label: '解析度比例', note: '畫面的寬與高各縮小到幾成再放大；越低越快，也越模糊', cost: 'heavy',
+    presets: ['100%', '100%', '100%', '100%', '100%'],
+    levels: percentLevels(50, 5, scale => ({ scale })),
+  },
+  frameRate: {
+    group: 'image', label: '動態解析度', note: '顯示卡跟不上這個幀率時，暫時降低解析度', cost: 'light',
+    presets: ['60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS'],
+    levels: { off: { frameRate: 0 }, '30 FPS': { frameRate: 30 }, '60 FPS': { frameRate: 60 }, '120 FPS': { frameRate: 120 } },
+  },
+  antialias: {
+    group: 'image', label: '反鋸齒', note: '讓車身、圍欄與電線的邊緣平順', cost: 'medium',
+    presets: ['4x', '4x', '4x', '4x', '4x'],
+    levels: { off: { samples: 1 }, '4x': { samples: 4 } },
+  },
+  bloom: {
+    group: 'image', label: '光暈', note: '燈光、太陽與反光周圍的柔光', cost: 'light',
+    presets: ['low', 'medium', 'high', 'high', 'high'],
+    levels: { off: { bloomLevels: 4, glow: 0 }, low: { bloomLevels: 4, glow: 1 }, medium: { bloomLevels: 5, glow: 1 }, high: { bloomLevels: 6, glow: 1 } },
+  },
+  sharpen: {
+    group: 'image', label: '銳化', note: '加強柏油與車身的細部對比', cost: 'medium',
+    presets: ['off', 'medium', 'high', 'high', 'high'],
+    levels: { off: { sharpen: 0 }, low: { sharpen: .2 }, medium: { sharpen: .4 }, high: { sharpen: .5 }, ultra: { sharpen: .8 } },
+  },
+  lens: {
+    group: 'image', label: '鏡頭效果', note: '鏡頭與面罩上的水珠、排氣管後的熱浪', cost: 'light',
+    presets: ['full', 'full', 'full', 'full', 'full'],
+    levels: { off: { lensDrops: false, heatHaze: false }, heat: { lensDrops: false, heatHaze: true }, full: { lensDrops: true, heatHaze: true } },
+  },
+  sunShadows: {
+    group: 'light', label: '太陽陰影', note: '日光與月光下影子的清晰度、柔邊與範圍', cost: 'medium',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: {
+      off: { shadowSize: 0, shadowReach: [22, 110], shadowTaps: 8 },
+      low: { shadowSize: 1024, shadowReach: [22, 110], shadowTaps: 8 },
+      medium: { shadowSize: 1536, shadowReach: [15, 60, 240], shadowTaps: 8 },
+      high: { shadowSize: 2048, shadowReach: [15, 60, 240], shadowTaps: 16 },
+      ultra: { shadowSize: 3072, shadowReach: [15, 60, 240], shadowTaps: 16 },
+      extreme: { shadowSize: 4096, shadowReach: [15, 60, 240], shadowTaps: 24 },
+    },
+  },
+  lampShadows: {
+    group: 'light', label: '夜間燈光陰影', note: '夜賽時，車子附近有幾盞燈會投下影子', cost: 'medium',
+    presets: ['off', 'medium', 'high', 'ultra', 'extreme'],
+    levels: {
+      off: { lampShadows: 0, lampShadowSize: 512 },
+      medium: { lampShadows: 1, lampShadowSize: 768 },
+      high: { lampShadows: 2, lampShadowSize: 1024 },
+      ultra: { lampShadows: 2, lampShadowSize: 1536 },
+      extreme: { lampShadows: 4, lampShadowSize: 2048 },
+    },
+  },
+  occlusion: {
+    group: 'light', label: '環境光遮蔽', note: '縫隙、輪艙與護欄底部的暗處', cost: 'medium',
+    presets: ['off', 'low', 'medium', 'high', 'ultra'],
+    levels: { off: { occlusionSlices: 0 }, low: { occlusionSlices: 1 }, medium: { occlusionSlices: 2 }, high: { occlusionSlices: 3 }, ultra: { occlusionSlices: 4 } },
+  },
+  reflections: {
+    group: 'light', label: '反射', note: '濕路面的倒影，以及車漆映出的周圍景物', cost: 'medium',
+    presets: ['low', 'medium', 'medium', 'high', 'ultra'],
+    levels: {
+      off: { mirrorScale: 0, probeSize: 128 },
+      low: { mirrorScale: .25, probeSize: 128 },
+      medium: { mirrorScale: .5, probeSize: 256 },
+      high: { mirrorScale: .75, probeSize: 512 },
+      ultra: { mirrorScale: 1, probeSize: 512 },
+    },
+  },
+  sky: {
+    group: 'light', label: '體積雲與天空', note: '雲層的細節', cost: 'light',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: { low: { cloudWidth: 2048 }, medium: { cloudWidth: 3072 }, high: { cloudWidth: 4096 }, ultra: { cloudWidth: 6144 }, extreme: { cloudWidth: 8192 } },
+  },
+  materials: {
+    group: 'scene', label: '材質細節與過濾', note: '近看的漆片、碳纖紋與柏油石粒，遠處路面的清晰度', cost: 'heavy',
+    presets: ['low', 'medium', 'high', 'ultra', 'ultra'],
+    levels: {
+      low: { fineSurfaces: false, anisotropy: 2 },
+      medium: { fineSurfaces: true, anisotropy: 4 },
+      high: { fineSurfaces: true, anisotropy: 8 },
+      ultra: { fineSurfaces: true, anisotropy: 16 },
+    },
+  },
+  smoke: {
+    group: 'effects', label: '煙霧與水霧', note: '輪胎煙、塵土與雨天水霧的細緻度', cost: 'medium',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: {
+      low: { puffReach: 14, puffScale: .25 },
+      medium: { puffReach: 25, puffScale: .33 },
+      high: { puffReach: 30, puffScale: .4 },
+      ultra: { puffReach: 70, puffScale: .5 },
+      extreme: { puffReach: 110, puffScale: .6 },
+    },
+  },
+  rain: {
+    group: 'effects', label: '雨', note: '空中雨滴的數量', cost: 'light',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: { low: { rainDrops: 1200 }, medium: { rainDrops: 2500 }, high: { rainDrops: 4500 }, ultra: { rainDrops: 7000 }, extreme: { rainDrops: 10000 } },
+  },
+  marks: {
+    group: 'effects', label: '胎痕', note: '整場保留多少胎痕，畫到多遠', cost: 'light',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: {
+      low: { marks: 8192, markReach: 120 },
+      medium: { marks: 16384, markReach: 200 },
+      high: { marks: 32768, markReach: 300 },
+      ultra: { marks: 65536, markReach: 450 },
+      extreme: { marks: 131072, markReach: 700 },
+    },
+  },
+  debris: {
+    group: 'effects', label: '碎片與路旁物件', note: '掉落的零件、旗手與號誌牌畫到多遠', cost: 'light',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: { low: { debrisReach: .4 }, medium: { debrisReach: .67 }, high: { debrisReach: 1 }, ultra: { debrisReach: 1.5 }, extreme: { debrisReach: 2 } },
+  },
+} satisfies GraphicsTable<RenderTier>;
 
-export interface GraphicsSettings { quality: QualityLevel; shadows: boolean; antialias: boolean }
+/** Knobs that are read in every frame. A change of any other one builds a new renderer. */
+export const LIVE: ReadonlySet<string> = new Set<keyof RenderTier>(['maxPixels', 'pixelRatio', 'minScale', 'scale', 'frameRate', 'glow', 'sharpen', 'lensDrops', 'heatHaze',
+  'puffReach', 'rainDrops', 'markReach', 'debrisReach']);
 
-export function renderTier({ quality, shadows, antialias }: GraphicsSettings): RenderTier {
-  const tier = TIERS[quality] ?? TIERS.high;
-  return { ...tier, samples: antialias ? 4 : 1, ...(!shadows && { shadowSize: 0, lampShadows: 0 }) };
-}
+export const renderTier = (settings: Pick<Settings, 'quality' | 'graphics'>): RenderTier =>
+  knobsOf<Made<RenderTier, typeof WEBGPU_GRAPHICS>>(WEBGPU_GRAPHICS, settings);
 
-/** GPU time one frame may take, for 60 frames per second with room for the browser (ms). */
-const BUDGET = 13.5;
+/** Share of the time between two frames that the GPU may take, with room for the browser: 13.5 ms at 60 frames per second. */
+const BUDGET = .81;
 /** After a step up the frame must still be this far inside the budget, or the next sample would undo it. */
 const HEADROOM = .85;
 const STEP = .05;
@@ -71,22 +207,35 @@ const WINDOW = 45, SETTLE = 6;
  */
 export class DynamicResolution {
   scale = 1;
-  private readonly intervals: AdaptiveResolution;
+  private min = 1;
+  /** GPU time that a frame may take (ms). Infinity: whatever it takes */
+  private budget = Infinity;
+  private readonly intervals = new AdaptiveResolution();
   private sum = 0;
   private count = -SETTLE;
 
-  constructor(private readonly min: number) { this.intervals = new AdaptiveResolution(min); }
+  constructor(limits: Pick<RenderTier, 'minScale' | 'frameRate'>) { this.follow(limits); }
+
+  /** Changed settings. */
+  follow({ minScale, frameRate }: Pick<RenderTier, 'minScale' | 'frameRate'>) {
+    this.min = frameRate ? minScale : 1;
+    this.budget = frameRate ? BUDGET * 1000 / frameRate : Infinity;
+    this.scale = Math.max(this.min, this.scale);
+    this.intervals.minScale = this.min;
+    // A display of 60 Hz looks like a GPU that cannot do more.
+    this.intervals.frameRate = Math.min(60, frameRate || 60);
+  }
 
   /** GPU time of one frame (ms). */
   timed(ms: number) {
     if (++this.count <= 0) return;
     this.sum += ms;
     if (this.count < WINDOW) return;
-    const average = this.sum / this.count;
+    const average = this.sum / this.count, { budget } = this;
     this.sum = this.count = 0;
     let next = this.scale;
-    if (average > BUDGET) next = Math.min(this.scale - STEP, this.scale * Math.sqrt(HEADROOM * BUDGET / average));
-    else if (average * ((this.scale + STEP) / this.scale) ** 2 < HEADROOM * BUDGET) next = this.scale + STEP;
+    if (average > budget) next = Math.min(this.scale - STEP, this.scale * Math.sqrt(HEADROOM * budget / average));
+    else if (average * ((this.scale + STEP) / this.scale) ** 2 < HEADROOM * budget) next = this.scale + STEP;
     next = Math.min(1, Math.max(this.min, Math.floor(next / STEP + 1e-6) * STEP));
     if (Math.abs(next - this.scale) < STEP / 2) return;
     this.scale = next;
@@ -95,6 +244,6 @@ export class DynamicResolution {
 
   /** Time since the last frame (s), for devices that cannot time the GPU. */
   untimed(seconds: number) {
-    if (this.intervals.sample(seconds)) this.scale = this.intervals.scale;
+    if (this.intervals.sample(seconds)) this.scale = Math.max(this.min, this.intervals.scale);
   }
 }

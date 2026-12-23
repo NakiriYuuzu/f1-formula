@@ -6,7 +6,7 @@ import type { SessionConfig, Settings } from '../../core/types';
 import type { TiltStatus } from '../../input/touch';
 import type { MenuHome, SessionContext } from '../../meta/context';
 import { h } from './dom';
-import type { ShowroomCar } from './types';
+import type { GraphicsState, ShowroomCar } from './types';
 
 /** What the 3D background should show while a screen is active. */
 export type StageRequest = { kind: 'none' } | { kind: 'car'; car: ShowroomCar } | { kind: 'podium'; cars: ShowroomCar[] };
@@ -31,6 +31,7 @@ export interface Host {
   /** Apply + persist new settings. */
   updateSettings(next: Settings): void;
   toggleFullscreen(): void;
+  graphics(): GraphicsState;
   /** Call synchronously inside the tap's click handler (user activation); resolves with the settled status. */
   requestTilt(): Promise<TiltStatus>;
   /** Results screen is being left for the menus (not for a replay or the next session). */

@@ -8,7 +8,7 @@ import type { BuiltTrack, RenderFrame } from '../src/core/types';
 import { webgpuRaceView } from '../src/supernova/raceView';
 
 const track = { def: { name: '測試賽道' } } as BuiltTrack;
-const options = { settings: { resolutionScale: 1 } } as RaceViewOptions;
+const options = { settings: { quality: 'high', graphics: {} } } as RaceViewOptions;
 
 type Racing = typeof import('../src/supernova/racing');
 type Scene = Awaited<ReturnType<Racing['createRaceScene']>>;

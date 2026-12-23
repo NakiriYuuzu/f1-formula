@@ -3,7 +3,7 @@ import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
 import { OPENNESS } from './occlusion';
 import type { RenderTier } from './quality';
 import { COMMON, DECLARATIONS } from './shaders';
-import { SHADOW_DEPTH } from './shadows';
+import { SHADOW_DEPTH, shadowConstants } from './shadows';
 import { SKYLIGHT_BYTES, SURROUNDINGS_MIPS } from './skylight';
 
 // The DOM lib includes WebGPU interfaces but not these WebIDL namespaces.
@@ -75,7 +75,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const gpu: SceneGpu = {
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(), lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
-      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
+      code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
       const { inputs, targets, multisample, depthStencil } = stages[stage];
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
