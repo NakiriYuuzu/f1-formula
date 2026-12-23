@@ -13,7 +13,7 @@ import { forwardDistance, inRangeS, pitLaneOffsetAt, pitRampLength, pitZoneLengt
 import { PACE_MODE_FACTOR, difficulty01, highSpeedMargin, limitShare, wetBrakeFactor, wetMistakeFactor, wetPaceFactor, wetTechnique } from './pace';
 import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, rejoinSpeed, targetSpeedAt, wakeSpec, type SpeedProbe } from './profile';
 import { dragUse, understeer, type Condition } from '../physics/limits';
-import { slipForUse } from '../physics/tyreForce';
+import { slipForUse } from '../physics/carcass';
 import { neutralPlan } from './neutral';
 import { aeroWake, tuckedIn } from '../race/wake';
 import { wetnessAt } from '../race/weather';

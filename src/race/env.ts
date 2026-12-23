@@ -107,7 +107,6 @@ export function buildEnv(world: WorldState, track: BuiltTrack, car: CarEntry): P
     trackTemp: fin(w.trackTemp, 30),
     airTemp: fin(w.airTemp, 20),
     assists: car.assists,
-    slideHelp: human && car.assists.traction !== 'off',
     hands: human,
     assistTargetSpeed,
     wearMultiplier: rules.tyreWear ? (human ? 1 : car.ai.tyreWear) : 0,

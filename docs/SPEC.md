@@ -248,8 +248,8 @@
   投影往返（poseAt→projectToTrack 誤差 < 0.05 m）；原創賽道 referenceLapTime 在 65–110 秒；DRS / 計時段 / 維修道在反向後順序正確。
 
 ### 6.2 physics
-- 四輪各自的荷重（彈簧、防傾桿、下壓力、縱向與側向轉移）與複合滑移胎力（`tyreForce.ts`，荷重敏感），低速（< 3 m/s）
-  平滑混入運動學模型以避免奇異；翼面依賽道（`trim.ts`）；下壓力隨底板高度、側滑與側傾變化，太低時底板失速、彈跳、觸底（`aero.ts`）；極限由同一套力解出（`limits.ts`），AI、煞車輔助、排位模擬、參考圈速共用；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
+- 四輪各自的荷重（彈簧、防傾桿、下壓力、縱向與側向轉移）與複合滑移胎力（`carcass.ts`，荷重敏感，力隨胎體彎曲建立，
+  低速不需要另一套模型；`body.ts` 每步分 4 小步積分）；翼面依賽道（`trim.ts`）；下壓力隨底板高度、側滑與側傾變化，太低時底板失速、彈跳、觸底（`aero.ts`）；極限由同一套力解出（`limits.ts`），AI、煞車輔助、排位模擬、參考圈速共用；8 速變速箱、轉速、換檔時間、自排升降檔、引擎制動；ERS（120 kW、4 MJ、煞車回收；
   模式 none/medium/hotlap/overtake；`overtakeHeld` 且 `overtakeAvailable` 時 100% 輸出）；
   DRS 開啟時降阻；煞車或離開區域即關閉；`drsAssist` 自動開。
 - 輔助：轉向輔助（高速降低轉角 + 反打穩定）、煞車輔助（`assistTargetSpeed`）、ABS、TC（off/medium/full）、自排、限速器（80 km/h）。

@@ -4,7 +4,7 @@
  * rate-limits the whole field.
  */
 import type { CarRenderState, TimeOfDay } from '../../core/types';
-import { PLANK_FRICTION } from '../../physics/chassis';
+import { PLANK_FRICTION } from '../../physics/suspension';
 
 export const FLOOR_SPARK = {
   /** friction power (W) of a burst at full intensity: some 2 kN on the skids at 330 km/h */

@@ -75,7 +75,7 @@ const MAX_SPIN = 11;
 /** Drag area (m²) of a car that no longer points where it flies. */
 const DRAG_AREA = 1.6;
 /** Damping of a wheel's spring, how far (m) it can be pressed in, and how far it hangs out: until its spring no longer pushes, as on
- * its wheels (supernova/dynamics/race.ts), so that nothing jumps when a car passes from one to the other. */
+ * its wheels (suspension.ts), so that nothing jumps when a car passes from one to the other. */
 const WHEEL_DAMPING = 8000;
 const BUMP = 0.07;
 const DROOP = 0.01;

@@ -1,6 +1,6 @@
 /**
  * What a car can do: the steady-state cornering and braking limits of the four wheels, solved with the loads and the
- * tyre law the simulation steps with (supernova/dynamics/race, tyreForce.ts). Everything that plans a speed reads them
+ * tyre law the simulation steps with (body.ts, carcass.ts). Everything that plans a speed reads them
  * through one Capability: the AI, the braking assist, the simulated qualifying and the reference laps of the tracks.
  */
 import type { CarSpec } from '../core/types';
@@ -8,7 +8,7 @@ import { AIR_DENSITY, G } from '../core/math';
 import { attitudeShare, settledDownforce } from './aero';
 import { DRY, contactShare, filmLift, type Film } from './film';
 import { FRONT_ROLL_SHARE, NOMINAL_FUEL_KG, STEER_LOCK_FLOOR, STEER_SPEED_REF, downforceAt, lockStiffness } from './spec';
-import { LONG_GRIP, loadGrip, slipForUse } from './tyreForce';
+import { LONG_GRIP, loadGrip, slipForUse } from './carcass';
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 const massOf = (spec: CarSpec, fuelKg: number): number => spec.mass + Math.max(0, finiteOr(fuelKg, NOMINAL_FUEL_KG));
@@ -49,8 +49,10 @@ export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fue
     const used = Math.min(0.9, drive / Math.max(1, mu * LONG_GRIP * grip));
     const gap = (lat / Math.max(1, speed)) * spec.trackWidth;
     const lock = lockStiffness(spec, gap, drive) * gap * spec.trackWidth;
-    const aFront = (fyF * Math.cos(steer) * L - lock) / (m * b);
-    const aRear = (mu * spec.rearGrip * grip * Math.sqrt(1 - used * used) * L + lock) / (m * a);
+    // (the outside wheels, pressed harder, roll harder: that holds the car back from turning, too)
+    const held = lock + spec.rollingResistance * m * lat * spec.cgHeight;
+    const aFront = (fyF * Math.cos(steer) * L - held) / (m * b);
+    const aRear = (mu * spec.rearGrip * grip * Math.sqrt(1 - used * used) * L + held) / (m * a);
     lat += 0.7 * (Math.min(aFront, aRear) - lat);
   }
   return Number.isFinite(lat) ? Math.max(0, lat) : 0;

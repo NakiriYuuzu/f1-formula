@@ -33,7 +33,7 @@ import { TAU, wrapAngle } from '../core/math';
 import { newWreck } from '../physics/wreck';
 import { axleGeometry } from '../physics/spec';
 import type { Wheel } from '../supernova/contract';
-import { cornerHeight, GRAIN } from '../supernova/dynamics/race';
+import { cornerHeight, GRAIN } from '../physics/suspension';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
 export const PROTOCOL_VERSION = 15;

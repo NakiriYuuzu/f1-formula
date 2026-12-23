@@ -63,7 +63,6 @@ function hardestSwing(kmh: number): number {
     rubber: 0.3,
     trackTemp: 30,
     assists: ASSIST_PRESETS.intermediate,
-    slideHelp: true,
     hands: true,
     assistTargetSpeed: null,
     wearMultiplier: 0,

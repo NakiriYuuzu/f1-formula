@@ -26,10 +26,6 @@ export const FRONT_ROLL_SHARE = (0.5 + ANTI_ROLL.front) / (1 + ANTI_ROLL.front +
 export const NOMINAL_FUEL_KG = 50;
 /** Racing-pace fuel use of a 640 kW power unit (kg/km); scales with ICE power. */
 export const FUEL_KG_PER_KM_REF = 0.33;
-/** Max front slip angle (rad) the steering can command beyond the zero-slip direction (tyre peak ≈ 0.1 rad). */
-export const FRONT_SLIP_STEER_CAP = 0.12;
-/** Speed (m/s) above which the front-slip steering cap applies (low-speed manoeuvres keep full lock). */
-export const FRONT_SLIP_CAP_SPEED = 6;
 /**
  * Limited-slip differential: force (N at the tread) it moves from the faster to the slower rear wheel, a base plus a
  * share of the drive between the open and the locked end of the setting, in full from about LOCK_SLIP m/s between them.

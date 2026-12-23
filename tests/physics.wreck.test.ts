@@ -8,7 +8,7 @@ import { PITCH_INERTIA, carInertia, carMass, type CarContact } from '../src/phys
 import { touching, wheelX, wheelZ } from '../src/physics/hull';
 import { REST, collideWreck, endWreck, kick, standing, startWreck, stepWreck, takeBlow, type Place } from '../src/physics/wreck';
 import { attitudeOf, blendAttitude, matrixOf, turned, uprightness, type Attitude } from '../src/core/attitude';
-import { initialSuspension } from '../src/supernova/dynamics/race';
+import { initialSuspension } from '../src/physics/suspension';
 import { DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { G, angleDiff } from '../src/core/math';
 import { Rng } from '../src/render/core/canvas';

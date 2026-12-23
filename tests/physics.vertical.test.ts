@@ -1,5 +1,5 @@
 /**
- * The car's up and down (supernova/dynamics/race.ts): gravity on body and wheels at all times, the road only ever pushes a tyre,
+ * The car's up and down (physics/suspension.ts): gravity on body and wheels at all times, the road only ever pushes a tyre,
  * crests lighten and dips press.
  */
 import { describe, expect, test } from 'bun:test';
@@ -9,7 +9,7 @@ import { G } from '../src/core/math';
 import { createCarPhysics, createCarSpec, stepCarPhysics } from '../src/physics/index';
 import type { WheelRoad } from '../src/physics/types';
 import { FILM_GRID } from '../src/data/filmGrid';
-import { UNSPRUNG } from '../src/supernova/dynamics/race';
+import { UNSPRUNG } from '../src/physics/suspension';
 import { endWreck, standing as standingAgain, startWreck, stepWreck } from '../src/physics/wreck';
 import { levelRoad } from './wheelRoadFixture';
 

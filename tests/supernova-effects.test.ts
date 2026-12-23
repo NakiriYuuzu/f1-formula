@@ -4,7 +4,7 @@ import { getLayout } from '../src/data/tracks';
 import { createGather, LAMP, PLACE, WHOLE, WIND } from '../src/supernova/effects/gather';
 import { BIT, EffectsRecorder, LOOK, MARK, PUFF_LIFE } from '../src/supernova/effects/recorder';
 import { Ring } from '../src/supernova/effects/ring';
-import { PLANK_FRICTION } from '../src/physics/chassis';
+import { PLANK_FRICTION } from '../src/physics/suspension';
 import { fallen } from '../src/supernova/render/layers/weather';
 import { WATER } from '../src/supernova/contract';
 import { poseAt, projectToTrack } from '../src/track/project';

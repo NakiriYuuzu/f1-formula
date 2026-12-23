@@ -7,7 +7,7 @@
  */
 import type { Biome, BuiltTrack, RenderFrame, Rub, TrackProjection } from '../../core/types';
 import { angleDiff, clamp01, smoothstep } from '../../core/math';
-import { PLANK_FRICTION } from '../../physics/chassis';
+import { PLANK_FRICTION } from '../../physics/suspension';
 import { barrierLimits, projectToTrack } from '../../track/project';
 import { isWheel, PIECE, PIECES, PUNCTURE } from '../car/pieces';
 import { SAFETY_CAR, type DrawCar } from '../pose';

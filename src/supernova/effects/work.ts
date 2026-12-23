@@ -10,14 +10,14 @@
  */
 import type { BuiltTrack, Rub, SurfaceKind } from '../../core/types';
 import { angleDiff, clamp, clamp01, lerp, smoothstep } from '../../core/math';
-import { PLANK_FRICTION } from '../../physics/chassis';
+import { PLANK_FRICTION } from '../../physics/suspension';
 import { SKIDS } from '../../physics/spec';
-import { PEAK_SLIP_RATIO } from '../../physics/tyreForce';
+import { PEAK_SLIP_RATIO } from '../../physics/carcass';
 import { projectToTrack } from '../../track/project';
 import { footings } from '../../track/road';
 import { brokenOff, harmOf, type Harm } from '../car/pieces';
 import { CORNERS, TYRES, WATER, type Wheel } from '../contract';
-import { slipTold } from '../dynamics/race';
+import { slipTold } from '../../physics/body';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 
 type Contact = Pick<Wheel, 'slip' | 'load' | 'spray' | 'compression' | 'water'> & { /** combined slip over its peak, where the physics says it */ slide?: number };
