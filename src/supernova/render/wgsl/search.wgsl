@@ -5,6 +5,8 @@ const COARSEST = 7;
 const LOOKS = 44;
 // What a ray passes by more than this behind (m, and as a share of the distance) hides it instead of ending it.
 const DEEP = vec2f(.9, .02);
+// So far beyond its sides, as a share of its width, the picture goes on as it ends: a wall seldom stops there.
+const BESIDE = .12;
 
 fn rangeAt(cell: vec2i, level: i32) -> vec2f {
   if (level == 0) { return textureLoad(halfDepth, clamp(cell, vec2i(0), vec2i(textureDimensions(halfDepth)) - 1), 0).rr; }
@@ -24,7 +26,7 @@ fn follow(start: vec3f, goal: vec3f) -> Found {
   way = select(way, vec3f(1e-6), abs(way) < vec3f(1e-6, 1e-6, 0));
   let step = max(max(abs(way.x), abs(way.y)), 1e-3);
   let inverse = 1 / way.xy;
-  let edges = (select(vec2f(0), size, way.xy > vec2f(0)) - start.xy) * inverse;
+  let edges = (select(vec2f(-BESIDE * size.x, 0), size + vec2f(BESIDE * size.x, 0), way.xy > vec2f(0)) - start.xy) * inverse;
   let last = min(1, min(edges.x, edges.y));
   var level = 0;
   var hidden = 0.;
@@ -60,6 +62,15 @@ fn unseen(ray: vec3f, place: vec3f) -> vec4f {
   return vec4f(around.rgb + sky(ray, .1) * (1 - around.a), around.a / (length(place) + 10));
 }
 
+// The light of a place in the picture that is so many metres from the road. Lamps are brighter than they look, the red ones of the cars too.
+fn lightAt(uv: vec2f, far: f32) -> vec3f {
+  var light = textureSampleLevel(scene, linearSampler, uv, 0).rgb;
+  let white = min(light.r, min(light.g, light.b));
+  if (f.night > 0) { light *= mix(1, lensBeyond(far), smoothstep(1.5, 3.5, white)); }
+  let colour = max(light.r, max(light.g, light.b)) - white;
+  return light * mix(1, clamp(LENS_TRUTH * 5 / colour, 1, LENS_TRUTH), smoothstep(1.5, 4, colour));
+}
+
 @compute @workgroup_size(8, 8) fn search(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(written);
   if (any(id.xy >= size)) { return; }
@@ -92,17 +103,14 @@ fn unseen(ray: vec3f, place: vec3f) -> vec4f {
     if (found.what == FOUND || found.what == HIDDEN) {
       let hit = found.at.xy / (f.size * .5);
       let far = length(fromEye(found.at.xy * 2, found.at.z) - place);
-      var light = textureSampleLevel(scene, linearSampler, hit, 0).rgb;
-      let white = min(light.r, min(light.g, light.b));
-      if (f.night > 0) { light *= mix(1, lensBeyond(far), smoothstep(1.5, 3.5, white)); }
-      // The red lamps of the cars too are brighter than they look.
-      let colour = max(light.r, max(light.g, light.b)) - white;
-      light *= mix(1, clamp(LENS_TRUTH * 5 / colour, 1, LENS_TRUTH), smoothstep(1.5, 4, colour));
+      // Two looks over the rows that this one stands for, or a thin stripe comes and goes. None lower: there the road begins.
+      var light = .5 * (lightAt(hit, far) + lightAt(hit - vec2f(0, .5 / f32(size.y)), far));
       // From behind it meets the side that the view does not show, mostly the dark one under a car.
       light *= mix(1, .25, smoothstep(.1, .5, found.behind));
       light = mix(light, skylight.horizon.rgb, hazeOver(far));
       // Things fade out where the picture ends.
-      shown = mix(shown, vec4f(light, 1 / (length(place) + far)), smoothstep(0, .03, hit.y));
+      let sure = smoothstep(0, .03, hit.y) * (1 - smoothstep(.25, 1, max(-hit.x, hit.x - 1) / BESIDE));
+      shown = mix(shown, vec4f(light, 1 / (length(place) + far)), sure);
     }
   }
   textureStore(written, id.xy, shown);

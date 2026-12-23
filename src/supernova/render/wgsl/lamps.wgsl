@@ -89,16 +89,21 @@ fn lensInFilm(n: vec3f, v: vec3f, l: vec3f, h: vec3f, far: f32, rough: f32) -> f
 }
 // The same for water on the road, for which a picture of the lens is right: as bright as the lens is, times the share of the slopes of the water
 // that show it. Those fill a small ellipse, long towards the eye. `level`, `aside`: along the water towards the eye, and across.
-fn lensInWater(film: Film, nv: f32, level: vec3f, aside: vec3f, h: vec3f, facing: f32, far: f32) -> f32 {
-  let off = vec2f(dot(h, level), dot(h, aside)) / max(dot(film.n, h), .05);
+// `between`: the directions to the eye and to the lens, added up.
+fn lensInWater(film: Film, nv: f32, level: vec3f, aside: vec3f, between: vec3f, far: f32) -> f32 {
+  let off = vec2f(dot(between, level), dot(between, aside)) / max(dot(film.n, between), .05);
   let size = LENS_SIZE / far;
   let slopes = film.rough * film.rough;
   let wide = slopes * slopes + size * size * vec2f(1, 1 / (nv * nv));
+  // Most lamps stand in the water somewhere else.
+  let aslant = dot(off * off, 1 / wide);
+  if (aslant > 10) { return 0.; }
   // Sides that lean towards the eye show more of themselves than those that lean away.
+  let facing = .5 * length(between);
   let shown = min(facing / (nv + .5 * slopes), 3);
-  let share = min(1, 1.27 * size * size / (nv * sqrt(wide.x * wide.y))) * exp(-dot(off * off, 1 / wide)) * shown;
+  let share = min(1, 1.27 * size * size / (nv * sqrt(wide.x * wide.y))) * exp(-aslant) * shown;
   // The picture shows a lens darker than it is. Its image is as bright as that at most, its faint sides are those of the real one.
-  return share * LENS_TRUTH / (1 + share * (LENS_TRUTH - 1)) * dot(LENS_GLOW, LUMA) / LAMP_LIGHT;
+  return film.share * schlick(film.f0, facing) * share * LENS_TRUTH / (1 + share * (LENS_TRUTH - 1)) * dot(LENS_GLOW, LUMA) / LAMP_LIGHT;
 }
 // How much the stone still shines under it. Under water it hardly does: both bend light nearly alike.
 fn drained(film: Film) -> f32 { return saturate(1 - film.share / .6); }
@@ -136,8 +141,7 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     }
     light *= 1 - seen;
     if (ON_ROAD) {
-      let facing = dot(h, s.v);
-      if (film.share > 0 && dot(film.n, dir) > 0) { light += power * film.share * schlick(film.f0, facing) * lensInWater(film, over, level, aside, h, facing, far); }
+      if (film.share > 0 && dot(film.n, dir) > 0) { light += power * lensInWater(film, over, level, aside, s.v + dir, far); }
     } else if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
     sum += light;
     first += light * f32(f.lampShadows.x == f32(index));
