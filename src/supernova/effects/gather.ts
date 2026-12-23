@@ -95,8 +95,8 @@ export function createGather(recorder: EffectsRecorder) {
   /** Optical depth that puff `o` lays over the subject, much as wgsl/puffs.wgsl places and thins it. */
   function before(o: number, age: number, x: number, y: number, z: number, subject: ArrayLike<number>, far: number) {
     const radius = radiusOf(o, age), along = (x * subject[0] + y * subject[1] + z * subject[2]) / far, distance = Math.sqrt(x * x + y * y + z * z);
-    // The part of it that is nearer than the subject. What hangs beside the car does not hide it.
-    const share = (Math.min(along + radius, far - BESIDE) - Math.max(along - radius, 0)) / (2 * radius);
+    // The part of it that is nearer than the subject. Spray beside the car does not hide it, as thin as it is.
+    const share = (Math.min(along + radius, data[o + 21] === LOOK.mist ? far - BESIDE : far) - Math.max(along - radius, 0)) / (2 * radius);
     const seen = SUBJECT * Math.max(.15, along / far), off = Math.sqrt(Math.max(0, distance * distance - along * along));
     if (share <= 0 || off >= radius + seen) return 0;
     const covers = (1 - smoothstep(Math.abs(radius - seen), radius + seen, off)) * Math.min(1, (radius / seen) ** 2);
