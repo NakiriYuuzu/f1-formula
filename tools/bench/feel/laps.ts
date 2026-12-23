@@ -57,7 +57,12 @@ export function drive(tree: Tree, d: Drive): Lap {
   const wrap = (s: number) => ((s % L) + L) % L;
   let hint: number = car.phys.trackIndex;
   // less grip, the same line: speeds go with the root of it, by what is lost more of, braking or cornering
-  const wet = (v: number) => Math.sqrt(Math.min(1, skill.most(v) / dry.most(v), skill.stop(v) / dry.stop(v)));
+  // (and the downforce of a slower car is less: the speed at which the wet road holds the bend the dry one held at `v`)
+  const wet = (v: number) => {
+    let share = 1;
+    for (let i = 0; i < 12; i++) share += (Math.sqrt(Math.min(1, skill.most(share * v) / dry.most(v), skill.stop(share * v) / dry.stop(v))) - share) / 2;
+    return share;
+  };
   const line = (s: number) => {
     const edge = sampleAt(track, track.halfWidth, s) - MARGIN;
     return Math.max(-edge, Math.min(edge, sampleAt(track, track.racingLine, s)));
