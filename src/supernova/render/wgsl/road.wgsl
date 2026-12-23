@@ -116,33 +116,18 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
   (*s).metal = 0;
 }
 
-// Rings of rain drops on standing water, as slopes.
-fn rings(xz: vec2f, footprint: f32) -> vec2f {
-  var sum = vec2f(0);
-  if (f.rain <= .02 || footprint > .012) { return sum; }
-  for (var i = 0; i < 2; i++) {
-    let q = xz * (6.1 + 3.7 * f32(i)) + f32(i) * 5.3;
-    let cell = floor(q);
-    let clock = f.time * (1.3 + .4 * hash(cell + 3.1)) + hash(cell) * 7;
-    let turn = floor(clock);
-    let off = fract(q) - .25 - .5 * vec2f(hash(cell + turn * 1.7), hash(cell - turn * 2.3));
-    let far = length(off);
-    let age = fract(clock);
-    let wave = sin(saturate(1 - abs(far - age * .5) * 11) * 3.1416);
-    sum += off / max(far, .01) * wave * (1 - age);
-  }
-  return sum * f.rain * (1 - smoothstep(.004, .012, footprint));
-}
-
 // Water on the ground: it darkens the stones, then fills the gaps between them, then stands. `dry`: how well the tyres clear this place.
 fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
   let level = (*s).face;
   if (f.wet <= .01) { return Film(0, .02, .2, level); }
   let uv = (*s).p.xz;
+  // Under a roof there is only what the cars carry in.
+  let open = 1 - roofed((*s).p) * smoothstep(.02, .15, f.rain);
+  let wet = f.wet * mix(.42, 1, open);
   let bowl = noise(uv * .23) * .62 + noise(uv * .71 + 9) * .38 + hollow;
   // While it rains the tyres press out less than falls. After it their line is the first to dry.
   let clears = dry * mix(.55, .16, smoothstep(.05, .4, f.rain));
-  let depth = f.wet * 1.12 + (bowl - .5) * .7 * smoothstep(0., .4, f.wet) - clears;
+  let depth = wet * 1.12 + (bowl - .5) * .7 * smoothstep(0., .4, wet) - clears;
   let damp = smoothstep(-.02, .3, depth);
   let film = smoothstep(.16, .62, depth);
   let pool = smoothstep(.93, 1.12, depth + .1 * f.rain);
@@ -150,11 +135,11 @@ fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
   (*s).rough = mix((*s).rough, .55, damp * .6);
   (*s).n = normalize(mix((*s).n, level, pool));
   let wind = vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5;
-  let slope = (wind * .034 * pool + rings(uv, g.footprint) * (.05 + .13 * pool)) * (1 - smoothstep(.02, .1, g.footprint));
+  let slope = (wind * .034 * pool + rings(uv, g.footprint) * open * (.05 + .13 * pool)) * (1 - smoothstep(.02, .1, g.footprint));
   // Between the stones the water follows them. A pool is level.
   let n = normalize(mix(level, (*s).n, .3 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
   // Rings too small to see still roughen the picture.
-  let rough = mix(mix(.42, .29, film), .07, pool) + .13 * f.rain * smoothstep(.003, .012, g.footprint);
+  let rough = mix(mix(.42, .29, film), .07, pool) + .13 * f.rain * open * smoothstep(.003, .012, g.footprint);
   return Film(film * mix(.62, 1, pool), .02, rough, n);
 }
 

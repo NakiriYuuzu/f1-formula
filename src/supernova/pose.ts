@@ -11,6 +11,7 @@ import { brokenOff, frontSag, harmOf, PIECE, PUNCTURE } from './car/pieces';
 import { CORNERS, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
 import { DiscHeat } from './discs';
+import type { Glass } from './effects/glass';
 import type { Recall } from './effects/recall';
 import type { Truck } from './effects/recovery';
 import { Floodlights } from './lamps';
@@ -37,6 +38,8 @@ export interface RaceView {
   camera: PerspectiveCamera;
   /** the camera goes along with the car, it does not stand beside the track */
   rides: boolean;
+  /** what it looks through, a broadcast lens by default */
+  glass?: Glass;
   rect: { x: number; y: number; w: number; h: number }; // place on the canvas
   scale?: number; // share of its width and height the scene is drawn at, 1 by default
   slot?: number; // which view of a split screen, 0 by default

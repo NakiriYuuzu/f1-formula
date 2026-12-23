@@ -1,4 +1,4 @@
-import { Frustum, Sphere, Vector3, WebGPUCoordinateSystem, type Matrix4 } from 'three';
+import { Frustum, Matrix4, Sphere, Vector3, WebGPUCoordinateSystem } from 'three';
 import { lampClip, LAMP_REACH } from '../lamps';
 import type { SceneData } from '../pose';
 import { bindings } from './bindings';
@@ -11,7 +11,20 @@ import reduceSource from './wgsl/reduce.wgsl?raw';
 export const SHADOW_DEPTH = 'depth32float';
 /** The map a shadow pass draws: world to its clip space, and whether the light is the sun. */
 const CASTER = uniformStruct('Caster', { clip: 'mat4x4f', sun: 'f32' });
-export const CASTER_WGSL = CASTER.wgsl;
+/**
+ * What keeps the rain off, seen from above: a closed sky leaves the maps of the sun free, so each view of a split screen takes one
+ * of them for the height of the highest thing at every place. Half its edge, how far ahead of the eye its middle lies, how far that may be off before it is
+ * drawn again, how far its top is above the followed car, and from there to its floor (m).
+ */
+const SHELTER = { reach: 80, ahead: 48, slack: 14, above: 100, depth: 200 };
+export const CASTER_WGSL = `${CASTER.wgsl}
+const SHELTER_DEPTH = f32(${SHELTER.depth});`;
+
+/** World to clip space, from straight above: north is up, depth 0 at the top. */
+export function shelterClip(x: number, z: number, top: number) {
+  const { reach, depth } = SHELTER;
+  return new Matrix4().set(1 / reach, 0, 0, -x / reach, 0, 0, -1 / reach, z / reach, 0, -1 / depth, 0, top / depth, 0, 0, 0, 1);
+}
 
 /** One shadow pass: the map with what it shows. */
 export interface ShadowPass { map: ShadowMap; sees: Sees; target: GPUTextureView; inputs: GPUBindGroup }
@@ -48,10 +61,12 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
   const floodlights = device.createBuffer({ label: 'floodlights', size: packed.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(floodlights, 0, packed);
   const cascades = new SunCascades(shadowReach, Math.max(1, size));
+  /** What each of them held when it last was a shelter map: for which view, its middle and its top. */
+  let roofs: { slot: number; x: number; z: number; top: number }[] = [];
   const values = new Float32Array(CASTER.floats);
 
   function drawn(map: ShadowMap, { caster, target, inputs }: typeof sun.layers[number], clip: Matrix4, sees: Sees): ShadowPass {
-    CASTER.set(values, { clip: clip.elements, sun: +(map.light === 'sun') });
+    CASTER.set(values, { clip: clip.elements, sun: +(map.light !== 'lamp') });
     device.queue.writeBuffer(caster, 0, values);
     return { map, sees, target, inputs };
   }
@@ -61,9 +76,10 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
     /** what group 1 of the main pass reads */
     inputs: { shadowMap: all(sun.whole), lampShadow: all(lamps.whole), shadowBlocks: all(blocks), floodlights: { buffer: floodlights } },
     /** Places the maps of a view, writes them to the frame uniform and returns the passes that fill them. */
-    place({ slot, first, focus, sky, floodlit }: Pick<FrameView, 'slot' | 'first' | 'focus' | 'sky' | 'floodlit'>): ShadowPass[] {
+    place({ slot, first, cut, focus, sky, floodlit, view }: Pick<FrameView, 'slot' | 'first' | 'cut' | 'focus' | 'sky' | 'floodlit' | 'view'>): ShadowPass[] {
       const { frame } = data, passes: ShadowPass[] = [];
       const places = new Array<number>(4 * CASCADES).fill(0);
+      let shelter = [0, 0, 0, 0];
       // Under a closed deck of cloud nothing casts a shadow.
       if (size && sky.overcast < .995) {
         const eye = new Vector3().fromArray(frame, FRAME.eye), car = new Vector3(focus.x, focus.y, focus.z);
@@ -83,6 +99,20 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
             return Math.max(Math.abs(p.x - box.x), Math.abs(p.y - box.y)) < box.reach + radius && p.z * depth < depth + radius;
           }));
         });
+        roofs = [];
+      } else if (size && 'rain' in view && view.rain) {
+        const ahead = new Vector3(frame[FRAME.clip + 3], 0, frame[FRAME.clip + 11]).normalize(), { reach } = SHELTER;
+        const x = frame[FRAME.eye] + ahead.x * SHELTER.ahead, z = frame[FRAME.eye + 2] + ahead.z * SHELTER.ahead, top = focus.y + SHELTER.above;
+        const index = slot % levels;
+        let at = roofs[index];
+        if (cut || at?.slot !== slot || Math.hypot(x - at.x, z - at.z, top - at.top) > SHELTER.slack) {
+          // By whole texels, so that edges stay where they are.
+          const texel = 2 * reach / size, whole = (n: number) => Math.round(n / texel) * texel;
+          at = roofs[index] = { slot, x: whole(x), z: whole(z), top };
+          passes.push(drawn({ light: 'rain', index, texel }, sun.layers[index], shelterClip(at.x, at.z, at.top),
+            (centre, radius) => Math.max(Math.abs(centre.x - at.x), Math.abs(centre.z - at.z)) < reach + radius));
+        }
+        shelter = [at.x, at.z, .5 / reach, at.top];
       }
       // Lamp and strength for each of the two maps.
       const owners = [-1, 0, -1, 0];
@@ -92,12 +122,12 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
         passes.push(drawn({ light: 'lamp', index, texel: 2 * LAMP_REACH / size }, lamps.layers[index], clip,
           ({ x, y, z }, radius) => frustum.intersectsSphere(bounds.set(bounds.center.set(x, y, z), radius))));
       });
-      setFrame(frame, { cascades: places, lampShadows: owners });
+      setFrame(frame, { cascades: places, lampShadows: owners, shelter });
       return passes;
     },
     /** After the passes of place(). */
     finish(encoder: GPUCommandEncoder, passes: readonly ShadowPass[]) {
-      for (const { map } of passes) if (map.light === 'lamp' || map.index) {
+      for (const { map } of passes) if (map.light === 'lamp' || map.light === 'sun' && map.index) {
         const { blocks, reduced } = (map.light === 'sun' ? sun : lamps).layers[map.index];
         const pass = gpu.screenPass(encoder, { label: 'shadow blocks', colorAttachments: [],
           depthStencilAttachment: { view: blocks, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });

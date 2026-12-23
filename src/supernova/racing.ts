@@ -1,5 +1,5 @@
 import { Mesh as ThreeMesh, Vector3, WebGPUCoordinateSystem } from 'three';
-import type { BuiltTrack, RacingLineMode, RenderFrame, TeamDef, ViewSpec } from '../core/types';
+import type { BuiltTrack, CameraMode, RacingLineMode, RenderFrame, TeamDef, ViewSpec } from '../core/types';
 import { FILM_GRID } from '../data/filmGrid';
 import { axleGeometry } from '../physics/spec';
 import type { RaceScene, RaceSceneOptions } from '../render/RaceScene';
@@ -31,6 +31,7 @@ import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
 import { CameraMotion } from './cameraMotion';
 import type { Part } from './contract';
+import type { Glass } from './effects/glass';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
@@ -159,6 +160,9 @@ export function viewportRect(v: ViewSpec['viewport'], width: number, height: num
   const x = Math.round(v.x * width), y = Math.round(v.y * height);
   return { x, y, w: Math.round((v.x + v.w) * width) - x, h: Math.round((v.y + v.h) * height) - y };
 }
+
+/** Onboard cameras sit behind a cover, the driver's eyes behind a visor. */
+const GLASS: Partial<Record<CameraMode, Glass>> = { cockpit: 'visor', nose: 'nose', tcam: 'tcam' };
 
 type Past = (time: number) => RenderFrame | null;
 /** Seconds in which most of a change in the clouds has arrived. */
@@ -293,7 +297,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           cam.updateMatrixWorld();
         } else if (opts.settings.cameraShake && !opts.settings.reduceMotion) (motions[index] ??= new CameraMotion()).apply(camera.camera, car, view.camera, frame.time);
         draw(target, cars, {
-          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', rect, slot: index, first: i === 0,
+          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', glass: view.lookBack ? 'lens' : GLASS[view.camera], rect, slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
           sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history, recall,

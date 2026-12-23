@@ -4,6 +4,7 @@ import { inRangeS } from '../../../track/loop';
 import { projectToTrack } from '../../../track/project';
 import { sites } from '../../circuit/sites';
 import { WIND } from '../../effects/gather';
+import { PANES } from '../../effects/glass';
 import { Past } from '../../effects/recall';
 import { EffectsRecorder, SOIL } from '../../effects/recorder';
 import { Signals } from '../../effects/signals';
@@ -16,7 +17,7 @@ import { createFinale } from './finale';
 import { createMarks } from './marks';
 import { createProps, loosePieces } from './props';
 import { createPuffs, smallSize } from './puffs';
-import { createWeather, fallen, lensSize } from './weather';
+import { createWeather, fallen, lensSize, nearestCars, rainfall, type Shower } from './weather';
 
 /** What the effects of one view share. */
 const FX = uniformStruct('Fx', {
@@ -28,10 +29,13 @@ const FX = uniformStruct('Fx', {
   soil: 'vec3f', // bare ground under the grass
   marks: 'f32', // tyre marks are drawn up to this distance (m)
   worn: 'f32', // the oldest of them fade out up to this time of their birth (s)
-  fallen: 'vec3f', // see weather.ts
-  soaked: 'f32', // how wet the lens is, 0..1
+  falls: 'vec4f', drift: 'vec2f', // how far the drops in the air have moved, see fallen() in weather.ts
+  fineness: 'f32', // see rainfall()
+  middle: 'f32', // of the box of drops in front of the eye (m)
+  focus: 'vec2f', // the camera is focused so far away, and its lens is open so wide (m)
   lens: 'vec2f', // pixels of the picture of the lens
-  blown: 'f32', // the wind of driving on the drops on it, 0..1
+  glass: 'vec2f', // half the height of the glass that the picture shows, and the opening of the lens, see effects/glass.ts (mm)
+  nearby: 'vec4f', // numbers of the nearest cars, or -1
 });
 /** An eye this near the followed car goes along with it (m), and from on board the road is seen up to AHEAD. */
 const RIDING = [13.5, 16], ONBOARD = 2.6, AHEAD = 5;
@@ -56,7 +60,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   const values = new Float32Array(FX.floats);
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
   const [puffs, bits, marks, weather, props, finale] = await Promise.all([
-    createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx, lap), createWeather(gpu, fx),
+    createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx, lap), createWeather(gpu, fx, models, lap),
     wreck && createProps(gpu, { furniture, wreck, signals, loose, lap }), racing && createFinale(gpu, track, data.frame, fx),
   ]);
 
@@ -68,7 +72,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   }
 
   const past = new Past(recorder);
-  let soaked = 0, falling = 0;
+  let shower: Shower = { rain: 0, soaked: 0, glass: 'lens', speed: 0 };
   const eyes: { at: Float32Array; time: number; motion: number[]; clear: number }[] = [];
   function describe(view: FrameView) {
     const { slot, cut, focus, view: { time } } = view;
@@ -86,13 +90,14 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     const clear = last && !cut ? now + (last.clear - now) * Math.exp(-Math.max(0, passed) / (now < last.clear ? CLEARS[0] : CLEARS[1])) : now;
     eyes[slot] = { at, time, motion, clear };
     const { clip } = FRAME, reach = data.frame[clip + 3] * subject[0] + data.frame[clip + 7] * subject[1] + data.frame[clip + 11] * subject[2] + (onboard ? 0 : NOSE);
-    // A visor or an onboard camera sits in the weather, a camera that floats behind the car is let off lightly.
-    const exposed = onboard ? 1 : .35, rain = 'rain' in view.view ? view.view.rain : 0;
-    soaked = exposed * Math.min(1, .75 * rain + spray);
-    falling = rain && !roofed(at) ? rain : 0;
+    const { rain, glass = 'lens' } = 'rain' in view.view ? view.view : { rain: 0 }, falling = rain && !roofed(at) ? rain : 0;
+    // The glass of a camera that rides on the car takes the spray too.
+    shower = { rain: falling, soaked: Math.min(1, .85 * falling + (glass === 'lens' ? 0 : spray)), glass, speed: focus.speed };
+    const { half, opening } = PANES[glass], slope = data.frame[clip + 1] ** 2 + data.frame[clip + 5] ** 2 + data.frame[clip + 9] ** 2, zoom = Math.sqrt(slope);
     FX.set(values, { motion, wind: WIND, small: smallSize(view, tier.puffScale), thinning: tier.puffReach, clear: [reach, 1 - riding + riding * clear],
       soil: SOIL[models.layout?.def.biome ?? 'coastal'], marks: tier.markReach, worn: Math.max(-1e9, recorder.marks.oldest) + WEAR,
-      fallen: fallen(time, at, WIND), soaked, lens: lensSize(view), blown: riding * Math.min(1, Math.abs(focus.speed) / 45) });
+      ...fallen(time, at, WIND), fineness: rainfall(rain).fineness, middle: Math.max(6, 3.2 * zoom), focus: [Math.max(4, reach), glass === 'lens' ? .008 * zoom : opening / 1000],
+      lens: lensSize(view), glass: [half, opening], nearby: nearestCars(view.cars, at) });
     device.queue.writeBuffer(uniform, 0, values);
   }
 
@@ -115,13 +120,13 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     },
     after(encoder, view, _, inputs) {
       puffs.draw(encoder, view, inputs);
-      weather.draw(encoder, view, inputs, data.frame.subarray(FRAME.eye), soaked);
+      weather.draw(encoder, view, inputs, data.frame.subarray(FRAME.eye), shower);
     },
     draw: {
       shadow(pass, view, sees, map) { props?.draw.shadow(pass, view, sees, map); },
       mirror(pass, view, sees) { props?.draw.mirror(pass, view, sees); },
       opaque(pass, view, sees) { props?.draw.opaque(pass, view, sees); bits.opaque(pass, view); },
-      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass, view); weather.transparent(pass, falling); },
+      transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass, view); weather.transparent(pass, shower); },
       air(pass, view) { puffs.compose(pass, view); },
     },
     dispose() {
