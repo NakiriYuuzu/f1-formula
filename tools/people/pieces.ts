@@ -43,6 +43,27 @@ export function normals(piece: Piece) {
   return piece;
 }
 
+/** Spreads the weights over the cloth, so that where a limb leaves the trunk the stretch is shared by a hand's breadth of it. `share`: how much a vertex takes of its neighbours in each round. */
+export function relax(piece: Piece, share: (p: V3) => number, rounds = 14): Piece {
+  const { p, idx } = piece, places = new Map<string, number>(), own = Array.from({ length: p.length / 3 }, (_, v) => { const key = [0, 1, 2].map(k => Math.round(p[3 * v + k] * 1e5)).join(); if (!places.has(key)) places.set(key, places.size); return places.get(key)!; });
+  const near = Array.from({ length: places.size }, () => new Set<number>()), at: V3[] = [], weights: Map<number, number>[] = [];
+  own.forEach((place, v) => { at[place] = [p[3 * v], p[3 * v + 1], p[3 * v + 2]]; weights[place] = new Map(piece.w[v]); });
+  for (let i = 0; i < idx.length; i += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const [x, y] = [own[idx[i + a]], own[idx[i + b]]]; if (x !== y) { near[x].add(y); near[y].add(x); } }
+  const some = at.flatMap((q, i) => { const s = share(q); return s > .01 && near[i].size ? [[i, s] as const] : []; });
+  for (let round = 0; round < rounds; round++) {
+    const next = some.map(([i, s]) => {
+      const out = new Map<number, number>(), give = (from: Map<number, number>, k: number) => { for (const [b, w] of from) out.set(b, (out.get(b) ?? 0) + w * k); };
+      give(weights[i], 1 - s);
+      for (const j of near[i]) give(weights[j], s / near[i].size);
+      return out;
+    });
+    some.forEach(([i], k) => { weights[i] = next[k]; });
+  }
+  const settled = new Map(some.map(([i]) => { const list = [...weights[i]].filter(([, w]) => w > .01).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = list.reduce((s, [, w]) => s + w, 0); return [i, list.map(([b, w]) => [b, w / sum] as [number, number])]; }));
+  piece.w = piece.w.map((w, v) => settled.get(own[v]) ?? w);
+  return piece;
+}
+
 /** An average body and a heavy one, both in the rest pose. */
 export function person(root: string, average: [string, number][], heavy: [string, number][], options?: { stature?: number }) {
   const bodies = [buildBody(root, average, options), buildBody(root, [...average, ...heavy], options)] as [Body, Body];
@@ -129,8 +150,8 @@ export function skin(model: Model, sheet: Sheet | undefined, choose: Choose, lif
 }
 
 type Hold = Bone | 'body' | ((p: V3) => [Bone, number][]);
-/** Sections one after the other, each a closed ring of points unless `open`. Caps close the ends. */
-export function loft(model: Model, rings: V3[][], mat: Material | ((row: number, column: number) => Material), hold: Hold, { open = false, caps = false, flip = false, girth = 1, uv = false }: { open?: boolean; caps?: boolean | [boolean, boolean]; flip?: boolean; girth?: number; uv?: boolean } = {}): Piece {
+/** Sections one after the other, each a closed ring of points unless `open`. Caps close the ends. Without a material there is a hole. */
+export function loft(model: Model, rings: V3[][], mat: Material | ((row: number, column: number) => Material | undefined), hold: Hold, { open = false, caps = false, flip = false, girth = 1, uv = false }: { open?: boolean; caps?: boolean | [boolean, boolean]; flip?: boolean; girth?: number; uv?: boolean } = {}): Piece {
   const out = empty(), n = rings[0].length, known = new Map<string, number>();
   const follow = (p: V3): { d: V3; w: [number, number][] } => {
     if (typeof hold === 'function') return { d: [0, 0, 0], w: hold(p).map(([b, s]) => [bone(b), s]) };
@@ -151,12 +172,13 @@ export function loft(model: Model, rings: V3[][], mat: Material | ((row: number,
   const face = (a: number, b: number, c: number) => { if (flip) out.idx.push(a, c, b); else out.idx.push(a, b, c); };
   for (let r = 0; r + 1 < rings.length; r++) for (let c = 0; c < (open ? n - 1 : n); c++) {
     const e = (c + 1) % n, m = typeof mat === 'function' ? mat(r, c) : mat;
+    if (!m) continue;
     const [a, b, x, y] = [vertex(r, c, m), vertex(r, e, m), vertex(r + 1, e, m), vertex(r + 1, c, m)];
     face(a, b, x); face(a, x, y);
   }
   const [first, second] = Array.isArray(caps) ? caps : [caps, caps];
   const cap = (r: number, up: boolean) => {
-    const middle = mul(rings[r].reduce((s, q) => add(s, q)), 1 / n), m = typeof mat === 'function' ? mat(Math.min(r, rings.length - 2), 0) : mat, o = vertex(0, 0, m, middle);
+    const middle = mul(rings[r].reduce((s, q) => add(s, q)), 1 / n), m = (typeof mat === 'function' ? mat(Math.min(r, rings.length - 2), 0) : mat)!, o = vertex(0, 0, m, middle);
     for (let c = 0; c < n; c++) { const a = vertex(r, c, m), b = vertex(r, (c + 1) % n, m); if (up) face(o, a, b); else face(o, b, a); }
   };
   if (first) cap(0, false); if (second) cap(rings.length - 1, true);

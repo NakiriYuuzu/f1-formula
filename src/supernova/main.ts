@@ -3,6 +3,7 @@ import { FILM_GRID } from '../data/filmGrid';
 import type { Controls } from './contract';
 import type { Models } from './mesh';
 import type { Camera } from './pose';
+import { kitOf } from './people/person';
 import { createRenderer } from './renderer';
 import { requestDevice } from './render/device';
 import { renderTier } from './render/quality';
@@ -128,7 +129,8 @@ async function start() {
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
   const tier = renderTier({ quality: 'high', shadows: true, antialias: true });
-  let draw = await createRenderer(device, format, models, tier);
+  const dressed = { gather: [], kits: new Map(), teams: FILM_GRID.teams.map(({ livery }) => kitOf(livery)) };
+  let draw = await createRenderer(device, format, models, tier, undefined, dressed);
   device.lost.then(() => fail(Error('GPU 連線中斷。請重新載入，或回到主選單。')));
   device.addEventListener('uncapturederror', event => fail(Error(event.error.message)));
   const calendar = circuit.querySelector('#calendar')!, classic = circuit.querySelector('#classic')!;
@@ -164,7 +166,7 @@ async function start() {
     document.querySelector('#message')!.textContent = `正在建立${circuit.selectedOptions[0].text}…`;
     try {
       const next = await prepareModels(circuit.value, false);
-      const replacement = await createRenderer(device, format, { ...next, teams: models.teams }, tier);
+      const replacement = await createRenderer(device, format, { ...next, teams: models.teams }, tier, undefined, dressed);
       draw.dispose();
       draw = replacement;
       const previous = sim;

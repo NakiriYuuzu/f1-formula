@@ -98,7 +98,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       probe(pass, view) {
         const { focus } = view;
         begin(pass, probed);
-        circuit.draw(pass, ({ x, z }, radius) => (x - focus.x) ** 2 + (z - focus.z) ** 2 <= (radius + PROBE_REACH) ** 2, 'solid', 'ground', 'leaves', 'crowd');
+        circuit.draw(pass, ({ x, z }, radius) => (x - focus.x) ** 2 + (z - focus.z) ** 2 <= (radius + PROBE_REACH) ** 2, 'solid', 'ground', 'leaves');
         begin(pass, probedCars);
         cars.drawNear(pass, view);
       },
@@ -112,7 +112,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       },
       mirror(pass, view, sees) {
         begin(pass, mirrored);
-        circuit.draw(pass, sees, 'solid', 'ground', 'leaves', 'crowd');
+        circuit.draw(pass, sees, 'solid', 'ground', 'leaves');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees, { scale: gpu.tier.mirrorScale });
       },
@@ -129,7 +129,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       },
       cutout(pass, view, sees) {
         begin(pass, holed[+view.floodlit]);
-        circuit.draw(pass, sees, 'leaves', 'crowd');
+        circuit.draw(pass, sees, 'leaves');
         cars.drawGhost(pass, view, sees, () => begin(pass, ghost[+view.floodlit]));
       },
       [under]: drawContact,

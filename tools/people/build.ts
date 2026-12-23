@@ -1,7 +1,7 @@
 /**
  * Makes the people of the game from the CC0 assets of MakeHuman and shapes built here: public/supernova/people/people.bin.
  *   bun run tools/people/build.ts <folder with the assets> [out]
- * README.md says which files the folder needs. sheets.py makes the pictures.
+ * The folder holds the base mesh with its rig and targets, the clothes and the hair named in assemble(), as MakeHuman lays them out; see CREDITS.txt. sheets.py makes the pictures.
  */
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -11,7 +11,7 @@ import { MATERIALS } from '../../src/supernova/people/materials';
 import { REST, JOINTS, type Joint } from '../../src/supernova/people/skeleton';
 import { add, bone, len, mul, sub, unit } from './body';
 import type { V3 } from './makehuman';
-import { empty, garment, join, lead, loft, normals, outwards, person, skin, smooth, type Model, type Piece } from './pieces';
+import { empty, garment, join, lead, loft, normals, outwards, person, relax, skin, smooth, type Model, type Piece } from './pieces';
 import { shade } from './shade';
 import { simplify } from './simplify';
 
@@ -70,11 +70,13 @@ const between = (n: number, a: number, b: number) => Array.from({ length: n + 1 
 const fromHelmet = (p: V3): V3 => [HELMET[0], Math.min(p[1], HELMET[1] + .02), HELMET[2]];
 
 function helmet(model: Model): Piece {
-  const rows = between(22, 0, 1).map(t => -.134 + .269 * (1 - Math.cos(Math.PI * t)) / 2);
-  const hull = outwards(loft(model, rows.map(y => around(40, a => onShell(a, y))), 'shell', 'head', { caps: [false, true] }), fromHelmet);
-  const lip = outwards(loft(model, [around(32, a => onShell(a, -.134)), around(32, a => add(onShell(a, -.134, -.012), [0, .004, 0])), around(32, a => add(onShell(a, -.12, -.03), [0, .03, 0]))], 'gasket', 'head'), p => [p[0] * 3, p[1] + .1, p[2] * 3]);
   // the visor bows down at the sides to its hinges
   const low = (a: number) => -.056 + .02 * (a / 1.4) ** 2, high = (a: number) => .052 - .018 * (a / 1.4) ** 2, wide = 1.42;
+  // No shell behind it: with fewer triangles that would come through.
+  const rows = between(26, 0, 1).map(t => -.134 + .269 * (1 - Math.cos(Math.PI * t)) / 2), face = (a: number, y: number) => Math.abs(a) < wide - .08 && y > low(a) + .006 && y < high(a) - .006;
+  const turned = (c: number) => { const a = 2 * Math.PI * c / 44; return a > Math.PI ? a - 2 * Math.PI : a; };
+  const hull = outwards(loft(model, rows.map(y => around(44, a => onShell(a, y))), (r, c) => [r, r + 1].every(i => [c, c + 1].every(k => face(turned(k), rows[i]))) ? undefined : 'shell', 'head', { caps: [false, true] }), fromHelmet);
+  const lip = outwards(loft(model, [around(32, a => onShell(a, -.134)), around(32, a => add(onShell(a, -.134, -.012), [0, .004, 0])), around(32, a => add(onShell(a, -.12, -.03), [0, .03, 0]))], 'gasket', 'head'), p => [p[0] * 3, p[1] + .1, p[2] * 3]);
   const band = (from: (a: number) => number, to: (a: number) => number, n: number, lift: number, mat: 'visor' | 'gasket', w = wide) =>
     outwards(loft(model, between(n, 0, 1).map(t => between(26, -w, w).map(a => onShell(a, from(a) + (to(a) - from(a)) * t, lift))), mat, 'head', { open: true }), fromHelmet);
   const visor = band(low, high, 8, .0042, 'visor');
@@ -82,62 +84,79 @@ function helmet(model: Model): Piece {
   const hinge = [1, -1].map(s => {
     const middle = onShell(s * 1.47, -.006, .004), out: V3 = [s * .995, 0, .1];
     const disc = (r: number, up: number) => around(14, a => add(middle, [-.1 * s * r * Math.cos(a) + out[0] * up, r * Math.sin(a), r * Math.cos(a) + out[2] * up]));
-    return outwards(loft(model, [disc(.025, -.004), disc(.024, .004), disc(.02, .0065)], 'plastic', 'head', { caps: [false, true] }), () => [0, middle[1], middle[2]]);
+    return outwards(loft(model, [disc(.021, -.004), disc(.02, .002), disc(.016, .0035)], 'plastic', 'head', { caps: [false, true] }), () => [0, middle[1], middle[2]]);
   });
   const slot = (a0: number, a1: number, y0: number, y1: number) => outwards(loft(model, [y0, y1].map(y => between(6, a0, a1).map(a => onShell(a, y, .0012))), 'gasket', 'head', { open: true }), fromHelmet);
   const vents = [slot(-.3, .3, -.101, -.089), slot(.18, .42, .093, .101), slot(-.42, -.18, .093, .101), slot(Math.PI - .45, Math.PI + .45, -.07, -.06)];
-  // the radio sits in a cap on each side, below the hinge
+  // the radio sits in a swelling on each side, below the hinge
   const cups = [1, -1].map(s => {
     const ring = (r: number, lift: number) => around(12, k => onShell(s * (1.72 + r * Math.cos(k) / .125), -.066 + r * 1.15 * Math.sin(k), lift));
-    return outwards(loft(model, [ring(.033, -.002), ring(.032, .008), ring(.025, .012)], 'plastic', 'head', { caps: [false, true] }), () => [0, HELMET[1] - .066, 0]);
+    return outwards(loft(model, [ring(.036, -.002), ring(.034, .004), ring(.026, .007)], 'shell', 'head', { caps: [false, true] }), () => [0, HELMET[1] - .066, 0]);
   });
   return join(hull, lip, visor, ...seals, ...hinge, ...vents, ...cups);
 }
-const hood = (model: Model) => skin(model, undefined, p => p[1] > 1.425 && p[1] < 1.6 && Math.abs(p[0]) < .1 ? 'hood' : undefined, () => .005);
+const hood = (model: Model) => { const { above } = neck(model); return skin(model, undefined, p => p[1] < 1.6 && Math.abs(p[0]) < .1 && above(p) > -.004 ? 'hood' : undefined, () => .005); };
 
 /** Radio on the belt and its lead up to the helmet. */
-function radio(model: Model): Piece {
-  const back = reach(skin(model, undefined, p => !isArm(p) && p[1] > .9 && p[1] < 1.5 ? 'suit' : undefined), 0, -.02), at = (x: number, y: number, out: number): V3 => {
+function radio(model: Model, suit: Piece): Piece {
+  const back = reach(suit, 0, -.02, p => !isArm(p) && p[1] > .9 && p[1] < 1.5), at = (x: number, y: number, out: number): V3 => {
     const a = Math.atan2(x, -.13), r = back(a, y) + out;
     return [r * Math.sin(a), y, -.02 + r * Math.cos(a)];
   };
   const box = (y: number, out: number, k: number): V3[] => [[-1, 0], [-.94, 1], [.94, 1], [1, 0]].flatMap(([u, v]) => [add(at(-.062 + u * .034 * k, y, out + v * .026 * k), [0, 0, 0])]);
-  const pack = outwards(loft(model, [box(1.0, .018, .9), box(1.004, .018, 1), box(1.098, .018, 1), box(1.102, .018, .9)], 'plastic', 'body', { caps: true }), () => [-.03, 1.05, -.05]);
-  const wire = lead(model, [at(-.05, 1.1, .03), at(-.035, 1.18, .028), at(-.03, 1.3, .03), at(-.05, 1.42, .034), [-.085, 1.505, -.095], onShell(-1.95, -.1, .006)], .0042, 'lead',
+  const pack = outwards(loft(model, [box(1.0, .01, .9), box(1.004, .01, 1), box(1.098, .01, 1), box(1.102, .01, .9)], 'plastic', 'body', { caps: true }), () => [-.03, 1.05, -.05]);
+  const wire = lead(model, [at(-.05, 1.1, .012), at(-.035, 1.18, .006), at(-.03, 1.3, .006), at(-.05, 1.4, .008), [-.07, 1.5, -.125], onShell(-1.95, -.1, .006)], .0042, 'lead',
     p => p[1] > 1.55 ? [['head', 1]] : p[1] > 1.47 ? [['chest', .5], ['neck', .5]] : p[1] > 1.24 ? [['chest', 1]] : p[1] > 1.12 ? [['spine', 1]] : [['pelvis', 1]]);
   return join(pack, wire);
 }
 
-/** Pads over the knees, held by two straps. */
-function pads(model: Model, suit: Piece): Piece {
-  const out: Piece[] = [];
-  for (const s of [1, -1]) {
-    const leg = reach(suit, s * .095, .005, p => p[0] * s > .005 && p[1] > .3 && p[1] < .7), at = (a: number, y: number, lift: number): V3 => { const r = Math.max(.05, leg(a, y, .35, .03)) + lift; return [s * .095 + r * Math.sin(a), y, .005 + r * Math.cos(a)]; };
-    const rows = between(8, .395, .59), wide = 1.12;
-    const cup = loft(model, rows.map((y, i) => between(10, -wide, wide).map((a, k) => { const e = Math.min(i, 8 - i) / 1.5, f = Math.min(k, 10 - k) / 1.5; return at(a * (1 - .16 * Math.max(0, 1 - e)), y, .001 + .013 * Math.min(1, e) * Math.min(1, f)); })), 'pad', 'body', { open: true });
-    out.push(outwards(cup, p => [s * .095, p[1], .005]));
-    for (const y of [.43, .555]) out.push(outwards(loft(model, [y - .013, y + .013].map(h => between(12, wide - .1, 2 * Math.PI - wide + .1).map(a => at(a, h, .003))), 'brace', 'body', { open: true }), p => [s * .095, p[1], .005]));
-  }
-  return join(...out);
+/** A webbing belt over the overalls. */
+function belt(model: Model, suit: Piece): Piece {
+  const waist = reach(suit, 0, 0, p => !isArm(p) && p[1] > .9 && p[1] < 1.12), ring = (y: number, lift: number) => around(28, a => { const r = waist(a, y, .3, .03) + lift; return [r * Math.sin(a), y, r * Math.cos(a)]; });
+  return outwards(loft(model, [ring(.984, .001), ring(.986, .005), ring(1.022, .005), ring(1.024, .001)], 'belt', 'body'), p => [0, p[1], 0]);
 }
 
-/** Stand-up collar over the open neck of the shirt the overalls are made from, and the front behind it closed. */
+/** The yoke that holds a driver's head: a carbon collar behind the neck with two legs down the chest, and the belts that hold it. */
+function restraint(model: Model, suit: Piece) {
+  const front = reach(suit, 0, -.02, p => !isArm(p) && p[1] > 1.02 && p[1] < 1.47);
+  const on = (x: number, y: number, lift: number): V3 => { const a = Math.atan2(x, .14), r = front(a, Math.min(y, 1.42), .3, .025) + lift; return [r * Math.sin(a), y, -.02 + r * Math.cos(a)]; };
+  const band = (path: V3[], w: number, t: number, mat: 'gasket' | 'belt') => outwards(loft(model, path.map((q, i) => {
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], way = unit(sub(b, a)), side: V3 = [1, 0, 0], up: V3 = unit([0, -way[2], way[1]]), n = up[1] * (q[1] - 1.38) + up[2] * (q[2] + .02) < 0 ? mul(up, -1) : up;
+    return ([[-1, 0], [-.85, 1], [.85, 1], [1, 0]] as const).map(([u, v]) => add(add(q, mul(side, u * w / 2)), mul(n, v * t)));
+  }), mat, 'body', { caps: true }), p => add(p, mul(unit([0, p[1] - 1.3, p[2] + .02]), -.04)));
+  const over = (s: number, x: number, lift: number): V3[] => [[s * x, 1.44, -.135 - lift], [s * x, 1.487 + lift, -.095], [s * x, 1.505 + lift, -.035], [s * x, 1.487 + lift, .03], ...between(6, 1.445, 1.3).map(y => on(s * x, y, .006 + lift))];
+  const legs = [1, -1].map(s => band(over(s, .088, .002), .062, .012, 'gasket'));
+  const back = outwards(loft(model, between(5, 0, 1).map(t => between(16, -1, 1).map(u => { const a = Math.PI + u * 1.75, r = .098 + .02 * t; return [r * Math.sin(a), 1.475 + (.085 - .045 * u * u) * t, -.022 + r * 1.06 * Math.cos(a)] as V3; })), 'gasket', p => [['chest', 1]], { open: true }), p => [0, p[1], -.02]);
+  const straps = [1, -1].map(s => band([...over(s, .088, .016), ...between(4, 1.27, 1.13).map((y, i) => on(s * (.086 - .016 * i), y, .012))], .046, .003, 'belt'));
+  const buckle = outwards(loft(model, [0, .012, .016].map((d, i) => around(14, a => add(on(0, 1.12, .012 + d), [(i > 1 ? .024 : .031) * Math.cos(a), (i > 1 ? .024 : .031) * Math.sin(a), 0]))), 'metal', 'body', { caps: [false, true] }), () => [0, 1.12, .05]);
+  return { yoke: join(...legs, back), belts: join(...straps, buckle) };
+}
+
+/** The padded knees of the overalls stand out a little: 1 in the middle of the pad. */
+const knee = (p: V3) => isArm(p) || p[2] < 0 ? 0 : smooth(1.25, .8, Math.hypot((Math.abs(p[0]) - .098) / .066, (p[1] - .495) / .092)) * smooth(0, .03, p[2]);
+/** Around the neck, which leans ahead: how thick it is by angle and height, and where it leaves the shoulders. */
+function neck(model: Model) {
+  const flesh = skin(model, undefined, p => p[1] > 1.36 && p[1] < 1.64 && Math.abs(p[0]) < .17 ? 'skin' : undefined), lean = (y: number) => .026 + .33 * (y - 1.5);
+  for (let i = 0; i < flesh.p.length; i += 3) flesh.p[i + 2] -= lean(flesh.p[i + 1]);
+  const thick = reach(flesh, 0, 0, p => p[2] < .075), at = (a: number, y: number, lift: number): V3 => { const r = Math.min(.1, thick(a, y, .35, .018)) + lift; return [r * Math.sin(a), y, lean(y) + r * Math.cos(a)]; };
+  const raw = between(36, 0, 2 * Math.PI).slice(0, 36).map(a => { let y = 1.56; while (y > 1.4 && thick(a, y - .004, .35, .014) < .079) y -= .004; return Math.max(y, 1.468 + .03 * (1 - Math.cos(a)) / 2); });
+  const base = (a: number) => { let sum = 0; for (let k = -3; k <= 3; k++) { const x = (((a / (2 * Math.PI)) * 36 + k) % 36 + 36) % 36, i = Math.floor(x), f = x - i; sum += raw[i] * (1 - f) + raw[(i + 1) % 36] * f; } return sum / 7; };
+  return { at, base, above: (p: V3) => p[1] - base(Math.atan2(p[0], p[2] - lean(p[1]))) };
+}
+/** Stand-up collar around the neck, in place of that of the shirt the overalls are made from, and the shoulders below it closed. */
 function collar(model: Model): Piece {
-  const ring = (t: number, lift: number) => around(28, a => {
-    const front = (1 + Math.cos(a)) / 2, y = 1.482 - .03 * front ** 2 + t * (.046 - .008 * front), r = (.083 - .013 * t) + lift;
-    return [r * 1.02 * Math.sin(a), y, -.024 + r * (.98 + .1 * front) * Math.cos(a)];
-  });
-  const hold = (p: V3): [Parameters<typeof bone>[0], number][] => { const n = smooth(1.46, 1.53, p[1]) * .6; return [['chest', 1 - n], ['neck', n]]; };
-  const band = outwards(loft(model, [ring(-.35, .012), ring(0, .003), ring(.5, .002), ring(.94, 0), ring(1, -.003), ring(.94, -.006), ring(.3, -.007)], 'collar', hold), p => [0, p[1], -.02]);
-  const front = skin(model, undefined, p => p[1] > 1.27 && p[1] < 1.475 && Math.abs(p[0]) < .11 && p[2] > -.01 ? 'suit' : undefined, p => .009 + .006 * smooth(1.4, 1.46, p[1]));
-  return join(band, front);
+  const { at, base, above } = neck(model), ring = (up: number, lift: number) => around(32, a => at(a, base(a) + up * (1 - .25 * (1 + Math.cos(a)) / 2), lift));
+  const hold = (p: V3): [Parameters<typeof bone>[0], number][] => { const n = smooth(1.46, 1.55, p[1]) * .6; return [['chest', 1 - n], ['neck', n]]; };
+  const band = outwards(loft(model, [ring(-.022, .004), ring(-.006, .0145), ring(.012, .0145), ring(.034, .0135), ring(.038, .011), ring(.034, .008), ring(.006, .006)], 'collar', hold), p => [0, p[1], -.01]);
+  const yoke = skin(model, undefined, p => above(p) < .012 && Math.hypot(p[0], p[2] + .02) < .17 && p[1] > (p[2] > .02 ? 1.27 : 1.36) && Math.abs(p[0]) < .15 ? 'suit' : undefined, p => .007 + .006 * smooth(0, -.03, above(p)));
+  return join(band, yoke);
 }
 
 // ---------- things on a head ----------
 function headgear(model: Model) {
   const skull = reach(skin(model, undefined, p => p[1] > 1.58 ? 'skin' : undefined), 0, -.012, p => Math.abs(p[0]) < .079);
   const scalp = (a: number, y: number, lift: number): V3 => { const r = skull(a, y, .35, .022) + lift; return [r * Math.sin(a), y, -.012 + r * Math.cos(a)]; };
-  const top = 1.786, line = (a: number) => 1.708 + .012 * Math.cos(a);
+  const top = 1.786, line = (a: number) => 1.706 + .004 * Math.cos(a);
   const dome = (lift: number, n = 7) => between(n, 0, 1).map(t => around(24, a => {
     const y0 = line(a), h = Math.sin(t * Math.PI / 2), r = skull(a, y0, .35, .022) + lift, k = Math.cos(t * Math.PI / 2) ** .62;
     return [r * k * Math.sin(a), y0 + (top + lift * .8 + .006 - y0) * h, -.012 + r * k * Math.cos(a)];
@@ -145,8 +164,8 @@ function headgear(model: Model) {
   const middle: V3 = [0, 1.7, -.012];
   const crown = outwards(loft(model, dome(.011), 'cap', 'head', { caps: [false, true] }), () => middle);
   const peak = (t: number, up: number) => between(12, -1.05, 1.05).map(a => {
-    const q = scalp(a, 1.718, .009), out = t * .074 * Math.cos(a * .82) ** .6;
-    return [q[0] * (1 - .12 * t), q[1] - .008 - .02 * t - .014 * t * (a / 1.05) ** 2 + up - .1 * q[0] ** 2 * 6 * t, q[2] + out] as V3;
+    const q = scalp(a, 1.718, .0095), out = t * .074 * Math.cos(a * .82) ** .6;
+    return [q[0] * (1 - .12 * t), q[1] - .004 - .024 * t - .014 * t * (a / 1.05) ** 2 + up - .1 * q[0] ** 2 * 6 * t, q[2] + out] as V3;
   });
   const brim = outwards(loft(model, [peak(0, .002), peak(.5, .002), peak(1, .001), peak(1, -.002), peak(.5, -.0015), peak(0, -.002)], 'cap', 'head', { open: true }), p => [p[0], 1.695, p[2] - .02]);
   const cup = (s: number, r: number, x0: number, x1: number, mat: 'plastic' | 'foam', square = 1) => {
@@ -161,13 +180,12 @@ function headgear(model: Model) {
   return { cap: join(crown, brim), headset: join(...cups, over, boom, mic) };
 }
 
-/** Clear film over head, arms and body, for people who sit or stand with their hands in front of them. */
+/** Thin film over head, arms and body. Wide everywhere, so that it falls over whatever is under it. */
 function poncho(model: Model): Piece {
-  const body = [[1.5, .1, .1, -.02], [1.475, .15, .118, -.02], [1.44, .215, .135, -.018], [1.38, .262, .155, -.01], [1.25, .3, .195, .01], [1.1, .325, .23, .025], [.95, .34, .25, .03], [.8, .352, .262, .03], [.7, .36, .27, .03]];
-  const rings = body.map(([y, w, d, z], r) => around(30, a => { const fold = 1 + .035 * r / 8 * Math.sin(a * 9 + r * .4); return [w * fold * Math.sin(a), y - .02 * Math.cos(a * 2) * (r > 5 ? 1 : 0), z + d * fold * Math.cos(a)]; }));
-  const cape = outwards(loft(model, rings, 'poncho', p => { const c = smooth(1.1, 1.3, p[1]), s = smooth(.9, 1.08, p[1]) * (1 - c); return [['chest', c], ['spine', s], ['pelvis', Math.max(0, 1 - c - s)]].filter(([, w]) => +w > .01) as [Parameters<typeof bone>[0], number][]; }), p => [0, p[1], 0]);
-  const skull: [number, number, number, number, number][] = [[1.5, .1, .105, .1, -.02], [1.56, .098, .1, .105, -.012], [1.64, .102, .088, .112, -.01], [1.72, .1, .09, .11, -.01], [1.78, .076, .072, .085, -.012], [1.81, .036, .035, .04, -.012]];
-  const cover = outwards(loft(model, skull.map(([y, w, f, b, z]) => between(20, 1.0, 2 * Math.PI - 1.0).map(a => [w * Math.sin(a), y + .012 * Math.cos(a), z + (Math.cos(a) > 0 ? f : b) * Math.cos(a)] as V3)), 'poncho', p => p[1] > 1.55 ? [['head', 1]] : [['neck', .5], ['chest', .5]], { open: true }), p => [0, p[1], -.01]);
+  const wide = (p: V3) => isArm(p) && p[1] < 1.36 ? .03 + .05 * smooth(.1, .42, down(p)) : .036 + .04 * smooth(1.25, .95, p[1]) + .008 * Math.sin(Math.atan2(p[0], p[2]) * 9) * smooth(1.3, .95, p[1]);
+  const cape = relax(skin(model, undefined, p => p[1] < 1.52 && (isArm(p) ? down(p) < .42 : p[1] > .92) ? 'poncho' : undefined, wide), p => Math.max(loose(p), .8 * smooth(1.1, .95, p[1])));
+  const skull: [number, number, number, number, number][] = [[1.44, .125, .13, .125, -.02], [1.5, .108, .112, .11, -.02], [1.56, .1, .102, .108, -.012], [1.64, .104, .092, .115, -.01], [1.72, .102, .094, .114, -.01], [1.785, .078, .075, .088, -.012], [1.815, .036, .035, .04, -.012]];
+  const cover = outwards(loft(model, skull.map(([y, w, f, b, z], i) => between(20, i ? 1.0 : .3, 2 * Math.PI - (i ? 1.0 : .3)).map(a => [w * Math.sin(a), y + .012 * Math.cos(a), z + (Math.cos(a) > 0 ? f : b) * Math.cos(a)] as V3)), 'poncho', p => p[1] > 1.55 ? [['head', 1]] : [['neck', .5], ['chest', .5]], { open: true }), p => [0, p[1], -.01]);
   return join(cape, cover);
 }
 /** Held in the right hand: at rest its stick runs through the palm towards the thumb. */
@@ -191,14 +209,21 @@ function bag(model: Model): Piece {
 }
 
 // ---------- everybody ----------
+/** Under the arms and between the legs. */
+const loose = (p: V3) => .9 * Math.max(1 - smooth(.09, .21, Math.hypot(Math.abs(p[0]) - .19, p[1] - 1.31, (p[2] + .02) * .6)), 1 - smooth(.07, .19, Math.hypot(p[0] * .8, p[1] - .82, (p[2] - .02) * .6)));
 export function assemble(root: string): Record<PartName, Piece> {
   const male = person(root, [['caucasian-male-young', .5], ['asian-male-young', .25], ['african-male-young', .25], ['universal-male-young-maxmuscle-averageweight', .25]], [['universal-male-young-averagemuscle-maxweight', .85]]);
   const female = person(root, [['caucasian-female-young', .8]], [['universal-female-young-averagemuscle-maxweight', .75]]);
-  const shoes = (model: Model, mat: 'boot' | 'shoe') => ground(garment(model, root, 'shoes04', 'shoe', () => mat));
-  const neck = (p: V3) => Math.hypot(p[0], p[2] + .02) < .098 && p[1] > 1.435;
-  const suit = garment(male, root, 'male_casualsuit01', 'overalls', p => neck(p) ? undefined : 'suit');
-  const overalls = join(suit, collar(male), shoes(male, 'boot'));
-  const gloves = skin(male, undefined, p => down(p) > .497 && isArm(p) ? 'glove' : undefined, p => .0022 + .0105 * smooth(.556, .53, down(p)));
+  const shoes = (model: Model, mat: 'boot' | 'shoe') => ground(garment(model, root, 'shoes04', 'shoe', p => p[1] < (mat === 'boot' ? .115 : .1) ? mat : undefined));
+  // The shirt's own collar goes, and the end of the sleeve that would show through the glove.
+  const lapel = (p: V3) => p[1] > 1.425 - .1 * smooth(.03, .1, p[2]) * smooth(.075, .02, Math.abs(p[0])) && Math.hypot(p[0], p[2] + .02) < .147;
+  const suit = relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) && down(p) > .543) ? undefined : 'suit', p => add(p, [0, 0, .009 * knee(p)])), loose);
+  // What shows between the trousers and the shoe when the foot is bent.
+  const ankles = (model: Model, mat: 'boot' | 'gasket') => skin(model, undefined, p => p[1] > .05 && p[1] < .26 && p[2] < .08 && !isArm(p) ? mat : undefined, () => .003);
+  const overalls = join(suit, collar(male), shoes(male, 'boot'), ankles(male, 'boot'), belt(male, suit));
+  const gloves = skin(male, undefined, p => down(p) > .505 && isArm(p) ? 'glove' : undefined, p => .0022 + .016 * smooth(.562, .54, down(p)));
+  const { yoke, belts } = restraint(male, suit);
+  const racer = join(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) ? down(p) > .543 : p[1] < 1.02) ? undefined : 'suit'), loose), collar(male), belts);
   const bare = (model: Model, from: number) => skin(model, model === male ? 'face' : 'lady face', p => isArm(p) && down(p) > from ? 'skin' : undefined);
   const eyes = (model: Model) => {
     const both = ['l', 'r'].map(s => {
@@ -211,17 +236,17 @@ export function assemble(root: string): Record<PartName, Piece> {
     });
     return join(...both);
   };
-  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > 1.4 && Math.abs(p[0]) < .125 ? 'skin' : undefined), eyes(model));
-  const tee = garment(male, root, 'male_casualsuit06', 'tee', (_, [, v]) => v > .585 ? 'shirt' : 'trousers');
+  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > 1.43 + (model === male ? .03 : .012) * smooth(.02, .06, p[2]) && Math.abs(p[0]) < .125 ? 'skin' : undefined), eyes(model));
+  const tee = relax(garment(male, root, 'male_casualsuit06', 'tee', (_, [, v]) => v > .585 ? 'shirt' : 'trousers'), loose);
   const inner = (u: number, v: number) => (u > .57 && u < .71 && v > .69) || (u > .83 && v > .43 && v < .77) || (u < .17 && v > .78 && v < .92) || (u > .6 && u < .82 && v > .36 && v < .435);
-  const coat = garment(male, root, 'male_casualsuit05', 'jacket', (_, [u, v]) => u < .545 && v < .46 ? 'jeans' : inner(u, v) ? 'shirt' : 'jacket');
-  const lady = garment(female, root, 'female_casualsuit01', 'lady', (_, [u, v]) => v > .6 || (u > .72 && v < .45) ? 'shirt' : 'jeans');
+  const coat = relax(garment(male, root, 'male_casualsuit05', 'jacket', (p, [u, v]) => p[1] < .84 || (u < .545 && v < .46) ? 'jeans' : inner(u, v) ? 'shirt' : 'jacket'), loose);
+  const lady = relax(garment(female, root, 'female_casualsuit01', 'lady', (_, [u, v]) => v > .6 || (u > .72 && v < .45) ? 'shirt' : 'jeans'), loose);
   const hair = (name: string, model: Model) => { const h = garment(model, root, name, 'hair', () => 'hair'); h.w = h.w.map(() => [[bone('head'), 1]]); return h; };
   const { cap, headset } = headgear(male);
   return {
-    overalls, gloves, helmet: join(helmet(male), hood(male), radio(male), pads(male, suit)),
-    head: face(male), hands: bare(male, .5), tee: join(tee, bare(male, .1), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), shoes(male, 'shoe')),
-    ladyHead: face(female), lady: join(lady, bare(female, .06), shoes(female, 'shoe')),
+    overalls, gloves, helmet: join(helmet(male), hood(male), radio(male, suit)), racer, yoke: join(yoke, hood(male)),
+    head: face(male), hands: bare(male, .5), tee: join(tee, bare(male, .1), ankles(male, 'gasket'), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), ankles(male, 'gasket'), shoes(male, 'shoe')),
+    ladyHead: face(female), lady: join(lady, bare(female, .06), ankles(female, 'gasket'), shoes(female, 'shoe')),
     hairShort: hair('short02', male), hairCrop: hair('short04', male), hairBob: hair('bob01', female), hairTail: hair('ponytail01', female),
     cap, headset, poncho: poncho(male), umbrella: umbrella(male), bag: bag(male),
   };
@@ -241,7 +266,7 @@ const clamp = (x: number, a = -1, b = 1) => Math.min(b, Math.max(a, x));
 if (import.meta.main) {
   const [root, out = 'public/supernova/people/people.bin'] = process.argv.slice(2);
   const parts = assemble(root), vertices: number[] = [], indices: number[] = [], table: Record<string, { first: number; count: number }[]> = {}, sizes: Record<string, number[]> = {};
-  const others: Partial<Record<PartName, PartName[]>> = { overalls: ['gloves', 'helmet'], gloves: ['overalls'], helmet: ['overalls'], tee: ['head'], jacket: ['head'], lady: ['ladyHead'], head: ['tee'], ladyHead: ['lady'], hairShort: ['head'], hairCrop: ['head'], hairBob: ['ladyHead'], hairTail: ['ladyHead'], cap: ['head'], headset: ['head'], bag: ['tee'] };
+  const others: Partial<Record<PartName, PartName[]>> = { overalls: ['gloves', 'helmet'], gloves: ['overalls'], racer: ['yoke', 'gloves'], yoke: ['racer'], helmet: ['overalls'], tee: ['head'], jacket: ['head'], lady: ['ladyHead'], head: ['tee'], ladyHead: ['lady'], hairShort: ['head'], hairCrop: ['head'], hairBob: ['ladyHead'], hairTail: ['ladyHead'], cap: ['head'], headset: ['head'], bag: ['tee'] };
   for (const name of PARTS) {
     const piece = parts[name], [close, middle, far] = DETAIL[name], n = piece.p.length / 3;
     const pictures = Array.from({ length: n }, (_, v) => piece.mat[v] + 32 * piece.sheet[v] + 512 * Math.round(piece.uv[2 * v] * 8191) + 512 * 8192 * Math.round(piece.uv[2 * v + 1] * 8191));
@@ -249,7 +274,7 @@ if (import.meta.main) {
     const open = shade(join(piece, ...(others[name] ?? []).map(o => parts[o])), n);
     const used = [...new Set([...a.idx, ...b.idx, ...c.idx])].sort((x, y) => x - y), first = vertices.length / STRIDE, own = new Map(used.map((v, i) => [v, first + i]));
     for (const v of used) {
-      const p: V3 = [piece.p[3 * v], piece.p[3 * v + 1], piece.p[3 * v + 2]], w = piece.w[v], q = p.map((x, k) => Math.round(clamp((x - GRID.middle[k]) / GRID.half) * 32767) & 0xffff);
+      const p: V3 = [piece.p[3 * v], piece.p[3 * v + 1], piece.p[3 * v + 2]], w = [...piece.w[v]].sort((a, b) => b[1] - a[1]), q = p.map((x, k) => Math.round(clamp((x - GRID.middle[k]) / GRID.half) * 32767) & 0xffff);
       const [x, y, z] = [piece.n[3 * v], piece.n[3 * v + 1], piece.n[3 * v + 2]], l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1, fold = (s: number, t: number) => (1 - Math.abs(t)) * (s < 0 ? -1 : 1);
       const [ox, oy] = z < 0 ? [fold(x / l, y / l), fold(y / l, x / l)] : [x / l, y / l], s16 = (f: number) => Math.round(clamp(f) * 32767) & 0xffff;
       const heavy = [0, 1, 2].map(k => Math.round(clamp(piece.d[3 * v + k] / GRID.heavy) * 127) & 0xff);
@@ -273,6 +298,6 @@ if (import.meta.main) {
   const packed = gzipSync(bytes, { level: 9 });
   writeFileSync(out, packed);
   console.table(Object.fromEntries(Object.entries(sizes).map(([name, [all, a, b, c, v]]) => [name, { source: all, close: a, middle: b, far: c, vertices: v }])));
-  console.log(`${vertices.length / STRIDE} vertices, ${indices.length / 3} triangles, ${(packed.length / 1024).toFixed(0)} KB, materials ${MATERIALS.length}, bones ${BONES.length}`);
+  console.log(`${vertices.length / STRIDE} vertices, ${Math.floor(indices.length / 3)} triangles, ${(packed.length / 1024).toFixed(0)} KB, materials ${MATERIALS.length}, bones ${BONES.length}`);
 }
-void empty; void len; void mul; void rest;
+

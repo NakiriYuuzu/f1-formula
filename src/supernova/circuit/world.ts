@@ -21,6 +21,8 @@ import { APRON, tyreWalls, tyreWork } from './trackside';
 import { buildCity, type City } from './city';
 import earth from './earth.json';
 import woodland from './woodland.json';
+import type { Seat } from '../people/crowd';
+import { BENCH } from '../people/poses';
 
 // Preserve the original terrain edits, tunnel profiles and site-specific structures, not their WebGL materials.
 function scenery(group: Group, ground: number): Part[] {
@@ -134,7 +136,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
   })];
 }
 
-function surroundings(ctx: SceneryContext, height: (x: number, z: number) => number, lamps: number[], racing: boolean, city?: City): Part[] {
+function surroundings(ctx: SceneryContext, height: (x: number, z: number) => number, lamps: number[], racing: boolean, seats: Seat[], city?: City): Part[] {
   const { track: t, frame: f, biome, seed } = ctx;
   const rng = new Rng(seed);
   const metal = new Batch('Steel', 0x35404c, .43, undefined, .48);
@@ -143,9 +145,8 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
   const detail = new Rng(seed + 17);
-  const crowd = [0xc33526, 0x233245, 0xef9128, 0xd6d6ce, 0x345885].map(c => new Batch('Spectators', c, .9, 'spectator'));
   const leaf = new Batch('Canopy', biome === 'autumn' ? 0xa85d28 : 0x405d2c, .96, 'leaves');
-  const all = [metal, glass, fascia, white, light, leaf, ...crowd];
+  const all = [metal, glass, fascia, white, light, leaf];
   const map = earth[t.def.id as keyof typeof earth];
   const scale = map ? t.length / map.length : 1;
   function oak(x: number, y: number, z: number, size: number) {
@@ -259,17 +260,16 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
     if (!f.isClear(x, z, radius) || ctx.exclusions.some(e => Math.hypot(x - e.x, z - e.z) < radius + e.r)) continue;
     const h = height(x, z);
     if (stand) {
-      const w = 5.9 * t.spacing;
+      const w = 5.9 * t.spacing, [ax, , az] = at(0, 0, 0), [bx, , bz] = at(side, 0, 0), facing = Math.atan2(bx - ax, bz - az);
       for (let row = 0; row < 9; row++) {
         const u = -side * (dist - 4 + row);
         const level = y + 1 + row * .64;
         metal.box(...at(u, level - .42, 0), 1.02, .85, w, yaw);
-        fascia.box(...at(u, level + .14, 0), .52, .28, w, yaw);
+        fascia.box(...at(u, level + BENCH / 2, 0), .44, BENCH, w, yaw);
         for (let v = -w / 2 + .35; v < w / 2 - .25; v += .61) {
           if (detail.range(0, 1) < .14) continue;
-          const head = level + detail.range(.81, 1.07);
-          const shirt = crowd[detail.int(0, crowd.length - 1)];
-          shirt.quad(at(u, level + .2, v - .29), at(u, level + .2, v + .29), at(u, head + .26, v + .29), at(u, head + .26, v - .29));
+          const [x, y, z] = at(u, level, v);
+          seats.push({ x, y, z, yaw: facing, seed: (detail.range(0, 1) + detail.int(0, 4)) / 5 });
         }
       }
       for (const k of [-1, 1]) {
@@ -316,7 +316,7 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
 }
 
 /** `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit. */
-export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: number[] = [], city?: City, teamColors: string[] = []): Part[] {
+export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: number[] = [], city?: City, teamColors: string[] = [], seats: Seat[] = []): Part[] {
   const { biome, street, timeOfDay } = track.def;
   const ctx: SceneryContext = {
     track, frame: new TrackFrame(track), biome, street, timeOfDay, geometryOnly: true,
@@ -333,6 +333,6 @@ export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: n
   const racing = use === 'race';
   return [...scenery(terrain.group, ground), ...scenery(landmarks, ground),
     ...buildCity(ctx, terrain.heightAtXZ, city?.buildings ?? []), ...pavement(track, ctx.frame, ground, racing),
-    ...surroundings(ctx, terrain.heightAtXZ, lamps, racing, city),
+    ...surroundings(ctx, terrain.heightAtXZ, lamps, racing, seats, city),
     ...(racing ? raceDetails(ctx) : [])];
 }

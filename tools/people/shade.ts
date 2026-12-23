@@ -1,7 +1,8 @@
 /** How open each place of a surface is to the light from all around: rays against the triangles, for what the picture itself cannot know. */
 import type { Piece } from './pieces';
 
-const REACH = .28, RAYS = 40;
+// Layers of cloth nearer than NEAR (m) are one.
+const NEAR = .022, REACH = .28, RAYS = 40;
 export function shade({ p, n, idx }: Piece, count: number): Float32Array {
   const size = idx.length / 3, order = Uint32Array.from({ length: size }, (_, i) => i), middle = new Float32Array(size * 3);
   for (let i = 0; i < size; i++) for (let k = 0; k < 3; k++) middle[3 * i + k] = (p[3 * idx[3 * i] + k] + p[3 * idx[3 * i + 1] + k] + p[3 * idx[3 * i + 2] + k]) / 3;
@@ -34,7 +35,7 @@ export function shade({ p, n, idx }: Piece, count: number): Float32Array {
         const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux, v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
         if (v < 0 || u + v > 1) continue;
         const s = (vx * qx + vy * qy + vz * qz) / det;
-        if (s > 1e-4 && s < REACH) return s;
+        if (s > NEAR && s < REACH) return s;
       }
     }
     return Infinity;

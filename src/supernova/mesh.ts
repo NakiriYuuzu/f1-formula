@@ -1,5 +1,6 @@
 import { Color } from 'three';
 import type { BuiltTrack } from '../core/types';
+import type { Seat } from './people/crowd';
 import type { Furniture } from './circuit/furniture';
 import { WATER, type Part } from './contract';
 
@@ -9,7 +10,7 @@ export const JOINTS = 9; // chassis, 4 rotating wheels, 4 non-rotating uprights
 export const finishes = {
   paint: 1, asphalt: 2, grass: 3, kerb: 4, lamp: 5, rubber: 6, brake: 7, rainLight: 8, glass: 9,
   line: 10, start: 11, podLeft: 12, podRight: 13, centre: 14, headlight: 15, compound: 16,
-  flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, facade: 22, barrier: 23, meshFence: 24, crew: 25, spectator: 26, steering: 27,
+  flap: 17, frontWing: 18, rearWing: 19, terrain: 20, leaves: 21, facade: 22, barrier: 23, meshFence: 24, crew: 25, steering: 27,
   carbon: 30, visor: 31, roadPaint: 32, tyreWall: 33, guardRail: 34, panel: 35, cloth: 36, display: 37, // 28 and 29 belong to the land
 };
 export interface Mesh {
@@ -28,6 +29,8 @@ export interface Models {
   layout?: BuiltTrack;
   /** what stands beside the lap and moves, see circuit/furniture.ts */
   furniture?: Furniture;
+  /** the places in the grandstands, see people/crowd.ts */
+  seats?: readonly Seat[];
   circuits: { id: string; name: string; classic: boolean }[];
   track: Mesh;
   lamps: Float32Array<ArrayBuffer>;
@@ -76,9 +79,8 @@ export function pack(parts: Part[], road = false): Mesh {
       if (roadUV) {
         vertices[offset++] = roadUV.getX(i);
         vertices[offset++] = roadUV.getY(i) + 1;
-      } else if (part.finish === 'leaves' || part.finish === 'spectator') {
-        const variant = part.finish === 'spectator' ? 2 * ((i >> 2) % 61) : 0;
-        vertices[offset++] = variant + Number(i % 4 === 1 || i % 4 === 2);
+      } else if (part.finish === 'leaves') {
+        vertices[offset++] = Number(i % 4 === 1 || i % 4 === 2);
         vertices[offset++] = Number(i % 4 < 2);
       } else if (part.finish === 'facade') {
         const start = i - i % 4;

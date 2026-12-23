@@ -1,12 +1,13 @@
-/** How public/supernova/people/people.bin holds the people: written by tools/people/build.ts, read by body.ts and wgsl/people.wgsl. */
-export const PARTS = ['overalls', 'gloves', 'helmet', 'head', 'hands', 'tee', 'jacket', 'ladyHead', 'lady', 'hairShort', 'hairCrop', 'hairBob', 'hairTail', 'cap', 'headset', 'poncho', 'umbrella', 'bag'] as const;
+/** How public/supernova/people/people.bin holds the people: written by tools/people/build.ts, read by render/layers/people.ts and wgsl/people.wgsl. */
+export const PARTS = ['overalls', 'gloves', 'helmet', 'head', 'hands', 'tee', 'jacket', 'ladyHead', 'lady', 'hairShort', 'hairCrop', 'hairBob', 'hairTail', 'cap', 'headset', 'poncho', 'umbrella', 'bag', 'racer', 'yoke'] as const;
 export type PartName = (typeof PARTS)[number];
 /** Triangles of a part close up, at middle distance and far away. A mechanic is overalls, gloves and helmet: 12 000, 3 000 and 600. */
 export const DETAIL: Record<PartName, readonly [number, number, number]> = {
   overalls: [6700, 1640, 330], gloves: [2200, 520, 84], helmet: [3100, 840, 186],
   head: [2600, 560, 110], hands: [2000, 460, 84], tee: [7000, 1800, 380], jacket: [7000, 1800, 380], ladyHead: [2600, 560, 110], lady: [7000, 1800, 380],
   hairShort: [1300, 420, 90], hairCrop: [900, 320, 80], hairBob: [1500, 460, 90], hairTail: [1500, 460, 90],
-  cap: [560, 220, 56], headset: [900, 260, 60], poncho: [760, 380, 130], umbrella: [420, 240, 90], bag: [240, 130, 50],
+  cap: [432, 220, 56], headset: [794, 260, 60], poncho: [1500, 480, 130], umbrella: [332, 240, 90], bag: [144, 130, 50],
+  racer: [5200, 1500, 260], yoke: [900, 360, 90],
 };
 /** 32-bit words of a vertex, see `Vert` in wgsl/people.wgsl. */
 export const STRIDE = 8;

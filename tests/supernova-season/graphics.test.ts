@@ -1,10 +1,14 @@
 import { expect, test } from 'bun:test';
-import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
+import { Color, Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { CarRenderState, PitWork } from '../../src/core/types';
 import { carDims } from '../../src/render/car/dims';
 import { PitCrew } from '../../src/render/track/pitCrew';
 import { CORNERS } from '../../src/supernova/contract';
 import { crewInstances } from '../../src/supernova/crew';
+import { crewPeople } from '../../src/supernova/people/adapter';
+import { kitOf } from '../../src/supernova/people/person';
+import { JOINT_FLOATS, JOINTS as JOINTS_OF } from '../../src/supernova/people/skeleton';
+import type { FrameView } from '../../src/supernova/render/layer';
 import { makeContext } from '../renderHarness';
 import { FILM_GRID } from '../../src/data/filmGrid';
 import { axleGeometry, createCarSpec } from '../../src/physics/spec';
@@ -32,7 +36,7 @@ test('WebGPU pit box: 16 mechanics wait, service the right car, pause, and clear
   const { ctx, disposer } = makeContext(track);
   ctx.teamColors = ['#f04c04'];
   const crew = new PitCrew(ctx, carDims(), new Map([[3, 0], [4, 0]]), true);
-  const data = crewInstances(crew);
+  const data = crewInstances(crew), team = new Color('#f04c04'), kit = kitOf(FILM_GRID.teams[0].livery), people = crewPeople(crew, [{ colour: [team.r, team.g, team.b], kit }]);
   const box = crew.boxInfo(0)!;
   const c = { ...state(3, 0), ...box, speed: 0 };
   const other = { ...c, carId: 4, z: c.z + 22 };
@@ -43,11 +47,23 @@ test('WebGPU pit box: 16 mechanics wait, service the right car, pause, and clear
     expect(count).toBeLessThanOrEqual(data.poses.length / 20);
     expect(data.poses.every(Number.isFinite)).toBe(true);
     expect(crew.liftFor(4)).toBe(0);
-    return data.poses.slice(0, count * 20);
+    return [...data.poses.slice(0, count * 20), ...people({} as FrameView).flatMap(({ x, y, z, figure }) => [x, y, z, ...figure])];
   }
   capture();
   expect(crew.liftFor(3)).toBe(0);
-  expect(data.batches.find(b => b.source.name === 'crewRig-torso')?.source.count).toBe(16);
+  // The people are bodies of their own, see render/layers/people.ts: here is only what they carry.
+  expect(data.batches.some(b => b.source.name.startsWith('crewRig'))).toBe(false);
+  const everybody = people({} as FrameView);
+  expect(everybody.length).toBe(16);
+  for (const person of everybody) {
+    expect(person.kit).toBe(kit);
+    expect(person.figure.every(Number.isFinite)).toBe(true);
+    // The lower foot is on the ground of the box.
+    const feet = (['footL', 'footR'] as const).map(name => person.figure[JOINTS_OF.indexOf(name) * JOINT_FLOATS + 1]);
+    expect(Math.min(...feet)).toBeCloseTo(.085, 1);
+    expect(Math.abs(person.y - box.y)).toBeLessThan(.12);
+  }
+  expect(new Set(everybody.map(({ seed }) => seed.toFixed(3))).size).toBe(16);
   crew.reset(); capture('penalty');
   expect(crew.boxInfo(0)?.phase).toBe('ready');
   expect(crew.liftFor(3)).toBe(0);
