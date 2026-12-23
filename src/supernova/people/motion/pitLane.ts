@@ -130,13 +130,15 @@ export class PitLane {
     this.people.length = this.sets.length = 0;
     this.services.clear();
     for (const name of TOOLS) this.tools[name].count = 0;
-    let first = Infinity;
+    let first = Infinity, crews = 0;
     for (const box of this.boxes) {
       if (past || time < box.end - 60) this.recall(box, time, past);
       this.follow(box, cars, time);
       box.away = Math.sqrt(eyes.reduce((least, eye) => Math.min(least, (eye.x - box.x) ** 2 + (eye.y - box.y) ** 2 + (eye.z - box.z) ** 2), eyes.length ? Infinity : 0));
-      if (working(box)) first = Math.min(first, box.away);
+      if (working(box)) { first = Math.min(first, box.away); crews++; }
     }
+    // With more than four crews at work at once, those far away take their turns more seldom.
+    const distant = DISTANT * Math.min(1, 4 / crews);
     for (const box of this.boxes) {
       const { away } = box, busy = working(box), shown = away < (busy ? FAR : NEAR);
       const { standing } = box, run = time - box.seen;
@@ -154,7 +156,7 @@ export class PitLane {
       this.exchange(box, run);
       this.handle(box);
       // Whoever waits is posed by a clock of steps that no eye can tell from his own.
-      const step = busy ? away <= Math.max(first, CLOSE) ? 0 : away < DISTANT ? 1 / 30 : 1 / 20 : LAZY * 2 ** Math.round(Math.log2(Math.max(4, away)));
+      const step = busy ? away <= Math.max(first, CLOSE) ? 0 : away < distant ? 1 / 30 : 1 / 20 : LAZY * 2 ** Math.round(Math.log2(Math.max(4, away)));
       for (let i = 0; i < box.people.length; i++) {
         const person = box.people[i];
         this.people.push(person);
