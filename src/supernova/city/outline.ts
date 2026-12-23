@@ -12,6 +12,15 @@ export function centreOf(ring: ArrayLike<number>): [number, number] {
   for (let i = 0; i < ring.length; i += 2) { x += ring[i]; z += ring[i + 1]; }
   return [2 * x / ring.length, 2 * z / ring.length];
 }
+/** The two corners farthest apart, and their distance. */
+export function spanOf(ring: ArrayLike<number>) {
+  let span = [0, 0, 0, 0, 0] as [ax: number, az: number, bx: number, bz: number, length: number];
+  for (let i = 0; i < ring.length; i += 2) for (let j = 0; j < i; j += 2) {
+    const length = Math.hypot(ring[i] - ring[j], ring[i + 1] - ring[j + 1]);
+    if (length > span[4]) span = [ring[i], ring[i + 1], ring[j], ring[j + 1], length];
+  }
+  return span;
+}
 export function reversed(ring: Ring): Ring {
   const out: Ring = [];
   for (let i = ring.length - 2; i >= 0; i -= 2) out.push(ring[i], ring[i + 1]);

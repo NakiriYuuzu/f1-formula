@@ -57,12 +57,15 @@ export function decksOf({ roads, scale }: GroundData, ground: Ground, track: Bui
   return decks;
 }
 
-export function drawDeck(solid: Solid, { line, heights, width }: Deck, heightAt: Ground['heightAt'], detail: boolean) {
+/** `free` tells whether something may stand at a place. */
+export function drawDeck(solid: Solid, { line, heights, width }: Deck, heightAt: Ground['heightAt'], free: (x: number, z: number) => boolean, detail: boolean) {
   const n = heights.length, tar = paint('4a4c4f', 'roofing'), concrete = paint('a8a49b', 'concrete'), rail = paint('8f9497', 'steel'), half = width / 2 + .6;
   const side = (i: number, u: number, y: number): P3 => {
     const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = line[2 * b] - line[2 * a], dz = line[2 * b + 1] - line[2 * a + 1], l = Math.hypot(dx, dz) || 1;
     return [line[2 * i] - dz / l * u, heights[i] + y, line[2 * i + 1] + dx / l * u];
   };
+  // A pier at every second point, or where the lap passes below, at the last one before it and the first one after.
+  const feet = Array.from({ length: n }, (_, i) => (width > 9 ? [-width * .3, width * .3] : [0]).map(u => side(i, u, -1.25))), clear = feet.map(at => at.every(([x, , z]) => free(x, z)));
   for (let i = 0; i + 1 < n; i++) {
     const j = i + 1;
     solid.face([side(i, -half, 0), side(i, half, 0), side(j, half, 0), side(j, -half, 0)], tar);
@@ -77,9 +80,9 @@ export function drawDeck(solid: Solid, { line, heights, width }: Deck, heightAt:
         solid.beam(side(i, s * (half - .12), 1.2), side(j, s * (half - .12), 1.2), .07, .07, rail);
       }
     }
-    if (i % 2 === 1) {
+    if (clear[i] && (i % 2 === 1 || (i > 0 && !clear[i - 1]) || !clear[j])) {
       const [x, y, z] = side(i, 0, -1.25), low = heightAt(x, z);
-      if (y - low > 2.5) for (const u of width > 9 ? [-width * .3, width * .3] : [0]) { const [px, , pz] = side(i, u, 0); solid.round(px, pz, [[.65, low - 1], [.65, y]], detail ? 10 : 5, concrete); }
+      if (y - low > 2.5) for (const [px, , pz] of feet[i]) solid.round(px, pz, [[.65, low - 1], [.65, y]], detail ? 10 : 5, concrete);
     }
   }
 }

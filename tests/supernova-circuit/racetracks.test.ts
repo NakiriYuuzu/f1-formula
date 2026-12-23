@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { TRACK_DEFS, getLayout } from '../../src/data/tracks';
 import { SIZE } from '../../src/geo';
 import { TrackFrame } from '../../src/render/track/trackFrame';
+import { layTown, WALL_WORDS } from '../../src/supernova/city';
+import { ROW_WORDS } from '../../src/supernova/city/stands';
 import { groundOf, SHOULDER } from '../../src/supernova/circuit/ground';
 import { LEVELS, PATCH } from '../../src/supernova/circuit/landMaps';
 import type { Land } from '../../src/supernova/circuit/loadGround';
@@ -74,5 +76,30 @@ test(`${id}: the ground meets the barriers, stays under the road and has no crac
   const middle = maps.base[1] + maps.step[1] * values[(5 * PATCH + 8) * width + 3 * PATCH + 8], k = 2 * (5 * across + 3);
   expect(middle).toBeGreaterThanOrEqual(extents[k] - maps.step[1]);
   expect(middle).toBeLessThanOrEqual(extents[k + 1] + maps.step[1]);
+}, 30000);
+
+test(`${id}: no pier, stand or house stands between the barriers`, async () => {
+  const track = getLayout(id), { walls, vertices, indices, people } = layTown(track, await landAt(id)), frame = new TrackFrame(track), { tunnels } = siteOf(track).ctx;
+  const [wall, corner, row] = [walls, vertices, people].map(words => new Float32Array(words.buffer)), found = new Set<string>();
+  /** The first metres over the road are for the cars, up to the garages. */
+  function look(x: number, y: number, z: number, what: string) {
+    const near = frame.nearestWithin(x, z, 45);
+    if (!near || track.deck[near.index] || tunnels.some(t => inRangeS(track, track.s[near.index], t.s0 - 5, t.s1 + 5))) return;
+    const inside = frame.occupiedTo(near.index, near.lateral < 0 ? -1 : 1) - Math.abs(near.lateral), above = y - track.py[near.index];
+    if (inside > .3 && above > .2 && above < 5) found.add(`${what} at ${Math.round(track.s[near.index] / 10) * 10} m`);
+  }
+  // Along the edges in space: a thin column covers nearly nothing of the plan.
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => corner.subarray(5 * indices[t + k], 5 * indices[t + k] + 3));
+    if (!frame.nearestWithin(a[0], a[2], 90)) continue;
+    const long = Math.max(...[[a, b], [b, c], [c, a]].map(([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))), n = Math.min(80, Math.ceil(long / 1.2) || 1);
+    for (let p = 0; p <= n; p++) for (let q = 0; q <= n - p; q++) { const [x, y, z] = [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * p / n + (c[k] - a[k]) * q / n); look(x, y, z, 'solid'); }
+  }
+  for (let w = 0; w < wall.length; w += WALL_WORDS) {
+    const [ax, az, bx, bz, low, high] = wall.subarray(w, w + 6), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.2) || 1, m = Math.ceil((high - low) / 2);
+    if (frame.nearestWithin(ax, az, 90)) for (let k = 0; k <= n; k++) for (let j = 0; j <= m; j++) look(ax + (bx - ax) * k / n, low + (high - low) * j / m, az + (bz - az) * k / n, 'wall');
+  }
+  for (let r = 0; r < row.length; r += ROW_WORDS) for (const share of [0, .5, 1]) look(row[r] + (row[r + 2] - row[r]) * share, row[r + 4], row[r + 1] + (row[r + 3] - row[r + 1]) * share, 'people');
+  expect([...found]).toEqual([]);
 }, 30000);
 }

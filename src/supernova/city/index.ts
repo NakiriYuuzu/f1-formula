@@ -11,12 +11,12 @@ import { distances, groundOf } from '../circuit/ground';
 import type { Land } from '../circuit/loadGround';
 import { siteOf } from '../circuit/site';
 import { clearWoods, lightWoods } from '../flora/planting';
-import { areaOf, centreOf, cut, inset, inside, outward, reversed, simplified, type Ring } from './outline';
+import { areaOf, centreOf, cut, inset, inside, outward, reversed, simplified, spanOf, type Ring } from './outline';
 import { regionOf, STYLES, styleNames, type Region, type Style } from './regions';
 import { LANDMARKS, type Site } from './landmarks';
 import { drawDome, drawFlat, drawMansard, drawPitched, pitched } from './roofs';
 import { paint, Solid, type P3 } from './solid';
-import { covered, drawStadium, drawStand, plannedStands, ROW_WORDS, surveyedStand, type Stand } from './stands';
+import { drawStadium, drawStand, footprint, plannedStands, ROW_WORDS, surveyedStand, type Stand } from './stands';
 import { decksOf, drawDeck, lampsOf, lightGround, type Lamps } from './streets';
 
 /** 32 bit words of a wall: ends (x, z, x, z), bottom and top as floats, then look and state, see WALL in wgsl/walls.wgsl. */
@@ -108,10 +108,9 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
   const houses: House[] = [], stands: { stand: Stand; zone: number; seed: number }[] = [], stadiums: House[] = [];
   // The stands of the survey first: the game's own fill in where there is none.
   for (const b of buildings) if (b.kind === 'stand') place(b);
-  const seen = stands.flatMap(({ stand: { front } }) => Array.from({ length: front.length / 2 }, (_, i) => [front[2 * i], front[2 * i + 1]]));
-  planned = plannedStands(track, ctx, ground.heightAt, (x, z) => seen.some(p => Math.hypot(p[0] - x, p[1] - z) < 24));
+  planned = plannedStands(track, ctx, ground.heightAt, stands.map(({ stand }) => stand));
   for (const b of buildings) if (b.kind !== 'stand') place(b);
-  clearWoods(woods, covered([...planned.stands, ...stands.map(({ stand }) => stand)]));
+  clearWoods(woods, footprint([...planned.stands, ...stands.map(({ stand }) => stand)]).has);
 
   function place(b: Building) {
     const { ring: outline, height: mapped, base, source, kind } = b;
@@ -137,7 +136,8 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
     const height = Math.min(most, source === 'estimate' ? Math.min(mapped, (area < 120 ? 2.2 : 5) * Math.sqrt(area)) : mapped);
     let low = Infinity, high = -Infinity;
     for (let i = 0; i < ring.length; i += 2) { const h = heightAt(ring[i], ring[i + 1]); low = Math.min(low, h); high = Math.max(high, h); }
-    const holes = kept === ring && zone < 2 ? b.holes.map(hole => simplified(Array.from(hole, v => v / scale), .3)).filter(hole => Math.abs(areaOf(hole)) > 12).map(hole => areaOf(hole) > 0 ? reversed(hole) : hole) : [];
+    // A courtyard that the cut has opened goes.
+    const holes = zone < 2 ? b.holes.map(hole => simplified(Array.from(hole, v => v / scale), .3)).filter(hole => Math.abs(areaOf(hole)) > 12 && hole.every((_, i) => i % 2 || inside(ring, hole[i], hole[i + 1]))).map(hole => areaOf(hole) > 0 ? reversed(hole) : hole) : [];
     // Over a tunnel a house stands on its roof, and what reaches beyond it on piers.
     let roof = -Infinity;
     if (tunnels.length && away < 130) for (let i = 0; i < ring.length; i += 2) {
@@ -148,15 +148,17 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
       }
     }
     const size = CELLS[zone], seed = Math.abs(Math.round(x * 7.3 + z * 17.9)) % 65521;
-    if (kind === 'stand' && area < 9000) {
-      const at = zone < 2 && area > .6 * full ? frame.nearestWithin(x, z, 420) : undefined;
-      if (at) for (const stand of surveyedStand(ring, height, [track.px[at.index], track.pz[at.index]], heightAt, area > 500)) stands.push({ stand, zone, seed });
+    // A stadium is large and round. What is as large and long is the stand of a start straight.
+    if (kind === 'stand' && (area < 9000 || area < .2 * spanOf(ring)[4] ** 2)) {
+      if (zone < 2 && area > .6 * full && frame.nearestWithin(x, z, 420)) {
+        const lapFrom = (px: number, pz: number) => { const { index } = frame.nearest(px, pz); return [track.px[index], track.pz[index]] as const; };
+        for (const stand of surveyedStand(ring, height, lapFrom, heightAt, area > 500)) stands.push({ stand, zone, seed });
+      }
       return;
     }
     // A long building goes down a slope in steps.
     if (high - low > 6 && !base && !holes.length && roof < low) {
-      let [ax, az, bx, bz, long] = [0, 0, 0, 0, 0];
-      for (let i = 0; i < ring.length; i += 2) for (let j = 0; j < i; j += 2) { const l = Math.hypot(ring[i] - ring[j], ring[i + 1] - ring[j + 1]); if (l > long) [ax, az, bx, bz, long] = [ring[i], ring[i + 1], ring[j], ring[j + 1], l]; }
+      const [ax, az, bx, bz, long] = spanOf(ring);
       if (area < long * long / 4) {
         const steps = Math.ceil((high - low) / 3), ux = (bx - ax) / long, uz = (bz - az) / long, from = ux * ax + uz * az;
         for (let k = 0; k < steps; k++) {
@@ -436,7 +438,7 @@ export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
   // Bridges, each in a cell of its own.
   for (const deck of decks) {
     const away = distance(deck.line[0], deck.line[1]);
-    cell(away < NEAR ? 0 : 1, () => drawDeck(solid, deck, ground.heightAt, away < 500));
+    cell(away < NEAR ? 0 : 1, () => drawDeck(solid, deck, ground.heightAt, (x, z) => frame.isClear(x, z, 1.5), away < 500));
   }
   function cellOf(zone: number, firstWall: number, firstVertex: number, firstRow: number): Cell {
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], grow = (...p: number[]) => p.forEach((v, k) => { low[k] = Math.min(low[k], v); high[k] = Math.max(high[k], v); });

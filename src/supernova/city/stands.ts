@@ -99,19 +99,24 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
   }
 }
 
-/** Tells whether a place is under one of these stands, or within a metre of it. */
-export function covered(stands: readonly Stand[]) {
+/** The ground that stands take. `has` tells whether a place is under one of them, or within a metre of it. */
+export function footprint(stands: readonly Stand[]) {
   const cells = new Map<number, Ring[]>(), key = (x: number, z: number) => Math.floor(x / 16) * 65536 + Math.floor(z / 16);
-  for (const { front, back, rows } of stands) for (let i = 0; i + 3 < front.length; i += 2) {
+  const add = ({ front, back, rows }: Stand) => { for (let i = 0; i + 3 < front.length; i += 2) {
     const at = (k: number, d: number) => [front[k] + back[k] * d, front[k + 1] + back[k + 1] * d], deep = rows * STEP + 1.8;
     const ring = [...at(i, -2.7), ...at(i + 2, -2.7), ...at(i + 2, deep), ...at(i, deep)], xs = ring.filter((_, k) => k % 2 === 0), zs = ring.filter((_, k) => k % 2);
     for (let x = Math.floor(Math.min(...xs) / 16); x <= Math.max(...xs) / 16; x++) for (let z = Math.floor(Math.min(...zs) / 16); z <= Math.max(...zs) / 16; z++) {
       const list = cells.get(x * 65536 + z);
       if (list) list.push(ring); else cells.set(x * 65536 + z, [ring]);
     }
-  }
-  return (x: number, z: number) => cells.get(key(x, z))?.some(ring => inside(ring, x, z)) ?? false;
+  } };
+  stands.forEach(add);
+  return { add, has: (x: number, z: number) => cells.get(key(x, z))?.some(ring => inside(ring, x, z)) ?? false };
 }
+
+/** The part of a stand between two of its points. */
+const cutTo = <T extends Pick<Stand, 'front' | 'back' | 'ground'>>(stand: T, from: number, to: number): T =>
+  ({ ...stand, front: stand.front.slice(2 * from, 2 * to + 2), back: stand.back.slice(2 * from, 2 * to + 2), ground: stand.ground.slice(from, to + 1) });
 
 /** Down a slope a stand stands in level sections. `wanted`: height of the first row at each point. */
 function sections(stand: Omit<Stand, 'first'>, wanted: readonly number[]): Stand[] {
@@ -119,15 +124,17 @@ function sections(stand: Omit<Stand, 'first'>, wanted: readonly number[]): Stand
   for (let from = 0; from < wanted.length - 1;) {
     let to = from + 1, low = Math.min(wanted[from], wanted[to]), first = Math.max(wanted[from], wanted[to]);
     while (to + 1 < wanted.length && Math.max(first, wanted[to + 1]) - Math.min(low, wanted[to + 1]) < 2.6) { to++; low = Math.min(low, wanted[to]); first = Math.max(first, wanted[to]); }
-    out.push({ ...stand, front: stand.front.slice(2 * from, 2 * to + 2), back: stand.back.slice(2 * from, 2 * to + 2), ground: stand.ground.slice(from, to + 1), first });
+    out.push({ ...cutTo(stand, from, to), first });
     from = to;
   }
   return out;
 }
 
 /** The stands the game plans beside the lap, opposite the pits and where the circuit has them, but not where the survey has one. */
-export function plannedStands(track: BuiltTrack, ctx: SceneryContext, heightAt: Ground['heightAt'], taken: (x: number, z: number) => boolean) {
-  const { frame } = ctx, stands: Stand[] = [], every = Math.max(2, Math.round(10 / track.spacing)), count = Math.floor(track.count / every), seated = [new Uint8Array(track.count), new Uint8Array(track.count)];
+export function plannedStands(track: BuiltTrack, ctx: SceneryContext, heightAt: Ground['heightAt'], surveyed: readonly Stand[]) {
+  const { frame } = ctx, stands: Stand[] = [], ground = footprint(surveyed), seen = surveyed.flatMap(({ front }) => Array.from({ length: front.length / 2 }, (_, i) => [front[2 * i], front[2 * i + 1]]));
+  const taken = (x: number, z: number) => seen.some(p => Math.hypot(p[0] - x, p[1] - z) < 24);
+  const every = Math.max(2, Math.round(10 / track.spacing)), count = Math.floor(track.count / every), seated = [new Uint8Array(track.count), new Uint8Array(track.count)];
   for (const side of [-1, 1]) {
     const free = (k: number) => {
       const i = k * every % track.count;
@@ -140,18 +147,26 @@ export function plannedStands(track: BuiltTrack, ctx: SceneryContext, heightAt: 
     for (let k = 1, run: number[] = []; k <= count; k++) {
       const n = (start + k) % count;
       if (k < count && free(n)) { run.push(n * every % track.count); if (run.length < 14) continue; }
-      if (run.length > 1) {
-        stands.push(...alongLap(track, frame, run, side, heightAt, stands.length));
-        for (const i of run) for (let d = -every; d <= every; d++) seated[+(side > 0)][(i + d + track.count) % track.count] = 1;
+      if (run.length > 1) for (const { samples, parts } of alongLap(track, frame, run, side, heightAt, stands.length, ground)) {
+        stands.push(...parts);
+        for (const i of samples) for (let d = -every; d <= every; d++) seated[+(side > 0)][(i + d + track.count) % track.count] = 1;
       }
       run = run.length >= 14 && k < count ? [run[run.length - 1]] : [];
     }
   }
   return { stands, at: (i: number, side: number) => seated[+(side > 0)][i] > 0 };
 }
-function alongLap(track: BuiltTrack, frame: TrackFrame, run: number[], side: number, heightAt: Ground['heightAt'], n: number): Stand[] {
+function alongLap(track: BuiltTrack, frame: TrackFrame, run: number[], side: number, heightAt: Ground['heightAt'], n: number, taken: ReturnType<typeof footprint>) {
+  const front: number[] = [], back: number[] = [], ground: number[] = [], wanted: number[] = [], reach = Math.max(...run.map(i => frame.occupiedTo(i, side))) + 3.4;
+  // Bays of about ten metres, also where the front is longer than the lap, outside a corner.
+  const order = run.flatMap((i, k) => {
+    if (!k) return [i];
+    const from = run[k - 1], samples = (i - from + track.count) % track.count, apart = (axis: 'x' | 'z') => track[`p${axis}`][i] - track[`p${axis}`][from] + side * reach * (track[`r${axis}`][i] - track[`r${axis}`][from]);
+    const bays = Math.min(samples, Math.max(1, Math.round(Math.hypot(apart('x'), apart('z')) / 10)));
+    return Array.from({ length: bays }, (_, b) => (from + Math.round(samples * (b + 1) / bays)) % track.count);
+  });
   // The lap lies on the left of the way along the front.
-  const order = side > 0 ? run : [...run].reverse(), front: number[] = [], back: number[] = [], ground: number[] = [], wanted: number[] = [], reach = Math.max(...run.map(i => frame.occupiedTo(i, side))) + 3.4;
+  if (side < 0) order.reverse();
   for (const i of order) {
     const nx = side * track.rx[i], nz = side * track.rz[i], x = track.px[i] + nx * reach, z = track.pz[i] + nz * reach;
     front.push(x, z);
@@ -159,21 +174,35 @@ function alongLap(track: BuiltTrack, frame: TrackFrame, run: number[], side: num
     ground.push(heightAt(x + nx * 6, z + nz * 6));
     wanted.push(track.py[i] + 1.7);
   }
-  return sections({ front, back, ground, rows: 17, rise: .44, roof: n % 5 !== 3 }, wanted);
+  // Another part of the lap or another stand may lie where the rows would go: the stand ends there, and none is shorter than two bays.
+  const rows = 17, deep = rows * STEP + .8, stand = { front, back, ground, rows, rise: .44, roof: n % 5 !== 3 }, out: { samples: number[]; parts: Stand[] }[] = [];
+  const fits = (k: number) => [.1, .5, .9].every(t => [0, .2, .4, .6, .8, 1].every(share => {
+    const [x, z] = [0, 1].map(axis => { const at = (p: number) => front[2 * p + axis] + back[2 * p + axis] * (share * (deep + 1.7) - 1.7); return at(k) + (at(k + 1) - at(k)) * t; });
+    return frame.isClear(x, z, .5) && !taken.has(x, z);
+  }));
+  for (let k = 0, from = 0; k < order.length; k++) {
+    if (k < order.length - 1 && fits(k)) { taken.add({ ...cutTo(stand, k, k + 1), first: 0 }); continue; }
+    if (k - from > 1) out.push({ samples: order.slice(from, k + 1), parts: sections(cutTo(stand, from, k), wanted.slice(from, k + 1)) });
+    from = k + 1;
+  }
+  return out;
 }
 
-/** A stand of the survey: rows rise from the side that looks at the lap. None for shapes that are no stand. */
-export function surveyedStand(ring: Ring, height: number, lap: readonly [number, number], heightAt: Ground['heightAt'], named: boolean): Stand[] {
+/** A stand of the survey: rows rise from the side that looks at the lap. None for shapes that are no stand. `lapFrom`: the place on the lap nearest to one. */
+export function surveyedStand(ring: Ring, height: number, lapFrom: (x: number, z: number) => readonly [number, number], heightAt: Ground['heightAt'], named: boolean): Stand[] {
   // The front: the chain of edges that face the lap.
   const n = ring.length / 2, faces = Array.from({ length: n }, (_, k) => {
-    const [nx, nz, length] = outward(ring, 2 * k), j = (2 * k + 2) % ring.length, mx = (ring[2 * k] + ring[j]) / 2, mz = (ring[2 * k + 1] + ring[j + 1]) / 2, d = Math.hypot(lap[0] - mx, lap[1] - mz) || 1;
-    return { length, facing: (nx * (lap[0] - mx) + nz * (lap[1] - mz)) / d };
+    const [nx, nz, length] = outward(ring, 2 * k), j = (2 * k + 2) % ring.length, mx = (ring[2 * k] + ring[j]) / 2, mz = (ring[2 * k + 1] + ring[j + 1]) / 2, lap = lapFrom(mx, mz), d = Math.hypot(lap[0] - mx, lap[1] - mz) || 1;
+    return { length, nx, nz, facing: (nx * (lap[0] - mx) + nz * (lap[1] - mz)) / d };
   });
-  let best = [0, 0], most = 0;
-  for (let k = 0; k < n; k++) if (faces[k].facing > .35 && faces[(k + n - 1) % n].facing <= .35) {
-    let c = 0, length = 0;
-    while (c < n && faces[(k + c) % n].facing > .35) length += faces[(k + c++) % n].length;
-    if (length > most) { most = length; best = [k, c]; }
+  // Rows do not go round a sharp corner. Between two sides that see the lap, a stand that bends looks to the inside of its bend.
+  const goesOn = (k: number) => { const a = faces[(k + n - 1) % n], b = faces[k % n]; return a.facing > .35 && b.facing > .35 && a.nx * b.nx + a.nz * b.nz > .5; };
+  let best = [0, 0], most = 0, top = 0;
+  for (let k = 0; k < n; k++) if (faces[k].facing > .35 && !goesOn(k)) {
+    let c = 1, { length } = faces[k], bend = 0;
+    for (; c < n && goesOn(k + c); c++) { const a = faces[(k + c - 1) % n], b = faces[(k + c) % n]; length += b.length; bend += a.nx * b.nz - a.nz * b.nx; }
+    const score = length * (bend > .5 ? 2 : 1);
+    if (score > top) { top = score; most = length; best = [k, c]; }
   }
   if (most < 7) return [];
   const area = areaOf(ring), depth = Math.min(34, area / most);
