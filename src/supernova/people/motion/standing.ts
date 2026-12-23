@@ -52,7 +52,7 @@ function planOf(work: Work | Task, seed: number): Plan {
   if (talks) plan.hand(1, a, a + .8, HANDS.hang, [.05, 0, .1]).go(b - 2, b - 1.2, second).hand(0, b, b + .8, HANDS.hang).hand(1, b + 3, b + 3.8, ear, [.05, 0, .1]).hand(0, c, c + .8, HANDS.hips).go(c + 1.5, c + 2.4, first);
   else plan.hand(0, a, a + .9, HANDS.hang, [.08, 0, .1]).hand(1, a + .1, a + .95, HANDS.hang, [.08, 0, .1]).go(b - 2, b - 1.2, second).hand(0, b, b + .9, arms === FOLDED ? HANDS.hips : HANDS.ready)
     .hand(0, c, c + .9, arms[0], [.05, 0, .1]).hand(1, c + .12, c + 1, arms[1], [.05, 0, .1]).go(c + 1.5, c + 2.4, first);
-  for (let t = .8, n = 0; t < PERIOD - 1.2; t += own(10 + n, 2, 4.5), n++) plan.look(t, t + .45, -1, own(30 + n, -2.4, 2.4), own(50 + n, -.45, .1), 2.5);
+  for (let t = .8, n = 0; t < PERIOD - 1.2; t += own(10 + n, 2, 4.5), n++) plan.look(t, t + .45, -1, own(30 + n, -1, 1) * (talks ? .9 : 2.4), own(50 + n, -.45, .1), 2.5);
   return plan.look(PERIOD - .6, PERIOD - .1, -1, 0, -.25, 2.5);
 }
 
