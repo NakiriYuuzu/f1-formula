@@ -75,8 +75,11 @@ fn halfPlace(at: vec2i, depth: f32) -> vec3f { return fromEye(vec2f(at) * 2 + .5
   return vec4f(saturate(open / f32(SLICES)));
 }
 
-// The mean over the tile, of the pixels that lie on the same surface.
-@fragment fn smoothed(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+// The mean over a tile, of the pixels that lie on the same surface. Along an edge that is only a part of the tile, another one at each
+// pixel, and the edge frays. The mean of these means has seen every direction.
+@fragment fn smoothed(@builtin(position) pos: vec4f) -> @location(0) vec4f { return tileMean(pos, 0); }
+@fragment fn smoother(@builtin(position) pos: vec4f) -> @location(0) vec4f { return tileMean(pos, -1); }
+fn tileMean(pos: vec4f, first: f32) -> vec4f {
   let at = vec2i(pos.xy);
   let depth = depthAt(at);
   if (depth <= 0) { return vec4f(1); }
@@ -89,7 +92,7 @@ fn halfPlace(at: vec2i, depth: f32) -> vec3f { return fromEye(vec2f(at) * 2 + .5
   var sum = 0.;
   var count = 0.;
   for (var i = 0u; i < 4; i++) {
-    let step = vec2f(f32(i & 1), f32(i >> 1)) * 2;
+    let step = vec2f(f32(i & 1), f32(i >> 1)) * 2 + first;
     let corner = (floor(pos.xy) + step) / size;
     // Four pixels, in the order that a gather gives them.
     let x = step.x + vec4f(-1, 0, 0, -1);

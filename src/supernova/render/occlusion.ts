@@ -14,25 +14,25 @@ export async function createOcclusion(gpu: SceneGpu) {
   const module = gpu.module('occlusion', `const SLICES = ${Math.max(1, tier.occlusionSlices)}u;`, whole.wgsl, input.wgsl, occlusionSource);
   const screen = (fragment: string, layout: GPUBindGroupLayout, format: GPUTextureFormat) =>
     gpu.screen({ label: `occlusion ${fragment}`, module, vertex: 'fullscreen', fragment, input: layout }, { format });
-  const [halve, horizons, smoothed] = await Promise.all([
-    screen('halve', whole.layout, 'r32float'), screen('horizons', input.layout, OPENNESS), screen('smoothed', input.layout, OPENNESS),
+  const [halve, horizons, smoothed, smoother] = await Promise.all([
+    screen('halve', whole.layout, 'r32float'), screen('horizons', input.layout, OPENNESS), screen('smoothed', input.layout, OPENNESS), screen('smoother', input.layout, OPENNESS),
   ]);
 
   /** What depends on the size of a view. */
   function targets(sceneDepth: GPUTextureView, width: number, height: number) {
     // Tiers without occlusion only need something to bind.
     const size = on ? [Math.ceil(width / 2), Math.ceil(height / 2)] : [1, 1];
-    const [depths, raw, smooth] = (['r32float', OPENNESS, OPENNESS] as const).map(format => device.createTexture({ label: 'occlusion', size, format,
+    const [depths, between, open] = (['r32float', OPENNESS, OPENNESS] as const).map(format => device.createTexture({ label: 'occlusion', size, format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
-    const halfDepth = depths.createView(), rawOcclusion = raw.createView(), openness = smooth.createView();
+    const halfDepth = depths.createView(), halfway = between.createView(), openness = open.createView();
     return {
-      halfDepth, rawOcclusion, openness,
+      halfDepth, halfway, openness,
       whole: whole.bind({ sceneDepth }),
-      // The first pass writes what the second reads, so it cannot have it bound.
-      horizons: input.bind({ halfDepth, rawOcclusion: openness, nearest }),
-      smoothed: input.bind({ halfDepth, rawOcclusion, nearest }),
+      // To and fro: a pass cannot read what it writes.
+      intoOpenness: input.bind({ halfDepth, rawOcclusion: halfway, nearest }),
+      intoHalfway: input.bind({ halfDepth, rawOcclusion: openness, nearest }),
       stage: gpu.occlusion.bind({ halfDepth }),
-      dispose() { for (const texture of [depths, raw, smooth]) texture.destroy(); },
+      dispose() { for (const texture of [depths, between, open]) texture.destroy(); },
     };
   }
 
@@ -48,8 +48,9 @@ export async function createOcclusion(gpu: SceneGpu) {
       pass.end();
     };
     fill(view.halfDepth, halve, view.whole);
-    fill(view.rawOcclusion, horizons, view.horizons);
-    fill(view.openness, smoothed, view.smoothed, pass => { pass.setBindGroup(1, view.stage); more(pass); });
+    fill(view.openness, horizons, view.intoOpenness);
+    fill(view.halfway, smoothed, view.intoHalfway);
+    fill(view.openness, smoother, view.intoOpenness, pass => { pass.setBindGroup(1, view.stage); more(pass); });
   }
   return { targets, encode };
 }
