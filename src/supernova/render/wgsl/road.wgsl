@@ -9,7 +9,7 @@ fn broadly(uv: vec2f, k: Slopes) -> Ground {
   let turn = mat2x2f(.0174, -.0121, .0121, .0174);
   let near = wide(uv.yx / 15, k.dx.yx / 15, k.dz.yx / 15);
   let far = wide(turn * uv, turn * k.dx, turn * k.dz);
-  let mottled = mix(1, near.b * 2.5, .4) * mix(1, far.b * 2.5, .25);
+  let mottled = mix(1, near.b * 2.5, .55) * mix(1, far.b * 2.5, .35);
   return Ground(mottled, mix(1, near.b * 2.5, .8) * mix(1, far.b * 2.5, .5), saturate(.5 + (near.a - .5) * .7 + (far.a - .5) * .9), max(length(k.dx), length(k.dz)));
 }
 fn seam(distance: f32, half: f32, footprint: f32) -> f32 {
@@ -27,7 +27,7 @@ fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: ve
     // Beside the lap: laid in one go, seldom driven on, never swept.
     let tone = dot((*s).base, LUMA) * 1.05 * g.stains;
     let grain = strewn(WORN, uv, k.dx, k.dz);
-    paved(s, grain, tone, 0);
+    paved(s, grain, tone, saturate(.3 + 1.3 * (g.clouds - .5)));
     (*s).base = mix((*s).base, roadMap.dust * grain.shade, .16 * smoothstep(.45, .8, g.clouds));
     return Bed(grain.height, .36 + .5 * (g.clouds - .5), 0);
   }
@@ -39,27 +39,30 @@ fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: ve
   let lane = wide(lap / LANE, k.du / LANE, k.dv / LANE);
   let off = abs(lap.x);
 
-  // Laid by pavers side by side, so two joints along the lap, and mended in places.
+  // Laid by pavers side by side, so two joints along the lap: open here, closed by the tyres there. And mended in places.
   let joint = abs(road.x + (g.clouds - .5) * .12) - road.y / 3;
+  let gapes = smoothstep(-.2, .9, sin(along * .071 + sin(along * .023) * 2.6 + road.x));
   let strip = select(-.025, .03, joint > 0) * smoothstep(0, .3, abs(joint));
   let inside = (there.a - .5) * 3;
-  let sealed = seam(joint, .012, g.footprint) * .5 * smoothstep(.35, .7, lane.g) + seam(inside, .025, g.footprint) * .6;
+  let sealed = seam(joint, .012, g.footprint) * .4 * gapes;
 
   let old = strewn(WORN, uv, k.dx, k.dz);
   let tone = roadMap.tar * g.mottled * (1 + strip + (lane.g - .5) * .2);
   var grain = old;
-  paved(s, old, tone, 0);
+  // How well the gaps are filled changes from place to place, and tyres press them shut.
+  let filled = saturate(.35 + 2 * (g.clouds - .5) + .6 * (lane.g - .5) + .5 * there.r);
+  paved(s, old, tone, filled);
   // Fresh bitumen still covers the stones: their tips come through first.
-  let fresh = smoothstep(-.12, .12, inside + old.height * .1);
+  let fresh = smoothstep(-.25, .25, inside + old.height * .35 + (g.clouds - .5) * .5);
   if (fresh > .01) {
     let young = strewn(LAID, uv, k.dx, k.dz);
-    let base = vec3f(roadMap.tar * .68) * young.shade * g.mottled;
-    (*s).base = mix((*s).base, base, fresh * .85);
+    let base = vec3f(roadMap.tar * .7) * young.shade * g.mottled;
+    (*s).base = mix((*s).base, base, fresh * .8);
     grain.height = mix(old.height, young.height, fresh);
   }
-  // Tyres lay down rubber on the tips of the stones, in tracks of single cars that lie closest on the line.
+  // Tyres lay down rubber on the tips of the stones, car by car, most of it where they brake and turn.
   // Rain washes it off again: the line that dries is a pale one.
-  let laid = saturate(there.r * (.7 + 2.6 * lane.r) * mix(.8, 1.2, lane.g)) * (1 - .7 * smoothstep(0, .4, f.wet));
+  let laid = (1 - exp(-lane.r * (.35 + 1.3 * there.r) - .25 * there.r * mix(.5, 1.5, lane.g))) * (1 - .7 * smoothstep(0, .4, f.wet));
   let cover = saturate(laid + grain.height * 1.6 * laid * (1 - laid));
   (*s).base = mix((*s).base, vec3f(.0205, .0205, .0215), cover * .86) * (1 - sealed);
   (*s).n = normalize(mix((*s).n, (*s).face, laid * .5));
@@ -110,6 +113,8 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
     (*s).rough = .7;
     return Bed(grain.height, .3, 0);
   }
+  // Sand in the paint: rubber, dirt and wear keep to its tips or its gaps.
+  let grit = strewn(WORN, uv * 1.6, k.dx * 1.6, k.dz * 1.6);
   // Cast in blocks of 1.2 m, red and white in turn, with a joint between two of them.
   let block = along / 1.2;
   let edge = (abs(fract(block) - .5) - .5) * 1.2;
@@ -120,22 +125,23 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
   // Ribs across the kerb, 25 mm high on the outer half: a slow rise and a steep fall each 0.3 m.
   let rib = fract(along / .3);
   let shape = smoothstep(.16, .4, at.x / max(broad, .2)) * (1 - smoothstep(.02, .11, fp));
-  (*s).n = normalize((*s).n + way * (mix(-.12, .6, smoothstep(.8, .9, rib)) * shape) + vec3f(grain.lean.x, 0, grain.lean.y) * 1.4);
+  (*s).n = normalize((*s).n + way * (mix(-.12, .6, smoothstep(.8, .9, rib)) * shape) + vec3f(grain.lean.x, 0, grain.lean.y) * 1.4 + vec3f(grit.lean.x, 0, grit.lean.y) * .45);
 
-  // Cars ride the inner half and leave it at a slant: what their tyres rub off and what they leave lies in bundles of lines.
+  // Cars ride the inner half and leave it at a slant: their tyres rub paint off and leave black lines.
   let slant = mat2x2f(3 / LANE.x, 0, .45 / LANE.x, 1. / 9);
   let lane = wide(slant * vec2f(at.x, along), slant * k.du, slant * k.dv);
   let ridden = 1 - smoothstep(.2, .95, at.x / max(broad, .2) + (g.clouds - .5) * .5);
-  let marked = ridden * saturate((lane.r - .03) * 3) * mix(.5, 1.4, lane.g);
-  let grime = saturate((.25 + .75 * (1 - smoothstep(0, .45, at.x))) * mix(.5, 1.5, lane.g) * smoothstep(.15, .65, g.clouds));
-  let bare = smoothstep(.8, 1.7, marked + grime * .6 + grain.height * .8 + (grain.shade - 1) * 2) * .7;
-  let black = saturate(marked * (.75 + .5 * grain.height) + grime * .2);
+  let marked = ridden * saturate((lane.r - .15) * 1.7);
+  let grime = saturate((.25 + .75 * (1 - smoothstep(0, .45, at.x))) * smoothstep(.15, .65, g.clouds) * (.7 - 1.3 * grit.height));
+  let bare = smoothstep(.55, .95, .1 + marked * .75 + grit.height * 1.1 + (g.clouds - .5) * .5) * .8;
+  let black = saturate(marked * (.8 + 1.5 * grit.height));
   // Sand and soil dry on it in patches, most of them at the outer edge.
   let soil = smoothstep(.58, .85, g.clouds + .22 * at.x / max(broad, .2)) * .5;
   let concrete = vec3f(.3, .29, .27) * grain.shade;
-  (*s).base = mix(paint * (.92 + .1 * g.clouds) * mix(1, grain.shade, .8), concrete, bare);
+  let sandy = mix(1, grit.shade * mix(.6, 1.04, smoothstep(-.45, .04, grit.height)), .4);
+  (*s).base = mix(paint * (.92 + .1 * g.clouds) * mix(1, grain.shade, .8) * sandy, concrete, bare);
   (*s).base = mix(mix((*s).base, (*s).base * vec3f(.52, .45, .36), grime), vec3f(.026), black * .85);
-  (*s).base = mix((*s).base, roadMap.dust * .75, soil * (.4 + .6 * lane.g));
+  (*s).base = mix((*s).base, roadMap.dust * .75, soil * saturate(.6 - 1.2 * grit.height));
   (*s).base *= 1 - .22 * shape * smoothstep(.72, 1, rib) - .55 * seam(edge, .008, fp);
   // Grass and soil creep over the outer edge.
   (*s).base = mix((*s).base, vec3f(.07, .06, .035), (1 - smoothstep(0, .12, broad - at.x + (g.clouds - .5) * .16)) * .7);
@@ -180,7 +186,8 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
   let depth = .9 * pow(f.wet, .7) + (bed.low - .32) * 1.5 * smoothstep(0, .4, f.wet) - clears;
   let damp = smoothstep(-.02, .28, depth + bed.height * -.12);
   // The water line against the height of the stones, in the same measure. Where stones are too small to see, their mean.
-  let line = (depth - .5 + .25 * f.rain) * 1.6; // falling drops keep the film closed
+  // Falling drops keep the film closed, on high places too: there only the tips stand out.
+  let line = max((depth - .5 + .25 * f.rain) * 1.6, mix(-1, .4, smoothstep(.1, .6, f.rain)));
   let soft = .07 + min(.5, g.footprint * 22);
   let film = smoothstep(-soft, soft, line - bed.height * (1 - min(1, soft)));
   let pool = smoothstep(.74, .94, depth);
@@ -197,7 +204,7 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
   // Between the stones the water climbs up to them. A pool is level.
   let n = normalize(mix(level, (*s).n, .42 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
   // Rings and stones too small to see still roughen the picture.
-  let rough = mix(mix(.55, .32, film), .07, pool) + .13 * f.rain * smoothstep(.003, .012, g.footprint);
+  let rough = mix(mix(.55, .32, film), .07, pool) + .13 * f.rain * max(.7 * (1 - pool), smoothstep(.003, .012, g.footprint));
   // Ground that is only damp has no surface that mirrors.
   return Film(max(film * mix(.9, 1, pool), damp * .08), .02, rough, n);
 }

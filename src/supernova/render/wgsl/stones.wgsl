@@ -49,18 +49,18 @@ fn strewn(tile: Tile, xz: vec2f, dx: vec2f, dz: vec2f) -> Grain {
 // Slopes too small to see make a highlight as wide as their own spread.
 fn blurred(rough: f32, variance: f32) -> f32 { return min(.97, pow(pow(rough, 4) + 2 * variance, .25)); }
 
-// Pale stones in dark bitumen. Under a tyre's rubber they lose their edges.
-fn paved(s: ptr<function, Surface>, grain: Grain, albedo: f32, polished: f32) {
-  (*s).n = normalize((*s).n + vec3f(grain.lean.x, 0, grain.lean.y) * (1 - .55 * polished));
-  // What lies deep is nearly black, by its neighbours' shadow. The tips are sand-coloured. Close-ups of tracks measure as this does.
-  let open = mix(.3, 1.08, smoothstep(-.45, .04, grain.height));
-  (*s).base = albedo * grain.shade * open * mix(vec3f(.985, 1, 1.015), vec3f(1.035, 1, .955), saturate(grain.shade * .5));
+// Pale stones in dark bitumen. `filled`: how far bitumen, dust and rubber have closed the gaps between them.
+fn paved(s: ptr<function, Surface>, grain: Grain, albedo: f32, filled: f32) {
+  (*s).n = normalize((*s).n + vec3f(grain.lean.x, 0, grain.lean.y) * (1 - .55 * filled));
+  // What lies deep is dark by its neighbours' shadow. The tips are sand-coloured.
+  let open = mix(mix(.4, .78, filled), 1.06, smoothstep(-.45, .04, grain.height));
+  (*s).base = albedo * mix(1, grain.shade, 1 - .28 * filled) * open * mix(vec3f(.985, 1, 1.015), vec3f(1.035, 1, .955), saturate(grain.shade * .5));
   (*s).rough = blurred(.7, grain.blurred);
 }
 // Worn asphalt as the road beside it, for what lies on the road. Returns the height of the stones.
-fn stones(s: ptr<function, Surface>, dx: vec2f, dz: vec2f, polished: f32) -> f32 {
+fn stones(s: ptr<function, Surface>, dx: vec2f, dz: vec2f, filled: f32) -> f32 {
   let grain = strewn(WORN, (*s).p.xz, dx, dz);
-  paved(s, grain, roadMap.tar, polished);
+  paved(s, grain, roadMap.tar, filled);
   return grain.height;
 }
 

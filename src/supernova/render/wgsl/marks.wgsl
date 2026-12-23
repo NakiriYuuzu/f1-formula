@@ -12,6 +12,7 @@ const FURROW = 2u;
 const DIRT = 3u;
 const WET_TRACK = 4u;
 const SCAR = 5u; // on a barrier: its sides point away from it, as long as it is high
+const LIFT = .006; // metres above the road
 
 struct Trail {
   @builtin(position) clip: vec4f,
@@ -34,18 +35,20 @@ struct Trail {
   let distance = length(centre - f.eye);
   if (m.long == 0 || age < 0 || kept <= 0 || distance > fx.marks) { out.clip = vec4f(2, 2, 2, 1); return out; }
   var side = select(m.side, m.sideAfter, second);
-  if (kind == SOIL_TRACK || kind == FURROW) { side *= 1.25; }
+  if (kind == SOIL_TRACK || kind == FURROW || kind == RUBBER) { side *= 1.25; }
   // Far away a mark is drawn a pixel wide at least, and the paler.
   let half = length(side);
   let widened = max(1., .0009 * distance / half);
   let across = vec3f(side.x, 0, side.y) * widened;
-  out.p = centre + across * edge + vec3f(0, .006, 0);
+  out.p = centre + across * edge + vec3f(0, LIFT, 0);
   if (kind == SCAR) { out.p = centre + vec3f(0, edge * half, 0) + across / half * .012; }
   out.clip = projectWorld(out.p);
   // Drawn as if a little nearer: the road is a mesh of its own and not exactly where the wheel felt it.
   out.clip.z *= 1.006 + .03 / max(out.clip.w, .5);
   out.at = vec2f(edge, m.along + select(0., m.long, second));
-  out.strength = select(m.strength, m.strengthAfter, second) * kept / widened * (1 - smoothstep(.7, 1, distance / fx.marks));
+  // A track in the wet has no hard beginning.
+  let begins = select(1., 0., kind == WET_TRACK && m.along == 0 && !second);
+  out.strength = select(m.strength, m.strengthAfter, second) * begins * kept / widened * (1 - smoothstep(.7, 1, distance / fx.marks));
   out.kind = kind;
   out.across = normalize(across);
   return out;
@@ -69,12 +72,16 @@ struct Trail {
   var cover = 0.;
   switch (in.kind) {
     case RUBBER: {
-      // Darker at the shoulders of the tread, and only on the tips of the asphalt where the slide was light.
-      let edge = 1 - smoothstep(.86, 1, abs(x));
+      // A bundle of lines that frays at the sides, and only on the tips of the asphalt where the slide was light.
+      let lines = mix(.55 * noise(vec2f(x * 5 + 2.7, in.at.y * .22)) + .45 * noise(vec2f(x * 16, in.at.y * .5)), .5, far * .7);
+      let edge = 1 - smoothstep(.3, 1, abs(x) + .7 * (lines - .5));
+      // The stones that the eye sees through this place. Those right below it would be a second picture beside the first, like cloth.
+      s.p += (in.p - f.eye) * LIFT / max(f.eye.y - in.p.y, .1);
       let height = saturate(.5 + 1.2 * stones(&s, dx, dz, .5));
+      s.p = in.p;
       s.base = vec3f(.0205, .0205, .0215);
       s.rough = mix(s.rough, .55, .7);
-      cover = edge * (.8 + .2 * smoothstep(.3, .85, abs(x))) * (.45 + .55 * streaks) * smoothstep(.75 - in.strength, 1.35 - in.strength, .35 + .65 * height + .2 * in.strength) * min(.82, .3 + .9 * in.strength);
+      cover = edge * (.35 + .65 * smoothstep(.2, .7, lines)) * smoothstep(.75 - in.strength, 1.35 - in.strength, .35 + .65 * height + .2 * in.strength) * .82 * smoothstep(.04, .8, in.strength);
       // Water on it mirrors as it does beside it.
       cover *= 1 - .5 * smoothstep(.2, .7, f.wet);
     }
@@ -107,11 +114,10 @@ struct Trail {
       s.rough = .9;
     }
     default: {
-      // Pressed out of the water: the stones of the road show, damp and dark, without their mirror.
+      // Pressed out of the water: damp and dark, without its mirror. The stones are those of the road that shine through.
       let edge = 1 - smoothstep(.4, 1, abs(x) + .3 * (streaks - .5));
       cover = edge * in.strength * .5;
-      _ = stones(&s, dx, dz, 0);
-      s.base = drenched(s.base);
+      s.base = drenched(vec3f(roadMap.tar));
       s.dielectric = .02;
     }
   }

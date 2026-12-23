@@ -38,7 +38,7 @@ function smoothed(values: ArrayLike<number>, reach: number) {
   return out;
 }
 
-/** Squares cut out of the road and filled again, and stretches of a night's work laid new over the whole width: middle and half size. */
+/** Squares cut out of the road and filled again: middle and half size. */
 function mended(t: BuiltTrack) {
   const { age } = asphaltOf(t), rng = new Rng(t.count * 31 + Math.round(t.length));
   const places: { s: number; l: number; long: number; wide: number }[] = [];
@@ -48,7 +48,6 @@ function mended(t: BuiltTrack) {
     const l = rng.next() < .55 ? t.racingLine[k] + rng.pick([-.8, .8]) + rng.range(-.3, .3) : rng.range(-half, half);
     places.push({ s, l: Math.min(half - wide - .3, Math.max(wide + .3 - half, l)), long: rng.range(.7, 6.5), wide });
   }
-  for (let i = Math.round(4 * age); i > 0; i--) places.push({ s: rng.range(0, t.length), l: 0, long: rng.range(30, 110), wide: 99 });
   return places;
 }
 
