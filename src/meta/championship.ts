@@ -5,13 +5,14 @@ import { FILM_GRID } from '../data/filmGrid';
 import { RULEBOOK } from '../data/rulebook';
 import type { SessionContext, WeekendPlan } from './context';
 import { asRecord, int } from './guards';
-import { expandQualifying, isSegment, weekendSessions, type WeekendStep } from './options';
+import { expandQualifying, findLayout, isSegment, weekendSessions, type WeekendStep } from './options';
 import type { ProgressInput } from './progression';
-import { cloneRoster, type Roster } from './roster';
+import { cloneRoster, driverName, type Roster } from './roster';
 import { loadProfile, loadSetup } from './save';
-import { classifiedFinish, driverStandings, recordRace, sanitizeRoundRecords, type CalendarRound, type RoundRecord } from './season';
+import { classifiedFinish, driverStandings, recordRace, sanitizeRoundRecords, teamStandings, type CalendarRound, type RoundRecord } from './season';
 import { DEFAULT_PLAYER_DRIVER } from './sessionBuilder';
 import { readRecord, removeRecord, writeRecord } from './storage';
+import type { StoryCard } from './story';
 
 const KEY = 'championship';
 export const championshipCalendar: CalendarRound[] = FILM_ROUNDS.map(({ id, weather, changes, start }) => ({ layoutId: id, weather, changes, start }));
@@ -75,6 +76,16 @@ export function resetChampionship() { removeRecord(KEY); }
 /** Who drives APXGP's cars in the next session, and the player: a seat handed over late counts. */
 export const raceSeats = (save: Championship): Seats => handOver(save.seats, save.substitute);
 export const playerDriver = (save: Championship) => save.driverId === save.substitute?.out ? save.substitute.in : save.driverId;
+/** The APXGP driver without a seat in the next session. */
+export const spareDriver = (save: Championship) => spare(raceSeats(save));
+
+/** Everyone to list for the season: the grid of the next session, and an APXGP driver who raced and has no seat now. */
+export function championshipRoster(save: Championship): Roster {
+  const roster = championshipGrid(raceSeats(save));
+  const { id, ...rest } = FILM_GRID.drivers.find(d => d.id === spareDriver(save))!;
+  if (save.results.some(r => r.classification.some(e => e.driverId === id))) roster.drivers.push({ id, ...rest, teamId: APXGP });
+  return roster;
+}
 
 const teamOf = (driverId: string) => APXGP_DRIVERS.includes(driverId) ? APXGP : FILM_GRID.drivers.find(d => d.id === driverId)?.teamId ?? '';
 
@@ -117,6 +128,8 @@ export function sanctions(results: readonly RoundRecord[]): { teams: string[]; c
   return { teams, count: id => count(id, results.length) };
 }
 
+const teamName = (id: string) => FILM_GRID.teams.find(t => t.id === id)!.name;
+
 /** The news of a round (0-based) of the season so far, zh-TW. */
 export function roundNews(round: number, results: readonly RoundRecord[]): string[] {
   const { package: kit, combatFloor, floorBan, sanction } = RULEBOOK.season;
@@ -126,9 +139,16 @@ export function roundNews(round: number, results: readonly RoundRecord[]): strin
   if (round + 1 === floorBan.value) news.push('賽會接獲檢舉，APXGP 的戰鬥底板停用一站，裝回舊底板');
   if (round === floorBan.value) news.push('檢舉不成立，APXGP 恢復使用戰鬥底板');
   for (const id of sanctions(results.slice(0, round)).teams) {
-    news.push(`${FILM_GRID.teams.find(t => t.id === id)!.name} 近 ${sanction.value.rounds} 站的碰撞造成 ${sanction.value.safetyCars} 次以上安全車，本站兩台車從最後起跑`);
+    news.push(`${teamName(id)} 近 ${sanction.value.rounds} 站的碰撞造成 ${sanction.value.safetyCars} 次以上安全車，本站兩台車從最後面起跑`);
   }
   return news;
+}
+
+/** What the calendar shows under a round (0-based): its news from the weekend it is due on, and a win by APXGP. */
+export function calendarNews(round: number, results: readonly RoundRecord[]): string[] {
+  if (round > results.length) return [];
+  const won = results[round]?.classification.some(e => e.teamId === APXGP && e.position === 1 && classifiedFinish(e));
+  return [...roundNews(round, results), ...(won ? ['APXGP 在這一站獲勝'] : [])];
 }
 
 /** What the player's team needs from the season, and where that stands after the races so far. */
@@ -140,6 +160,43 @@ export function objectiveState({ driverId, results }: Pick<Championship, 'driver
     ? results.some(r => r.classification.some(e => e.teamId === teamId && e.position === 1 && classifiedFinish(e)))
     : over && driverStandings(results, [])[0]?.id === driverId;
   return { objective, status: met ? 'met' : over ? 'failed' : 'open' };
+}
+
+/** The end of the season on cards: what became of the team or the title, then the final standings. Our own words. */
+export function seasonEnding(save: Championship): { heading: string; cards: StoryCard[] } {
+  const { objective, status } = objectiveState(save);
+  const { teams, drivers } = championshipRoster(save);
+  const name = (id: string) => driverName(drivers.find(d => d.id === id)!);
+  const teamId = teamOf(save.driverId);
+  const table = driverStandings(save.results, [save.driverId]);
+  const place = table.findIndex(e => e.id === save.driverId);
+  const mine = table[place];
+  const cards: StoryCard[] = [];
+  const say = (speaker: string, text: string) => { cards.push({ speaker, text }); };
+  if (objective.kind === 'win') {
+    const finishes = save.results.flatMap((r, i) => r.classification.filter(e => e.teamId === teamId && classifiedFinish(e)).map(e => ({ ...e, i })))
+      .sort((a, b) => a.position - b.position);
+    const best = finishes[0];
+    const where = best ? `第 ${best.i + 1} 站${findLayout(FILM_ROUNDS[best.i].id)?.displayName ?? ''}` : '';
+    if (status === 'met') {
+      say('', `${where}，${name(best.driverId)} 為 APXGP 贏下正賽。九站裡需要的就是這一場。`);
+      say('董事會', '出售案撤銷。車隊保留全部人員，明年繼續參賽。');
+      say('車隊', '今晚工廠的燈不關。休息兩天，再來談下一台車。');
+    } else {
+      say('', `九站跑完，APXGP 沒有贏過正賽。${best ? `最接近的一次是${where}的第 ${best.position} 名。` : ''}`);
+      say('董事會', '投資人不再等了。車隊已經售出，新的經營團隊下個月進駐。');
+      say('車隊', '謝謝留到最後的每一個人。週五前請把自己的工具帶走。');
+    }
+  } else if (status === 'met') {
+    say('', `九站 ${mine.wins} 勝、${mine.points} 分，本季車手冠軍是 ${name(save.driverId)}。`);
+    say(teamName(teamId), '獎盃放在工廠大廳，明年這時候再拿一座回來。');
+  } else {
+    say('', `本季車手冠軍是 ${name(table[0].id)}，${table[0].points} 分，比你多 ${table[0].points - mine.points} 分。`);
+    say(teamName(teamId), '分數不夠，沒有別的理由。明年從第一站開始追。');
+  }
+  const teamPlace = teamStandings(save.results, teams.map(t => t.id)).findIndex(e => e.id === teamId) + 1;
+  say('', `${name(save.driverId)}：車手積分榜第 ${place + 1} 名，${mine.points} 分。${teamName(teamId)}：車隊積分榜第 ${teamPlace} 名。`);
+  return { heading: `賽季結束：${objective[status === 'met' ? 'met' : 'failed']}`, cards };
 }
 
 // ───────────────────────────── the weekend ─────────────────────────────
@@ -190,5 +247,7 @@ export function recordChampionship({ result, ctx, config }: ProgressInput): stri
   if (!saveChampionship(save)) return '瀏覽器無法儲存，錦標賽進度只保留到關閉頁面為止。';
   const { objective, status } = objectiveState(save);
   const news = status === before || status === 'open' ? '' : `。${objective[status]}。`;
-  return `錦標賽已儲存・已完成 ${save.results.length} / ${FILM_ROUNDS.length} 站${news}`;
+  const back = result.kind === 'race' && save.results.length < FILM_ROUNDS.length ? sanctions(save.results).teams.map(teamName) : [];
+  const next = back.length ? `。車隊處分：下一站 ${back.join('、')} 的兩台車從最後面起跑` : '';
+  return `錦標賽已儲存・已完成 ${save.results.length} / ${FILM_ROUNDS.length} 站${news}${next}`;
 }

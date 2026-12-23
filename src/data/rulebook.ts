@@ -173,8 +173,8 @@ export const RULEBOOK = {
     ),
     combatFloor: rule('film', '戰鬥底板', { from: 4, dirtyAir: 0.75, drag: 1.015 }, (v) => `第 ${v.from} 站起 APXGP 改用戰鬥底板：跟車時的下壓力損失從一般的 1.25 倍降到 ${v.dirtyAir} 倍，風阻多 ${((v.drag - 1) * 100).toFixed(1)}%。`),
     floorBan: rule('film', '底板停用', 8, (v) => `第 ${v} 站賽前有人檢舉，APXGP 必須裝回先前核准的舊底板；下一站查明後恢復使用。`),
-    sanction: rule('film', '車隊處分', { safetyCars: 3, rounds: 3 }, (v) => `任何車隊在最近 ${v.rounds} 站因碰撞造成 ${v.safetyCars} 次安全車，下一站兩台車都從最後起跑。只罰一站，之後重新計算。`),
-    substitute: rule('film', '臨時換人', true, () => 'APXGP 有三位車手、兩個車位。排位前可以自由調整；排位後還能換一位車手，那台車從最後起跑。'),
+    sanction: rule('film', '車隊處分', { safetyCars: 3, rounds: 3 }, (v) => `任何車隊在最近 ${v.rounds} 站因碰撞造成 ${v.safetyCars} 次安全車，下一站兩台車都從最後面起跑。只罰一站，之後重新計算。`),
+    substitute: rule('film', '臨時換人', true, () => 'APXGP 有三位車手、兩個車位。排位前可以自由調整；排位後還能換一位車手，那台車從最後面起跑。'),
   },
 } as const;
 

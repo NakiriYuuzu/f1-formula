@@ -17,6 +17,7 @@ import type {
   SessionKind,
   TimeOfDay,
   TractionControl,
+  WeatherChange,
   WeatherKind,
 } from '../../core/types';
 import type { PartGroup } from '../../meta/development';
@@ -35,6 +36,12 @@ export const WEATHER_LABEL: Record<WeatherChoice, string> = {
 
 export function weatherLabel(w: WeatherKind | WeatherChoice): string {
   return WEATHER_LABEL[w];
+}
+
+/** A race's weather with the rain to come, e.g. 陰天・賽中有小雨、大雨. */
+export function raceWeatherLabel(weather: WeatherChoice, changes: readonly WeatherChange[] = []): string {
+  const rain = [...new Set(changes.map((c) => c.kind))].filter((k) => k === 'lightRain' || k === 'heavyRain');
+  return rain.length > 0 ? `${weatherLabel(weather)}・賽中有${rain.map(weatherLabel).join('、')}` : weatherLabel(weather);
 }
 
 export const TIME_LABEL: Record<TimeOfDayChoice, string> = { auto: '賽道預設', day: '白天', dusk: '黃昏', night: '夜間' };

@@ -7,7 +7,7 @@ import { driverName, identColor, rosterDrivers, type Roster } from '../../../met
 import type { SeasonSummary } from '../../../meta/career';
 import { driverStandings, isSprintRound, teamStandings, type CalendarRound, type RoundRecord, type SeasonSettings } from '../../../meta/season';
 import { h } from '../dom';
-import { weatherLabel } from '../labels';
+import { raceWeatherLabel, weatherLabel } from '../labels';
 import { minimapCanvas } from '../minimap';
 import { panel, teamChip } from '../widgets';
 
@@ -82,12 +82,13 @@ export function teamStandingsTable(records: readonly RoundRecord[], roster: Rost
   );
 }
 
-/** Calendar list with result of completed rounds for `playerId`. */
+/** Calendar list with result of completed rounds for `playerId`; `news` has the lines below a round (0-based). */
 export function calendarList(
   calendar: readonly CalendarRound[],
   results: readonly RoundRecord[],
   playerId: string,
   settings?: Pick<SeasonSettings, 'sprintWeekends'>,
+  news?: (round: number) => readonly string[],
 ): HTMLElement {
   if (calendar.length === 0) return h('p', { class: 'nvm-empty', text: '賽道資料尚未載入，無法建立賽程。' });
   return h(
@@ -118,7 +119,8 @@ export function calendarList(
           'span',
           { class: 'nvm-calendar__name' },
           h('b', { text: layout ? layout.displayName : round.layoutId }, settings && isSprintRound(settings, i, calendar) ? h('span', { class: 'nvm-calendar__tag', text: '衝刺' }) : null),
-          h('small', { text: `${event ? `${event.date}・${event.laps} 圈` : layout?.location ?? ''}・預報：${weatherLabel(round.weather)}` }),
+          h('small', { text: `${event ? `${event.date}・${event.laps} 圈` : layout?.location ?? ''}・${round.start ? `當地 ${round.start} 起跑・${raceWeatherLabel(round.weather, round.changes)}` : `預報：${weatherLabel(round.weather)}`}` }),
+          news?.(i).map((text) => h('small', { class: 'nvm-calendar__news', text })),
         ),
         h('span', { class: 'nvm-calendar__status', text: status }),
       );

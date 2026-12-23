@@ -6,6 +6,7 @@
  */
 import type { CarStatus, DriverDef, SessionResult, TeamDef, WorldState } from '../../../core/types';
 import { formatGap, formatLapTime } from '../../../core/math';
+import { loadChampionship } from '../../../meta/championship';
 import type { SessionContext } from '../../../meta/context';
 import type { ProgressOutcome } from '../../../meta/progression';
 import { findLayout } from '../../../meta/options';
@@ -13,6 +14,7 @@ import { driverName, identColor } from '../../../meta/roster';
 import { pointsForRow } from '../../../meta/season';
 import { weekendRequest, requestFromConfig, type QualifyingEntry } from '../../../meta/sessionBuilder';
 import { STORY_CHAPTERS } from '../../../meta/story';
+import { FILM_ROUNDS } from '../../../data/filmSeason';
 import { achievementDef } from '../../../meta/achievements';
 import { outcomeText } from '../../../race/stewards';
 import { h } from '../dom';
@@ -22,6 +24,7 @@ import { showroomCar } from '../showroom';
 import type { ShowroomCar } from '../types';
 import { button, heading, scrollRegion, teamChip } from '../widgets';
 import { BriefingScreen } from './briefing';
+import { ChampionshipScreen, seasonEndingScreen } from './championship';
 import { MainMenuScreen } from './mainMenu';
 import { StoryScreen } from './story';
 import { StoryCardsScreen } from './storyCards';
@@ -49,13 +52,15 @@ interface DisplayRow {
 const STATUS_TEXT: Partial<Record<CarStatus, string>> = { retired: '退賽' };
 
 /** What race control did, in sentences: neutralisations, a finish without a green flag, and what the stewards looked at. */
-export function controlLines(result: SessionResult, abbrOf: (driverId: string) => string): string[] {
+export function controlLines(result: SessionResult, abbrOf: (driverId: string) => string, teamName = (id: string): string => id): string[] {
   const c = result.control;
   if (!c) return [];
   const out: string[] = [];
   const counts = [['安全車', c.sc], ['虛擬安全車', c.vsc], ['紅旗', c.red]] as const;
   const shown = counts.filter(([, n]) => n > 0).map(([label, n]) => `${label} ${n} 次`);
   if (shown.length > 0) out.push(`賽事管制：${shown.join('、')}`);
+  const blame = Object.entries(c.blame ?? {}).map(([id, n]) => `${teamName(id)} ${n} 次`);
+  if (blame.length > 0) out.push(`因碰撞造成的安全車或紅旗：${blame.join('、')}`);
   if (c.finish === 'safetyCar') out.push('比賽在安全車後結束，順位維持到方格旗');
   if (c.finish === 'redFlag') out.push('紅旗後不再重新起跑，以中止時的順位結束');
   const name = (carId: number): string => {
@@ -109,7 +114,7 @@ export class ResultsScreen extends Screen {
         notes.length > 0 ? h('ul', { class: 'nvm-notes' }, notes.map((n) => h('li', { text: n }))) : null,
         scrollRegion(this.table()),
         fastest ? h('p', { class: 'nvm-results__fastest', text: fastest }) : null,
-        controlLines(result, (id) => this.driver(id)?.abbr ?? id).map((text) => h('p', { class: 'nvm-results__control', text })),
+        controlLines(result, (id) => this.driver(id)?.abbr ?? id, (id) => this.team(id)?.shortName ?? id).map((text) => h('p', { class: 'nvm-results__control', text })),
         h('div', { class: 'nvm-actions nvm-actions--bar' }, nextBtn, replayBtn, continueBtn),
       ),
     );
@@ -289,6 +294,14 @@ export class ResultsScreen extends Screen {
         new StoryCardsScreen(host, `第 ${chapter.number} 章　${chapter.title}`, cards, 'outro', () => host.pop()),
       ]);
       return;
+    }
+    if (ctx.returnTo === 'championship' && ctx.weekendQueue.length === 0) {
+      const save = loadChampionship();
+      if (save.results.length === FILM_ROUNDS.length) {
+        const host = this.host;
+        host.reset([new MainMenuScreen(host), new ChampionshipScreen(host), seasonEndingScreen(host, save)]);
+        return;
+      }
     }
     this.host.goHome(ctx.returnTo);
   }

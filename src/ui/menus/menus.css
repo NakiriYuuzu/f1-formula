@@ -2039,6 +2039,11 @@ html[data-input-mode='gamepad'] .nvm-root kbd[data-pad='shoulder'] {
   color: var(--nv-text-3);
 }
 
+.nvm-calendar__name small.nvm-calendar__news {
+  display: block;
+  color: var(--nv-text-2);
+}
+
 .nvm-calendar__tag {
   display: inline-block;
   margin-left: 0.6em;

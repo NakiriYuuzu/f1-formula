@@ -156,6 +156,9 @@ export const QUEUE_TEXT = '跟隨安全車 — 禁止超車';
 /** Queue pill while the safety-car limiter assist caps the throttle. */
 export const QUEUE_LIMITED_TEXT = '安全車限速中 — 禁止超車';
 
+/** Queue pill of a car that lost its grid slot on the formation lap. */
+export const PIT_START_TEXT = '維修道起跑 — 全場通過後放行';
+
 /** Gap to the car ahead for the queue pill ('' when there is none to show). */
 export function queueGapText(position: number, interval: number): string {
   if (!(position > 1) || !Number.isFinite(interval) || interval <= 0) return '';
@@ -310,8 +313,13 @@ export class FlagStack {
     if (gb) this.giveBack.text.set(giveBackText(world.cars[gb.carId]?.abbr ?? `#${gb.carId}`, gb.timeLeft));
 
     const q = active && flags.queuing && (mode === 'sc' || mode === 'scEnding');
-    this.queue.show.set(q);
-    if (q) {
+    // (online, a guest knows it from where its car stands at the start)
+    const pitStart = active && (car.race?.pitStart === true || (car.pit?.phase === 'lane' && world.session.phase === 'lights'));
+    this.queue.show.set(q || pitStart);
+    if (pitStart) {
+      this.queue.text.set(PIT_START_TEXT);
+      this.queue.extra.set('');
+    } else if (q) {
       this.queue.text.set(car.assists?.scLimiter === true ? QUEUE_LIMITED_TEXT : QUEUE_TEXT);
       this.queue.extra.set(queueGapText(fin(car.timing?.position, 1), fin(car.timing?.interval, -1)));
     }

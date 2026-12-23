@@ -8,13 +8,16 @@ import { FILM_GRID } from '../../src/data/filmGrid';
 import { FILM_ROUNDS } from '../../src/data/filmSeason';
 import { RULEBOOK } from '../../src/data/rulebook';
 import { getLayout } from '../../src/data/tracks';
-import { APXGP_DRIVERS, championshipSession, filmCar, handSeat, loadChampionship, playerDriver, raceSeats, recordChampionship, roundNews, sanctions, saveChampionship, seatChange, type Championship } from '../../src/meta/championship';
+import { APXGP_DRIVERS, calendarNews, championshipRoster, championshipSession, filmCar, handSeat, loadChampionship, playerDriver, raceSeats, recordChampionship, roundNews, sanctions, saveChampionship, seasonEnding, seatChange, type Championship } from '../../src/meta/championship';
 import type { RoundRecord } from '../../src/meta/season';
 import { buildSessionConfig, validateSessionConfig, weekendRequest } from '../../src/meta/sessionBuilder';
 import { MemoryStore, setStore } from '../../src/meta/storage';
 import { buildSessionResult, createWorld } from '../../src/race';
 import { siteOf } from '../../src/supernova/daylight';
 import { installSeasonTracks } from '../../src/supernova/seasonTracks';
+import { paddockLines, seatChoices } from '../../src/ui/menus/components/paddock';
+import { raceWeatherLabel } from '../../src/ui/menus/labels';
+import { controlLines } from '../../src/ui/menus/screens/results';
 
 installSeasonTracks();
 beforeEach(() => setStore(new MemoryStore()));
@@ -161,6 +164,83 @@ describe('a seat handed over', () => {
       expect(raceSeats(loadChampionship())).toEqual(['hayes', 'pearce']);
     }
     expect(APXGP_DRIVERS).toEqual(['hayes', 'pearce', 'cortez']);
+  });
+});
+
+describe('what the pages say', () => {
+  const winner = (driverId: string, teamId: string, position = 1) => ({ driverId, teamId, position, gridPosition: 5, points: position === 1 ? 25 : 0, status: 'finished' as const });
+  /** Nine rounds: Verstappen wins them all, except round `won` (0-based), which `by` wins. */
+  const season = (won: number, by = 'pearce'): RoundRecord[] => rounds(9).map((r, i) => ({
+    ...r,
+    classification: i === won ? [winner(by, 'apxgp'), winner('verstappen', 'redbull', 2)] : [winner('verstappen', 'redbull'), winner('hayes', 'apxgp', 4), winner('pearce', 'apxgp', 9)],
+  }));
+
+  test('the paddock: floor, package and the safety cars on the count of the player\'s own team', () => {
+    const lines = (save: Championship) => Object.fromEntries(paddockLines(save));
+    expect(lines(sunday(raced({ apxgp: 2, ferrari: 1 })))).toEqual({ 底板: '舊底板', 升級套件: '已裝上', 碰撞造成的安全車: '近 3 站 2 次（滿 3 次受罰）' });
+    expect(lines(sunday(rounds(3))).底板).toBe('戰鬥底板');
+    expect(lines(sunday(rounds(7))).底板).toBe('舊底板（戰鬥底板停用中）');
+    expect(lines(sunday(raced({ apxgp: 2, ferrari: 1 }), 'leclerc'))).toEqual({ 碰撞造成的安全車: '近 3 站 1 次（滿 3 次受罰）' });
+    const save = sunday(raced({ apxgp: 1 }));
+    handSeat(save, 'hayes');
+    expect(lines(save).碰撞造成的安全車).toContain('1 次');
+  });
+
+  test('the seat buttons name who comes in, and take a late change back', () => {
+    const labels = (save: Championship) => seatChoices(save).map((c) => c.label);
+    const save = sunday([]);
+    expect(labels(save)).toEqual(['Cortez 接替 Hayes', 'Cortez 接替 Pearce']);
+    handSeat(save, 'pearce');
+    expect(labels(save)).toEqual(['Cortez 接替 Hayes', '取消換人：Pearce 回到車上']);
+    expect(labels({ ...save, step: 'q3' })).toEqual([]);
+    expect(labels(sunday([], 'norris'))).toEqual([]);
+  });
+
+  test('the calendar has the news of the rounds that are due, and the win that saves the team', () => {
+    const results = season(1).slice(0, 5);
+    expect(calendarNews(1, results)).toEqual(['APXGP 在這一站獲勝']);
+    expect(calendarNews(3, results).join()).toContain('戰鬥底板');
+    expect(calendarNews(7, results)).toEqual([]);
+    expect(calendarNews(7, season(1)).join()).toContain('停用');
+    const [dry, wet] = ['monza', 'zandvoort'].map((id) => FILM_ROUNDS.find((r) => r.id === id)!);
+    expect([raceWeatherLabel(dry.weather, dry.changes), raceWeatherLabel(wet.weather, wet.changes)]).toEqual(['晴天', '陰天・賽中有小雨、大雨']);
+  });
+
+  test('an ending for a season that was saved, sold, won and lost', () => {
+    const ending = (driverId: string, results: RoundRecord[]) => {
+      const { heading, cards } = seasonEnding({ ...loadChampionship(), driverId, results });
+      return [heading, ...cards.map((c) => c.text)].join('\n');
+    };
+    const saved = ending('hayes', season(8));
+    expect(saved).toContain('車隊保住了');
+    expect(saved).toMatch(/第 9 站.*Pearce 為 APXGP 贏下正賽/);
+    expect(saved).not.toContain('售出');
+    const sold = ending('hayes', season(-1));
+    expect(sold).toContain('遭到出售');
+    expect(sold).toContain('第 4 名');
+    expect(ending('verstappen', season(-1))).toMatch(/你是本季車手冠軍[^]*九站 9 勝/);
+    expect(ending('leclerc', season(-1))).toMatch(/沒有拿下車手冠軍[^]*Verstappen，225 分，比你多 225 分/);
+  });
+
+  test('the results say which team brought the safety car out, and the save who starts the next round from the back', () => {
+    const save = sunday(raced({ ferrari: 2 }));
+    saveChampionship(save);
+    const ctx = championshipSession(loadChampionship());
+    const config = raceConfig(loadChampionship());
+    const w = world(config);
+    w.cars.forEach((car, i) => { car.status = 'finished'; car.timing.lapsCompleted = config.laps; car.timing.finishTime = 5000 + i; });
+    w.race.blamed.push(w.cars.find((c) => c.teamId === 'ferrari')!.id);
+    const result = buildSessionResult(w);
+    expect(controlLines(result, (id) => id, (id) => id.toUpperCase())).toContain('因碰撞造成的安全車或紅旗：FERRARI 1 次');
+    const note = recordChampionship({ config, ctx, result, trackLimitWarnings: 0, ghost: null, qualifyingOrder: null, date: '' });
+    expect(note).toContain('下一站 Ferrari 的兩台車從最後面起跑');
+  });
+
+  test('the standings keep an APXGP driver who raced and lost the seat', () => {
+    const save = { ...loadChampionship(), results: season(-1).slice(0, 2), seats: ['hayes', 'cortez'] as [string, string] };
+    const ids = (s: Championship) => championshipRoster(s).drivers.filter((d) => d.teamId === 'apxgp').map((d) => d.id);
+    expect(ids(save)).toEqual(['hayes', 'cortez', 'pearce']);
+    expect(ids(loadChampionship())).toEqual(['hayes', 'pearce']);
   });
 });
 

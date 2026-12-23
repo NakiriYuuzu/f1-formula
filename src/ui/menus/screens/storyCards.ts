@@ -1,5 +1,5 @@
 /**
- * 新星之路 narrative card player: one card at a time with speaker, Enter = next, Esc = skip (intro: cancel).
+ * Narrative card player (新星之路, the end of the championship): one card at a time with speaker, Enter = next, Esc = skip (intro: cancel).
  */
 import type { StoryCard } from '../../../meta/story';
 import { h, setText } from '../dom';
@@ -8,7 +8,6 @@ import { button } from '../widgets';
 
 /** Narrative cards, one at a time. Enter = next, Esc = skip (intro: cancel). */
 export class StoryCardsScreen extends Screen {
-  readonly title = '新星之路';
   private index = 0;
   private readonly speakerEl: HTMLElement;
   private readonly textEl: HTMLElement;
@@ -22,6 +21,7 @@ export class StoryCardsScreen extends Screen {
     private readonly cards: readonly StoryCard[],
     private readonly kind: 'intro' | 'outro',
     private readonly onDone: () => void,
+    readonly title = '新星之路',
   ) {
     super(host, { layout: 'panel', className: 'nvm-cards' });
     this.speakerEl = h('div', { class: 'nvm-cards__speaker' });
