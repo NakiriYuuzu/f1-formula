@@ -16,12 +16,14 @@ fn opennessAt(at: vec2f, depth: f32) -> f32 {
   return dot(textureGather(0, openness, nearest, corner), weight) / dot(weight, vec4f(1));
 }
 // How much is left of the light of a pixel beside a car. On its outline the alpha of the car, below -.5, has run into that of the road
-// behind: a quarter of road would count for nothing, and bright dashes would line the slots of a wing. The road is mostly the brighter part.
-fn opennessAtOutline(at: vec2f, depth: f32, alpha: f32) -> f32 {
+// behind: a quarter of road would count for nothing, and bright dashes would line the slots of a wing and the feet of the tyres.
+// `road`: alpha of the brightest neighbour that is no car. `car`: light of the car beside it, by that of the pixel.
+fn opennessAtOutline(at: vec2f, depth: f32, alpha: f32, road: f32, car: f32) -> f32 {
   var share = around(alpha);
   var place = depth;
   if (alpha < 0 || abs(textureLoad(sceneDepth, vec2i(at), SAMPLES - 1) - depth) > .02 * depth) {
-    share = sqrt((alpha + .5) / 1.5);
+    // What does not come from the car is light of the road.
+    share = around(road) * (1 - saturate((road - alpha) / (road + 1.5) * car));
     let near = textureGather(0, halfDepth, nearest, (floor(at * .5 - .25) + 1) / vec2f(textureDimensions(halfDepth)));
     place = min(min(near.x, near.y), min(near.z, near.w));
   }
@@ -48,7 +50,10 @@ fn film(c: vec3f) -> vec3f {
   let glow = blurred * f.glow;
   // The corners of a lens get a little less light.
   let corner = straight - .5;
-  let gain = f.balance * exposure[u32(f.slot)] * (1 - .16 * dot(corner, corner));
+  let exposed = exposure[u32(f.slot)];
+  let gain = f.balance * exposed * (1 - .16 * dot(corner, corner));
+  // Rain on the glass and in the air before it throws a twentieth of the mean light, see exposure.wgsl, over the whole picture.
+  let veil = .055 * f.rain * f.key / (exposed * exposed);
   let here = textureSampleLevel(scene, linearSampler, uv, 0);
   let depth = textureLoad(sceneDepth, vec2i(uv * f.size), 0);
   var keep = 1 - f.glow;
@@ -80,7 +85,11 @@ fn film(c: vec3f) -> vec3f {
     let east = textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0);
     let west = textureSampleLevel(scene, linearSampler, uv - vec2f(texel.x, 0), 0);
     if (OCCLUSION && here.a > -.499 && min(min(north.a, south.a), min(east.a, west.a)) < -.499) {
-      keep = (1 - f.glow) * opennessAtOutline(uv * f.size, depth, here.a);
+      let alphas = vec4f(north.a, south.a, east.a, west.a);
+      let lights = vec4f(dot(north.rgb, LUMA), dot(south.rgb, LUMA), dot(east.rgb, LUMA), dot(west.rgb, LUMA));
+      let cars = select(vec4f(1e4), lights, alphas < vec4f(-.499));
+      keep = (1 - f.glow) * opennessAtOutline(uv * f.size, depth, here.a, max(max(max(alphas.x, alphas.y), max(alphas.z, alphas.w)), here.a),
+        min(min(cars.x, cars.y), min(cars.z, cars.w)) / max(dot(here.rgb, LUMA), 1e-4));
     }
     let bright = .7 * gain * keep;
     let c = sqrt(bright * light);
@@ -94,7 +103,7 @@ fn film(c: vec3f) -> vec3f {
     let sharp = max(vec3f(0), (c + weight * (n + s + e + w)) / (1 + 4 * weight));
     light = sharp * sharp / bright;
   }
-  let shown = film(gain * (keep * light + over) * (1 - max(bent.w, 0)));
+  let shown = film(gain * (keep * light + over + veil) * (1 - max(bent.w, 0)));
   // Half a level of noise hides the steps in skies and night gradients.
   return vec4f(shown + (hash(pos.xy) - .5) / 255, 1);
 }

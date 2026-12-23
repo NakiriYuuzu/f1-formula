@@ -1,7 +1,9 @@
 import { Matrix4 } from 'three';
 import { smoothstep } from '../core/math';
 import type { BuiltTrack } from '../core/types';
-import { projectToTrack } from '../track/project';
+import { PIT_BOX_COUNT, PIT_BOX_SPACING, type TrackFrame } from '../render/track/trackFrame';
+import { indexAtS, sampleAt } from '../track/loop';
+import { poseAt, projectToTrack } from '../track/project';
 import { pointAt, project } from './circuit';
 import { LIGHTS } from './render/frame';
 
@@ -20,15 +22,31 @@ const NEAR = .6, FAR = 20;
 export const LAMP_REACH = 2 * BEAM.along * 12;
 /** The lamps are looked up by the square of ground a point stands on (m). */
 const CELL = 16, MOST = 255;
+/** The upper bits of a cell name the garage before which it lies, from 1. How far the lamps of the pits reach: out of the doors, and past the ends of the row (m). */
+const PIT_BITS = 27, PIT_REACH = { out: 17, aside: 9 };
 /** The glow of lamps in the air ends at this distance (m). */
 const GLOW = 260;
+/** One garage of the pits: the middle of its door at the height of the lane, the way out to the lane, how deep it is and how far the row goes on along the lane, to both sides (m). */
+export interface Garage { x: number; y: number; z: number; outX: number; outZ: number; depth: number; before: number; after: number }
+/** Where each of them stands, as raceDetails() in circuit/racing.ts builds them. */
+export function garageRow(track: BuiltTrack, { barrierR, barrierL, garageDepth }: TrackFrame): Garage[] {
+  const { side, box } = track.pit, barrier = side > 0 ? barrierR : barrierL;
+  return Array.from({ length: PIT_BOX_COUNT }, (_, i) => {
+    const s = box + (i - (PIT_BOX_COUNT - 1) / 2) * PIT_BOX_SPACING, lat = side * sampleAt(track, barrier, s);
+    const door = poseAt(track, s, lat), lane = poseAt(track, s, lat - side);
+    const outX = lane.x - door.x, outZ = lane.z - door.z, next = poseAt(track, s + 1, lat);
+    // `along` in wgsl/pits.wgsl is (-outZ, outX): does the lap run that way?
+    const onwards = (next.z - door.z) * outX - (next.x - door.x) * outZ > 0, below = (i + .5) * PIT_BOX_SPACING, above = (PIT_BOX_COUNT - i - .5) * PIT_BOX_SPACING;
+    return { x: door.x, y: door.y, z: door.z, outX, outZ, depth: Math.min(10, garageDepth[indexAtS(track, s)]), before: onwards ? below : above, after: onwards ? above : below };
+  });
+}
 
 /** The floodlights of a circuit: all of them light the ground, the nearest ones glow in the air and cast shadows. */
 export class Floodlights {
   readonly lamps: Floodlight[] = [];
 
-  /** `positions`: x, y, z of each lens. */
-  constructor(positions: ArrayLike<number>, layout?: BuiltTrack) {
+  /** `positions`: x, y, z of each lens. `garages`: those of the pits, which are lit as well. */
+  constructor(positions: ArrayLike<number>, layout?: BuiltTrack, private readonly garages: readonly Garage[] = []) {
     for (let i = 0; i < positions.length; i += 3) {
       const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
       let road: { x: number; z: number };
@@ -86,11 +104,23 @@ export class Floodlights {
       });
       cells[j * width + i] = start * 256 + cells.length - start;
     }
-    const HEAD = 4 + 8 * MOST;
+    // Which cells the lamps of the pits reach, from the back of the garages on, and the nearest garage. The rows are so straight that it does for the whole cell.
+    const reached = new Map<number, { garage: number; far: number }>(), beside = PIT_BOX_SPACING / 2 + PIT_REACH.aside;
+    this.garages.forEach(({ x, z, outX, outZ, depth: deep }, garage) => {
+      for (let out = -deep - 1; out <= PIT_REACH.out; out += 2) for (let off = -beside; off <= beside; off += 2) {
+        const i = Math.floor((x + out * outX - off * outZ - left) / CELL), j = Math.floor((z + out * outZ + off * outX - top) / CELL), cell = j * width + i;
+        if (i < 0 || i >= width || j < 0 || j >= depth) continue;
+        const far = Math.hypot(left + (i + .5) * CELL - x, top + (j + .5) * CELL - z);
+        if (far < (reached.get(cell)?.far ?? Infinity)) reached.set(cell, { garage, far });
+      }
+    });
+    for (const [cell, { garage }] of reached) cells[cell] += (garage + 1) * 2 ** PIT_BITS;
+    const HEAD = 4 + 8 * (MOST + PIT_BOX_COUNT);
     const data = new Float32Array(HEAD + Math.max(4, cells.length)), words = new Uint32Array(data.buffer);
     data.set([left, top]);
     words.set([width, depth], 2);
     lamps.forEach(({ x, y, z, aimX, aimZ }, i) => data.set([x, y, z, 0, aimX, aimZ], 4 + 8 * i));
+    this.garages.forEach(({ x, y, z, outX, outZ, depth, before, after }, i) => data.set([x, y, z, depth, outX, outZ, before, after], 4 + 8 * (MOST + i)));
     words.set(cells, HEAD);
     return data;
   }
@@ -110,8 +140,11 @@ export function lampClip({ x, y, z, aimX, aimZ }: Floodlight): Matrix4 {
 
 /** What wgsl/lamps.wgsl shares with this file. */
 export const FLOODLIGHTS_WGSL = `struct Floodlight { at: vec4f, aim: vec4f }
-struct Floodlights { corner: vec2f, width: u32, depth: u32, lamps: array<Floodlight, ${MOST}>, cells: array<u32> }
+struct Garage { door: vec4f, out: vec2f, along: vec2f }
+struct Floodlights { corner: vec2f, width: u32, depth: u32, lamps: array<Floodlight, ${MOST}>, garages: array<Garage, ${PIT_BOX_COUNT}>, cells: array<u32> }
 const LAMP_CELL = f32(${CELL});
+const PIT_BITS = ${PIT_BITS}u;
+const PIT_REACH = vec2f(${PIT_REACH.out}, ${PIT_REACH.aside});
 const BEAM_ALONG = f32(${BEAM.along});
 const BEAM_BEHIND = f32(${BEAM.behind});
 const BEAM_ACROSS = f32(${BEAM.across});

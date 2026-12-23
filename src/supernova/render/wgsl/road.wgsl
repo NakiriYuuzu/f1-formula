@@ -220,7 +220,9 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   let share = filmMirror(film, s.v);
   if (share > .002) { film = specked(film, s.p, s.v, g.footprint); }
   let fall = falling(s, film);
-  let matt = sky(mirrorRay(s), s.rough) * mirrored(vec3f(s.dielectric), s.rough, saturate(dot(s.n, s.v)));
+  // Tyres polish the tips of the stones. Seen flat under a grey sky a dry road sends back a fifth of its light, twice what mirrored() gives.
+  let flat = saturate(dot(s.n, s.v));
+  let matt = sky(mirrorRay(s), s.rough) * (mirrored(vec3f(s.dielectric), s.rough, flat) + 2.3 * s.dielectric * exp2(-9.28 * flat));
   let water = waterOf(film, s.face, share);
   // The light in the water comes later (wetOver.wgsl), and no occlusion may take it away: about how much will it be?
   let lit = (fall.around + matt) * (1 - water.w) + fall.light;

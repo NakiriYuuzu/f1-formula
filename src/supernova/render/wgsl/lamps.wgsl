@@ -26,12 +26,16 @@ fn lampAt(lamp: Floodlight, p: vec3f) -> vec4f {
   let slopes = -vec2f(off.z * lamp.aim.x - off.x * lamp.aim.y, dot(off.xz, lamp.aim.xy)) / max(off.y, .8);
   return vec4f(normalize(off), select(lampBeam(slopes, off.y), 0, off.y < .8));
 }
+// The garage whose lamps reach the place that lampsAt() looked at last, from 1. See pits.wgsl.
+var<private> garage = 0u;
 // All lamps that may light a place: the first and the end of their list in `cells`.
 fn lampsAt(p: vec3f) -> vec2u {
   let cell = vec2i(floor((p.xz - floodlights.corner) / LAMP_CELL));
+  garage = 0;
   if (any(cell < vec2i(0)) || cell.x >= i32(floodlights.width) || cell.y >= i32(floodlights.depth)) { return vec2u(0); }
   let list = floodlights.cells[u32(cell.y) * floodlights.width + u32(cell.x)];
-  return (list >> 8) + vec2u(0, list & 255);
+  garage = list >> PIT_BITS;
+  return (extractBits(list, 8, PIT_BITS - 8)) + vec2u(0, list & 255);
 }
 // The share of the lens that a point sees. A lens 4 m long and 12 m up throws no sharp shadows.
 fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
@@ -76,6 +80,13 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   return light / 8;
 }
 fn noBrighter(highlight: f32) -> f32 { return highlight / (1 + highlight * LAMP_LIGHT / dot(LENS_GLOW, LUMA)); }
+// What all lamps together lay on a level road there, of which one gives 1. Set by floodlight(): the road beside a car is lit like the car.
+var<private> onRoad = 0.;
+// The colour of all of them, and a road seen from afar.
+const LAMP_COLOUR = vec3f(.98, .97, .92);
+const ROAD_GREY = vec3f(.08, .081, .083);
+// Light that comes back up from the lit road, as the radiance of a white surface.
+fn fromRoad(n: vec3f) -> vec3f { return ROAD_GREY * LAMP_COLOUR * (onRoad * LAMP_LIGHT * .31831 * (.5 - .5 * n.y)); }
 // The highlight of a lens on a clear layer that mirrors everything, for light of strength 1: a rough mirror (Beckmann) made rougher by the size of the lens.
 // Seen from low above a road it is narrow and long, and so is this. `level`, `aside`: along the layer towards the eye, and across.
 fn lensInFilm(film: Film, nl: f32, nv: f32, level: vec3f, aside: vec3f, h: vec3f, far: f32) -> f32 {
@@ -107,6 +118,7 @@ fn lensInWater(film: Film, nv: f32, level: vec3f, aside: vec3f, between: vec3f, 
 // All of them on one surface. `face`: its normal without bumps. `diffuse`: see direct().
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
   let p = s.p;
+  onRoad = 0;
   let under = 1 - film.share * schlick(film.f0, dot(film.n, s.v));
   let matt = diffuse * (.31831 * under);
   // All lamps have one colour, so the loop only adds up how much light leaves as the colour of the matt part, as that of f0, and white.
@@ -127,6 +139,7 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     let slopes = -vec2f(off.z * lamp.aim.x - off.x * lamp.aim.y, dot(off.xz, lamp.aim.xy)) / max(off.y, .8);
     let power = lampBeam(slopes, off.y);
     if (power <= 0 || off.y < .8) { continue; }
+    onRoad += power;
     let far = length(off);
     let dir = off / far;
     let nl = saturate(dot(s.n, dir));
@@ -159,5 +172,5 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     open = max(open, 1 - shadow * f.lampStrength[map]);
   }
   let kept = 1 - lost * (1 - OTHER_MASTS * open);
-  return (matt * sum.x + f0 * (under * sum.y) + sum.z) * (kept * LAMP_LIGHT) * vec3f(.98, .97, .92);
+  return (matt * sum.x + f0 * (under * sum.y) + sum.z) * (kept * LAMP_LIGHT) * LAMP_COLOUR;
 }

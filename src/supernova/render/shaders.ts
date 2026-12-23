@@ -9,6 +9,7 @@ import air from './wgsl/air.wgsl?raw';
 import cast from './wgsl/cast.wgsl?raw';
 import lamps from './wgsl/lamps.wgsl?raw';
 import light from './wgsl/light.wgsl?raw';
+import pits from './wgsl/pits.wgsl?raw';
 import reflect from './wgsl/reflect.wgsl?raw';
 import shelter from './wgsl/shelter.wgsl?raw';
 import shadows from './wgsl/shadows.wgsl?raw';
@@ -28,7 +29,7 @@ const LUMA = vec3f(.2126, .7152, .0722);`;
 /** projectWorld(), viewRay(), noise(), ambient()... */
 export const COMMON = `${commonSource}\n${skySource}`;
 /** sky(), visibility(), roofAt(), lit(): for modules of the main pass and the air stage, after `gpu.lighting.wgsl` or `gpu.air.wgsl`. */
-export const LIGHTING = `${reflect}\n${shadows}\n${shelter}\n${lamps}\n${light}`;
+export const LIGHTING = `${reflect}\n${shadows}\n${shelter}\n${lamps}\n${pits}\n${light}`;
 /** castShadow(): for modules of the shadow stage, after `gpu.casting.wgsl`. */
 export const CASTING = cast;
 /** distanceAt(): for modules of the air stage. */

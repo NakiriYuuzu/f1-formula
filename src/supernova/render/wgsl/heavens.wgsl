@@ -31,8 +31,7 @@ fn heavens(ray: vec3f, beams: Beams, beyond: vec3f) -> vec3f {
     let once = c.r * c.r * (.6 * lobe(facing, .82) + .4 * lobe(facing, -.18));
     lit = beams.sun * (once + c.g * c.g * .22) + mix(beams.below * c.a, beams.above * c.a, c.b / max(c.a, .001)) * .8;
   }
-  // Overcast: three times as bright overhead as at the horizon, as the CIE has it.
-  let deck = a.deck * c.b * 2 * (.43 + .86 * ray.y) * vec3f(.97, .99, 1.02) + a.overcast * beams.below * .5;
+  let deck = a.deck * c.b * 2 * underDeck(ray.y) * vec3f(.95, .99, 1.05) + a.overcast * max(beams.below - a.ground * a.deck, vec3f(0)) * .5;
   let shown = c.a * smoothstep(112, 60, near);
   let air = airTo(ray, near * 1.04);
   let cloud = mix(lit * (1 - a.overcast), deck, a.overcast) * smoothstep(112, 60, near);

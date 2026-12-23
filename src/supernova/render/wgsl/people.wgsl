@@ -588,7 +588,9 @@ fn byNight(s: Surface) -> vec4f {
   let around = s.base * ambient(s.n);
   let moon = s.base * skylight.sun.rgb * (.31831 * saturate(dot(s.n, f.sun)));
   let lamps = floodlight(s, Film(0, 0, 1, s.n), select(s.n, s.face, any(s.face != vec3f(0))), s.base, vec3f(s.dielectric));
-  return leaving(around + moon + lamps + s.glow, around, vec3f(0));
+  let pit = pitLight(s.p, s.n);
+  let all = around + s.base * (PIT_COLOUR * (pit.x + .6 * pit.y) + fromRoad(s.n));
+  return leaving(all + moon + lamps + s.base * PIT_COLOUR * (.4 * pit.y) + s.glow, all, vec3f(0));
 }
 @fragment fn people(in: Shape, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let s = dressed(in, front);

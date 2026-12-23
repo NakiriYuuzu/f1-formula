@@ -21,6 +21,8 @@ import wet from '../wgsl/wet.wgsl?raw';
 import { CAR_PARTS, createCars } from './cars';
 import { createCircuit } from './circuit';
 
+/** Most shadows of a car under floodlights, see lampCast() in wgsl/contact.wgsl. */
+const CASTS = 4;
 /** Scenery farther than this from the followed car is not in its reflections (m). */
 const PROBE_REACH = 100;
 
@@ -41,7 +43,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups, water, constants: { ON_ROAD: +water } });
   /** The stage that darkens the road under the cars. Without shadows of the sun its light has to go too. */
   const under = gpu.tier.occlusionSlices && gpu.tier.shadowSize ? 'occlusion' : 'transparent';
-  const [probed, probedCars, shaded, mirrored, solid, tarred, grounded, bodies, fenced, ghost, contactShade] = await Promise.all([
+  const [probed, probedCars, shaded, mirrored, solid, tarred, grounded, bodies, fenced, ghost, contactShade, lampShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('probe', 'probeCar', 'probeLight'),
     pipeline('shadow', 'shadow'),
@@ -53,6 +55,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     litPipelines('air', 'fence'),
     litPipelines('cutout', 'ghost', true),
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
+    pipeline('transparent', 'lampCast', 'lampShade', { buffers: [] }),
     uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
   const group = materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
@@ -81,6 +84,11 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
   function drawContact(pass: GPURenderPassEncoder, view: FrameView, sees: Sees) {
     begin(pass, contactShade);
     cars.drawContact(pass, view, sees, data.shades);
+  }
+  function drawCasts(pass: GPURenderPassEncoder, view: FrameView, sees: Sees) {
+    if (!view.floodlit) return;
+    begin(pass, lampShade);
+    cars.drawContact(pass, view, sees, data.shades, CASTS);
   }
 
   return {
@@ -130,7 +138,11 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         begin(pass, grounded[+view.floodlit]);
         circuit.draw(pass, sees, 'ground');
       },
-      [under]: drawContact,
+      transparent(pass, view, sees) {
+        if (under === 'transparent') drawContact(pass, view, sees);
+        drawCasts(pass, view, sees);
+      },
+      ...under === 'occlusion' && { occlusion: drawContact },
       air(pass, view, sees) {
         begin(pass, fenced[+view.floodlit]);
         circuit.draw(pass, sees, 'fence');

@@ -37,6 +37,7 @@ import { Shutter } from './shutter';
 import type { Glass } from './effects/glass';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
+import { garageRow } from './lamps';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import type { Seat } from './people/crowd';
 import { seatsOf } from './city/stands';
@@ -148,7 +149,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land, floodlit
   const rig: RigContext = { track, frame, time: 0, tvSpots: [], tunnels, settings: opts.settings, dims, steady: true, mounts: onboard(axles) };
   const lamps: number[] = [], seats = land.town ? seatsOf(land.town) : [];
   const models: Models = {
-    layout: track, land, track: trackMesh(track, land, lamps, seats, opts.teamColors, floodlit), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
+    layout: track, land, track: trackMesh(track, land, lamps, seats, opts.teamColors, floodlit), seats, lamps: new Float32Array(lamps), garages: garageRow(track, frame), teams: [], circuits: [],
     race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
   };
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.

@@ -16,7 +16,7 @@ import { plainSky, type Sky } from './daylight';
 import type { Glass } from './effects/glass';
 import type { Recall } from './effects/recall';
 import type { Truck } from './effects/recovery';
-import { Floodlights } from './lamps';
+import { Floodlights, type Garage } from './lamps';
 import { JOINTS } from './mesh';
 import { headOf } from './people/motion/driver';
 import { excess, span } from './people/motion/math';
@@ -146,8 +146,8 @@ export class SceneData {
   /** The poses after those of all cars: where each of them shades the road, and how dark. */
   readonly shades: number;
 
-  constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET) {
-    this.floodlights = new Floodlights(lamps, layout);
+  constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET, garages?: readonly Garage[]) {
+    this.floodlights = new Floodlights(lamps, layout, garages);
     this.crossing = layout && crossing(layout);
     this.shades = 1 + (capacity + WHEEL_SETS) * JOINTS;
     this.poses = new Float32Array((this.shades + capacity) * POSE_FLOATS);
