@@ -3,7 +3,7 @@ import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
 import { imageTexture, uploadImage } from '../images';
 import type { FrameView, LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
-import { CASTING, FINISHES, LIGHTING } from '../shaders';
+import { CASTING, FINISHES, GROUND_TILES, LIGHTING } from '../shaders';
 import barriers from '../wgsl/barriers.wgsl?raw';
 import car from '../wgsl/car.wgsl?raw';
 import contact from '../wgsl/contact.wgsl?raw';
@@ -26,15 +26,14 @@ const PROBE_REACH = 100;
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
-  const satellite = imageTexture(device, 512, 1), tarmac = imageTexture(device, 1024, 11), oak = imageTexture(device, 512, 10);
-  const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), streets = imageTexture(device, 2048, 1, 2048, 'rgba8unorm');
-  const textures = { satellite, tarmac, oak, surfaceDetail, streets };
+  const tarmac = imageTexture(device, 1024, 11), surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm');
+  const textures = { tarmac, surfaceDetail };
   const materials = bindings(device, 2, 'materials', {
-    satellite: 'texture_2d<f32>', tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
+    tarmac: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>',
   });
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
-  const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING,
+  const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING, GROUND_TILES,
     mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, road, wet, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
@@ -42,25 +41,21 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups });
   /** The stage that darkens the road under the cars. Without shadows of the sun its light has to go too. */
   const under = gpu.tier.occlusionSlices && gpu.tier.shadowSize ? 'occlusion' : 'transparent';
-  const [probed, probedCars, shaded, shadedLeaves, mirrored, solid, tarred, bodies, holed, fenced, ghost, contactShade] = await Promise.all([
+  const [probed, probedCars, shaded, mirrored, solid, tarred, bodies, fenced, ghost, contactShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('probe', 'probeCar', 'probeLight'),
     pipeline('shadow', 'shadow'),
-    pipeline('shadow', 'shadow', 'shadowLeaves'),
     pipeline('mirror', 'mirrorScene', 'reflected'),
     litPipelines('opaque', 'opaque'),
     litPipelines('opaque', 'tarred'),
     litPipelines('opaque', 'car'),
-    litPipelines('cutout', 'cutout'),
     litPipelines('air', 'fence'),
     litPipelines('cutout', 'ghost'),
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
-    data.satelliteId && uploadImage(device, satellite, `earth/${data.satelliteId}.jpg`),
-    data.satelliteId && uploadImage(device, streets, `city/${data.satelliteId}.png`),
-    uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, oak, 'oak.webp'), uploadImage(device, surfaceDetail, 'surface.webp'),
+    uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ satellite: satellite.createView(), tarmac: tarmac.createView(), oak: oak.createView(),
-    surfaceDetail: surfaceDetail.createView(), streets: streets.createView() });
+  const group = materials.bind({ tarmac: tarmac.createView(), surfaceDetail: surfaceDetail.createView(),
+    tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);
@@ -98,7 +93,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       probe(pass, view) {
         const { focus } = view;
         begin(pass, probed);
-        circuit.draw(pass, ({ x, z }, radius) => (x - focus.x) ** 2 + (z - focus.z) ** 2 <= (radius + PROBE_REACH) ** 2, 'solid', 'ground', 'leaves', 'crowd');
+        circuit.draw(pass, ({ x, z }, radius) => (x - focus.x) ** 2 + (z - focus.z) ** 2 <= (radius + PROBE_REACH) ** 2, 'solid', 'ground');
         begin(pass, probedCars);
         cars.drawNear(pass, view);
       },
@@ -107,12 +102,10 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         circuit.draw(pass, sees, 'solid');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees, { texel });
-        begin(pass, shadedLeaves);
-        circuit.draw(pass, sees, 'leaves');
       },
       mirror(pass, view, sees) {
         begin(pass, mirrored);
-        circuit.draw(pass, sees, 'solid', 'ground', 'leaves', 'crowd');
+        circuit.draw(pass, sees, 'solid', 'ground');
         drawCrew(pass, sees);
         cars.draw(pass, view, sees, { scale: gpu.tier.mirrorScale });
       },
@@ -128,8 +121,6 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         drawCrew(pass, sees);
       },
       cutout(pass, view, sees) {
-        begin(pass, holed[+view.floodlit]);
-        circuit.draw(pass, sees, 'leaves', 'crowd');
         cars.drawGhost(pass, view, sees, () => begin(pass, ghost[+view.floodlit]));
       },
       [under]: drawContact,

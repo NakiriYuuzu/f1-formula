@@ -2,7 +2,7 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = ["numpy>=2", "scipy>=1.14", "rasterio>=1.4", "shapely>=2.1", "pillow>=11", "requests", "pyarrow", "pyogrio", "overturemaps"]
 # ///
-"""uv run tools/supernova/bake-geo.py <id>... after import-satellite.ts. Writes public/geo/<id>/ and src/geo/meta.json.
+"""uv run tools/supernova/bake-geo.py <id>... after anchors.ts. Writes public/geo/<id>/ and src/geo/meta.json.
 
 Everything is in the centre line's survey metres (x east, z south), heights in metres above the national datum.
 Formats: src/geo/codec.ts. Downloads stay in ~/.cache/f1-geo.

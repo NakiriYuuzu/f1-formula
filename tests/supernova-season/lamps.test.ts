@@ -4,6 +4,7 @@ import type { BuiltTrack } from '../../src/core/types';
 import { getLayout, LAYOUTS } from '../../src/data/tracks';
 import { layoutFeatures } from '../../src/render/track/features';
 import { TrackFrame } from '../../src/render/track/trackFrame';
+import type { Ground } from '../../src/supernova/circuit/ground';
 import { sites } from '../../src/supernova/circuit/sites';
 import { buildWorld } from '../../src/supernova/circuit/world';
 import { Floodlights, FLOODLIGHTS_WGSL, type Floodlight } from '../../src/supernova/lamps';
@@ -11,6 +12,8 @@ import { inRangeS } from '../../src/track/loop';
 import { useSeasonTracks } from '../seasonFixture';
 
 useSeasonTracks();
+/** The masts stand on the lap's own heights, so any land will do. */
+const LEVEL = { heightAt: () => 0, data: { quays: [] } } as unknown as Ground;
 const constant = (name: string) => +new RegExp(`${name} = f32\\((.+?)\\)`).exec(FLOODLIGHTS_WGSL)![1];
 const [ALONG, BEHIND, ACROSS, CELL, FAR] = ['BEAM_ALONG', 'BEAM_BEHIND', 'BEAM_ACROSS', 'LAMP_CELL', 'LAMP_FAR'].map(constant);
 const LAMPS = +/lamps: array<Floodlight, (\d+)>/.exec(FLOODLIGHTS_WGSL)![1];
@@ -24,7 +27,7 @@ function light(lamp: Floodlight, x: number, y: number, z: number) {
 }
 function lit(track: BuiltTrack) {
   const positions: number[] = [];
-  buildWorld(track, 'race', positions);
+  buildWorld(track, 'race', LEVEL, positions);
   const { lamps } = new Floodlights(positions, track), table = new Floodlights(positions, track).pack(), words = new Uint32Array(table.buffer);
   const [left, top] = table, [width] = words.subarray(2), cells = words.subarray(4 + 8 * LAMPS);
   const sum = (list: Iterable<Floodlight>, x: number, y: number, z: number) => { let all = 0; for (const lamp of list) all += light(lamp, x, y, z); return all; };

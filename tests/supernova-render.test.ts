@@ -14,9 +14,9 @@ test('Frame offsets follow the WGSL uniform rules, and the struct names every fi
   expect(FRAME.unproject).toBe(32);
   expect([FRAME.eye, FRAME.time, FRAME.sun, FRAME.night]).toEqual([48, 51, 52, 55]);
   expect([FRAME.size, FRAME.wet, FRAME.dt, FRAME.cars]).toEqual([56, 58, 59, 60]);
-  expect([FRAME.cars, FRAME.near, FRAME.sunDepth, FRAME.cascades, FRAME.terrainShade]).toEqual([60, 61, 62, 64, 76]);
-  expect([FRAME.lamps, FRAME.lampShadows, FRAME.lampStrength, FRAME.roadPlane]).toEqual([80, 112, 116, 120]);
-  for (const field of ['eye', 'sun', 'probe', 'earth', 'cascades', 'lamps', 'roadPlane'] as const) expect(FRAME[field] % 4).toBe(0);
+  expect([FRAME.cars, FRAME.near, FRAME.sunDepth, FRAME.cascades]).toEqual([60, 61, 62, 64]);
+  expect([FRAME.lamps, FRAME.lampShadows, FRAME.lampStrength, FRAME.roadPlane]).toEqual([76, 108, 112, 116]);
+  for (const field of ['eye', 'sun', 'probe', 'cascades', 'lamps', 'roadPlane', 'land'] as const) expect(FRAME[field] % 4).toBe(0);
   expect(FRAME_FLOATS % 4).toBe(0);
   for (const name of Object.keys(FRAME)) expect(FRAME_WGSL).toContain(`  ${name}: `);
   const data = new Float32Array(FRAME_FLOATS);
@@ -56,17 +56,17 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
 });
 
 test('track batches keep every triangle once and never mix solid, road, ground and cut-out finishes', () => {
-  const kinds = [finishes.asphalt, finishes.leaves, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.leaves, finishes.grass, finishes.roadPaint];
+  const kinds = [finishes.asphalt, finishes.meshFence, finishes.barrier, finishes.gravel, finishes.meshFence, finishes.grass, finishes.roadPaint];
   const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
-  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 5 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
+  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 4 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
   const mesh = batchTrack({ vertices, indices: Uint32Array.from({ length: kinds.length * 3 }, (_, i) => i) });
   expect([...mesh.indices].sort((a, b) => a - b)).toEqual(Array.from({ length: kinds.length * 3 }, (_, i) => i));
   const drawn = mesh.batches.map(({ group, start, count }) => ({ group,
     kinds: [...new Set(Array.from(mesh.indices.subarray(start, start + count), v => vertices[v * VERTEX_FLOATS + 11]))] }));
   expect(drawn).toEqual([
-    { group: 'road', kinds: [finishes.asphalt] }, { group: 'leaves', kinds: [finishes.leaves] }, { group: 'fence', kinds: [finishes.meshFence] },
-    { group: 'crowd', kinds: [finishes.spectator] }, { group: 'solid', kinds: [finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
-    { group: 'ground', kinds: [finishes.grass] }, { group: 'road', kinds: [finishes.roadPaint] },
+    { group: 'road', kinds: [finishes.asphalt] }, { group: 'fence', kinds: [finishes.meshFence] }, { group: 'solid', kinds: [finishes.barrier] },
+    { group: 'ground', kinds: [finishes.gravel] }, { group: 'fence', kinds: [finishes.meshFence] }, { group: 'ground', kinds: [finishes.grass] },
+    { group: 'road', kinds: [finishes.roadPaint] },
   ]);
 });
 

@@ -119,7 +119,9 @@ if (import.meta.main) {
     const { buildLayout } = await import('../../src/supernova/circuit/catalog');
     const { buildWorld } = await import('../../src/supernova/circuit/world');
     const layout = buildLayout(trackId);
-    circuit = () => buildWorld(layout, 'practice');
+    const { makeLand } = await import('../../src/supernova/circuit/loadGround'), { groundOf } = await import('../../src/supernova/circuit/ground');
+    const { data } = await makeLand(layout, new URL('../../public/', import.meta.url).href);
+    circuit = () => buildWorld(layout, 'practice', groundOf(data));
   }
   await exportModels(outDir, { teams: FILM_GRID.teams, buildCar, buildCircuit: circuit }, teamId);
 }

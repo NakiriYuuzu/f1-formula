@@ -1,54 +1,51 @@
 import { Color, Mesh, type Group } from 'three';
 import type { BuiltTrack } from '../../core/types';
-import { Rng } from '../../render/core/canvas';
-import { Disposer } from '../../render/core/disposer';
-import { qualityProfile } from '../../render/core/quality';
-import { GROUND_STYLES } from '../../render/core/surfaceTextures';
 import type { SceneryContext } from '../../render/track/context';
-import { layoutFeatures } from '../../render/track/features';
-import { planLandmarks, buildLandmarks } from '../../render/track/landmarks';
-import { buildTerrain } from '../../render/track/terrain';
-import { TrackFrame } from '../../render/track/trackFrame';
+import { buildLandmarks } from '../../render/track/landmarks';
+import type { TrackFrame } from '../../render/track/trackFrame';
 import { inRangeS, signedDeltaS } from '../../track/loop';
 import { PIT_BOX_ROW_HALF } from '../../track/pit';
 import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
 import { Batch, frame, type Laid, type Point } from './geometry';
+import type { Ground } from './ground';
+import { climateOf, TILES } from './landMaps';
+import { buildQuays } from './quays';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
-import { sites } from './sites';
+import { siteOf } from './site';
 import { APRON, tyreWalls, tyreWork } from './trackside';
-import { buildCity, type City } from './city';
-import earth from './earth.json';
-import woodland from './woodland.json';
+import { tunnelShell } from './tunnel';
+import { besideTrack } from './verge';
 
-// Preserve the original terrain edits, tunnel profiles and site-specific structures, not their WebGL materials.
-function scenery(group: Group, ground: number): Part[] {
+// Keep the shapes of the WebGL landmarks and tunnel tubes, not their materials. The land over a tunnel is ours: tunnel.ts.
+function scenery(group: Group): Part[] {
   const parts: Part[] = [];
   group.updateMatrixWorld(true);
   group.traverse(node => {
-    if (!(node instanceof Mesh) || node.material.name === 'tunnel-floor') return;
+    if (!(node instanceof Mesh) || node.material.name === 'tunnel-floor' || /^tunnel:(cover|portal)/.test(node.name)) return;
     const material = node.material;
-    const grass = node.name === 'terrain';
-    const color = grass ? new Color(ground).multiply(material.color) : material.color;
     const lamp = /glow|light/.test(material.name);
     const glass = /windows|glass|towers/.test(node.name);
     const geometry = node.geometry.applyMatrix4(node.matrixWorld);
+    // The WebGL edition paints the light in a tunnel onto its walls. Here they are concrete.
+    const inner = material.name === 'tunnel-inner';
     parts.push({ name: `${group.name}-${parts.length}-${node.name}`, geometry,
-      color: color.getHex(), roughness: glass ? .21 : material.roughness ?? .85, metalness: material.metalness,
-      finish: grass ? 'terrain' : lamp ? 'lamp' : glass ? 'glass' : undefined });
+      color: inner ? 0x7d776b : material.color.getHex(), roughness: glass ? .21 : material.roughness ?? .85, metalness: material.metalness,
+      finish: lamp ? 'lamp' : glass ? 'glass' : inner ? 'barrier' : undefined });
   });
   return parts;
 }
 
-function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean): Part[] {
+function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground['heightAt']): Part[] {
   const road = new Batch('Asphalt', 0x50545a, .86, 'asphalt');
   const pit = new Batch('Asphalt', 0x65686b, .82, 'asphalt');
   const edge = new Batch('Edge paint', 0xf2f1e6, .65, 'roadPaint');
   const apron = new Batch('Painted runoff', APRON[t.def.biome], .7, 'roadPaint');
   const stripes = [new Batch('Red kerbs', 0xdd2436, .65, 'kerb'), new Batch('White kerbs', 0xf7f5ed, .65, 'kerb')];
-  const verge = new Batch('Verges', ground, .97, 'grass');
-  const gravel = new Batch('Gravel traps', 0xb9a280, .96);
+  const { verge: soil, tiles: [ground] } = climateOf(t.def);
+  const verge = new Batch('Verges', new Color(...soil).getHex(), .97, ground === TILES.sand ? 'sand' : 'grass');
+  const gravel = new Batch('Gravel traps', 0x8e877a, .96, 'gravel');
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
   const wall = new Batch('Concrete barriers', 0xaeada8, .82, 'barrier');
   const wire = new Batch('Wire mesh', 0x505760, .51, 'meshFence', .55);
@@ -58,6 +55,9 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
   const at = (i: number, l: number, h = 0): Point => [t.px[i] + l * t.rx[i], t.py[i] + h, t.pz[i] + l * t.rz[i]];
   const work = tyreWork(t);
   const tyres = tyreWalls(t, f, (i, side) => !(side === f.pitSign && f.inPit[i]));
+  // Barriers reach down to the ground behind them, over a quay or a steep bank as a wall.
+  const foot = (i: number, l: number) => t.deck[i] ? -.68
+    : Math.min(-.6, ...[1.5, 3.5].map(d => { const [x, , z] = at(i, l + Math.sign(l) * d); return height(x, z) - t.py[i] - .5; }));
   for (let i = 0; i < t.count; i++) {
     const j = (i + 1) % t.count;
     const a = t.halfWidth[i], b = t.halfWidth[j];
@@ -69,7 +69,6 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
     if (t.deck[i]) steel.quad(at(i, -a, -.55), at(j, -b, -.55), at(j, b, -.55), at(i, a, -.55));
     for (const side of [-1, 1]) {
       const kerb = side > 0 ? t.kerbRight : t.kerbLeft;
-      const surf = side > 0 ? t.runoffSurfaceRight : t.runoffSurfaceLeft;
       const barrier = side > 0 ? f.barrierR : f.barrierL;
       const w = kerb[i], v = kerb[j];
       const strip = (m: Batch, p: Point, q: Point, r: Point, s: Point) => {
@@ -78,7 +77,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
       const lay = (m: Batch, p: Laid, q: Laid, r: Laid, s: Laid) => {
         if (side === 1) m.lay(p, q, r, s); else m.lay(q, p, s, r);
       };
-      const pitSide = racing && side === f.pitSign && (f.inPit[i] || f.inPit[j]);
+      const beside = besideTrack(t, f, i, side, racing), pitSide = beside === 'pit';
       if (!pitSide || f.pitStraight[i] || i % 3 === 0) {
         lay(edge, lane(i, side * (a - .32), .009), lane(i, side * (a - .14), .009),
           lane(j, side * (b - .14), .009), lane(j, side * (b - .32), .009));
@@ -101,18 +100,23 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
       }
       const set = side > 0 ? tyres.set.right : tyres.set.left;
       const left = side * (barrier[i] + set[i]), right = side * (barrier[j] + set[j]);
-      const surface = surf[i] === 1 ? gravel : surf[i] === 2 || t.def.street || t.deck[i] ? runoff : verge;
+      const surface = { pit, gravel, runoff, verge }[beside];
       // Behind a kerb on paved ground lies a painted band.
-      const band = surface === runoff && !pitSide && w && v && Math.min(barrier[i] - a - w, barrier[j] - b - v) > 4 ? 1.6 : 0;
+      const band = surface === runoff && w && v && Math.min(barrier[i] - a - w, barrier[j] - b - v) > 4 ? 1.6 : 0;
       if (band) lay(apron, lane(i, side * (a + w)), lane(i, side * (a + w + band)), lane(j, side * (b + v + band)), lane(j, side * (b + v)));
-      strip(pitSide ? pit : surface, at(i, side * (a + w + band)), at(i, left), at(j, right), at(j, side * (b + v + band)));
+      const corners = [at(i, side * (a + w + band)), at(i, left), at(j, right), at(j, side * (b + v + band))] as const;
+      if (surface === gravel || surface === verge) {
+        // Metres from the tarmac or its kerb, and along the lap.
+        const [near, out, next, back] = corners, reach = Math.abs(left) - a - w, onward = Math.abs(right) - b - v;
+        lay(surface, { p: near, u: 0, v: s }, { p: out, u: reach, v: s }, { p: next, u: onward, v: end }, { p: back, u: 0, v: end });
+      } else strip(surface, ...corners);
       if (pitSide && Math.abs(signedDeltaS(t, t.pit.box, t.s[i] + t.spacing / 2)) < PIT_BOX_ROW_HALF) continue;
       const fence = (m: Batch, lo: number, hi: number) =>
         strip(m, at(i, left, lo), at(i, left, hi), at(j, right, hi), at(j, right, lo));
       // The same, and it knows its place: along the lap and above the road.
       const post = (k: number, h: number): Laid => ({ p: at(k, k === i ? left : right, h), u: k === i ? s : end, v: h });
-      const upright = (m: Batch, lo: number, hi: number) => lay(m, post(i, lo), post(i, hi), post(j, hi), post(j, lo));
-      upright(wall, t.deck[i] ? -.68 : -1.8, 0);
+      const upright = (m: Batch, lo: number, hi: number, next = lo) => lay(m, post(i, lo), post(i, hi), post(j, hi), post(j, next));
+      upright(wall, foot(i, left), 0, foot(j, right));
       const panel = i % 96 < 36;
       upright(t.def.street ? wall : rail, 0, panel ? .78 : 1.13);
       if (panel) upright(accent, .78, 1.13);
@@ -134,33 +138,14 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
   })];
 }
 
-function surroundings(ctx: SceneryContext, height: (x: number, z: number) => number, lamps: number[], racing: boolean, city?: City): Part[] {
-  const { track: t, frame: f, biome, seed } = ctx;
-  const rng = new Rng(seed);
+function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], racing: boolean): Part[] {
+  const { track: t, frame: f, biome } = ctx, height = ground.heightAt;
   const metal = new Batch('Steel', 0x35404c, .43, undefined, .48);
   const glass = new Batch('Glazing', 0x335c79, .19, 'glass', .38);
   const fascia = new Batch('Fascia', biome === 'desert' ? 0xa92744 : 0x036776);
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
-  const detail = new Rng(seed + 17);
-  const crowd = [0xc33526, 0x233245, 0xef9128, 0xd6d6ce, 0x345885].map(c => new Batch('Spectators', c, .9, 'spectator'));
-  const leaf = new Batch('Canopy', biome === 'autumn' ? 0xa85d28 : 0x405d2c, .96, 'leaves');
-  const all = [metal, glass, fascia, white, light, leaf, ...crowd];
-  const map = earth[t.def.id as keyof typeof earth];
-  const scale = map ? t.length / map.length : 1;
-  function oak(x: number, y: number, z: number, size: number) {
-    if (city) {
-      const u = Math.floor(256 + (x / scale - map.x) / 8);
-      const v = Math.floor(256 + (z / scale - map.z) / 8);
-      if (city.occupied[v * 512 + u]) return;
-    }
-    const angle = detail.range(0, Math.PI);
-    for (let i = 0; i < 3; i++) {
-      const a = angle + i * Math.PI / 3;
-      const dx = size * .48 * Math.cos(a), dz = size * .48 * Math.sin(a);
-      leaf.quad([x - dx, y, z - dz], [x + dx, y, z + dz], [x + dx, y + size, z + dz], [x - dx, y + size, z - dz]);
-    }
-  }
+  const all = [metal, glass, fascia, white, light];
   function finish(name: string) { for (const m of all) m.flush(name); }
   const home = poseAt(t, 0, 0);
   const p = frame(home.x, home.z, home.yaw);
@@ -168,12 +153,21 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
   // Monaco's timing line cuts across the exit ramp. Anchor the post beyond it, not in the merge.
   const support = racing ? (f.pitStraight[0] ? Math.abs(t.pit.wallOffset) : f.barrierAt(0, f.pitSign)) : span;
   const centre = -f.pitSign * (support - span) / 2;
-  for (const sign of [-1, 1]) {
-    const u = sign * (sign === -f.pitSign ? support : span);
-    metal.beam(p(u, home.y - .5, 0), p(u, home.y + 7.2, 0), .4);
+  // A truss on two legs, with a plain board along its middle.
+  const ends = [centre - (span + support) / 2, centre + (span + support) / 2], [under, over] = [home.y + 6.16, home.y + 7.4];
+  for (const u of ends) for (const du of [-.2, .2]) for (const v of [-.5, .5]) {
+    metal.beam(p(u + du, home.y - .5, v), p(u + du, over, v), .11);
+    if (du > 0) for (let k = 0; k < 6; k++) metal.beam(p(u - du, home.y + k * 1.03, v), p(u + du, home.y + (k + 1) * 1.03, v), .06);
+    if (v > 0) for (let k = 0; k < 6; k++) metal.beam(p(u + du, home.y + k * 1.03, k % 2 ? v : -v), p(u + du, home.y + (k + 1) * 1.03, k % 2 ? -v : v), .06);
   }
-  fascia.box(...p(centre, home.y + 6.7, 0), span + support + .5, 1.4, 1.1, home.yaw);
-  white.box(...p(centre, home.y + 7.38, 0), span + support + .6, .14, 1.2, home.yaw);
+  const bays = Math.round((ends[1] - ends[0]) / 1.3), bay = (k: number) => ends[0] + (ends[1] - ends[0]) * k / bays;
+  for (const v of [-.5, .5]) {
+    for (const y of [under, over]) metal.beam(p(ends[0], y, v), p(ends[1], y, v), .12);
+    for (let k = 0; k < bays; k++) metal.beam(p(bay(k), k % 2 ? over : under, v), p(bay(k + 1), k % 2 ? under : over, v), .07);
+  }
+  for (let k = 0; k <= bays; k++) for (const y of [under, over]) metal.beam(p(bay(k), y, -.5), p(bay(k), y, .5), .07);
+  fascia.box(...p(centre, home.y + 6.78, 0), span + support - .6, .74, 1.16, home.yaw);
+  white.box(...p(centre, home.y + 6.38, 0), span + support - .6, .06, 1.18, home.yaw);
   for (let i = -2; i <= 2; i++) {
     metal.box(...p(i * .8, home.y + 5.6, 0), .72, .94, .46, home.yaw);
     light.box(...p(i * .8, home.y + 5.6, -.25), .4, .34, .08, home.yaw);
@@ -247,92 +241,16 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
       fascia.box(...at(off + 5 * side, y + 4.62, 0), 1.5, .56, length, yaw);
       light.box(...at(off + 5 * side, y + 4.2, 0), .45, .18, length - 1, yaw);
       finish(`Pit-bay-${i}`);
-      continue;
     }
-    const stand = (side !== t.pit.side && f.pitStraight[i]) || ctx.featureStands.some(a => {
-      const delta = Math.abs(a.k - i);
-      return side === a.side && Math.min(delta, t.count - delta) * t.spacing < a.length / 2;
-    });
-    const dist = f.occupiedTo(i, side) + (stand ? 9 : rng.range(14, 65));
-    const [x, , z] = at(-side * dist, 0, 0);
-    const radius = stand ? 7 : biome === 'city' ? 10 : 4;
-    if (!f.isClear(x, z, radius) || ctx.exclusions.some(e => Math.hypot(x - e.x, z - e.z) < radius + e.r)) continue;
-    const h = height(x, z);
-    if (stand) {
-      const w = 5.9 * t.spacing;
-      for (let row = 0; row < 9; row++) {
-        const u = -side * (dist - 4 + row);
-        const level = y + 1 + row * .64;
-        metal.box(...at(u, level - .42, 0), 1.02, .85, w, yaw);
-        fascia.box(...at(u, level + .14, 0), .52, .28, w, yaw);
-        for (let v = -w / 2 + .35; v < w / 2 - .25; v += .61) {
-          if (detail.range(0, 1) < .14) continue;
-          const head = level + detail.range(.81, 1.07);
-          const shirt = crowd[detail.int(0, crowd.length - 1)];
-          shirt.quad(at(u, level + .2, v - .29), at(u, level + .2, v + .29), at(u, head + .26, v + .29), at(u, head + .26, v - .29));
-        }
-      }
-      for (const k of [-1, 1]) {
-        const rear = -side * (dist + 4), v = k * w * .46;
-        metal.beam(at(rear, h, v), at(rear, y + 11, v), .26);
-        metal.beam(at(rear, y + 8, v), at(-side * (dist - 5), y + 10.8, v), .17);
-      }
-      white.box(...at(-side * dist, y + 11, 0), 13, .4, w, yaw);
-      for (const u of [-5.9, 0, 5.9]) metal.box(...at(-side * (dist + u), y + 10.66, 0), .16, .3, w, yaw);
-      for (let v = -w * .5; v < w * .5; v += 3.4) {
-        metal.beam(at(-side * (dist + 6), y + 10.23, v), at(-side * (dist - 6), y + 10.65, v), .11, .24);
-      }
-      for (const dy of [1.45, 1.98]) metal.box(...at(-side * (dist - 4.67), y + dy, 0), .06, .064, w, yaw);
-      finish(`Stand-${i}`);
-    } else if (biome === 'city') {
-      if (city) continue;
-      const levels = rng.int(3, 15);
-      glass.box(x, h + 1.9 * levels, z, 14, 3.8 * levels, 15, yaw);
-      for (let j = 1; j <= levels; j++) white.box(x, h + j * 3.8, z, 14.9, .31, 15.9, yaw);
-      finish(`Building-${i}`);
-    } else if (biome !== 'desert' || i % 30 === 0) {
-      const size = rng.range(5, 14);
-      oak(x, h - .35, z, size);
-      finish(`Tree-${i}`);
-    }
-  }
-  if (Object.hasOwn(woodland, t.def.id)) {
-    const id = t.def.id as keyof typeof woodland;
-    const mask = woodland[id];
-    for (let cell = 0; cell < 128 * 128; cell++) {
-      if (!(parseInt(mask[cell >> 2], 16) & (8 >> (cell % 4)))) continue;
-      const cx = (map.x + (cell % 128 - 63.5) * 32) * scale;
-      const cz = (map.z + ((cell >> 7) - 63.5) * 32) * scale;
-      if (cx < t.bounds.minX - 320 || cx > t.bounds.maxX + 320 || cz < t.bounds.minZ - 320 || cz > t.bounds.maxZ + 320) continue;
-      for (let i = 0; i < 4; i++) {
-        const x = cx + detail.range(-16, 16), z = cz + detail.range(-16, 16);
-        if (!f.isClear(x, z, 20) || ctx.exclusions.some(e => Math.hypot(x - e.x, z - e.z) < e.r + 9)) continue;
-        oak(x, height(x, z) - .8, z, detail.range(10, 21));
-      }
-    }
-    leaf.flush('Woodland');
   }
   return all.flatMap(m => m.parts);
 }
 
 /** `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit. */
-export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: number[] = [], city?: City, teamColors: string[] = []): Part[] {
-  const { biome, street, timeOfDay } = track.def;
-  const ctx: SceneryContext = {
-    track, frame: new TrackFrame(track), biome, street, timeOfDay, geometryOnly: true,
-    quality: qualityProfile('medium'), disposer: new Disposer(), anisotropy: 1, seed: Math.round(track.length),
-    exclusions: [], lampMaterials: [], lampBase: [], lampSites: [], terrainEdits: [], featureStands: [],
-    tunnels: [], pitWing: false, teamColors,
-  };
-  const features = layoutFeatures(track, sites[track.def.id]);
-  const plan = planLandmarks(ctx, city ? features.filter(f => f.kind !== 'landmark' ||
-    (f.name !== 'lake' && f.name !== 'skyline' && f.name !== 'hillside-houses')) : features);
-  const terrain = buildTerrain(ctx);
-  const landmarks = buildLandmarks(ctx, plan, terrain.heightAtXZ);
-  const ground = new Color(GROUND_STYLES[biome].base).getHex();
+export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', ground: Ground, lamps: number[] = [], teamColors: string[] = []): Part[] {
+  const { ctx, plan } = siteOf(track, teamColors);
+  const landmarks = buildLandmarks(ctx, plan, ground.heightAt);
   const racing = use === 'race';
-  return [...scenery(terrain.group, ground), ...scenery(landmarks, ground),
-    ...buildCity(ctx, terrain.heightAtXZ, city?.buildings ?? []), ...pavement(track, ctx.frame, ground, racing),
-    ...surroundings(ctx, terrain.heightAtXZ, lamps, racing, city),
-    ...(racing ? raceDetails(ctx) : [])];
+  return [...scenery(landmarks), ...ctx.tunnels.flatMap(span => tunnelShell(ctx, ground, span)), ...buildQuays(ground),
+    ...pavement(track, ctx.frame, racing, ground.heightAt), ...surroundings(ctx, ground, lamps, racing), ...(racing ? raceDetails(ctx) : [])];
 }

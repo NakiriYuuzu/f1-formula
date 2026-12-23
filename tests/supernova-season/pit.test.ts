@@ -6,16 +6,17 @@ import { indexAtS } from '../../src/track/loop';
 
 const { buildLayout } = await import('../../src/supernova/circuit/catalog');
 const { buildWorld } = await import('../../src/supernova/circuit/world');
+const { groundFor } = await import('../supernova-circuit/land');
 const { gridSlot } = await import('../../src/race/gridPark');
 const { BOX_SLOTS, BOX_SPACING } = await import('../../src/race/world');
 
-function scene(id: string, use: 'race' | 'practice') {
+async function scene(id: string, use: 'race' | 'practice') {
   const t = buildLayout(id);
-  return { t, parts: buildWorld(t, use) };
+  return { t, parts: buildWorld(t, use, await groundFor(t)) };
 }
 
-test('practice retains its original grid and garages without the race-only pit divider', () => {
-  const { parts } = scene('monaco', 'practice');
+test('practice retains its original grid and garages without the race-only pit divider', async () => {
+  const { parts } = await scene('monaco', 'practice');
   const assemblies = new Set(parts.map(p => p.assembly));
   expect(assemblies.has('Grid-22')).toBe(true);
   expect(assemblies.has('Grid-23')).toBe(false);
@@ -24,8 +25,8 @@ test('practice retains its original grid and garages without the race-only pit d
 });
 
 for (const id of ['monaco', 'suzuka', 'baku', 'singapore']) {
-  test(`${id}: pit ramps, fast lane and all service positions are paved and unobstructed`, () => {
-    const { t, parts } = scene(id, 'race');
+  test(`${id}: pit ramps, fast lane and all service positions are paved and unobstructed`, async () => {
+    const { t, parts } = await scene(id, 'race');
     const { side, entry, laneOffset, wallOffset, box } = t.pit;
     const material = new MeshBasicMaterial({ side: DoubleSide });
     const meshes = parts.map(p => Object.assign(new Mesh(p.geometry, material), { name: p.name }));

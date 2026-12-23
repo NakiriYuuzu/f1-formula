@@ -6,7 +6,6 @@ import type { Camera } from './pose';
 import { createRenderer } from './renderer';
 import { requestDevice } from './render/device';
 import { renderTier } from './render/quality';
-import { loadCity } from './circuit/city';
 import { Simulation } from './simulation';
 import { mapFor } from './minimap';
 import { LENGTH, project } from './circuit';
@@ -40,13 +39,15 @@ function fail(reason: unknown) {
   document.querySelector('#message')!.textContent = reason instanceof Error ? reason.message : '無法啟動 Supernova，請重新載入。';
 }
 
-async function prepareModels(id: string, includeCars: boolean) {
-  const city = await loadCity(id);
+function prepareModels(id: string, includeCars: boolean) {
   return new Promise<Models>((resolve, reject) => {
     const worker = new Worker(new URL('./assets.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (event: MessageEvent<Models>) => { worker.terminate(); resolve(event.data); };
+    worker.onmessage = ({ data }: MessageEvent<Models | { error: string }>) => {
+      worker.terminate();
+      if ('error' in data) reject(Error(data.error)); else resolve(data);
+    };
     worker.onerror = () => { worker.terminate(); reject(Error('賽車或場景建模失敗。')); };
-    worker.postMessage({ id, includeCars, city });
+    worker.postMessage({ id, includeCars, base: new URL('./', document.baseURI).href });
   });
 }
 

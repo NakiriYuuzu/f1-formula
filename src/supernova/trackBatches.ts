@@ -2,7 +2,7 @@ import { Box3, Sphere, Vector3 } from 'three';
 import { VERTEX_FLOATS, finishes, type Mesh } from './mesh';
 
 /** Finishes with holes go through their own pipelines, and so does the road. It and the ground throw no shadow. Everything else is solid. */
-const groups = { solid: [], ground: [finishes.grass, finishes.terrain], road: [finishes.asphalt, finishes.kerb, finishes.roadPaint], leaves: [finishes.leaves], fence: [finishes.meshFence], crowd: [finishes.spectator] };
+const groups = { solid: [], ground: [finishes.grass, finishes.gravel, finishes.sand, finishes.terrain], road: [finishes.asphalt, finishes.kerb, finishes.roadPaint], fence: [finishes.meshFence] };
 export type BatchGroup = keyof typeof groups;
 const names = Object.keys(groups) as BatchGroup[];
 const groupOf = new Map(names.flatMap(name => groups[name].map((finish): [number, BatchGroup] => [finish, name])));

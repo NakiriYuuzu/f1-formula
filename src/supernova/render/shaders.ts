@@ -1,3 +1,4 @@
+import { TILES } from '../circuit/landMaps';
 import { finishes } from '../mesh';
 import { FLOODLIGHTS_WGSL } from '../lamps';
 import { FRAME_WGSL, LIGHTS } from './frame';
@@ -11,6 +12,7 @@ import light from './wgsl/light.wgsl?raw';
 import reflect from './wgsl/reflect.wgsl?raw';
 import shadows from './wgsl/shadows.wgsl?raw';
 import skySource from './wgsl/sky.wgsl?raw';
+import tiles from './wgsl/tiles.wgsl?raw';
 
 const upper = (name: string) => name.replace(/[A-Z]/g, c => `_${c}`).toUpperCase();
 
@@ -30,5 +32,7 @@ export const LIGHTING = `${reflect}\n${shadows}\n${lamps}\n${light}`;
 export const CASTING = cast;
 /** distanceAt(): for modules of the air stage. */
 export const AIR = air;
+/** tileAt() and the layers of gpu.tiles by name, TILE_TURF, TILE_ROCK...: for modules that bind gpu.tiles and gpu.tileRelief as `tiles` and `tileRelief`. */
+export const GROUND_TILES = `${Object.entries(TILES).map(([name, layer]) => `const TILE_${upper(name)} = ${layer}u;`).join('\n')}\n${tiles}`;
 /** The finishes of mesh.ts by name: PAINT, RAIN_LIGHT... */
 export const FINISHES = Object.entries(finishes).map(([name, id]) => `const ${upper(name)} = ${id}u;`).join('\n');

@@ -24,12 +24,15 @@ fn openToSun(level: u32, q: vec3f) -> bool {
   return textureSampleCompareLevel(shadowBlocks, shadowSampler, ((q.xy - box.xy) / box.z * vec2f(.5, -.5) + .5) * SUN_BLOCKS, level, q.z - (.02 + .5 * box.w) / f.sunDepth) >= 1;
 }
 
-// The land's own shadow: see `terrainShade` in layer.ts.
-fn terrainVisibility(p: vec3f) -> f32 {
-  if (f.terrainShade.z <= 0) { return 1.; }
-  let at = (p.xz - f.terrainShade.xy) * f.terrainShade.z + .5;
-  let shade = textureSampleLevel(terrainShade, linearSampler, at, 0);
-  return select(1., smoothstep(shade.r - shade.g, shade.r + shade.g, p.y), all(abs(at - .5) < vec2f(.5)));
+// What hills far beyond the boxes leave of the sun. See hills.wgsl for the map.
+fn pastHills(p: vec3f) -> f32 {
+  if (f.land.z == 0) { return 1.; }
+  let place = p.xz - f.land.xy;
+  let near = all(abs(place * f.land.z) < vec2f(.48));
+  let hill = textureSampleLevel(horizon, linearSampler, place * select(f.land.w, f.land.z, near) + .5, select(1, 0, near), 0);
+  // Towers rise into the light that the ground below them has lost.
+  let steepest = hill.x - max(0, p.y - hill.z - 3) * hill.y;
+  return smoothstep(-.006, .006, f.sun.y / max(length(f.sun.xz), .001) - steepest);
 }
 
 // The share of the sun's light that reaches a point of a surface: `n` is the normal of the surface itself, without bumps.
@@ -38,7 +41,7 @@ fn visibility(p: vec3f, n: vec3f) -> f32 {
   let last = CASCADES - 1;
   let q = (f.sunView * vec4f(p, 1)).xyz;
   let known = select(within(last, q), 0., q.z >= 1);
-  let land = terrainVisibility(p) * step(0, dot(n, f.sun));
+  let land = pastHills(p) * step(0, dot(n, f.sun));
   if (land * known <= 0) { return land; }
   // How the surface falls away along the light, for each metre across it.
   var slope = vec2f(dot(n, vec3f(f.sunView[0].x, f.sunView[1].x, f.sunView[2].x)), dot(n, vec3f(f.sunView[0].y, f.sunView[1].y, f.sunView[2].y)))

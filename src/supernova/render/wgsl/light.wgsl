@@ -12,7 +12,6 @@ struct Surface {
   glow: vec3f, // light the surface gives off
   water: f32, // open water
   face: vec3f, // normal of the surface without bumps, for its shadow. Left out: `n`
-  lift: f32, // look for shadows this far towards the light (m): over the crown of a tree that is drawn as flat cards
 }
 // A clear layer over a surface: varnish on paint, water on the road.
 struct Film {
@@ -68,7 +67,7 @@ fn falling(s: Surface, film: Film) -> Falling {
   // Where the floodlights are ten times as bright nobody sees the shadows of the moon.
   var seen = 1.;
   if (FLOODLIT) { seen = smoothstep(.1, .2, dot(sun, LUMA) / max(dot(light + around, LUMA), .0001)); }
-  if (seen > 0) { light += sun * mix(1, visibility(s.p + f.sun * s.lift, face), seen); } else { light += sun; }
+  if (seen > 0) { light += sun * mix(1, visibility(s.p, face), seen); } else { light += sun; }
   return Falling(around, light);
 }
 // What leaves for the eye. Alpha: the share of it that comes from all around, which ambient occlusion may take away. A mirror

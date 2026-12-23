@@ -9,6 +9,8 @@ export const LIGHTS = 8;
 export const CASCADES = 3;
 /** Most floodlights that cast shadows in a view: `lampShadows` has one number for each. */
 export const LAMP_MAPS = 4;
+/** `mirrorLevel` while no water is mirrored. */
+export const NO_MIRROR = -1e6;
 
 const FIELDS = {
   clip: 'mat4x4f', // world to clip space, for culling. Rasterise with projectWorld()
@@ -21,7 +23,6 @@ const FIELDS = {
   sunDepth: 'f32', // metres from 0 to 1 along the light
   bridge: 'f32', // 1: where the lap crosses over itself, this view sees the upper road. See roadMap.ts
   cascades: `array<vec4f, ${CASCADES}>`, // each box in the frame of sunView: middle XY, half its edge (0: not in use), size of a texel
-  terrainShade: 'vec4f', // place of the map `terrainShade` in the world: middle XZ, 1 / edge (0: there is none), see layer.ts
   lamps: `array<vec4f, ${LIGHTS}>`, // nearest floodlights at night: position, strength
   lampShadows: 'vec4f', // which floodlight (index in `floodlights`, or -1) each shadow map belongs to
   lampStrength: 'vec4f', // how strong each of these shadows is, 0..1
@@ -32,7 +33,8 @@ const FIELDS = {
   glow: 'f32', sharpen: 'f32', saturation: 'f32', contrast: 'f32', // see composite.wgsl
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
   probe: 'vec3f', // where the car reflection probe stands
-  earth: 'vec4f', // survey centre XZ, inverse map span, race-to-survey scale
+  mirrorLevel: 'f32', // height of the still water that the mirror shows while the road is dry, else NO_MIRROR. See mirrorHeight()
+  land: 'vec4f', // centre of the surveyed land XZ, 1 / width of its near ring and of the horizon. 0: no land
 } as const;
 export type FrameField = keyof typeof FIELDS;
 

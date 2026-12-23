@@ -1,4 +1,5 @@
 import { bindings } from './bindings';
+import { groundTiles } from './images';
 import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
 import { OPENNESS } from './occlusion';
 import type { RenderTier } from './quality';
@@ -16,6 +17,8 @@ declare global {
 
 /** Reversed: near 1, far 0. */
 export const DEPTH = 'depth32float';
+/** Edge of the map of what the hills hide of the sun. */
+const HORIZON = 512;
 /** Linear light, before exposure and tone mapping. */
 export const HDR = 'rgba16float';
 
@@ -27,7 +30,7 @@ const uncovered: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'zero' 
 const darker: GPUBlendComponent = { operation: 'min', srcFactor: 'one', dstFactor: 'one' };
 /** Six textures. A stage may read 16, on a phone as on a desktop, so each one more here is one less for every layer: see layer.ts. */
 const LIT = { shadowMap: 'texture_depth_2d_array', lampShadow: 'texture_depth_2d_array', shadowBlocks: 'texture_depth_2d_array', floodlights: 'read Floodlights',
-  terrainShade: 'texture_2d<f32>', reflection: 'texture_2d<f32>', surroundings: 'texture_2d_array<f32>' };
+  horizon: 'texture_2d_array<f32>', reflection: 'texture_2d<f32>', surroundings: 'texture_2d_array<f32>' };
 
 /** `uniforms` and `poses` are written by the frame graph before a view is submitted. */
 export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GPUBuffer, poses: GPUBuffer) {
@@ -61,7 +64,6 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     device.createPipelineLayout({ label, bindGroupLayouts: [shared.layout, ...groups] });
 
   const skylight = device.createBuffer({ label: 'skylight', size: SKYLIGHT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const unshaded = device.createTexture({ label: 'no terrain shade', size: [1, 1], format: HDR, usage: GPUTextureUsage.TEXTURE_BINDING });
   const surroundings = device.createTexture({ label: 'surroundings', size: [tier.probeSize, tier.probeSize, 2], mipLevelCount: SURROUNDINGS_MIPS, format: HDR,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const frame = shared.bind({
@@ -72,12 +74,14 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
   });
   const none = empty.bind({});
+  const horizon = device.createTexture({ label: 'hills', size: [HORIZON, HORIZON, 2], format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
+  const tiles = groundTiles(device, 'rgba8unorm-srgb'), tileRelief = groundTiles(device, 'rgba8unorm');
   const gpu: SceneGpu = {
-    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(), lens: {},
+    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, horizon, tiles, tileRelief, lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
-    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
-      const { inputs, targets, multisample, depthStencil } = stages[stage];
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid }: PipelineOptions) {
+      const { inputs, targets, multisample, depthStencil: depth } = stages[stage], depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
         vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets, constants } : undefined });
     },
@@ -101,5 +105,5 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       return pass;
     },
   };
-  return { gpu, none, dispose() { skylight.destroy(); surroundings.destroy(); unshaded.destroy(); } };
+  return { gpu, none, dispose() { for (const resource of [skylight, surroundings, horizon, tiles, tileRelief]) resource.destroy(); } };
 }

@@ -568,7 +568,7 @@ describe('human crashes', () => {
 
   test('light wall contact, or the safety car setting off: no incident', () => {
     const light = race({ laps: 8, safetyCar: 'standard', seed: 2 });
-    const touch = crash(light.world, light.track, { steer: -1, sec: 0.24, until: 64, at: WALL_S });
+    const touch = crash(light.world, light.track, { steer: -1, sec: 0.26, until: 64, at: WALL_S });
     expect(touch.peak).toBeGreaterThan(0);
     expect(touch.peak).toBeLessThan(HEAVY_IMPACT);
     expect(touch.humanIncidents).toBe(0);

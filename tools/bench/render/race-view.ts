@@ -28,8 +28,8 @@ const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
 const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'close', 'aerial'];
 const SKYWARD = /^sky(\d+)$/;
-/** From here to there: metres into the lap, metres right of the middle of the road, metres above it. */
-const STAND = /^s(\d+)_(-?[\d.]+)_([\d.]+)_to(\d+)_(-?[\d.]+)_([\d.]+)(?:_(\d+))?$/;
+/** A place beside the lap and one to look at, each as metres into the lap, metres to its right, metres up; then the vertical field of view. */
+const STAND = /^s(\d+)_(-?[\d.]+)_(-?[\d.]+)_to(\d+)_(-?[\d.]+)_(-?[\d.]+)(?:_(\d+))?$/;
 /** The followed car is turned into the barrier, or its wheel climbs another one, and the picture taken so many seconds later. */
 const THROWN = /^(wall|flip)(\d+(?:\.\d+)?)$/;
 /** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. A crash takes as many as it is old. */

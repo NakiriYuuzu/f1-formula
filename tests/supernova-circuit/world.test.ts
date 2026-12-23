@@ -8,6 +8,10 @@ import { poseAt, projectToTrack } from '../../src/track/project';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { contact } from '../../src/supernova/circuit/route';
 import { buildWorld } from '../../src/supernova/circuit/world';
+import { WALL_WORDS } from '../../src/supernova/city';
+import { ROW_WORDS } from '../../src/supernova/city/stands';
+import type { Models } from '../../src/supernova/mesh';
+import { groundFor } from './land';
 import { Simulation } from '../../src/supernova/simulation';
 import { SceneData } from '../../src/supernova/pose';
 
@@ -27,13 +31,33 @@ test('the extra layouts include the 2023 calendar and later venues, without alte
   expect(() => buildLayout('missing')).toThrow('未知賽道');
 });
 
-test('practice scenery keeps the park lakes, marina and both Madrid footbridges distinct from the original Suzuka wheel', () => {
-  const parts = (id: string) => buildWorld(buildLayout(id), 'practice').map(p => p.name);
-  expect(parts('melbourne').filter(n => n.endsWith('-lake:water'))).toHaveLength(2);
-  expect(parts('miami').some(n => n.endsWith('-marina:water'))).toBe(true);
-  expect(parts('madrid').filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
-  expect(parts('suzuka').some(n => n.endsWith('-ferris-wheel'))).toBe(true);
-});
+test('practice scenery keeps both Madrid footbridges, and leaves lakes, towers and the Suzuka wheel to the survey and the town', async () => {
+  const parts = async (id: string) => {
+    const track = buildLayout(id);
+    return buildWorld(track, 'practice', await groundFor(track)).map(p => p.name);
+  };
+  const madrid = await parts('madrid'), suzuka = await parts('suzuka');
+  expect(madrid.filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
+  for (const name of [...madrid, ...suzuka]) expect(name).not.toMatch(/water|skyline|ferris-wheel/);
+}, 30000);
+
+test('the practice page gets houses, stands with people, street lamps and the Suzuka wheel', async () => {
+  const worker = new Worker(new URL('../../src/supernova/assets.worker.ts', import.meta.url).href);
+  const { track, layout, land } = await new Promise<Models>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<Models | { error: string }>) => 'error' in data ? reject(Error(data.error)) : resolve(data);
+    worker.onerror = event => reject(Error(event.message));
+    worker.postMessage({ id: 'suzuka', includeCars: false, base: new URL('../../public/', import.meta.url).href });
+  }).finally(() => worker.terminate());
+  expect(track.indices.length).toBeGreaterThan(0);
+  const { walls, people, lamps, vertices } = land!.town!;
+  expect(walls.length / WALL_WORDS).toBeGreaterThan(5000);
+  expect(people.length / ROW_WORDS).toBeGreaterThan(500);
+  expect(lamps.near.length / 4).toBeGreaterThan(50);
+  // The wheel stands by the final corner, higher than all else there.
+  const at = new Float32Array(vertices.buffer), i = Math.round(.942 * layout!.count), x = layout!.px[i] - 89 * layout!.rx[i], z = layout!.pz[i] - 89 * layout!.rz[i];
+  const near = Array.from({ length: at.length / 5 }, (_, v) => 5 * v).filter(v => Math.hypot(at[v] - x, at[v + 2] - z) < 30).map(v => at[v + 1]);
+  expect(Math.max(...near) - Math.min(...near)).toBeGreaterThan(45);
+}, 60000);
 
 for (const { id } of circuits) {
   test(`${id}: closed course, elevation and an unassisted dry and wet lap`, () => {
@@ -69,9 +93,9 @@ for (const { id } of circuits) {
   });
 }
 
-test('Baku concrete walls stay outside both roadways along the shared boulevard', () => {
+test('Baku concrete walls stay outside both roadways along the shared boulevard', async () => {
   const t = buildLayout('baku');
-  const walls = buildWorld(t, 'practice').find(p => p.name === 'Concrete barriers')!;
+  const walls = buildWorld(t, 'practice', await groundFor(t)).find(p => p.name === 'Concrete barriers')!;
   const pos = walls.geometry.attributes.position;
   let clearance = Infinity;
   for (let i = 0; i < pos.count; i++) {
@@ -81,10 +105,10 @@ test('Baku concrete walls stay outside both roadways along the shared boulevard'
   expect(clearance).toBeGreaterThan(.5);
 });
 
-test('no lighting mast on the lower road pierces the Suzuka bridge, and those above it are its own', () => {
+test('no lighting mast on the lower road pierces the Suzuka bridge, and those above it are its own', async () => {
   const t = buildLayout('suzuka');
   const frame = new TrackFrame(t);
-  const masts = Map.groupBy(buildWorld(t, 'practice').filter(p => p.assembly?.startsWith('Mast-')), p => p.assembly!);
+  const masts = Map.groupBy(buildWorld(t, 'practice', await groundFor(t)).filter(p => p.assembly?.startsWith('Mast-')), p => p.assembly!);
   expect(masts.size).toBeGreaterThan(0);
   let own = 0;
   for (const [name, parts] of masts) {
@@ -101,9 +125,9 @@ test('no lighting mast on the lower road pierces the Suzuka bridge, and those ab
   expect(own).toBeGreaterThan(0);
 });
 
-test('the lighting masts of the pit lane stand on the garage roofs, and beside them on the ground', () => {
+test('the lighting masts of the pit lane stand on the garage roofs, and beside them on the ground', async () => {
   const t = buildLayout('monza');
-  const masts = Map.groupBy(buildWorld(t, 'race').filter(p => /^Mast-.*-pit$/.test(p.assembly ?? '')), p => p.assembly!);
+  const masts = Map.groupBy(buildWorld(t, 'race', await groundFor(t)).filter(p => /^Mast-.*-pit$/.test(p.assembly ?? '')), p => p.assembly!);
   let onRoof = 0;
   for (const parts of masts.values()) {
     let [x, foot, z] = [0, Infinity, 0];
@@ -129,9 +153,9 @@ test('Suzuka contact stays on the correct level on both sides of the crossover',
   expect(bottom.height).toBeCloseTo(lower.height, 5);
 });
 
-test('the Spa road, kerb, mirror plane and starting suspension agree with the elevation profile', () => {
+test('the Spa road, kerb, mirror plane and starting suspension agree with the elevation profile', async () => {
   const t = buildLayout('spa');
-  const parts = buildWorld(t, 'practice');
+  const parts = buildWorld(t, 'practice', await groundFor(t));
   const road = parts.filter(p => p.finish === 'asphalt' || p.finish === 'kerb').map(p => new Mesh(p.geometry, new MeshBasicMaterial()));
   for (const mesh of road) {
     const n = mesh.geometry.attributes.normal;

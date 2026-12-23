@@ -3,7 +3,7 @@
 在瀏覽器裡就能玩的開輪方程式賽車遊戲。玩法類型參考商業賽車遊戲常見的模式（單場大獎賽、計時賽、車手生涯、車隊經營、劇情、分割畫面）。
 賽季取自電影《F1》：2023 年的 10 支真實車隊加上 APXGP，共 11 隊 22 車；原創劇情「新星之路」保留虛構名單。賽道共 45 條（每條都可反向，共 90 種佈局）：
 **40 條依真實賽道佈局重現**，以地名命名，2023 年賽曆的 22 站全部包含在內，加上 5 條原創虛構賽道。
-賽車外形重現通用的現代 F1 賽車，不仿製特定車款。車輛模型與音效由程式即時生成；WebGPU 繪圖另用隨遊戲提供的衛星底圖與材質，執行期不向外部下載資產。
+賽車外形重現通用的現代 F1 賽車，不仿製特定車款。車輛模型與音效由程式即時生成；WebGPU 繪圖另用隨遊戲提供的實測地形、衛星影像與材質，執行期不向外部下載資產。
 
 > **聲明**：本作是非商業的同人作品，與任何真實賽車系列、賽事主辦單位、賽道、車隊、車手、贊助商或遊戲發行商都沒有關聯，
 > 也沒有取得授權或背書。真實車隊與車手名稱、電影《F1》的 APXGP 與其車手名稱用於辨識名單，模型不含官方標誌、贊助商圖樣或肖像。遊戲中的 DRS、ERS 等詞彙為一般賽車術語。
@@ -34,17 +34,15 @@
 
 安全車或虛擬安全車出動時，依旗號保持順位。VSC 結束預告後仍須保持非負差值，等綠旗再加速。安全車帶到最後一圈時，保持順位通過終點。紅旗時自己開回維修道，十分鐘內可以修車、換胎，再由安全車帶一圈後重新起跑；剩不到三圈就結束比賽。每位車手的輪胎套數有限，換下的胎再裝就是舊胎。卡達每套胎最多跑 18 圈，排位、安全車和 VSC 的圈數都計入。全部規則和出處在遊戲的「個人 → 比賽規則」與 [docs/SPEC.md](docs/SPEC.md) 3.1。
 
-### 衛星地景與畫質
+### 真實地形與畫質
 
-Supernova 的 40 個真實場地各有一張 4.096 公里見方的衛星底圖。畫面依賽道的東、南座標取樣，林帶由影像色彩估算。近處柏油使用實拍紋理，橡膠痕和濕地反光依賽車線分布。天空、日月與霧由賽道的經緯度、日期、時刻與天氣計算。車漆反射結合這片天空和鏡頭所跟隨車輛周圍的建築、樹木與燈光。這是每個視角共享的近景取樣，不是每輛車的光線追蹤。影像隨遊戲提供，遊玩時不需要向地圖服務請求圖磚。
+Supernova 的 40 個真實場地都立在實測地形上：賽道旁 2.5 公尺一格，往外每 10 公尺一格到約 3.8 公里，再以每 80 公尺一格延伸到約 31 公里外的地平線，遠山就是當地的山。賽道本身沿用原有的高程，兩側在 10 到 150 公尺內以路堤或路塹接回實測地面。地表依分類畫成草地、林地、農田、裸土、岩石、沙地、鋪面、濕地或雪地，色調取自衛星影像並除去拍攝當時的光影。畫質「高」以上時，賽道旁的草地是一葉一葉的草。樹木與灌木依實測樹冠高度圖逐株種植，沙漠場地數千株，森林場地一百多萬株，樹種依當地林相選擇，落葉樹依比賽日期變色。五條虛構賽道的周邊地形、植被與房屋由程式產生。天空、日月與霧由賽道的經緯度、日期、時刻與天氣計算。車漆反射結合這片天空和鏡頭所跟隨車輛周圍的建築、樹木與燈光。這是每個視角共享的近景取樣，不是每輛車的光線追蹤。
 
-場外道路、水岸與建築輪廓來自 [OpenFreeMap](https://openfreemap.org/) 提供的 [© OpenMapTiles](https://www.openmaptiles.org/) 圖磚，原始資料為 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。遊戲依圖資的渲染高度建立樓體，省略與道路、維修區或地標衝突的建築。窗戶、陽台和屋頂設備是依比例生成的外觀，不代表實際立面。圖資並非賽事當天的紀錄。
+海、港灣、湖泊、河流與泳池依圖資的輪廓畫出，水面高度取自實測地形，河段之間的落差沿河道攤平，碼頭與緊鄰賽道的岸邊是直落水中的牆面。波浪依風速與上風處開闊水面的長度計算，水色依水深與水質而定；岸邊有浪花，下雨時有漣漪，水面倒映天空、建築與燈光。水深沒有實測資料，由離岸距離推估。摩納哥、亞斯濱海、新加坡與邁阿密的碼頭停著遊艇與小船，都是沒有船名的通用船型。
 
-重建時先執行 `bun tools/supernova/import-satellite.ts` 產生地理座標，再執行 `uv run tools/supernova/import-city.py`，最後以 `uv run tools/supernova/registration.py` 檢查中心線與實際道路的距離。`import-city.py` 將處理過的建築外框和路網、水系遮罩寫入 `public/supernova/city/`，這份衍生資料庫以 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
+資料放在 `public/geo/`，由 `uv run tools/supernova/bake-geo.py <賽道>` 產生，地理座標來自 `bun tools/supernova/anchors.ts`，`uv run tools/supernova/registration.py` 檢查中心線與實際道路的距離。`uv run tools/supernova/check-geo.py` 以獨立資料檢查全部場地，並輸出對照表與預覽圖；通過時結束碼為 0，參考資料本身有誤的場地連同理由列在該檔的 `ACCEPTED`。40 個真實場地合計約 49 MB。其中 22 個採用各國的地面高程測量，18 個由 30 公尺的 GLO-30 表面模型濾除建築與樹木而得。圖資沒有高度的建築以衛星模型或鄰近建築估算，並在檔案中標明。格式見 `src/geo/codec.ts`，來源與授權見 [CREDITS](public/geo/CREDITS.txt)，建築、水域與道路以 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
 
-真實地形、地表分類、樹冠高度、建築、水域與道路放在 `public/geo/`，由 `uv run tools/supernova/bake-geo.py <賽道>` 產生，`uv run tools/supernova/check-geo.py` 以獨立資料檢查全部場地，並輸出對照表與預覽圖；通過時結束碼為 0，參考資料本身有誤的場地連同理由列在該檔的 `ACCEPTED`。40 個真實場地都有這份資料，合計約 49 MB。其中 22 個採用各國的地面高程測量，18 個由 30 公尺的 GLO-30 表面模型濾除建築與樹木而得。圖資沒有高度的建築以衛星模型或鄰近建築估算，並在檔案中標明。格式見 `src/geo/codec.ts`，來源與授權見 [CREDITS](public/geo/CREDITS.txt)。
-
-底圖為 EOX IT Services GmbH 的 [Sentinel-2 cloudless](https://cloudless.eox.at/)（含修改過的 2016 Copernicus Sentinel 資料，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。2016 年之後興建或改線的場地可能與影像不符。賽道、看台、樹木與建築仍是模擬模型，並非實地掃描。柏油來自 Poly Haven，詳見[影像來源與授權](public/supernova/CREDITS.txt)。
+建築取自圖資的輪廓與高度，屋頂、立面、陽台和店面依用途、高度與地區產生，不代表實際立面，也沒有商標或可讀的招牌；與賽道、維修區或地標衝突的建築會省略。圖資有看台輪廓的場地依輪廓建立看台，其餘由程式安排。天黑後窗戶、路燈與橋樑亮起。看台、樹木與建築仍是模擬模型，並非實地掃描。圖資也不是賽事當天的紀錄。地面與枝葉材質為 CC0 照片，由 `tools/supernova/ground-textures.py` 與 `foliage.py` 製作，詳見[材質來源與授權](public/supernova/CREDITS.txt)。
 
 ### 獨立試車場
 
@@ -70,7 +68,7 @@ bun run tools/supernova/export.ts /tmp/supernova-models          # 11 個車隊 
 bun run tools/supernova/export.ts /tmp/supernova-ferrari ferrari --track=monaco # 單隊與指定賽道
 ```
 
-在 Blender 以 glTF 2.0 匯入。車隊檔預設使用第一位車手的車號；`wheel_FR_pivot` 控制右前輪旋轉，`hub_FR_pivot` 為不隨車輪自轉的輪座。賽道中的燈架、看台、車庫等保留獨立群組。離屏 GPU 檢查見[驗證說明](tools/bench/perf/README.md#supernova-native-webgpu)。
+在 Blender 以 glTF 2.0 匯入。車隊檔預設使用第一位車手的車號；`wheel_FR_pivot` 控制右前輪旋轉，`hub_FR_pivot` 為不隨車輪自轉的輪座。賽道中的燈架、計時架、車庫等保留獨立群組；指定賽道的檔案含路面、護欄、圍網、燈架、維修區與地標，不含遊戲載入時才產生的地形、建築、看台與樹木。離屏 GPU 檢查見[驗證說明](tools/bench/perf/README.md#supernova-native-webgpu)。
 
 維護資料時才需要執行 `bun run tools/supernova/import-routes.ts /tmp/supernova-route-cache`。工具會核對固定版本的 GeoJSON，透過 [OpenTopoData](https://www.opentopodata.org/datasets/srtm/) 取得高程，並重建 `src/supernova/circuit/routes.json`。已有的下載會從快取讀取。
 

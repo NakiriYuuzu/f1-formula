@@ -3,7 +3,7 @@ import { Frustum, Matrix4, Sphere, Vector3, WebGPUCoordinateSystem } from 'three
 import type { crewInstances } from './crew';
 import { JOINTS, type Models } from './mesh';
 import { SceneData, FLEET, LAMPS_ON, RACE_CAPACITY, POSE_FLOATS, type DrawCar, type RaceView, type View } from './pose';
-import { FRAME, setFrame } from './render/frame';
+import { FRAME, NO_MIRROR, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
@@ -38,7 +38,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const color = samples > 1 ? target('scene samples', width, height, HDR, samples, GPUTextureUsage.TRANSIENT_ATTACHMENT ?? 0) : undefined;
     const depth = target('scene depth', width, height, DEPTH, samples), scene = target('scene', width, height, HDR);
     const views = { depth: depth.createView(), scene: scene.createView() }, wet = mirror.targets(width, height);
-    const lit = { ...shadows.inputs, terrainShade: gpu.terrainShade, reflection: wet.view, surroundings: gpu.surroundings.createView() };
+    const lit = { ...shadows.inputs, horizon: gpu.horizon.createView({ dimension: '2d-array' }), reflection: wet.view, surroundings: gpu.surroundings.createView() };
     const open = occlusion.targets(views.depth, width, height);
     const glow = post.targets({ scene: views.scene, sceneDepth: views.depth, halfDepth: open.halfDepth, openness: open.openness }, width, height);
     return {
@@ -53,6 +53,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   /** Culls against the view. */
   function culler(): Sees {
     const frustum = new Frustum().setFromProjectionMatrix(clip.fromArray(data.frame, FRAME.clip), WebGPUCoordinateSystem);
+    // The view has no far end: the mountains are 30 km away.
+    frustum.planes[4].constant = Infinity;
     return ({ x, y, z }, radius) => frustum.intersectsSphere(bounds.set(bounds.center.set(x, y, z), radius));
   }
 
@@ -79,12 +81,17 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     previousTime = view.time;
     setFrame(data.frame, { slot, cut: +cut, rect: [rect.x, rect.y, rect.w, rect.h], sharpen: tier.sharpen,
       glow: tier.glow * (.035 + .045 * sky.night), saturation: 1.05 - .08 * +view.wet, contrast: .12 - .06 * +view.wet, key: sky.key });
-    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, floodlit: sky.night > LAMPS_ON, cars, focus, sky, view };
+    const eye = new Vector3().fromArray(data.frame, FRAME.eye);
+    const current: FrameView = { slot, first: race?.first ?? true, seek, cut, width, height, floodlit: sky.night > LAMPS_ON, cars, focus, eye, sky, view };
     const casting = shadows.place(current);
+    const targets = sized.get(current), sees = culler();
+    // The road needs the mirror when it is wet, water in sight of a dry one may have it.
+    let level: number | undefined;
+    if (!view.wet && tier.mirrorScale) for (const layer of layers) level ??= layer.mirrorLevel?.(current, sees);
+    setFrame(data.frame, { mirrorLevel: level ?? NO_MIRROR });
     device.queue.writeBuffer(uniforms, 0, data.frame);
     device.queue.writeBuffer(poses, 0, data.poses, 0, (1 + cars.length * JOINTS) * POSE_FLOATS);
     device.queue.writeBuffer(poses, 4 * data.shades * POSE_FLOATS, data.poses, data.shades * POSE_FLOATS, cars.length * POSE_FLOATS);
-    const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();
     function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor, more?: (pass: GPURenderPassEncoder) => void) {
@@ -110,9 +117,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       pass.end();
     }
     shadows.finish(encoder, casting);
-    const sees = culler();
-    if (view.wet && tier.mirrorScale) {
-      pass(none, ({ x, y, z }, radius) => sees({ x, y: 2 * data.road.mirrorHeight(x, z, focus, data.frame[FRAME.bridge] > 0) - y, z }, radius), ['mirror'],
+    if (view.wet && tier.mirrorScale || level !== undefined) {
+      pass(none, ({ x, y, z }, radius) => sees({ x, y: 2 * (level ?? data.road.mirrorHeight(x, z, focus, data.frame[FRAME.bridge] > 0)) - y, z }, radius), ['mirror'],
         { label: 'mirror', colorAttachments: [{ view: targets.wet.target, ...black }], depthStencilAttachment: cleared(targets.wet.depth) }, mirror.drawSky);
       mirror.finish(encoder, targets.wet);
     }

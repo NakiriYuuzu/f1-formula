@@ -11,13 +11,14 @@
  *   before(encoder)       compute work and buffer copies: simulation, culling, look-up tables
  *   draw.probe            map of what stands and drives around the followed car, for car paint. probe.ts blurs it into levels
  *   draw.shadow           depth into one shadow map of the sun or of a floodlight, several times a view. See Shadows below
- *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only. Turn things over with mirrorHeight()
- *                         (roadMap.wgsl), which follows the hills, and put 1 / distance into alpha: mirror.ts then adds the sky
- *                         and blurred levels, and wet.wgsl takes the more blur the farther a thing is from the road
+ *   draw.mirror           the scene mirrored in the wet road, or in the water that a dry view sees (mirrorLevel below), reduced size.
+ *                         Turn things over with mirrorHeight() (roadMap.wgsl), which follows the hills or is the level of that
+ *                         water, and put 1 / distance into alpha: mirror.ts then adds the sky and blurred levels, and wet.wgsl
+ *                         takes the more blur the farther a thing is from the road
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
- *   draw.cutout           main pass, alpha to coverage: leaves, crowds. With tier.samples 1 alpha does nothing: discard
+ *   draw.cutout           main pass, alpha to coverage: leaves, crowds, plants. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
- *   draw.transparent      main pass, blended over, depth tested but not written. The haze takes it for as far away as what is behind it,
+ *   draw.transparent      main pass, blended over, depth tested but not written (unless `solid`). The haze takes it for as far away as what is behind it,
  *                         so this is only for what lies on a surface
  *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
  *   after(encoder, depth) own passes that need the depth of the main pass: froxels, reflections
@@ -50,7 +51,7 @@
  * millimetres apart kilometres from the origin and reverses depth (near 1, far 0). In the air stage, gpu.air.wgsl and AIR
  * give distanceAt().
  *
- * What the meshes are made of is in wgsl/: surface.wgsl for the land and the buildings, barriers.wgsl for what lines the lap,
+ * What the meshes are made of is in wgsl/: surface.wgsl for the verges and the pits, barriers.wgsl for what lines the lap,
  * road.wgsl for the lap and car.wgsl for the cars. The last two have pipelines of their own, because they carry a clear layer
  * (varnish, water) with its own reflection: a Film over the Surface, see light.wgsl. Meshes of the lap tell their shader where
  * they lie, by the attributes roadUV and roadState (mesh.ts).
@@ -62,11 +63,8 @@
  * instanced layer that culls on the GPU does it in before(), with reachesBox(centre, radius, box) in wgsl/common.wgsl and one
  * indirect draw per box; map.index is that box. Boxes grow by at least 4 times, so draw simpler models into the larger ones.
  *
- * Mountains are too large for these maps. A layer that knows the land bakes its shadow instead: in its factory it sets
- * gpu.terrainShade to a filterable texture that looks down on the land, and the frame field `terrainShade` (setFrame(data.frame,
- * ...)) to the middle XZ of that map and 1 / its edge in metres. Red is the height (world Y, metres) up to which the land hides the
- * middle of the sun, green half the height over which the light then comes in. visibility() multiplies it in for every surface.
- * It belongs to one direction of the sun: bake it again when view.sky.light has turned.
+ * Mountains are too large for these maps. layers/terrain.ts keeps in gpu.horizon how steeply the sun must stand over the hills to
+ * reach each place, and sets the frame field `land` to where that map lies. visibility() multiplies it in for every surface.
  *
  * Ambient occlusion (occlusion.ts) darkens only light that comes from all around, and only at the end, in composite.wgsl. The
  * alpha of the opaque stage tells how much of a colour that is, so return lit(s) as it is: 0 is for what gives off light. The
@@ -119,6 +117,8 @@ export interface FrameView {
   readonly cars: readonly DrawCar[];
   /** the followed car */
   readonly focus: DrawCar;
+  /** the camera */
+  readonly eye: { readonly x: number; readonly y: number; readonly z: number };
   /** sun, moon, weather and haze of this moment */
   readonly sky: Sky;
   /** time, dt and camera as the caller gave them */
@@ -140,6 +140,8 @@ export interface SceneLayer {
   before?(encoder: GPUCommandEncoder, view: FrameView): void;
   /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. `inputs` is gpu.air, bound: group 1 for own passes. */
   after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView, inputs: GPUBindGroup): void;
+  /** Height of the still water this view should mirror the scene in. Asked while the road is dry and needs no mirror itself. */
+  mirrorLevel?(view: FrameView, sees: Sees): number | undefined;
   readonly draw: Partial<Record<Exclude<Stage, 'shadow'>, Draw>> & { shadow?(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, map: ShadowMap): void };
   dispose(): void;
 }
@@ -168,6 +170,8 @@ export interface PipelineOptions {
   /** values for WGSL's `override` declarations */
   constants?: Record<string, number>;
   primitive?: GPUPrimitiveState;
+  /** write the depth in the transparent stage too: the air and what is drawn later end here */
+  solid?: boolean;
 }
 
 /** A pass that fills its target from textures: groups 0 and `input`, without MSAA, and without depth unless given. */
@@ -176,7 +180,7 @@ export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' 
   input: GPUBindGroupLayout;
   depthStencil?: GPUDepthStencilState;
 }
-export type LightingInput = 'shadowMap' | 'lampShadow' | 'shadowBlocks' | 'floodlights' | 'terrainShade' | 'reflection' | 'surroundings';
+export type LightingInput = 'shadowMap' | 'lampShadow' | 'shadowBlocks' | 'floodlights' | 'horizon' | 'reflection' | 'surroundings';
 
 /** The device with everything the layers share. */
 export interface SceneGpu {
@@ -198,10 +202,13 @@ export interface SceneGpu {
   readonly skylight: GPUBuffer;
   /** What surfaces mirror, blurred level by level: the sky, and what stands around the followed car (probe.ts). */
   readonly surroundings: GPUTexture;
-  /** The land's own shadow. The layer that bakes it sets this in its factory, see Shadows above. */
-  terrainShade: GPUTextureView;
   /** What the finished view is seen through, see wgsl/lens.wgsl. A layer may set it in after(), for one view. */
   readonly lens: { view?: GPUTextureView };
+  /** How high the hills towards the sun stand, for wgsl/light.wgsl: near land, horizon. layers/terrain.ts fills it. */
+  readonly horizon: GPUTexture;
+  /** Photographed ground, one layer per kind, for wgsl/tiles.wgsl. layers/terrain.ts fills both. */
+  readonly tiles: GPUTexture;
+  readonly tileRelief: GPUTexture;
   module(label: string, ...sources: string[]): GPUShaderModule;
   /** Group 0 and the given ones: for pipelines that no function here makes. */
   layout(label: string, ...groups: GPUBindGroupLayout[]): GPUPipelineLayout;

@@ -44,6 +44,13 @@ export interface RenderTier {
   /** what only shows up close: flakes in the paint, the weave of carbon, stones and ripples of the road, streaks in its mirror */
   fineSurfaces: boolean;
   anisotropy: number;
+  /** pieces of ground from the eye to where they double in size, and how far away buildings keep their details */
+  landDetail: number;
+  /** blades on a sample of the lap by a metre of verge, right before the eye. 0: none */
+  grassBlades: number;
+  /** how far trees are drawn whole, simplified and as pictures (m), and the edge of such a picture */
+  treeDetail: readonly [number, number, number];
+  treePicture: number;
   /** smoke, dust and spray: metres up to which every puff is drawn, and the size of their picture relative to the view */
   puffReach: number;
   puffScale: number;
@@ -129,7 +136,7 @@ export const WEBGPU_GRAPHICS = {
     levels: { off: { occlusionSlices: 0 }, low: { occlusionSlices: 1 }, medium: { occlusionSlices: 2 }, high: { occlusionSlices: 3 }, ultra: { occlusionSlices: 4 } },
   },
   reflections: {
-    group: 'light', label: '反射', note: '濕路面的倒影，以及車漆映出的周圍景物', cost: 'medium',
+    group: 'light', label: '反射', note: '濕路面與水面的倒影，以及車漆映出的周圍景物', cost: 'medium',
     presets: ['low', 'medium', 'medium', 'high', 'ultra'],
     levels: {
       off: { mirrorScale: 0, probeSize: 128 },
@@ -153,6 +160,27 @@ export const WEBGPU_GRAPHICS = {
       high: { fineSurfaces: true, anisotropy: 8 },
       ultra: { fineSurfaces: true, anisotropy: 16 },
     },
+  },
+  land: {
+    group: 'scene', label: '地形與建築', note: '山坡的起伏，以及遠處建築保留多少細部',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: { low: { landDetail: 4 }, medium: { landDetail: 6 }, high: { landDetail: 8 }, ultra: { landDetail: 10 }, extreme: { landDetail: 13 } },
+  },
+  trees: {
+    group: 'scene', label: '樹木', note: '多遠以內畫出整棵樹，更遠的以圖片代替',
+    presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
+    levels: {
+      low: { treeDetail: [18, 55, 1300], treePicture: 64 },
+      medium: { treeDetail: [28, 85, 1900], treePicture: 96 },
+      high: { treeDetail: [42, 110, 2600], treePicture: 128 },
+      ultra: { treeDetail: [65, 190, 3400], treePicture: 160 },
+      extreme: { treeDetail: [90, 280, 4400], treePicture: 192 },
+    },
+  },
+  grass: {
+    group: 'scene', label: '草葉', note: '賽道旁一根一根的草',
+    presets: ['off', 'off', 'high', 'ultra', 'extreme'],
+    levels: { off: { grassBlades: 0 }, high: { grassBlades: 700 }, ultra: { grassBlades: 1100 }, extreme: { grassBlades: 1600 } },
   },
   smoke: {
     group: 'effects', label: '煙霧與水霧', note: '輪胎煙、塵土與雨天水霧的細緻度', cost: 'medium',

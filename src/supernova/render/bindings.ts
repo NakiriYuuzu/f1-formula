@@ -19,6 +19,7 @@ function entry(type: string): Omit<GPUBindGroupLayoutEntry, 'binding'> {
   }
   const sampled = /^(unfilterable )?texture_(2d|2d_array|3d|cube)<f32>$/.exec(type);
   if (sampled) return { visibility, texture: { viewDimension: dimension(type), ...(sampled[1] && { sampleType: 'unfilterable-float' }) } };
+  if (/^texture_(2d|2d_array)<u32>$/.test(type)) return { visibility, texture: { sampleType: 'uint', viewDimension: dimension(type) } };
   throw Error(`Unknown binding type ${type}`);
 }
 
@@ -37,7 +38,7 @@ export interface Bindings<Name extends string> {
 }
 
 /**
- * Types are WGSL's: `texture_2d<f32>` (filterable), `texture_depth_2d`, `texture_storage_2d<rgba16float, write>`, `sampler`.
+ * Types are WGSL's: `texture_2d<f32>` (filterable), `texture_2d<u32>` (textureLoad only), `texture_depth_2d`, `texture_storage_2d<rgba16float, write>`, `sampler`.
  * An `unfilterable texture_2d<f32>` takes 32-bit floats too. Those and depth can only be gathered with a `nearest sampler`.
  * A buffer names its access first: `uniform Frame`, `read array<Pose>`, `read_write array<Drop>`.
  */

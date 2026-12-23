@@ -1,8 +1,4 @@
-struct ShadowPoint { @builtin(position) p: vec4f, @location(0) uv: vec2f }
-@vertex fn shadow(v: Vertex) -> ShadowPoint {
-  if (missing(v)) { return ShadowPoint(NOWHERE, vec2f(0)); }
-  return ShadowPoint(castShadow(placed(v)), v.material.xy);
-}
-@fragment fn shadowLeaves(point: ShadowPoint) {
-  if (textureSampleLevel(oak, linearSampler, point.uv, 2).a < .45) { discard; }
+@vertex fn shadow(v: Vertex) -> @builtin(position) vec4f {
+  if (missing(v)) { return NOWHERE; }
+  return castShadow(placed(v));
 }
