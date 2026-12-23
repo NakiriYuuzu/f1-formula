@@ -172,6 +172,8 @@ export interface TrafficContext {
   brakeDecel: number;
   /** … on the way down to the speed (m/s) of a car being caught, in its dirty air (default: brakeDecel) */
   catchDecel?: (speed: number) => number;
+  /** highest speed (m/s) from which the car can still drive on in the lane at `lateral` (m) through what is ahead (default: any) */
+  laneSpeed?: (lateral: number) => number;
   /** step length (s) */
   dt: number;
   /** opening lap of a race (extra caution) */
@@ -407,8 +409,14 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
       // are in front, and both would wait for ever)
       const need = widthSum + SIDE_CLEARANCE * 0.6;
       if (!wreckAhead && Math.abs(kAhead) < TIGHT_CORNER && ds > -half - 5 - 6 * ai.awareness && Math.abs(dLat) > widthSum * 0.8 && Math.abs(dLat) < need + 1.5 && alongSpeed(track, o) > vMe - 0.5) {
-        if (dLat >= 0) plan.hi = Math.min(plan.hi, op.lateral - need);
-        else plan.lo = Math.max(plan.lo, op.lateral + need);
+        // (not a lane that is too late to slow down for: held on the outside of a bend whose line sweeps across the
+        // road, a car on the brakes for its line ran wide into the wall)
+        const limit = dLat >= 0 ? op.lateral - need : op.lateral + need;
+        const bound = dLat >= 0 ? ctx.plannedLateral > limit : ctx.plannedLateral < limit;
+        if (!bound || (ctx.laneSpeed?.(limit) ?? Infinity) >= vMe - BRAKE_ZONE_MARGIN) {
+          if (dLat >= 0) plan.hi = Math.min(plan.hi, limit);
+          else plan.lo = Math.max(plan.lo, limit);
+        }
       }
       const lapping = o.timing.progress > car.timing.progress + track.length * 0.5;
       if (neutralised && car.flags.giveBack?.carId === o.id && ds > -GIVE_BACK_RANGE) owedTo = o;

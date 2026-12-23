@@ -6,7 +6,7 @@
  */
 import type { BuiltTrack, CarEntry, SurfaceKind, TrackProjection, WorldState } from '../core/types';
 import { G, clamp, forwardX, forwardZ, rightX, rightZ } from '../core/math';
-import { applyImpactDamage, isBroken } from '../physics/index';
+import { applyImpactDamage, isBroken, liftWheel } from '../physics/index';
 import { REST, endWreck, heft, kick, standing, startWreck, stepWreck, takeBlow, type Place, type Wall, type WreckCause } from '../physics/wreck';
 import { wheelX, wheelZ } from '../physics/hull';
 import { barrierLimits, projectToTrack, sampleAt } from '../track/track';
@@ -19,6 +19,8 @@ const WALL_SPEED = 10;
 const HOP_HEIGHT = 0.12;
 const HOP_TILT = 0.16;
 const LAUNCH = 3;
+/** … and the most (m/s) its springs are given where there are no wrecks: a hop inside HOP_TILT. */
+const SPRING_HOP = 1;
 /** Sliding sideways this fast (m/s) the floor's edge runs up a kerb's face (rise in m per m, of the steepest kerb) and
  * is thrown up at KICK times the speed of the climb: the teeth and the edge of the kerb are steeper than its face. */
 const KICK_SPEED = 20;
@@ -55,14 +57,20 @@ export function wallAhead(world: WorldState, car: CarEntry, proj: TrackProjectio
   return into > WALL_SPEED && Math.abs(proj.lateral) + reach + into * dt > wall && letGo(world, car, 'barrier');
 }
 
-/** A tyre climbed another one with this impulse (N·s): does the car leave its wheels (else it hops on its springs)? */
+/** A tyre climbed another one with this impulse (N·s): the car leaves its wheels (true) or hops on its springs. */
 export function climbed(world: WorldState, car: CarEntry, wheel: number, impulse: number): boolean {
   const { phys: p, spec } = car;
   const hub = [wheelX(wheel), spec.wheelRadius, wheelZ(spec, wheel)] as const;
-  const speed = impulse / heft(p, spec, hub);
-  if (speed <= LAUNCH || !letGo(world, car, 'wheel')) return false;
-  kick(p, spec, hub, speed);
-  return true;
+  const mass = heft(p, spec, hub), speed = impulse / mass;
+  if (speed > LAUNCH && letGo(world, car, 'wheel')) {
+    kick(p, spec, hub, speed);
+    return true;
+  }
+  // (a car that cannot be wrecked gets no more than its springs take)
+  const state = p.internal.suspension;
+  const rising = state ? state.heaveRate + hub[2] * state.pitchRate + hub[0] * state.rollRate : 0;
+  liftWheel(p, spec, wheel, wreckable(world, car) ? impulse : Math.min(impulse, mass * Math.max(0, SPRING_HOP - rising)));
+  return false;
 }
 
 /** After a step on its wheels: thrown off them, or caught sideways by a kerb? `heights`: the kerb under each wheel before. */
