@@ -147,9 +147,21 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     const size = CELLS[zone], seed = Math.abs(Math.round(x * 7.3 + z * 17.9)) % 65521;
     if (kind === 'stand' && area < 9000) {
       const at = zone < 2 && area > .6 * full ? frame.nearestWithin(x, z, 420) : undefined;
-      const stand = at && surveyedStand(ring, height, [track.px[at.index], track.pz[at.index]], heightAt, area > 500);
-      if (stand) stands.push({ stand, zone, seed });
+      if (at) for (const stand of surveyedStand(ring, height, [track.px[at.index], track.pz[at.index]], heightAt, area > 500)) stands.push({ stand, zone, seed });
       return;
+    }
+    // A long building goes down a slope in steps.
+    if (high - low > 6 && !base && !holes.length && roof < low) {
+      let [ax, az, bx, bz, long] = [0, 0, 0, 0, 0];
+      for (let i = 0; i < ring.length; i += 2) for (let j = 0; j < i; j += 2) { const l = Math.hypot(ring[i] - ring[j], ring[i + 1] - ring[j + 1]); if (l > long) [ax, az, bx, bz, long] = [ring[i], ring[i + 1], ring[j], ring[j + 1], l]; }
+      if (area < long * long / 4) {
+        const steps = Math.ceil((high - low) / 3), ux = (bx - ax) / long, uz = (bz - az) / long, from = ux * ax + uz * az;
+        for (let k = 0; k < steps; k++) {
+          const part = cut(cut(ring, ux, uz, from + long * k / steps), -ux, -uz, -from - long * (k + 1) / steps);
+          if (part.length > 4) place({ ...b, ring: Float32Array.from(part, v => v * scale) });
+        }
+        return;
+      }
     }
     (kind === 'stand' ? stadiums : houses).push({ b, ring, holes, x, z, area, away, zone, seed, low, bottom: base ? high + base : Math.max(low - 1, roof),
       top: Math.max((low + high) / 2 + height, high + Math.min(2.4, height)), cell: zone * 1e8 + Math.floor((z - near.z0) / size) * 1e4 + Math.floor((x - near.x0) / size) });

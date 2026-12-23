@@ -99,6 +99,18 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
   }
 }
 
+/** Down a slope a stand stands in level sections. `wanted`: height of the first row at each point. */
+function sections(stand: Omit<Stand, 'first'>, wanted: readonly number[]): Stand[] {
+  const out: Stand[] = [];
+  for (let from = 0; from < wanted.length - 1;) {
+    let to = from + 1, low = Math.min(wanted[from], wanted[to]), first = Math.max(wanted[from], wanted[to]);
+    while (to + 1 < wanted.length && Math.max(first, wanted[to + 1]) - Math.min(low, wanted[to + 1]) < 2.6) { to++; low = Math.min(low, wanted[to]); first = Math.max(first, wanted[to]); }
+    out.push({ ...stand, front: stand.front.slice(2 * from, 2 * to + 2), back: stand.back.slice(2 * from, 2 * to + 2), ground: stand.ground.slice(from, to + 1), first });
+    from = to;
+  }
+  return out;
+}
+
 /** The stands the game plans beside the lap, opposite the pits and where the circuit has them, but not where the survey has one. */
 export function plannedStands(track: BuiltTrack, ctx: SceneryContext, heightAt: Ground['heightAt'], taken: (x: number, z: number) => boolean) {
   const { frame } = ctx, stands: Stand[] = [], every = Math.max(2, Math.round(10 / track.spacing)), count = Math.floor(track.count / every), seated = [new Uint8Array(track.count), new Uint8Array(track.count)];
@@ -115,7 +127,7 @@ export function plannedStands(track: BuiltTrack, ctx: SceneryContext, heightAt: 
       const n = (start + k) % count;
       if (k < count && free(n)) { run.push(n * every % track.count); if (run.length < 14) continue; }
       if (run.length > 1) {
-        stands.push(alongLap(track, frame, run, side, heightAt, stands.length));
+        stands.push(...alongLap(track, frame, run, side, heightAt, stands.length));
         for (const i of run) for (let d = -every; d <= every; d++) seated[+(side > 0)][(i + d + track.count) % track.count] = 1;
       }
       run = run.length >= 14 && k < count ? [run[run.length - 1]] : [];
@@ -123,22 +135,21 @@ export function plannedStands(track: BuiltTrack, ctx: SceneryContext, heightAt: 
   }
   return { stands, at: (i: number, side: number) => seated[+(side > 0)][i] > 0 };
 }
-function alongLap(track: BuiltTrack, frame: TrackFrame, run: number[], side: number, heightAt: Ground['heightAt'], n: number): Stand {
+function alongLap(track: BuiltTrack, frame: TrackFrame, run: number[], side: number, heightAt: Ground['heightAt'], n: number): Stand[] {
   // The lap lies on the left of the way along the front.
-  const order = side > 0 ? run : [...run].reverse(), front: number[] = [], back: number[] = [], ground: number[] = [], reach = Math.max(...run.map(i => frame.occupiedTo(i, side))) + 3.4;
-  let level = -Infinity;
+  const order = side > 0 ? run : [...run].reverse(), front: number[] = [], back: number[] = [], ground: number[] = [], wanted: number[] = [], reach = Math.max(...run.map(i => frame.occupiedTo(i, side))) + 3.4;
   for (const i of order) {
     const nx = side * track.rx[i], nz = side * track.rz[i], x = track.px[i] + nx * reach, z = track.pz[i] + nz * reach;
     front.push(x, z);
     back.push(nx, nz);
     ground.push(heightAt(x + nx * 6, z + nz * 6));
-    level = Math.max(level, track.py[i]);
+    wanted.push(track.py[i] + 1.7);
   }
-  return { front, back, ground, first: level + 1.7, rows: 17, rise: .44, roof: n % 5 !== 3 };
+  return sections({ front, back, ground, rows: 17, rise: .44, roof: n % 5 !== 3 }, wanted);
 }
 
-/** A stand of the survey: rows rise from the side that looks at the lap. Undefined for shapes that are no stand. */
-export function surveyedStand(ring: Ring, height: number, lap: readonly [number, number], heightAt: Ground['heightAt'], named: boolean): Stand | undefined {
+/** A stand of the survey: rows rise from the side that looks at the lap. None for shapes that are no stand. */
+export function surveyedStand(ring: Ring, height: number, lap: readonly [number, number], heightAt: Ground['heightAt'], named: boolean): Stand[] {
   // The front: the chain of edges that face the lap.
   const n = ring.length / 2, faces = Array.from({ length: n }, (_, k) => {
     const [nx, nz, length] = outward(ring, 2 * k), j = (2 * k + 2) % ring.length, mx = (ring[2 * k] + ring[j]) / 2, mz = (ring[2 * k + 1] + ring[j + 1]) / 2, d = Math.hypot(lap[0] - mx, lap[1] - mz) || 1;
@@ -150,29 +161,28 @@ export function surveyedStand(ring: Ring, height: number, lap: readonly [number,
     while (c < n && faces[(k + c) % n].facing > .35) length += faces[(k + c++) % n].length;
     if (length > most) { most = length; best = [k, c]; }
   }
-  if (most < 7) return;
+  if (most < 7) return [];
   const area = areaOf(ring), depth = Math.min(34, area / most);
-  if (depth < 3) return;
+  if (depth < 3) return [];
   // From the corner where the front ends back to its start: the lap is then on the left.
-  const corners = Array.from({ length: best[1] + 1 }, (_, c) => 2 * ((best[0] + c) % n)).reverse(), front: number[] = [], back: number[] = [], ground: number[] = [];
+  const corners = Array.from({ length: best[1] + 1 }, (_, c) => 2 * ((best[0] + c) % n)).reverse(), front: number[] = [], back: number[] = [], ground: number[] = [], wanted: number[] = [];
   for (let c = 0; c + 1 < corners.length; c++) {
     const [ax, az, bx, bz] = [ring[corners[c]], ring[corners[c] + 1], ring[corners[c + 1]], ring[corners[c + 1] + 1]], steps = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 10));
     for (let k = c ? 1 : 0; k <= steps; k++) front.push(ax + (bx - ax) * k / steps, az + (bz - az) * k / steps);
   }
   const m = front.length / 2;
-  let level = -Infinity;
   for (let i = 0; i < m; i++) {
     const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dx = front[2 * b] - front[2 * a], dz = front[2 * b + 1] - front[2 * a + 1], l = Math.hypot(dx, dz) || 1;
     back.push(-dz / l, dx / l);
     const h = heightAt(front[2 * i], front[2 * i + 1]);
     ground.push(Math.min(h, heightAt(front[2 * i] - dz / l * depth, front[2 * i + 1] + dx / l * depth)));
-    level = Math.max(level, h);
+    wanted.push(h + 1.2);
   }
   // The line starts 1.8 m inside the outline: the walk before the seats.
   for (let i = 0; i < m; i++) { front[2 * i] += back[2 * i] * 1.8; front[2 * i + 1] += back[2 * i + 1] * 1.8; }
   const rows = Math.max(3, Math.floor((depth - 2) / STEP)), roof = named && height > 9 && rows > 9, tall = Math.max(2.4, height - (roof ? 5.4 : 1.2));
   const rise = Math.max(.2, Math.min(.55, (tall - 1.2) / rows));
-  return { front, back, ground, first: level + 1.2, rows, rise, roof, holds: n > 5 ? (x, z) => inside(ring, x, z) : undefined };
+  return sections({ front, back, ground, rows, rise, roof, holds: n > 5 ? (x, z) => inside(ring, x, z) : undefined }, wanted);
 }
 
 /** A stadium: a ring of tiers under a roof around a pitch, with rounded corners whatever the survey says. */
