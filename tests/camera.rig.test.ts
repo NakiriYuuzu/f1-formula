@@ -291,6 +291,32 @@ describe('chase camera', () => {
     expect(maxRoll).toBeLessThanOrEqual(CHASE_ROLL_MAX_DEG + 1e-6);
   });
 
+  test('a late picture does not jolt the view: straight on at a steady speed it stands still', () => {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    const dir = new THREE.Vector3(), before = new THREE.Vector3();
+    let t = 0, worst = 0;
+    for (let k = 0; k < 240; k++) {
+      const dt = k % 7 === 0 ? 1 / 30 : 1 / 60;
+      t += dt;
+      run.c.time = t;
+      run.rig.update('chase', false, 0, car({ z: 80 * t, y: 4 * t, speed: 80 }), 16 / 9, dt, run.c);
+      run.rig.camera.getWorldDirection(dir);
+      if (t > 2) worst = Math.max(worst, dir.angleTo(before) * DEG);
+      before.copy(dir);
+    }
+    expect(worst).toBeLessThan(0.005);
+  });
+
+  test('the picture stops leaning soon after the car has gone straight', () => {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    const lean = () => Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(run.rig.camera.quaternion).y) * DEG;
+    drive(run, 'chase', 2, 60, (t) => ({ yaw: -0.5 * t, speed: 60 }));
+    const turning = lean();
+    drive(run, 'chase', 0.5, 60, () => ({ yaw: -1, speed: 60 }), 2);
+    expect(turning).toBeGreaterThan(1);
+    expect(lean()).toBeLessThan(0.05 * turning);
+  });
+
   test('teleports snap cleanly: rest distance, no roll', () => {
     const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
     drive(run, 'chase', 1, 60, (t) => {
