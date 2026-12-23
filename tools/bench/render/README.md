@@ -41,7 +41,7 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 
 Dynamic resolution is off, so every frame is drawn at full size.
 
-The picture is the 60th frame, so `--runs` and `--frames` do not change it. The same sources give the same bytes: the harness compares every later run with the first. It exits 1 on a validation error, a picture that differs between runs (the other one is saved as `<job>.run2.png`), or GPU memory still held after `dispose()`.
+The picture is the 60th frame, so `--runs` and `--frames` do not change it. The scene also knows the five seconds before the first frame, as after a jump in a replay: spray and tyre tracks have their full length. Pictures of wet races from before 23 December 2026 have only one second of them, which costs less and ends in straight edges. The same sources give the same bytes: the harness compares every later run with the first. It exits 1 on a validation error, a picture that differs between runs (the other one is saved as `<job>.run2.png`), or GPU memory still held after `dispose()`.
 
 `result.json`, per job:
 
