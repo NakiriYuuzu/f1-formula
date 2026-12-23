@@ -48,16 +48,16 @@ test('a bindings table numbers its layout and its WGSL alike, and rejects an unk
 });
 
 test('track batches keep every triangle once and never mix solid with cut-out finishes', () => {
-  const kinds = [finishes.asphalt, finishes.leaves, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.leaves];
+  const kinds = [finishes.asphalt, finishes.meshFence, finishes.spectator, finishes.barrier, finishes.meshFence];
   const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
-  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 5 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
+  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set([v, 0, i < 4 ? 0 : 900], v * VERTEX_FLOATS), vertices[v * VERTEX_FLOATS + 11] = kind; });
   const mesh = batchTrack({ vertices, indices: Uint32Array.from({ length: kinds.length * 3 }, (_, i) => i) });
   expect([...mesh.indices].sort((a, b) => a - b)).toEqual(Array.from({ length: kinds.length * 3 }, (_, i) => i));
   const drawn = mesh.batches.map(({ group, start, count }) => ({ group,
     kinds: [...new Set(Array.from(mesh.indices.subarray(start, start + count), v => vertices[v * VERTEX_FLOATS + 11]))] }));
   expect(drawn).toEqual([
-    { group: 'solid', kinds: [finishes.asphalt, finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
-    { group: 'fence', kinds: [finishes.meshFence] }, { group: 'crowd', kinds: [finishes.spectator] }, { group: 'leaves', kinds: [finishes.leaves] },
+    { group: 'solid', kinds: [finishes.asphalt, finishes.barrier] }, { group: 'fence', kinds: [finishes.meshFence] },
+    { group: 'crowd', kinds: [finishes.spectator] }, { group: 'fence', kinds: [finishes.meshFence] },
   ]);
 });
 

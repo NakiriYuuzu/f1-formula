@@ -38,8 +38,12 @@ const WALLS = 45;
 const TUBE = 4.5;
 /** Depth of the drawn ground there, which also marks it (m). */
 export const TUBE_SINK = .6;
-/** Woods are drawn as single trees up to the first distance from the lap, and as a closed canopy from the second on (m). */
+/**
+ * Between these distances from the lap (m) the ground under woods rises to this share of the height of the trees. Out there it is
+ * drawn as the dark between the trunks, and where the trees of ../flora end, as their crowns.
+ */
 export const CANOPY_FROM = [95, 140] as const;
+export const CANOPY_RAISED = .5;
 
 /** Nodes in rows from north to south, race metres. */
 export interface Field {

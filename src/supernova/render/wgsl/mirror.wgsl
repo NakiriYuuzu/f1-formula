@@ -8,7 +8,6 @@ fn panes(in: Fragment, wall: vec3f, light: vec3f) -> vec3f {
 }
 @fragment fn reflected(in: Fragment) -> @location(0) vec4f {
   if (dot(f.roadPlane, vec4f(in.p, 1)) < .025 || in.material.w > 0) { discard; }
-  if (in.kind == LEAVES && textureSampleLevel(oak, linearSampler, in.material.xy, 2).a < .45) { discard; }
   let n = normalize(in.normal);
   let light = skylight.sun.rgb * saturate(dot(n, f.sun)) * .31831 + ambient(n);
   let seen = select(in.color * light, panes(in, in.color, light), in.kind == FACADE);

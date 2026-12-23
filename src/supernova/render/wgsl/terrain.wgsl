@@ -145,7 +145,8 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   // What grows on the ground beside the track is mown, unless it is a town, a beach or rock.
   var mown = 0.;
   if (aside < 11) { mown = (1 - smoothstep(4, 11, aside + 5 * noise(at / 9))) * saturate(1 - 1.6 * lie.low.w - 1.6 * lie.high.y - lie.high.z - .8 * lie.high.x); }
-  let closed = lie.low.x * smoothstep(CANOPY_FROM, CANOPY_TO, aside); // the canopy of a wood
+  let closed = lie.low.x * smoothstep(CANOPY_FROM, CANOPY_TO, aside); // raised ground of a wood
+  let crowned = smoothstep(.5 * TREES_END, .9 * TREES_END, away); // the trees grow fewer, and this shows their crowns instead
   var kinds = array<f32, 9>(lie.low.x * (1 - mown), lie.low.y * (1 - mown), lie.low.z * (1 - mown), lie.low.w, lie.high.x * (1 - mown), lie.high.y, lie.high.z, lie.high.w, mown);
   var tilesOf = array<u32, 9>(TILE_FLOOR, u32(land.tiles.y), TILE_SOIL, TILE_PAVED, u32(land.tiles.z), TILE_SAND, TILE_ROCK, TILE_SAND, u32(land.tiles.x));
   var n = lie.n;
@@ -215,8 +216,11 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   }
   // Mowers go round the track.
   colour *= 1 + .1 * mown * sin(aside * 1.7) * (1 - smoothstep(.4, 2, footprint));
-  if (closed > .05) {
-    let k = closed * (1 - smoothstep(6, 24, footprint));
+  // Little light comes down between trunks, most of it in flecks.
+  let flecks = mix(smoothstep(.45, .8, .6 * noise(at / 2.1) + .4 * noise(at / .7)), .3, smoothstep(.3, 1.5, footprint));
+  colour *= mix(1, .22 + .5 * flecks, lie.low.x * (1 - mown) * (1 - crowned));
+  if (closed * crowned > .02) {
+    let k = closed * crowned * (1 - smoothstep(6, 24, footprint));
     let crown = crownAt(p, v, lie.n, min(length(dx), length(dy)));
     let crowns = tileAt(TILE_CANOPY, crown.xy / CROWNS, dx / CROWNS, dy / CROWNS);
     colour *= mix(vec3f(1), crowns.tint * crown.z, k);

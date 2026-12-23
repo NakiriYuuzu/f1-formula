@@ -2,7 +2,7 @@ import { Box3, Sphere, Vector3 } from 'three';
 import { VERTEX_FLOATS, finishes, type Mesh } from './mesh';
 
 /** Finishes with holes go through their own pipelines. Everything else is solid. */
-const groups = { solid: -1, leaves: finishes.leaves, fence: finishes.meshFence, crowd: finishes.spectator };
+const groups = { solid: -1, fence: finishes.meshFence, crowd: finishes.spectator };
 export type BatchGroup = keyof typeof groups;
 const names = Object.keys(groups) as BatchGroup[];
 

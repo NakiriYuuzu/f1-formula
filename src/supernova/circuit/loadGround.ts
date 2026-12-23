@@ -1,6 +1,8 @@
 import type { BuiltTrack } from '../../core/types';
 import { hasGeo, loadGeo, type Geo } from '../../geo';
 import { fictionalGeo } from './country';
+import { plantWoods, type Woods } from '../flora/planting';
+import { buildPlant, type Plant } from '../flora/shapes';
 import earth from './earth.json';
 import { layGround, type GroundData } from './ground';
 import { CLIMATES, mapLand, type LandMaps } from './landMaps';
@@ -8,7 +10,7 @@ import { siteOf, standAt } from './site';
 import { mapWater, tonesOf, type WaterMaps } from './waterMaps';
 
 /** The ground of a circuit: what stands on it asks groundOf(data), the renderer draws the maps. */
-export interface Land { data: GroundData; maps: LandMaps; water: WaterMaps }
+export interface Land { data: GroundData; maps: LandMaps; water: WaterMaps; woods: Woods; plants: Plant[] }
 
 /** Colours of the land from space. Scripts and tests have no canvas and go without. */
 async function photograph(url: string) {
@@ -30,8 +32,10 @@ export async function makeLand(track: BuiltTrack, base: string): Promise<Land> {
     ? await Promise.all([loadGeo(id, base), photograph(`${base}geo/${id}/ground.webp`)]) : [fictionalGeo(track)];
   const { ctx } = siteOf(track);
   const scale = hasGeo(id) ? earth[id as keyof typeof earth].length / track.length : 1;
-  const data = layGround(track, geo, scale, { ...ctx, stands: (i, side) => standAt(ctx, i, side) });
-  return { data, maps: mapLand(data, CLIMATES[biome], photo), water: mapWater(data, tonesOf(id, biome)) };
+  // A piece of a stand is six samples long.
+  const data = layGround(track, geo, scale, { ...ctx, stands: (i, side) => [i - 3, i, i + 3].some(k => standAt(ctx, (k + track.count) % track.count, side)) });
+  const woods = plantWoods(data, id, biome, ctx);
+  return { data, maps: mapLand(data, CLIMATES[biome], photo), water: mapWater(data, tonesOf(id, biome)), woods, plants: woods.plants.map(({ name, seed }) => buildPlant(name, seed)) };
 }
 
 /** Survey, blending and maps take half a second: in a worker, where there is one. */
