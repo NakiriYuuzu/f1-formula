@@ -37,6 +37,8 @@ export interface RaceView {
   camera: PerspectiveCamera;
   /** the camera goes along with the car, it does not stand beside the track */
   rides: boolean;
+  /** the picture comes from the bar on the roll hoop of the target */
+  hoop?: boolean;
   rect: { x: number; y: number; w: number; h: number }; // place on the canvas
   scale?: number; // share of its width and height the scene is drawn at, 1 by default
   slot?: number; // which view of a split screen, 0 by default
@@ -129,7 +131,8 @@ export class SceneData {
       const car = cars[i];
       const start = (1 + i * JOINTS) * POSE_FLOATS;
       const state = 'damage' in car ? car : undefined;
-      const harm = state && harmOf(state), gone = state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0;
+      const harm = state && harmOf(state), films = 'target' in view && view.hoop && view.target.carId === state?.carId;
+      const gone = (state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0) | (films ? 1 << PIECE.camera : 0);
       const corner = harm?.corner ?? 0, side = corner % 2 ? -1 : 1, lost = gone >> (PIECE.wheel + corner) & 1;
       const flat = harm && !lost && harm.suspension >= PUNCTURE ? 1 : 0, lean = lost + FLAT.share * flat;
       transform.makeRotationY(car.yaw).multiply(rotation.makeRotationX((corner < 2 ? 1 : -1) * LEAN.pitch * lean - car.pitch))

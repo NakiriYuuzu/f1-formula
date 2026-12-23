@@ -111,8 +111,10 @@ for (const { team, parts } of grid) {
       assembled.union(box);
     }
     expect(assembled.min.y).toBeCloseTo(0, 6);
-    expect(assembled.max.y).toBeGreaterThan(0.9);
-    expect(assembled.max.y).toBeLessThan(1.12);
+    // as on photographs of two cars of 2023 and 2025: the lip of the intake at 1.03 m, the camera bar at 1.15 to 1.20 m
+    const roof = Math.max(...parts.filter(p => p.group === 'body' && !p.name.startsWith('camera-')).map(p => bounds(p).max.y));
+    expect(roof).toBeWithin(1.015, 1.045);
+    expect(assembled.max.y).toBeWithin(1.15, 1.2);
     expect(assembled.min.x).toBeCloseTo(-assembled.max.x, 5);
     // 2.0 m wide and just under 5.6 m long on a 3.6 m wheelbase
     expect(assembled.max.x).toBeCloseTo(1, 2);
@@ -142,7 +144,7 @@ for (const { team, parts } of grid) {
     for (const lod of ['full', 'mid', 'far'] as const) {
       const car = buildCar(team, false, lod);
       const along = (x: number, y: number, from: number) => firstBodyHit(car, new Vector3(x, y, -1), new Vector3(x, y, from));
-      for (const [x, y] of [[0, 0.9], [0.03, 0.89], [-0.04, 0.88], [0.02, 0.86], [-0.05, 0.93]]) expect(along(x, y, -0.05), lod).toBe('airbox');
+      for (const [x, y] of [[0, 0.95], [0.03, 0.94], [-0.04, 0.93], [0.02, 0.91], [-0.05, 0.98]]) expect(along(x, y, -0.05), lod).toBe('airbox');
       for (const [x, y] of [[0, 0.503], [0.03, 0.505], [-0.02, 0.51], [0.01, 0.55]]) expect(along(x, y, -2.6), lod).toBe('exhaust-throat');
       const outer = car.filter(p => p.group === 'wheel' && /-(cover|lock-nut|rim-lip|compound-\d)$/.test(p.name));
       expect(outer).toHaveLength({ full: 20, mid: 20, far: 4 }[lod]);
@@ -313,12 +315,16 @@ test('APXGP is black with a gold nose, a gold line along the pods and a gold spi
   // the numbers: cream on the black arrow that runs into the nose and on the black rear wing
   expect(buildNumbers(FILM_GRID.teams.find(team => team.id === 'apxgp')!, 0).filter(p => p.name.includes('-flight-number-')).map(p => p.color)).toEqual([0xf1ead8, 0xf1ead8]);
   const painted = (prefix: string) => parts.filter(p => p.name.startsWith(prefix) && p.color === gold);
-  for (const [prefix, height] of [['sidepod-paint', 0.5], ['power-cover-paint', 1], ['dorsal-sail-paint', 0.15]] as const) {
+  for (const [prefix, height] of [['sidepod-paint', 0.5], ['power-cover-paint', 1], ['dorsal-sail-paint', 0.18]] as const) {
     const [line] = painted(prefix);
     expect(line, prefix).toBeDefined();
     expect(bounds(line).getSize(new Vector3()).z).toBeGreaterThan(1);
     expect(bounds(line).getSize(new Vector3()).y).toBeLessThan(height);
   }
+  // the line on the fin follows its falling upper edge and is no wider than 9 cm anywhere
+  const edge = painted('dorsal-sail-paint')[0].geometry.getAttribute('position'), rows = new Map<number, number[]>();
+  for (let i = 0; i < edge.count; i++) { const row = Math.round(edge.getZ(i) / 0.02); rows.set(row, [...rows.get(row) ?? [], edge.getY(i)]); }
+  for (const ys of rows.values()) expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.09);
   const shell = (driver: keyof typeof APXGP_HELMETS) => buildHelmet(APXGP_HELMETS[driver], DETAILS.full);
   expect(named(shell('hayes'), 'helmet').color).toBe(0xcfe6dc);
   expect(named(shell('pearce'), 'helmet').color).toBe(0x0f0f11);
