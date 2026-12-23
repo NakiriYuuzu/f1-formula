@@ -88,6 +88,7 @@ export async function createPuffs(gpu: SceneGpu, recorder: EffectsRecorder, { fr
       confine(pass, width, height);
       pass.draw(4, gathered.count);
       pass.end();
+      gpu.mist.view = smallMist;
     },
     /** Lays them over the scene, in the air stage. */
     compose(pass: GPURenderPassEncoder, { width, height }: FrameView) {

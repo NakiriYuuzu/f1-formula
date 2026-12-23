@@ -23,6 +23,8 @@ const BREEZE = 4.6, WEATHER = [1.2, 3.2] as const;
 
 /** Share of the light of a picture that water has to mirror to be worth drawing the scene twice. */
 const LEAST = .015;
+/** Rain that leaves nothing of it but the sky (0..1). */
+const DROWNED = .4;
 
 /** Seas, harbours, lakes, rivers and pools, from ../../circuit/waterMaps.ts. */
 export const water: LayerFactory = async (gpu, { models, lap }) => {
@@ -76,7 +78,9 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
       if (!(Math.abs(wind - blowing) < .02)) device.queue.writeBuffer(uniform, SEA.offsets.steep * 4, new Float32Array(slopeTable(blowing = wind)));
       waves.move(encoder, view.time);
     },
-    mirrorLevel({ eye }, sees) {
+    mirrorLevel({ eye, view }, sees) {
+      const calm = 1 - ('target' in view ? view.rain : 0) / DROWNED;
+      if (calm <= 0) return;
       // The level of the water that fills most of the picture, unless that is a glint in the distance.
       const seen = new Map<number, { share: number; height: number }>();
       for (const [i, piece] of maps.pieces.entries()) {
@@ -88,7 +92,7 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
       }
       const { share, height } = [...seen.values()].reduce((a, b) => b.share > a.share ? b : a, { share: 0, height: 0 });
       // It comes and goes softly.
-      device.queue.writeBuffer(uniform, SEA.offsets.mirrored * 4, new Float32Array([Math.min(1, Math.max(0, (share - LEAST) / .005))]));
+      device.queue.writeBuffer(uniform, SEA.offsets.mirrored * 4, new Float32Array([Math.min(calm, Math.max(0, (share - LEAST) / .005))]));
       return share > LEAST ? height / share : undefined;
     },
     draw: {

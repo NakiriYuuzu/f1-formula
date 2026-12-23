@@ -18,16 +18,16 @@ const LOOKS = 44, COARSE = .125;
 const RANGES = 7;
 
 /**
- * What the wet road mirrors. Each place on the road looks for it in the finished picture and its depth (search.wgsl). What the picture
- * does not show comes from the map of what stands around the car (probe.ts), or it is the dark side of what hides it. The result is one
- * picture as a smooth road would show it, with blurred levels. Over the scene it is laid pixel by pixel, as rough as the water lies
- * there (wetOver.wgsl).
+ * What the wet road mirrors. Each place on the road looks for it in the finished picture and its depth (search.wgsl), behind the smoke and
+ * spray that the eye sees there. What the picture does not show comes from the map of what stands around the car (probe.ts), or it is the
+ * dark side of what hides it. The result is one picture as a smooth road would show it, with blurred levels. Over the scene it is laid
+ * pixel by pixel, as rough as the water lies there (wetOver.wgsl).
  */
 export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width, depth }: RoadMap) {
   const { device, tier } = gpu;
   const shrink = bindings(device, 2, 'ranges', { finer: 'unfilterable texture_2d<f32>', coarser: 'texture_storage_2d<rg32float, write>' });
   const input = bindings(device, 2, 'search', { sceneDepth: gpu.depthType, scene: 'texture_2d<f32>', water: 'unfilterable texture_2d<f32>', halfDepth: 'unfilterable texture_2d<f32>',
-    ranges: 'unfilterable texture_2d<f32>', surroundings: 'texture_2d_array<f32>', tilts: 'texture_2d<f32>', written: 'texture_storage_2d<rgba16float, write>' });
+    ranges: 'unfilterable texture_2d<f32>', mist: 'texture_2d<f32>', surroundings: 'texture_2d_array<f32>', tilts: 'texture_2d<f32>', written: 'texture_storage_2d<rgba16float, write>' });
   const own = bindings(device, 2, 'wet over', { water: 'unfilterable texture_2d<f32>', streaks: 'sampler' });
   const ranging = gpu.module('ranges', shrink.wgsl, rangesSource);
   const [soften, over, firstRange, nextRange, search] = await Promise.all([
@@ -41,6 +41,7 @@ export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width,
   const tilts = await createTilts(gpu, lap, width, depth);
   const streaks = device.createSampler({ minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: tier.fineSurfaces ? 8 : 4 });
   const surroundings = gpu.surroundings.createView();
+  const clear = device.createTexture({ label: 'reflections', size: [1, 1], format: HDR, usage: GPUTextureUsage.TEXTURE_BINDING }), noMist = clear.createView();
 
   /** What depends on the size of a view. */
   function targets({ depth, scene, water, halfDepth }: Record<'depth' | 'scene' | 'water' | 'halfDepth', GPUTextureView>, width: number, height: number) {
@@ -51,9 +52,15 @@ export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width,
     const half = [width, height].map(n => Math.ceil(n / 2)), first = half.map(n => Math.max(1, n >> 1));
     const ranges = device.createTexture({ label: 'ranges', size: first, format: 'rg32float', mipLevelCount: Math.min(RANGES, 1 + Math.floor(Math.log2(Math.max(...first)))), usage: storage });
     const level = (texture: GPUTexture, baseMipLevel: number) => texture.createView({ baseMipLevel, mipLevelCount: 1 });
+    const inputs = { sceneDepth: depth, scene, water, halfDepth, ranges: ranges.createView(), surroundings, tilts: tilts.createView(), written: level(picture, 0) };
+    const searches = new Map<GPUTextureView, GPUBindGroup>();
     return {
       size, view: picture.createView(), wet: own.bind({ water, streaks }), steps: soften.steps(picture),
-      search: input.bind({ sceneDepth: depth, scene, water, halfDepth, ranges: ranges.createView(), surroundings, tilts: tilts.createView(), written: level(picture, 0) }),
+      search(mist = noMist) {
+        let group = searches.get(mist);
+        if (!group) searches.set(mist, group = input.bind({ ...inputs, mist }));
+        return group;
+      },
       ranges: Array.from({ length: ranges.mipLevelCount }, (_, i) => ({ x: Math.max(1, first[0] >> i), y: Math.max(1, first[1] >> i),
         group: shrink.bind({ finer: i ? level(ranges, i - 1) : halfDepth, coarser: level(ranges, i) }) })),
       dispose() { picture.destroy(); ranges.destroy(); },
@@ -63,7 +70,7 @@ export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width,
 
   return {
     targets,
-    /** After the main pass, once there is a depth of half size. */
+    /** After the main pass, once there is a depth of half size and a picture of the spray. */
     find(encoder: GPUCommandEncoder, { size, ranges, search: seen, steps }: Targets) {
       const pass = gpu.computePass(encoder, 'search');
       ranges.forEach(({ x, y, group }, i) => {
@@ -72,7 +79,7 @@ export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width,
         pass.dispatchWorkgroups(Math.ceil(x / 8), Math.ceil(y / 8));
       });
       pass.setPipeline(search);
-      pass.setBindGroup(2, seen);
+      pass.setBindGroup(2, seen(gpu.mist.view));
       pass.setBindGroup(3, lap.group);
       pass.dispatchWorkgroups(Math.ceil(size[0] / 8), Math.ceil(size[1] / 8));
       pass.end();
@@ -84,7 +91,7 @@ export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width,
       pass.setBindGroup(2, wet);
       pass.draw(3);
     },
-    dispose() { tilts.destroy(); },
+    dispose() { tilts.destroy(); clear.destroy(); },
   };
 }
 

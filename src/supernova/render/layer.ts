@@ -23,8 +23,8 @@
  *   draw.transparent      main pass, blended over, depth tested but not written (unless `solid`). The haze takes it for as far away as what is behind it,
  *                         so this is only for what lies on a surface
  *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
- *   (reflections.ts)      looks for what the wet road mirrors in the picture as it is now
  *   after(encoder, depth) own passes that need the depth of the main pass: froxels
+ *   (reflections.ts)      looks for what the wet road mirrors in the picture as it is now, with the smoke and spray over it
  *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, wire mesh, soft particles,
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0). The haze comes first
  *                         (layers/index.ts): what stands in front of something compares its depth with sceneDepth and mixes in
@@ -214,6 +214,8 @@ export interface SceneGpu {
   readonly surroundings: GPUTexture;
   /** What the finished view is seen through, see wgsl/lens.wgsl. A layer may set it in after(), for one view. */
   readonly lens: { view?: GPUTextureView };
+  /** The smoke and spray of a view, premultiplied, for what the wet road mirrors. layers/puffs.ts sets it in after(). */
+  readonly mist: { view?: GPUTextureView };
   /** How high the hills towards the sun stand, for wgsl/light.wgsl: near land, horizon. layers/terrain.ts fills it. */
   readonly horizon: GPUTexture;
   /** Photographed ground, one layer per kind, for wgsl/tiles.wgsl. layers/terrain.ts fills both. */

@@ -61,13 +61,18 @@ fn unseen(ray: vec3f, place: vec3f) -> vec4f {
   return vec4f(around.rgb + sky(ray, .1) * (1 - around.a), around.a / (length(place) + 10));
 }
 
+// The smoke and spray that the eye sees at a place in the picture lies before what the road mirrors there too.
+fn throughMist(light: vec3f, uv: vec2f) -> vec3f {
+  let mist = textureSampleLevel(mist, linearSampler, uv, 0);
+  return light * (1 - mist.a) + mist.rgb;
+}
 // The light of a place in the picture that is so many metres from the road. Lamps are brighter than they look, the red ones of the cars too.
 fn lightAt(uv: vec2f, far: f32) -> vec3f {
   var light = textureSampleLevel(scene, linearSampler, uv, 0).rgb;
   let white = min(light.r, min(light.g, light.b));
   if (f.night > 0) { light *= mix(1, lensBeyond(far), smoothstep(1.5, 3.5, white)); }
   let colour = max(light.r, max(light.g, light.b)) - white;
-  return light * mix(1, clamp(LENS_TRUTH * 5 / colour, 1, LENS_TRUTH), smoothstep(1.5, 4, colour));
+  return throughMist(light * mix(1, clamp(LENS_TRUTH * 5 / colour, 1, LENS_TRUTH), smoothstep(1.5, 4, colour)), uv);
 }
 
 @compute @workgroup_size(8, 8) fn search(@builtin(global_invocation_id) id: vec3u) {
@@ -98,7 +103,7 @@ fn lightAt(uv: vec2f, far: f32) -> vec3f {
     let start = vec3f((pixel + .5) * .5, depth);
     let goal = vec3f((end.xy / end.w * vec2f(.5, -.5) + .5) * f.size * .5, f.near / end.w);
     let found = follow(start, goal);
-    if (found.what == SKY_ONLY) { shown = vec4f(sky(ray, .1), 0); } else { shown = unseen(ray, place); }
+    if (found.what == SKY_ONLY) { shown = vec4f(throughMist(sky(ray, .1), goal.xy / (f.size * .5)), 0); } else { shown = unseen(ray, place); }
     if (found.what == FOUND || found.what == HIDDEN) {
       let hit = found.at.xy / (f.size * .5);
       let far = length(fromEye(found.at.xy * 2, found.at.z) - place);

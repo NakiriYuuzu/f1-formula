@@ -49,7 +49,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const lit = { ...shadows.inputs, horizon: gpu.horizon.createView({ dimension: '2d-array' }), reflection: still.view, surroundings: gpu.surroundings.createView() };
     const glow = post.targets({ scene: views.scene, sceneDepth: views.depth, halfDepth: open.halfDepth, openness: open.openness }, width, height);
     return {
-      ...views, still, wet, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, sceneDepth: views.depth }),
+      ...views, still, wet, open, glow, lighting: gpu.lighting.bind(lit), air: gpu.air.bind({ ...lit, reflection: wet.view, sceneDepth: views.depth }),
       color: resolved(color, views.scene), puddles: resolved(waterSamples, views.water), noPuddles: { view: (waterSamples ?? water).createView(), storeOp: 'discard' } as const,
       dispose() { still.dispose(); wet.dispose(); open.dispose(); glow.dispose(); for (const texture of [color, depth, scene, waterSamples, water]) texture?.destroy(); },
     };
@@ -147,8 +147,9 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     pass(targets.lighting, sees, ['opaque', 'road', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }, { ...black, ...(view.wet ? targets.puddles : targets.noPuddles) }], depthStencilAttachment: cleared(targets.depth, 'store') });
     occlusion.encode(encoder, targets.open, !!view.wet, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
-    if (view.wet) reflections.find(encoder, targets.wet);
+    gpu.mist.view = undefined;
     for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
+    if (view.wet) reflections.find(encoder, targets.wet);
     pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] },
       view.wet ? pass => reflections.lay(pass, targets.wet) : undefined);
 
