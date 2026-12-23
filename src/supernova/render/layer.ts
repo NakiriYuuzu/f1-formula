@@ -75,7 +75,7 @@
  * reach each place, and sets the frame field `land` to where that map lies. visibility() multiplies it in for every surface.
  *
  * Ambient occlusion (occlusion.ts) darkens only light that comes from all around, and only at the end, in composite.wgsl. The
- * alpha of the opaque stage tells how much of a colour that is, so return lit(s) as it is: 0 is for what gives off light. The
+ * alpha of the opaque stage is the amount of such light in the colour, so return lit(s) as it is: 0 is for what gives off light. The
  * cutout stage spends its alpha on coverage and takes no occlusion. The occlusion stage draws at half size without a depth test,
  * returns the share of that light which is left, and the darkest of all that is drawn there counts.
  *

@@ -169,7 +169,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     if (inner < 1) { lie = mixLies(lie, close, inner); } else { lie = close; }
   }
   // Deep under water nobody sees more than a pale bed.
-  if (lie.shore < -9) { return Drawn(vec4f(vec3f(.2, .19, .15) * (skylight.sun.rgb * f.sun.y * .31831 + ambient(vec3f(0, 1, 0))), 1), LAND); }
+  if (lie.shore < -9) { return Drawn(vec4f(vec3f(.2, .19, .15) * (skylight.sun.rgb * f.sun.y * .31831 + ambient(vec3f(0, 1, 0))), 0), LAND); }
   // Beside the lap: a finer slope, and how far the barrier and the next local road are.
   let besideUv = (at - land.beside.xy) * land.beside.zw;
   var aside = 255.;

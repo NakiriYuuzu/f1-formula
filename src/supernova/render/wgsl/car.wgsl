@@ -662,15 +662,12 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
   // Half the picture's pixels are too few to see how dark a slot of the front wing is. ownCar() knows, so none of it is taken away again
   // from bare carbon. By degrees: dust wears down what it mirrors, and with a limit pixels would jump as the race goes on.
   if ((parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING) { leaves.a *= 1 - smoothstep(.008, .02, s.dielectric); }
-  if ((parts & OTHER) > 0 && in.kind == RAIN_LIGHT && in.signals.x > 0) { leaves.a = -.5 - LAMP_ALPHA; }
+  if ((parts & OTHER) > 0 && in.kind == RAIN_LIGHT && in.signals.x > 0) { leaves.a = LAMP_ALPHA; }
   return leaves;
 }
-// Alpha is the share of its light that comes from all around, and below zero, by half more: cars stay sharp where the picture is
-// blurred, see composite.wgsl.
-fn sharp(light: vec4f) -> vec4f { return vec4f(light.rgb, -.5 - light.a); }
-@fragment fn carPaint(in: Fragment) -> @location(0) vec4f { return sharp(carLight(in, PAINTED)); }
-@fragment fn carCarbon(in: Fragment) -> @location(0) vec4f { return sharp(carLight(in, WOVEN)); }
-@fragment fn carWing(in: Fragment) -> @location(0) vec4f { return sharp(carLight(in, EDGED)); }
-@fragment fn carTyre(in: Fragment) -> @location(0) vec4f { return sharp(carLight(in, TYRES)); }
-@fragment fn carWheel(in: Fragment) -> @location(0) vec4f { return sharp(carLight(in, WHEELS)); }
-@fragment fn carBody(in: Fragment) -> @location(0) vec4f { return sharp(carLight(in, OTHER)); }
+@fragment fn carPaint(in: Fragment) -> @location(0) vec4f { return carLight(in, PAINTED); }
+@fragment fn carCarbon(in: Fragment) -> @location(0) vec4f { return carLight(in, WOVEN); }
+@fragment fn carWing(in: Fragment) -> @location(0) vec4f { return carLight(in, EDGED); }
+@fragment fn carTyre(in: Fragment) -> @location(0) vec4f { return carLight(in, TYRES); }
+@fragment fn carWheel(in: Fragment) -> @location(0) vec4f { return carLight(in, WHEELS); }
+@fragment fn carBody(in: Fragment) -> @location(0) vec4f { return carLight(in, OTHER); }

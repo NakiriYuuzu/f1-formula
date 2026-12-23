@@ -81,8 +81,6 @@ fn solid(in: Fragment) -> vec4f {
   }
   // Added last: a branch right before the lighting makes the compiled shader much slower (scene pass 4.1 against 2.5 ms).
   let light = lit(s);
-  let glow = emission(in);
-  let seen = dot(light.rgb, LUMA);
-  return vec4f(light.rgb + glow, light.a * seen / max(seen + dot(glow, LUMA), .0001));
+  return vec4f(light.rgb + emission(in), light.a);
 }
 @fragment fn opaque(in: Fragment) -> @location(0) vec4f { return solid(in); }

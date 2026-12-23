@@ -20,9 +20,12 @@ fn noise(p: vec2f) -> f32 {
 // flashes. What it lights, spray and wet road, keeps the mean of its light: a large red area may not flash (WCAG 2.3.1).
 fn lampNow(signal: f32) -> f32 { return max(0, signal - 1); }
 fn lampMean(signal: f32) -> f32 { return .5 * min(1, signal); }
-// Wherever such a lamp is on, lit or dark at the moment, the alpha of the scene tells its share of the pixel.
-const LAMP_ALPHA = -4.;
-fn rearLamp(alpha: f32) -> f32 { return saturate((-1.6 - alpha) / 2.4); }
+// The alpha of the scene is an amount of light, see leaving() in light.wgsl, and far below zero a mark. Sparks have one: the shutter leaves
+// them as they are. And wherever such a lamp is on, lit or dark at the moment, alpha tells its share of the pixel.
+const SPARK_ALPHA = -8.;
+const LAMP_ALPHA = -64.;
+fn marked(alpha: f32) -> f32 { return saturate(alpha / SPARK_ALPHA); }
+fn rearLamp(alpha: f32) -> f32 { return saturate((alpha - SPARK_ALPHA) / (LAMP_ALPHA - SPARK_ALPHA)); }
 // One of them shines with 800 cd at least, which is 54 000 cd/m2 over the whole panel (FIA 8874-2019), in the red of an LED.
 const RAIN_LIGHT_COLOUR = vec3f(4.26, .128, .043); // of luminance 1
 const RAIN_LIGHT_LUMINANCE = 54.; // thousands of cd/m2

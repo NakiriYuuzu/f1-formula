@@ -2,7 +2,7 @@ import { lodAt } from '../../car';
 import { EXCHANGE } from '../../car/pieces';
 import { finishes, VERTEX_FLOATS, type Mesh, type Models } from '../../mesh';
 import type { DrawCar } from '../../pose';
-import { uploadMesh, type DrawMesh } from '../buffers';
+import { meshPool, type MeshPool } from '../buffers';
 import type { FrameView, Sees } from '../layer';
 
 /** Radius of a sphere around a car, wings and all. */
@@ -43,26 +43,25 @@ const partly = (draw: (pass: GPURenderPassEncoder, instances: number, first: num
     const n = part ? CAR_PARTS.indexOf(part) : 0;
     draw(pass, instances, first, starts[n], part && starts[n + 1]);
   };
-function uploadCar(device: GPUDevice, car: Mesh) {
-  const { mesh, starts } = byPart(car), whole = uploadMesh(device, mesh), { vertices } = mesh;
-  const some = (keep: (vertex: number) => boolean) => { const taken = whole.part(keep, starts); return Object.assign(partly(taken, taken.starts), { destroy: taken.destroy }); };
+function addCar(pool: MeshPool, car: Mesh) {
+  const { mesh, starts } = byPart(car), whole = pool.add(mesh), { vertices } = mesh;
+  const some = (keep: (vertex: number) => boolean) => { const taken = whole.part(keep, starts); return partly(taken, taken.starts); };
   const pieces = (mask: number) => some(v => vertices[v + 12] === 1 && (mask >> vertices[v + 13] & 1) === 1);
   /** What is drawn when it is not on the car. */
   const loose = () => ({ wheels: some(v => vertices[v + 12] >= 2 && vertices[v + 12] <= 5), nose: pieces(EXCHANGE.nose), tail: pieces(EXCHANGE.tail) });
-  return Object.assign(partly(whole, starts), { loose, destroy: whole.destroy });
+  return Object.assign(partly(whole, starts), { loose });
 }
-type DrawWhole = ReturnType<typeof uploadCar>;
+type DrawWhole = ReturnType<typeof addCar>;
 type Loose = ReturnType<DrawWhole['loose']>;
 
 /** Instance i of a car mesh takes the poses of cars[i]. */
 export function createCars(device: GPUDevice, models: Models) {
-  const teams = models.teams.map(({ car, numbers }) => ({
-    car: uploadCar(device, car), numbers: numbers.map(mesh => uploadMesh(device, mesh)),
-  }));
-  const entries = new Map<number, { full: DrawWhole; mid: DrawWhole; far: DrawWhole; decals?: DrawMesh; loose: Record<'full' | 'mid', Loose> }>();
+  const pool = meshPool(device);
+  const teams = models.teams.map(({ car, numbers }) => ({ car: addCar(pool, car), numbers: numbers.map(pool.add) }));
+  const entries = new Map<number, { full: DrawWhole; mid: DrawWhole; far: DrawWhole; decals?: ReturnType<MeshPool['add']>; loose: Record<'full' | 'mid', Loose> }>();
   const bodies = new Map<Mesh, DrawWhole>();
   const body = (mesh: Mesh) => {
-    const shared = bodies.get(mesh) ?? uploadCar(device, mesh);
+    const shared = bodies.get(mesh) ?? addCar(pool, mesh);
     bodies.set(mesh, shared);
     return shared;
   };
@@ -74,8 +73,9 @@ export function createCars(device: GPUDevice, models: Models) {
   }
   for (const [id, { car, mid = car, far = mid, decals }] of models.race?.cars ?? []) {
     const full = body(car), middle = body(mid);
-    entries.set(id, { full, mid: middle, far: body(far), decals: decals && uploadMesh(device, decals), loose: { full: looseOf(full), mid: looseOf(middle) } });
+    entries.set(id, { full, mid: middle, far: body(far), decals: decals && pool.add(decals), loose: { full: looseOf(full), mid: looseOf(middle) } });
   }
+  pool.finish();
   // The showroom field: two cars per team, with one body mesh for both.
   function drawTeams(pass: GPURenderPassEncoder, cars: readonly DrawCar[], first: number, sees: Sees, decals: boolean, part?: CarPart) {
     for (let i = 0; i < cars.length; i += 2) {
@@ -96,7 +96,10 @@ export function createCars(device: GPUDevice, models: Models) {
      */
     draw(pass: GPURenderPassEncoder, { cars, view }: FrameView, sees: Sees, { scale = 1, texel = 0, part }: { scale?: number; texel?: number; part?: CarPart } = {}) {
       const decals = !texel;
+      pool.bind(pass);
       if (!('target' in view)) { drawTeams(pass, cars, view.team, sees, decals, part); return; }
+      // The two cars of a team follow each other and are the same mesh: one draw.
+      let run: { draw: DrawWhole; first: number; many: number } | undefined;
       cars.forEach((car, i) => {
         if (!('carId' in car) || isHidden(car) || isGhost(car)) return;
         const entry = entries.get(car.carId);
@@ -104,9 +107,11 @@ export function createCars(device: GPUDevice, models: Models) {
         const { position: eye, fov } = view.camera;
         let lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z), fov);
         if (texel > .15) lod = 'far'; else if (texel > .02 && lod === 'full') lod = 'mid';
-        entry[lod](pass, 1, i, part);
+        if (run?.draw === entry[lod] && run.first + run.many === i) run.many++;
+        else { run?.draw(pass, run.many, run.first, part); run = { draw: entry[lod], first: i, many: 1 }; }
         if (decals && lod !== 'far' && (!part || part === 'carBody')) entry.decals?.(pass, 1, i);
       });
+      run?.draw(pass, run.many, run.first, part);
       view.sets?.forEach((set, i) => {
         if (!sees(set, SET_RADIUS)) return;
         const { position: eye, fov } = view.camera, near = lodAt(Math.hypot(set.x - eye.x, set.y - eye.y, set.z - eye.z), fov) === 'full' && texel <= .02;
@@ -115,6 +120,7 @@ export function createCars(device: GPUDevice, models: Models) {
     },
     /** The other cars around the followed one, in simple shapes. */
     drawNear(pass: GPURenderPassEncoder, { cars, focus }: FrameView) {
+      pool.bind(pass);
       cars.forEach((car, i) => {
         if (!('carId' in car) || car === focus || isHidden(car) || isGhost(car) || 'carId' in focus && car.carId === focus.carId) return;
         if (Math.hypot(car.x - focus.x, car.z - focus.z) < MIRRORED) entries.get(car.carId)?.far(pass, 1, i);
@@ -125,6 +131,7 @@ export function createCars(device: GPUDevice, models: Models) {
       cars.forEach((car, i) => {
         if (!('carId' in car) || isHidden(car) || !isGhost(car) || !sees(car, CAR_RADIUS)) return;
         prepare();
+        pool.bind(pass);
         entries.get(car.carId)?.full(pass, 1, i);
       });
     },
@@ -132,11 +139,6 @@ export function createCars(device: GPUDevice, models: Models) {
     drawContact(pass: GPURenderPassEncoder, { cars }: FrameView, sees: Sees, first: number) {
       cars.forEach((car, i) => { if (!isHidden(car) && !isGhost(car) && sees(car, CAR_RADIUS)) pass.draw(6, 1, 0, first + i); });
     },
-    dispose() {
-      for (const team of teams) { team.car.destroy(); for (const number of team.numbers) number.destroy(); }
-      for (const { decals } of entries.values()) decals?.destroy();
-      for (const parts of loose.values()) for (const part of Object.values(parts)) part.destroy();
-      for (const body of bodies.values()) body.destroy();
-    },
+    dispose() { pool.destroy(); },
   };
 }

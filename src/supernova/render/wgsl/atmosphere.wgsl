@@ -48,7 +48,7 @@ fn behindAll(ray: vec3f, beyond: vec3f) -> vec3f {
     beyond = sunDisc(ray);
     if (a.lunar > 0) { beyond += (moonDisc(ray) + stars(ray)) * lightThrough(EYE, ray.y); }
   }
-  return vec4f(behindAll(ray, beyond), 1);
+  return vec4f(behindAll(ray, beyond), 0);
 }
 
 // Light of the nearest floodlights caught by the air between the eye and a surface: the integral of 1 / distance^2 along

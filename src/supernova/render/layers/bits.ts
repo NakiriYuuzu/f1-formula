@@ -6,7 +6,7 @@ import bitSource from '../wgsl/bits.wgsl?raw';
 import dropSource from '../wgsl/drop.wgsl?raw';
 import type { EffectsUniform } from './effects';
 
-/** Light on top of what is there. The fragment's alpha of -1 keeps the shutter off it, as off a car: a streak is drawn as long as the shutter makes it. */
+/** Light on top of what is there. The mark in the fragment's alpha keeps the shutter off it: a streak is drawn as long as the shutter makes it. */
 const SHINES: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { operation: 'min', srcFactor: 'one', dstFactor: 'one' } };
 
 /** Sparks, stones and clods of turf, and the splinters that stay on the road. */

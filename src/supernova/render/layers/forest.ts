@@ -168,6 +168,10 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
     leafSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: Math.min(4, tier.anisotropy) }) });
 
   const frustum = new Frustum(), matrix = new Matrix4(), { chunks } = woods, distances = new Float32Array(chunks.length / 6);
+  /** The kinds of plants in each square of land, a bit each. */
+  const mixed = Uint32Array.from(distances, (_, i) => { let mask = 0; for (let n = chunks[6 * i], end = n + chunks[6 * i + 1]; n < end; n++) mask |= 1 << (woods.trees[4 * n + 3] >>> 19 & 31); return mask; });
+  /** The kinds that this view may draw whole, simple, and into the smallest boxes of the sun. The others take no draw. */
+  let shown = { whole: 0, simple: 0, casts: 0 };
   /** Squares of land that any of the lists may take plants from, the near ones first. */
   function before(encoder: GPUCommandEncoder, { eye, focus, sky }: FrameView) {
     const { planes } = frustum.setFromProjectionMatrix(matrix.fromArray(data.frame, FRAME.clip), WebGPUCoordinateSystem), { elements: m } = matrix;
@@ -180,6 +184,16 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
       if (away - r < 200 || norm(x - focus.x, 0, z - focus.z) - r < AROUND || planes.every(({ normal: n, constant }, k) => k > 3 || n.x * x + n.y * y + n.z * z + constant > -r)) found.push(i);
     }
     found.sort((a, b) => distances[a] - distances[b]);
+    // As sort() in forestCull.wgsl has it: trees up to 1.7 times as large as usual count as so much nearer. The boxes with meshes lie around
+    // the car or before the eye, at most twice 60 m to a side while a texel is smaller than a leaf.
+    const large = 1.7 * meshes / wide, casts = 270 + 40 / Math.max(.03, sky.light[1]);
+    shown = { whole: 0, simple: 0, casts: 0 };
+    for (const i of found) {
+      const r = chunks[6 * i + 5], away = distances[i] - r;
+      if (away < whole * large) shown.whole |= mixed[i];
+      if (away < simple * large) shown.simple |= mixed[i];
+      if (away < casts || norm(chunks[6 * i + 2] - focus.x, 0, chunks[6 * i + 4] - focus.z) - r < casts) shown.casts |= mixed[i];
+    }
     let many = 0;
     for (const i of found) {
       const first = chunks[6 * i], end = first + chunks[6 * i + 1];
@@ -203,10 +217,11 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
     pass.setPipeline(pipe);
     pass.setBindGroup(2, group);
   }
-  function drawMeshes(pass: GPURenderPassEncoder, first: number) {
+  function drawMeshes(pass: GPURenderPassEncoder, first: number, shown: number) {
     pass.setVertexBuffer(0, vertices);
     pass.setIndexBuffer(indices, 'uint16');
     for (let list = first; list < first + kinds; list++) {
+      if (!(shown >>> list - first & 1)) continue;
       pass.setVertexBuffer(1, drawn, starts[list] * 16, lists[list] * 16);
       pass.drawIndexedIndirect(counts, list * 20);
     }
@@ -222,14 +237,14 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
       probe: pass => drawCards(pass, probed, aroundList),
       shadow(pass, _view, _sees, { light, index }) {
         if (light !== 'sun') return;
-        if (index < meshed) { begin(pass, caster); drawMeshes(pass, (2 + index) * kinds); }
+        if (index < meshed) { begin(pass, caster); drawMeshes(pass, (2 + index) * kinds, shown.casts); }
         drawCards(pass, casterPicture, casterPictures + index);
       },
       mirror(pass) { pass.setBindGroup(3, lap.group); drawCards(pass, mirrored, imageList); },
       cutout(pass) {
         begin(pass, whole);
-        drawMeshes(pass, 0);
-        drawMeshes(pass, kinds);
+        drawMeshes(pass, 0, shown.whole);
+        drawMeshes(pass, kinds, shown.simple);
         drawCards(pass, large, pictureList);
         drawCards(pass, small, smallList);
       },

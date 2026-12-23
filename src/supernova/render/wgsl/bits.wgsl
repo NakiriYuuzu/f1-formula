@@ -228,4 +228,4 @@ fn glow(in: Streak) -> vec4f {
   return in.light * soft;
 }
 @fragment fn glowing(in: Streak) -> @location(0) vec4f { return glow(in); }
-@fragment fn burning(in: Streak) -> @location(0) vec4f { return vec4f(glow(in).rgb, -1); }
+@fragment fn burning(in: Streak) -> @location(0) vec4f { return vec4f(glow(in).rgb, SPARK_ALPHA); }

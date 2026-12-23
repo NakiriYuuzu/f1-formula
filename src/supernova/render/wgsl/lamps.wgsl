@@ -33,16 +33,22 @@ fn lampsAt(p: vec3f) -> vec2u {
   let list = floodlights.cells[u32(cell.y) * floodlights.width + u32(cell.x)];
   return (list >> 8) + vec2u(0, list & 255);
 }
+// What the map of a lamp shows: metres for each metre below the lens.
+const LAMP_VIEW = vec2f(2 * BEAM_ALONG, BEAM_BEHIND + BEAM_ACROSS);
+// Where a place lies in it, and how far below the lens.
+fn inLampMap(lamp: Floodlight, p: vec3f) -> vec3f {
+  let off = p - lamp.at.xyz;
+  let slopes = (vec2f(dot(off.xz, vec2f(-lamp.aim.y, lamp.aim.x)), dot(off.xz, lamp.aim.xy)) / -off.y + vec2f(BEAM_ALONG, BEAM_BEHIND)) / LAMP_VIEW;
+  return vec3f(slopes.x, 1 - slopes.y, -off.y);
+}
 // The share of the lens that a point sees. A lens 4 m long and 12 m up throws no sharp shadows.
 fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   // Light grazes a wall. Look in front of it, so far that no sample falls behind it.
   let p = place + n * (.6 * (1 - abs(n.y)));
   let along = vec2f(-lamp.aim.y, lamp.aim.x);
-  let off = p - lamp.at.xyz;
-  let below = -off.y;
-  let window = vec2f(2 * BEAM_ALONG, BEAM_BEHIND + BEAM_ACROSS);
-  let slopes = (vec2f(dot(off.xz, along), dot(off.xz, lamp.aim.xy)) / below + vec2f(BEAM_ALONG, BEAM_BEHIND)) / window;
-  let at = vec2f(slopes.x, 1 - slopes.y);
+  let there = inLampMap(lamp, p);
+  let at = there.xy;
+  let below = there.z;
   let scale = LAMP_FAR / (LAMP_FAR - LAMP_NEAR);
   // Is there anything in the light within 4 texels? See reduce.wgsl.
   if (textureSampleCompareLevel(shadowBlocks, shadowSampler, at * LAMP_BLOCKS, CASCADES + map, scale * (1 - LAMP_NEAR / (below - .12))) >= 1) { return 1.; }
@@ -50,8 +56,8 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
   var fall = vec2f(dot(n.xz, along), dot(n.xz, lamp.aim.xy)) / max(n.y, .001);
   fall *= min(1, 4 / max(length(fall), .001));
   let size = vec2f(textureDimensions(lampShadow));
-  let texel = window / size * below; // metres
-  let tilt = vec2f(1, -1) / (below * window);
+  let texel = LAMP_VIEW / size * below; // metres
+  let tilt = vec2f(1, -1) / (below * LAMP_VIEW);
   // Mean height above the surface of what stands in the light.
   let reach = max(LENS * .1, 1.5 * texel);
   var sum = 0.;
@@ -74,6 +80,16 @@ fn lampVisibility(map: u32, lamp: Floodlight, place: vec3f, n: vec3f) -> f32 {
     light += textureSampleCompareLevel(lampShadow, shadowSampler, at + off * tilt, map, scale * (1 - LAMP_NEAR / (below + dot(fall, off) - .05)));
   }
   return light / 8;
+}
+// The same for level ground, quicker: every shadow is as soft as that of a car.
+fn lampOverGround(map: u32, lamp: Floodlight, p: vec3f) -> f32 {
+  let there = inLampMap(lamp, p);
+  let depth = LAMP_FAR / (LAMP_FAR - LAMP_NEAR) * (1 - LAMP_NEAR / (there.z - .1));
+  if (textureSampleCompareLevel(shadowBlocks, shadowSampler, there.xy * LAMP_BLOCKS, CASCADES + map, depth) >= 1) { return 1.; }
+  let soft = LENS * .025 / (there.z * LAMP_VIEW);
+  var light = 0.;
+  for (var k = 0; k < 4; k++) { light += textureSampleCompareLevel(lampShadow, shadowSampler, there.xy + soft * (vec2f(f32(k & 1), f32(k >> 1)) * 2 - 1), map, depth); }
+  return light / 4;
 }
 fn noBrighter(highlight: f32) -> f32 { return highlight / (1 + highlight * LAMP_LIGHT / dot(LENS_GLOW, LUMA)); }
 // The highlight of a lens on a clear layer that mirrors everything, for light of strength 1: a rough mirror (Beckmann) made rougher by the size of the lens.
@@ -103,6 +119,43 @@ fn lensInWater(film: Film, nv: f32, level: vec3f, aside: vec3f, between: vec3f, 
   let share = min(1, 1.27 * size * size / (nv * sqrt(wide.x * wide.y))) * exp(-aslant) * shown;
   // The picture shows a lens darker than it is. Its image is as bright as that at most, its faint sides are those of the real one.
   return film.share * schlick(film.f0, facing) * share * LENS_TRUTH / (1 + share * (LENS_TRUTH - 1)) * dot(LENS_GLOW, LUMA) / LAMP_LIGHT;
+}
+// The share of the light of all lamps that shadows leave. `shaded`: how bright each lamp is that has a shadow map, `whole`: all lamps.
+// `face`: the normal of the surface, 0 for level ground of which many layers lie over one another.
+fn keptOf(shaded: vec4f, whole: f32, p: vec3f, face: vec3f) -> f32 {
+  let bright = shaded * f.lampStrength / max(whole, 1e-6);
+  var lost = 0.;
+  var open = 0.;
+  for (var map = 0u; map < LAMP_MAPS; map++) {
+    var shadow = 0.;
+    // Nobody sees the shadow of a lamp that gives a twentieth of the light. By degrees: a pixel that jumped into one would flicker.
+    let counts = smoothstep(.05, .1, bright[map]);
+    if (counts > 0) {
+      let lamp = floodlights.lamps[u32(f.lampShadows[map])];
+      if (all(face == vec3f(0))) { shadow = counts * (1 - lampOverGround(map, lamp, p)); } else { shadow = counts * (1 - lampVisibility(map, lamp, p, face)); }
+    }
+    lost += bright[map] * shadow;
+    open = max(open, 1 - shadow * f.lampStrength[map]);
+  }
+  return 1 - lost * (1 - OTHER_MASTS * open);
+}
+const LAMP_COLOR = vec3f(.98, .97, .92);
+// What a matt white surface sends back of them that lies level on the ground.
+fn floodlitGround(p: vec3f) -> vec3f {
+  var shaded = vec4f(0);
+  var sum = 0.;
+  let list = lampsAt(p);
+  for (var k = list.x; k < list.y; k++) {
+    let index = floodlights.cells[k];
+    let lamp = floodlights.lamps[index];
+    let off = lamp.at.xyz - p;
+    if (off.y < .8) { continue; }
+    // Every metre of level ground gets the same light, see floodlight().
+    let power = lampBeam(-vec2f(off.z * lamp.aim.x - off.x * lamp.aim.y, dot(off.xz, lamp.aim.xy)) / off.y, off.y);
+    sum += power;
+    shaded += select(vec4f(0), vec4f(power), f.lampShadows == vec4f(f32(index)));
+  }
+  return sum * keptOf(shaded, sum, p, vec3f(0)) * .31831 * LAMP_LIGHT * LAMP_COLOR;
 }
 // All of them on one surface. `face`: its normal without bumps. `diffuse`: see direct().
 fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) -> vec3f {
@@ -145,19 +198,6 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     // (every slot at once: with a loop over the maps in here two of them cost more than four)
     shaded += select(vec4f(0), vec4f(dot(light, each)), f.lampShadows == vec4f(f32(index)));
   }
-  shaded *= f.lampStrength;
-  let whole = dot(sum, each);
-  var lost = 0.;
-  var open = 0.;
-  for (var map = 0u; map < LAMP_MAPS; map++) {
-    let light = shaded[map];
-    var shadow = 0.;
-    // By degrees: a pixel that jumped into the shadow of a lamp with a fiftieth of its light would flicker.
-    let counts = smoothstep(.02, .04, light / max(whole, 1e-6));
-    if (counts > 0) { shadow = counts * (1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face)); }
-    lost += light / max(whole, 1e-6) * shadow;
-    open = max(open, 1 - shadow * f.lampStrength[map]);
-  }
-  let kept = 1 - lost * (1 - OTHER_MASTS * open);
-  return (matt * sum.x + f0 * (under * sum.y) + sum.z) * (kept * LAMP_LIGHT) * vec3f(.98, .97, .92);
+  let kept = keptOf(shaded, dot(sum, each), p, face);
+  return (matt * sum.x + f0 * (under * sum.y) + sum.z) * (kept * LAMP_LIGHT) * LAMP_COLOR;
 }
