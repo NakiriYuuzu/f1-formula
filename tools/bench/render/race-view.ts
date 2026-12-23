@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { sceneOptionsFor } from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
-import type { CameraMode, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
+import type { CameraMode, ControlInput, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
 import { FILM_GRID } from '../../../src/data/filmGrid';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
@@ -24,8 +24,19 @@ const TIMES: TimeOfDay[] = ['day', 'dusk', 'night'];
 const START_TYRES = { clear: 'medium', overcast: 'medium', lightRain: 'inter', heavyRain: 'wet' } as const;
 const CAMERAS = ['chase', 'chaseFar', 'tcam', 'cockpit', 'nose', 'tv', 'trackside', 'close', 'aerial'];
 const SKYWARD = /^sky(\d+)$/;
-/** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. */
+/** From here to there: metres into the lap, metres right of the middle of the road, metres above it. */
+const STAND = /^s(\d+)_(-?[\d.]+)_([\d.]+)_to(\d+)_(-?[\d.]+)_([\d.]+)(?:_(\d+))?$/;
+/** Frames drawn before the picture is taken: spray, damped cameras and the GPU clock settle. A crash takes as many as it is old. */
 const WARM = 60;
+/** Mistakes the AI does not make, by the real physics without driving aids. They begin at the moment, STUNT seconds before the first frame. */
+const STUNTS: Record<string, Partial<ControlInput>> = { lock: { brake: 1 }, slide: { throttle: 1, steer: .55 }, off: { throttle: .35, steer: .16 }, crash: { throttle: 1, steer: .12 } };
+const STUNT = .7;
+/** A crash is recorded from so many frames before the first hit harder than this. */
+const BEFORE = 20, HIT = 2500;
+/** The AI takes a crashed car back after so many seconds, and race control follows. */
+const GIVEN_BACK = 2;
+/** More frames than this before the picture are not drawn: the view jumps to the last `WARM` like a replay, which knows the rest. */
+const PLAYED = 700;
 /** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
 const FOLLOWED = 9;
 
@@ -38,12 +49,12 @@ const BASELINE = ['spa', 'monaco', 'monza', 'silverstone', 'las-vegas:night', 'y
 installSeasonTracks();
 const { teams } = FILM_GRID, racers = FILM_GRID.drivers.filter(d => d.teamId !== '');
 
-function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number): SessionConfig {
+function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, count: number, safetyCar: 'off' | 'normal'): SessionConfig {
   const field = racers.filter(d => d.id !== flags.follow).slice(0, count - 1);
   field.splice(FOLLOWED, 0, racers.find(d => d.id === flags.follow)!); // the end of a shorter grid
   return {
     mode: 'grandPrix', kind: 'race', layoutId, laps: 5, timeLimit: null, qualifyingLaps: 0, weather, dynamicWeather: false, timeOfDay,
-    aiDifficulty: 85, players: [], teams, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar: 'off' },
+    aiDifficulty: 85, players: [], teams, drivers: racers, rules: { ...DEFAULT_RULES, safetyCar },
     grid: field.map(d => ({ driverId: d.id, teamId: d.teamId, playerIndex: -1, startCompound: START_TYRES[weather] })),
     seed: 20251, ghost: null, objective: null,
   };
@@ -51,7 +62,7 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: WeatherKind, c
 
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
-  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
+  views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
 } });
 const [width, height] = flags.size.split('x').map(Number);
 const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames);
@@ -70,8 +81,10 @@ const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(na
   const timeOfDay = (clock ? 'day' : time || getLayout(id).def.timeOfDay) as TimeOfDay;
   assert(TIMES.includes(timeOfDay), `${name}: time is one of ${TIMES}, or a local time like 20h45`);
   assert(Object.hasOwn(START_TYRES, weather), `${name}: weather is one of ${Object.keys(START_TYRES)}`);
-  assert(CAMERAS.includes(camera) || SKYWARD.test(camera), `${name}: camera is one of ${CAMERAS}, or sky and a compass bearing like sky270`);
-  assert(/^(\d+(\.\d+)?[sm]|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  assert(CAMERAS.includes(camera) || SKYWARD.test(camera) || STAND.test(camera), `${name}: camera is one of ${CAMERAS}, sky and a compass bearing like sky270, or a place like s1200_8_2_to1230_-4_1`);
+  assert(/^(\d+(\.\d+)?[sm](\+\w+(@[\d.]+)?)?|lights|pit)$/.test(moment), `${name}: moment is seconds into the race (28s), metres into the lap (1200m), lights or pit`);
+  const [, stunt] = moment.split(/[+@]/);
+  assert(!stunt || STUNTS[stunt], `${name}: after a + comes one of ${Object.keys(STUNTS)}`);
   return { name: [id, clock ? time : timeOfDay, weather, camera, moment].join(':'), id, timeOfDay, hour, weather: weather as WeatherKind, camera, moment };
 });
 assert(dir && jobs.length, 'Pass an output directory and at least one circuit[:time[:weather[:camera[:moment]]]], or baseline');
@@ -80,13 +93,18 @@ mkdirSync(dir, { recursive: true });
 // Cameras the game does not have, for looking at the surroundings. The rig still follows the car, then the camera moves off.
 const update = CameraRig.prototype.update;
 CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt, context) {
-  const bearing = SKYWARD.exec(mode)?.[1];
-  const extra = ['aerial', 'trackside', 'close'].includes(mode) || bearing;
+  const bearing = SKYWARD.exec(mode)?.[1], stand = STAND.exec(mode);
+  const extra = ['aerial', 'trackside', 'close'].includes(mode) || bearing || stand;
   update.call(this, extra ? 'chase' : mode, lookBack, carId, target, aspect, dt, context);
   const { camera } = this, { track } = context;
   if (!extra || !target || !track) return;
   camera.up.set(0, 1, 0);
-  if (bearing) {
+  if (stand) {
+    const [s, side, up, to, across, height] = stand.slice(1).map(Number), eye = poseAt(track, s, side), aim = poseAt(track, to, across);
+    camera.position.set(eye.x, eye.y + up, eye.z);
+    camera.lookAt(aim.x, aim.y + height, aim.z);
+    camera.near = .2;
+  } else if (bearing) {
     // 40 m above the car, looking 13 degrees up.
     const angle = Number(bearing) * Math.PI / 180;
     camera.position.set(target.x, target.y + 40, target.z);
@@ -111,7 +129,7 @@ CameraRig.prototype.update = function (mode, lookBack, carId, target, aspect, dt
     camera.lookAt(target.x, target.y + 1.5, target.z);
     camera.near = .2;
   }
-  camera.fov = bearing ? 65 : 55;
+  camera.fov = bearing ? 65 : Number(stand?.[7] ?? 55);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 };
@@ -171,10 +189,12 @@ function invite(frame: RenderFrame, track: ReturnType<typeof getLayout>, target:
 }
 
 /** Runs the race up to the moment and records the frames to draw. Cameras and runs share one recording. */
-function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
+function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
+  const [moment, stunt, after = '1.7'] = when.split(/[+@]/), crash = stunt === 'crash';
   const track = getLayout(id);
-  const world = createWorld(session(id, timeOfDay, weather, cars), track);
-  const step = () => { stepWorld(world, track, [], SIM_DT); world.events.length = 0; };
+  const world = createWorld(session(id, timeOfDay, weather, cars, stunt === 'crash' ? 'normal' : 'off'), track);
+  const input = { throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...STUNTS[stunt] };
+  const step = () => { stepWorld(world, track, [input], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
   const value = parseFloat(moment);
   const until = (reached: (frame: RenderFrame) => boolean) => {
@@ -197,18 +217,43 @@ function record({ id, timeOfDay, weather, moment }: typeof jobs[number]) {
       return (beyond + track.length) % track.length < 5;
     });
   }
-  const recorded = Array.from({ length: WARM + frames }, () => {
+  if (stunt) {
+    const car = world.cars.find(c => c.id === target)!;
+    car.playerIndex = 0;
+    car.assists = { ...car.assists, steering: false, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
+    if (!crash) for (let i = Math.round(STUNT / SIM_DT); i > 0; i--) step();
+  }
+  const film = () => {
     step();
     step();
     const frame = structuredClone(buildRenderFrame(world, track));
     if (flags.guests) invite(frame, track, target);
     // The rain has stopped, and this much of the water is left.
     if (flags.wetness) Object.assign(frame.weather, { kind: 'overcast', rain: 0, wetness: Number(flags.wetness) });
+    if (flags.control !== '{}') frame.raceControl = { ...frame.raceControl!, ...JSON.parse(flags.control) };
+    if (flags.damage !== '{}') Object.assign(frame.cars.find(c => c.carId === target)!.damage, JSON.parse(flags.damage));
     return frame;
-  });
+  };
+  const recorded: RenderFrame[] = [];
+  if (crash) {
+    const hit = (frame: RenderFrame) => frame.cars.find(c => c.carId === target)!.impact > HIT;
+    while (!recorded.length || !hit(recorded.at(-1)!)) {
+      assert(recorded.length < 1200, 'The car did not hit anything in 20 s');
+      recorded.push(film());
+    }
+    recorded.splice(0, recorded.length - BEFORE);
+    Object.assign(input, { throttle: 0, steer: 0, brake: .3 });
+  }
+  const warm = crash ? BEFORE + Math.round(Number(after) * 60) : WARM;
+  while (recorded.length < warm + frames) {
+    if (crash && recorded.length === BEFORE + GIVEN_BACK * 60) world.cars.find(c => c.id === target)!.playerIndex = -1;
+    recorded.push(film());
+  }
+  const shown = recorded[warm - 1].cars.find(c => c.carId === target)!, spot = projectToTrack(track, shown.x, shown.z, undefined, shown.y);
+  if (crash) console.log(`${id} ${when}: the car is ${Math.round(spot.s)} m into the lap, ${spot.lateral.toFixed(1)} m right of the middle, ${shown.visible ? '' : 'out of the race, '}race control ${world.session.control.mode}`);
   const others = world.cars.filter(c => c.id !== target).map(c => c.id);
   const options = { ...sceneOptionsFor(world), ...(flags.guests && { ghost: true }) };
-  return { track, options, followed: [target, ...others].slice(0, views), recorded };
+  return { track, options, followed: [target, ...others].slice(0, views), recorded, warm };
 }
 const recordings = new Map<string, ReturnType<typeof record>>();
 
@@ -227,14 +272,17 @@ async function measure(job: typeof jobs[number]) {
   }));
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
+  const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
+  if (from) scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
+    if (n < from) continue;
     gpu.begin();
     const before = performance.now();
     scene.render(frame, list, 1 / 60);
     const after = performance.now();
     const sample = await gpu.end();
-    if (n === WARM - 1) image = await display.read();
-    if (n < WARM) continue;
+    if (n === race.warm - 1) image = await display.read();
+    if (n < race.warm) continue;
     cpu.push(after - before);
     samples.push(sample);
   }
@@ -257,7 +305,7 @@ async function measure(job: typeof jobs[number]) {
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const report = {
   commit: git('rev-parse', '--short', 'HEAD'), modified: git('status', '--porcelain') !== '', date: new Date().toISOString(),
-  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, runs, frames,
+  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
 const results = jobs.map(() => [] as Omit<Awaited<ReturnType<typeof measure>>, 'image'>[]);

@@ -443,6 +443,8 @@ export interface Settings {
   units: SpeedUnit;
   defaultCamera: CameraMode;
   cameraShake: boolean;
+  /** no shaking, leaning or widening view; until the player chooses, what the system asks for */
+  reduceMotion: boolean;
   /** strength 0..1 (0 = off) of the radial screen blur that grows with the followed car's speed
    * (post chain only: quality medium+, single view) */
   speedBlur: number;
@@ -1071,7 +1073,14 @@ export interface RenderFrame {
   /** safety car pose while it is on track (absent / null otherwise) */
   safetyCar?: SafetyCarRenderState | null;
   /** trackside marshal light panels: mode + per-sector flags (0 green, 1 yellow, 2 double yellow) */
-  raceControl?: { mode: RaceControlMode; sectorFlags: number[] };
+  raceControl?: {
+    mode: RaceControlMode;
+    sectorFlags: number[];
+    /** cars that are shown the blue flag */
+    blue?: number[];
+    /** race time at which the chequered flag came out */
+    chequered?: number;
+  };
 }
 
 export interface ViewSpec {

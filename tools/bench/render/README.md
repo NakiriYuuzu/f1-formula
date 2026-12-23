@@ -19,8 +19,8 @@ A job is `circuit[:time[:weather[:camera[:moment]]]]`.
 | circuit | any layout id | |
 | time | `day`, `dusk`, `night`, or a local clock time such as `20h45`, which moves the sun there | the circuit's own |
 | weather | `clear`, `overcast`, `lightRain`, `heavyRain` | `clear` |
-| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `close` (3 m from the left front of the car), `aerial` (130 m up) and `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car) | `chase` |
-| moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop) | `28s` |
+| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `close` (3 m from the left front of the car), `aerial` (130 m up), `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car), and a place to stand and one to look at: `s1200_8_2_to1230_-4_1_40` is 1200 m into the lap, 8 m right of the middle, 2 m up, towards 1230 m, 4 m left, 1 m up, with a 40 degree lens | `chase` |
+| moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop). After a time or a distance, a mistake of the followed car that the AI does not make, by the real physics: `28s+lock` (all wheels locked), `+slide` (full throttle and steering), `+off` (off the road to the right); the picture is 1.7 s into it. `28s+crash@0.4` drives into a barrier and takes the picture 0.4 s after the hit. Race control is on for it, and the AI has the car back after 2 s, so `60s+crash@31` shows the recovery; a picture that late is reached with a jump, as in a replay | `28s` |
 
 The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at night, yas-marina at dusk, suzuka and zandvoort, each clear and in heavy rain, from `chase`, `trackside` and `aerial`: 48 jobs.
 
@@ -33,6 +33,8 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--settings` | graphics settings that differ from the defaults, as JSON: `'{"quality":"low","antialias":false}'` | `{}` |
 | `--guests` | adds a ghost beside the followed car and the safety car ahead of it | |
 | `--wetness` | a drying road: no rain falls, and this share (0 to 1) of the water is left on it | |
+| `--control` | race control for every frame, as JSON over what the race has: `'{"mode":"vsc"}'`, `'{"blue":[4]}'`, `'{"chequered":24}'` (the flag fell at second 24) | `{}` |
+| `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
 
@@ -48,9 +50,11 @@ The picture is the 60th frame, so `--runs` and `--frames` do not change it. The 
 - `cpuMs`: the `render()` call, median per run. `loadMs`: `createRaceScene`, including this harness's slow image scaling, so it is not the game's loading time.
 - `machineLoad`: the one-minute load average before and after.
 
+The most expensive view found so far is `singapore:night:heavyRain:chase:10s`, the whole field in its own spray under floodlights: 11.8 ms at 2560x1440 on the high tier of an M2 Pro (load 60), over the 9 ms a frame may take. Check there what a change costs.
+
 Quote the fastest frame of all runs. Other processes add time, and the recorded frames are the same in every run. On an M2 Pro at load 27 to 62, eight baseline jobs of 3 runs each were repeated with the same sources: the fastest frame moved by 5% or less in seven of them and by 11% in one, while the medians of single runs were up to 94% apart. So a change under about 10% needs more runs.
 
-The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `spray` (compute), `probe` (with the compute passes that blur it, like `mirror`), `shadow sun 0` to `2` (smallest box first), `shadow lamp 0` and `1` (floodlit), `shadow blocks`, `mirror` (wet), `scene`, `occlusion`, `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
+The passes of a view are `atmosphere` (compute, only in frames where sun or weather moved) with `clouds` (compute, while a new cloud panorama is painted), `probe` (with the compute passes that blur it, like `mirror`), `shadow sun 0` to `2` (smallest box first), `shadow lamp 0` and `1` (floodlit), `shadow blocks`, `mirror` (wet), `scene`, `occlusion`, `puffs depth` and `puffs` (smoke, dust and spray, when there is any in view), `lens` (drops on the lens in rain, hot air behind exhausts), `air`, `bloom`, `exposure` (compute) and `composite`; a scene layer may add its own (`src/supernova/render/layer.ts`). Give a new pass a `label` and it gets its own row. A new texture format needs its size in `meter.ts`.
 
 ## compare: before and after
 
@@ -64,7 +68,7 @@ BENCH_ROOT=../before bun run tools/bench/render/run.ts race /tmp/before spa:day:
 
 ## check: the car showroom
 
-`tools/bench/perf/supernova-gpu.ts`. It submits the showroom's meshes, pose buffers and WGSL to a 1280 x 720 texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled and enabled, a frozen wet scene before and after clearing the spray buffer, and the exposure after a camera cut, a seek and a change of light. A pixel counts as different if its sum of absolute RGB differences exceeds 15. It is not a timing benchmark or an approval of the liveries.
+`tools/bench/perf/supernova-gpu.ts`. It submits the showroom's meshes, pose buffers and WGSL to a 1280 x 720 texture. It checks that invalid WGSL fails, compares all pairs of constructors under identical grey paint and numbers, then writes the real liveries and camera views as PNGs. It also compares 1/20/22 cars, wet asphalt with reflection sampling disabled and enabled, a frozen wet scene with and without the spray of the last moments, and the exposure after a camera cut, a seek and a change of light. A pixel counts as different if its sum of absolute RGB differences exceeds 15. It is not a timing benchmark or an approval of the liveries.
 
 ## What it does not show
 

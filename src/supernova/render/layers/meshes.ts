@@ -3,7 +3,6 @@ import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
 import { imageTexture, uploadImage } from '../images';
 import type { FrameView, LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
-import { createRoadInputs } from '../roadInputs';
 import { CASTING, FINISHES, LIGHTING } from '../shaders';
 import barriers from '../wgsl/barriers.wgsl?raw';
 import car from '../wgsl/car.wgsl?raw';
@@ -15,6 +14,7 @@ import probe from '../wgsl/probe.wgsl?raw';
 import road from '../wgsl/road.wgsl?raw';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
 import shadow from '../wgsl/shadow.wgsl?raw';
+import stones from '../wgsl/stones.wgsl?raw';
 import surface from '../wgsl/surface.wgsl?raw';
 import wet from '../wgsl/wet.wgsl?raw';
 import { createCars } from './cars';
@@ -24,7 +24,7 @@ import { createCircuit } from './circuit';
 const PROBE_REACH = 100;
 
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
-export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
+export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
   const satellite = imageTexture(device, 512, 1), tarmac = imageTexture(device, 1024, 11), oak = imageTexture(device, 512, 10);
   const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), streets = imageTexture(device, 2048, 1, 2048, 'rgba8unorm');
@@ -32,10 +32,10 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
   const materials = bindings(device, 2, 'materials', {
     satellite: 'texture_2d<f32>', tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
   });
-  const lap = await createRoadInputs(gpu, data.road), groups = [materials.layout, lap.layout];
+  const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
   const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING,
-    mesh, shadow, roadMap, mirror, probe, surface, barriers, road, wet, car, cutout, contact);
+    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, road, wet, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
   const litPipelines = (stage: Stage, fragment: string) =>
@@ -140,7 +140,6 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew }) => {
     },
     dispose() {
       for (const texture of Object.values(textures)) texture.destroy();
-      lap.dispose();
       circuit.dispose();
       cars.dispose();
       for (const { draw } of crewParts) draw.destroy();

@@ -1,7 +1,7 @@
 /**
  * The seam between the frame graph (../renderer.ts) and what is drawn.
  *
- * A SceneLayer is one subject: the meshes of circuit and cars, the spray, the sky with its haze. It owns its shaders,
+ * A SceneLayer is one subject: the meshes of circuit and cars, their smoke and spray, the sky with its haze. It owns its shaders,
  * pipelines and buffers, and the graph only calls it. To add one:
  *   1. write layers/<name>.ts exporting a LayerFactory, with its WGSL in wgsl/<name>.wgsl,
  *   2. add one line to layers/index.ts. Layers draw in that order within a stage.
@@ -34,7 +34,7 @@
  *   0  `f` (frame.ts), `poses` and the shared samplers: declared in every module
  *   1  what earlier passes produced: gpu.lighting for the main pass, gpu.air for the air stage, empty in the others
  *   2  the layer's own, from bindings()
- *   3  the layer's own, for what changes between draws
+ *   3  the layer's own, for what changes between draws, or source.lap: roadAt(), mirrorHeight() and mirroredLight() in roadMap.wgsl read it
  *
  * Textures. A shader stage may read 16, on every device, and all of a pipeline's groups count, used or not. Group 1 takes 6 in the main
  * pass, 7 in the air stage and 1 in the occlusion stage. That leaves the groups 2 and 3 of a layer together
@@ -96,6 +96,7 @@ import type { crewInstances } from '../crew';
 import type { DrawCar, RaceView, SceneData, View } from '../pose';
 import type { Bindings } from './bindings';
 import type { RenderTier } from './quality';
+import type { RoadInputs } from './roadInputs';
 
 export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
@@ -137,8 +138,8 @@ type Draw = (pass: GPURenderPassEncoder, view: FrameView, sees: Sees) => void;
 
 export interface SceneLayer {
   before?(encoder: GPUCommandEncoder, view: FrameView): void;
-  /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. */
-  after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView): void;
+  /** `depth` is what gpu.air declares as sceneDepth: multisampled at tier.samples 4. `inputs` is gpu.air, bound: group 1 for own passes. */
+  after?(encoder: GPUCommandEncoder, view: FrameView, depth: GPUTextureView, inputs: GPUBindGroup): void;
   readonly draw: Partial<Record<Exclude<Stage, 'shadow'>, Draw>> & { shadow?(pass: GPURenderPassEncoder, view: FrameView, sees: Sees, map: ShadowMap): void };
   dispose(): void;
 }
@@ -148,6 +149,8 @@ export interface SceneSource {
   readonly models: Models;
   readonly data: SceneData;
   readonly crew?: ReturnType<typeof crewInstances>;
+  /** group 3 for what lies on the road or is mirrored in it: the lap from above, and asphalt by the millimetre */
+  readonly lap: RoadInputs;
 }
 /** A pipeline of the main pass without and with floodlights, by the constant FLOODLIT of LIGHTING: by day their code costs time, even unused. */
 export type LitPipelines = readonly [day: GPURenderPipeline, night: GPURenderPipeline];
@@ -167,10 +170,11 @@ export interface PipelineOptions {
   primitive?: GPUPrimitiveState;
 }
 
-/** A pass that fills its target from textures: groups 0 and `input`, no depth. */
-export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' | 'vertex'> {
+/** A pass that fills its target from textures: groups 0 and `input`, without MSAA, and without depth unless given. */
+export interface ScreenOptions extends Pick<PipelineOptions, 'label' | 'module' | 'vertex' | 'groups' | 'primitive'> {
   fragment: string;
   input: GPUBindGroupLayout;
+  depthStencil?: GPUDepthStencilState;
 }
 export type LightingInput = 'shadowMap' | 'lampShadow' | 'shadowBlocks' | 'floodlights' | 'terrainShade' | 'reflection' | 'surroundings';
 
@@ -196,6 +200,8 @@ export interface SceneGpu {
   readonly surroundings: GPUTexture;
   /** The land's own shadow. The layer that bakes it sets this in its factory, see Shadows above. */
   terrainShade: GPUTextureView;
+  /** What the finished view is seen through, see wgsl/lens.wgsl. A layer may set it in after(), for one view. */
+  readonly lens: { view?: GPUTextureView };
   module(label: string, ...sources: string[]): GPUShaderModule;
   /** Group 0 and the given ones: for pipelines that no function here makes. */
   layout(label: string, ...groups: GPUBindGroupLayout[]): GPUPipelineLayout;
@@ -208,7 +214,7 @@ export interface SceneGpu {
   /** Begins a labelled compute pass with groups 0 and 1 set. */
   computePass(encoder: GPUCommandEncoder, label: string): GPUComputePassEncoder;
   /** For own render passes in after() and in post.ts. */
-  screen(options: ScreenOptions, target: GPUColorTargetState): Promise<GPURenderPipeline>;
+  screen(options: ScreenOptions, target?: GPUColorTargetState): Promise<GPURenderPipeline>;
   /** Begins a render pass with group 0 set. */
   screenPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor): GPURenderPassEncoder;
 }

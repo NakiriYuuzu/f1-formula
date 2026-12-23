@@ -73,7 +73,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   });
   const none = empty.bind({});
   const gpu: SceneGpu = {
-    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(),
+    device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(), lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive }: PipelineOptions) {
@@ -93,8 +93,8 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
       pass.setBindGroup(1, none);
       return pass;
     },
-    screen: ({ label, module, vertex, fragment, input }: ScreenOptions, target) => device.createRenderPipelineAsync({ label,
-      layout: layout(label, input), vertex: { module, entryPoint: vertex }, fragment: { module, entryPoint: fragment, targets: [target] } }),
+    screen: ({ label, module, vertex, fragment, input, groups = [], primitive, depthStencil }: ScreenOptions, target) => device.createRenderPipelineAsync({ label, primitive, depthStencil,
+      layout: layout(label, input, ...groups), vertex: { module, entryPoint: vertex }, fragment: { module, entryPoint: fragment, targets: target ? [target] : [] } }),
     screenPass(encoder, descriptor) {
       const pass = encoder.beginRenderPass(descriptor);
       pass.setBindGroup(0, frame);

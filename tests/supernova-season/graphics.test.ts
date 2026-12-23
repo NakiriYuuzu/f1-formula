@@ -156,11 +156,8 @@ test('24 cars, ghost and safety car fit; wheel telemetry overrides replay fallba
   expect(projected.z).toBeLessThan(1);
   const value = (car: number, joint: number, field: number) => scene.poses[(1 + car * JOINTS + joint) * 20 + field];
   expect(value(23, 1, 13)).toBeCloseTo(target.y + .36 + .03 * 1.8 + .04, 4);
-  expect(value(23, 1, 16)).toBeCloseTo(.77);
-  expect(value(23, 1, 19)).toBe(2300);
   expect(value(23, 2, 13)).toBeCloseTo(target.y + .36 + .01 * 1.8, 4);
   expect(value(23, 2, 5)).toBeCloseTo(0);
-  expect(value(24, 1, 16)).toBe(0);
   expect(value(25, 4, 13)).toBeCloseTo(cars[25].y + .34, 4);
   expect(value(25, 5, 18)).toBe(2);
   scene.update(cars, { ...view, time: 0 }, 600, 600);

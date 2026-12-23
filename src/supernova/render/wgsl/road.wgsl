@@ -8,19 +8,6 @@ fn seam(distance: f32, half: f32, footprint: f32) -> f32 {
   let wide = max(half, footprint * .6);
   return (1 - smoothstep(wide * .5, wide, abs(distance))) * half / wide;
 }
-fn grit(xz: vec2f, k: Slopes, metres: f32) -> vec4f { return textureSampleGrad(gritty, tileSampler, xz / metres, k.dx / metres, k.dz / metres); }
-
-// Stones in bitumen, by the millimetre. Returns the height of the stones, 0..1.
-fn stones(s: ptr<function, Surface>, k: Slopes, polished: f32) -> f32 {
-  let uv = (*s).p.xz;
-  let near = grit(uv, k, 1.31);
-  var far = vec4f(.5);
-  if (FINE) { far = grit(vec2f(uv.y - uv.x * .3, uv.x + uv.y * .3), k, 4.7); }
-  let lean = (near.xy - .5) * 1.2 + (far.xy - .5) * .7;
-  (*s).n = normalize((*s).n + vec3f(lean.x, 0, lean.y) * (1 - .6 * polished));
-  (*s).base *= clamp((near.z * 2) * (.62 + .76 * far.z), .3, 2.2);
-  return near.w;
-}
 
 // `lap`: metres from the racing line and along the lap + 1. `road`: metres from the middle, half the width, share of braking here.
 fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: vec3f) -> Lane {
@@ -34,7 +21,7 @@ fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: ve
     // Beside the lap: laid in one go, seldom driven on.
     (*s).base = mix(vec3f(dot((*s).base, LUMA)), (*s).base, .35);
     (*s).base *= tone;
-    _ = stones(s, k, 0);
+    _ = stones(s, k.dx, k.dz, 0);
     return lane;
   }
   let along = lap.y - 1;
@@ -66,7 +53,7 @@ fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: ve
   lane.band = 1 - smoothstep(1., 2.7, off);
   lane.tracks = 1 - smoothstep(.12, .62, abs(off - .8));
   let laid = saturate(lane.band * (.2 + .3 * work + .2 * broad) + lane.tracks * (.16 + .3 * work) * (.45 + 1.1 * streaks));
-  let height = stones(s, k, laid);
+  let height = stones(s, k.dx, k.dz, laid);
   let cover = saturate(laid * (.8 + .5 * height));
   (*s).base = mix((*s).base * tone, vec3f(.021, .021, .0225), cover * .88) * (1 - dark);
   // Off the line nobody sweeps: dust, and near the eye the crumbs of rubber that tyres throw.
@@ -83,7 +70,7 @@ fn coated(s: ptr<function, Surface>, k: Slopes, g: Ground, worn: f32) {
   let uv = (*s).p.xz;
   let color = (*s).base;
   (*s).base = vec3f(.085);
-  let height = stones(s, k, .55);
+  let height = stones(s, k.dx, k.dz, .55);
   let bare = smoothstep(.62, .3, height * .8 + .08 + (1.05 - worn * 1.2) * .5 - (g.coarse - .5) * .5 - (noise(uv * 5.3) - .5) * .35) * .8;
   let grey = .66 + .16 * noise(uv * 1.7);
   (*s).base = mix(color * grey, (*s).base, bare);
@@ -111,7 +98,7 @@ fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, 
     (*s).base *= 1 - .3 * shape * smoothstep(.72, 1, rib) - .5 * seam(edge, .01, fp);
   }
   let paint = (*s).base;
-  let grain = grit(uv, k, .83);
+  let grain = grit(uv, k.dx, k.dz, .83);
   let concrete = vec3f(.3, .29, .27) * (.6 + .8 * grain.z);
   // Cars ride the inner half: the paint goes first there, and rubber comes instead.
   let ridden = 1 - smoothstep(.1, .75, at.x / max(wide, .2));

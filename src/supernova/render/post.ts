@@ -16,7 +16,7 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
   const { device, tier } = gpu;
   const input = bindings(device, 1, 'bloom', { source: 'texture_2d<f32>' });
   const metering = bindings(device, 2, 'exposure', { smallest: 'texture_2d<f32>', exposure: 'read_write array<f32>' });
-  const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', bloom: 'texture_2d<f32>', exposure: 'read array<f32>',
+  const output = bindings(device, 1, 'composite', { scene: 'texture_2d<f32>', bloom: 'texture_2d<f32>', lens: 'texture_2d<f32>', exposure: 'read array<f32>',
     sceneDepth: gpu.depthType, halfDepth: 'unfilterable texture_2d<f32>', openness: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   const bloom = gpu.module('bloom', input.wgsl, bloomSource);
   const adapt = gpu.module('exposure', metering.wgsl, exposureSource);
@@ -32,6 +32,9 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
   const nearest = device.createSampler();
   // Zero means not set yet: the first frame of a view takes its exposure at once.
   const exposure = device.createBuffer({ label: 'exposure', size: 4 * VIEWS, usage: GPUBufferUsage.STORAGE });
+  /** Zero: nothing between the scene and the eye. */
+  const clear = device.createTexture({ label: 'lens', size: [1, 1], format: HDR, usage: GPUTextureUsage.TEXTURE_BINDING });
+  const clearView = clear.createView();
 
   /** What depends on the size of a view. */
   function targets(inputs: Record<'scene' | 'sceneDepth' | 'halfDepth' | 'openness', GPUTextureView>, width: number, height: number) {
@@ -39,10 +42,15 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
       size: [Math.max(1, width >> (FIRST_SHIFT + i)), Math.max(1, height >> (FIRST_SHIFT + i))],
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
     const views = levels.map(level => level.createView());
+    const outputs = new Map<GPUTextureView, GPUBindGroup>();
     return {
       views, sources: [inputs.scene, ...views].map(source => input.bind({ source })),
       metering: metering.bind({ smallest: views.at(-1)!, exposure: { buffer: exposure } }),
-      output: output.bind({ ...inputs, bloom: views[0], exposure: { buffer: exposure }, nearest }),
+      output(lens = clearView) {
+        let group = outputs.get(lens);
+        if (!group) outputs.set(lens, group = output.bind({ ...inputs, bloom: views[0], lens, exposure: { buffer: exposure }, nearest }));
+        return group;
+      },
       dispose() { for (const level of levels) level.destroy(); },
     };
   }
@@ -68,9 +76,10 @@ export async function createPost(gpu: SceneGpu, format: GPUTextureFormat) {
     show.setViewport(rect.x, rect.y, rect.w, rect.h, 0, 1);
     show.setScissorRect(rect.x, rect.y, rect.w, rect.h);
     show.setPipeline(final);
-    show.setBindGroup(1, output);
+    show.setBindGroup(1, output(gpu.lens.view));
+    gpu.lens.view = undefined;
     show.draw(3);
     show.end();
   }
-  return { targets, encode, dispose() { exposure.destroy(); } };
+  return { targets, encode, dispose() { exposure.destroy(); clear.destroy(); } };
 }

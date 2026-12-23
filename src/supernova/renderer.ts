@@ -12,6 +12,7 @@ import { createOcclusion } from './render/occlusion';
 import { perSize } from './render/perSize';
 import { createPost } from './render/post';
 import { createProbe } from './render/probe';
+import { createRoadInputs } from './render/roadInputs';
 import type { RenderTier } from './render/quality';
 import { createShadows } from './render/shadows';
 import { createTimer } from './render/timer';
@@ -26,9 +27,9 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
-  const timer = createTimer(device);
+  const timer = createTimer(device), lap = await createRoadInputs(gpu, data.road);
   const [post, shadows, occlusion, probe, mirror, layers] = await Promise.all([
-    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew }))),
+    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew, lap }))),
   ]);
 
   const sized = perSize((width, height) => {
@@ -117,7 +118,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     pass(targets.lighting, sees, ['opaque', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }], depthStencilAttachment: cleared(targets.depth, 'store') });
     occlusion.encode(encoder, targets.open, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
-    for (const layer of layers) layer.after?.(encoder, current, targets.depth);
+    for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
     pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] });
 
     const last = race?.last ?? true;
@@ -133,6 +134,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     post.dispose();
     timer?.dispose();
     for (const layer of layers) layer.dispose();
+    lap.dispose();
     disposeShared();
     shadows.dispose();
     probe.dispose();

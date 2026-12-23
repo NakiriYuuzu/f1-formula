@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { getLayout } from '../src/data/tracks';
 import { pack } from '../src/supernova/mesh';
 import { POSE_FLOATS, RACE_CAPACITY, SceneData } from '../src/supernova/pose';
 import { createSceneGpu } from '../src/supernova/render/gpu';
 import type { Stage } from '../src/supernova/render/layer';
 import { LAYERS } from '../src/supernova/render/layers';
 import { renderTier } from '../src/supernova/render/quality';
+import { createRoadInputs } from '../src/supernova/render/roadInputs';
 
 /** What every WebGPU device grants, and all that this renderer asks for. */
 const LIMIT = 16;
@@ -48,9 +50,13 @@ test('no shader reads more textures than every device grants, and the shared gro
     for (const stage of Object.keys(FREE) as Stage[]) await gpu.pipeline(stage, { label: stage, module, vertex: 'v' });
     expect(Object.fromEntries(pipelines.map(({ label, textures }) => [label, LIMIT - textures]))).toEqual(FREE);
     pipelines.length = 0;
-    const track = { ...pack([]), batches: [] }, models = { teams: [], circuits: [], track, lamps: new Float32Array() };
-    await Promise.all(LAYERS.map(create => create(gpu, { models, data: new SceneData(models.lamps, undefined, RACE_CAPACITY) })));
-    expect(pipelines.length).toBeGreaterThan(30);
+    // With a race on a circuit, for the layers that draw nothing in the showroom.
+    const track = { ...pack([]), batches: [] }, race = { cars: new Map(), full: pack([]) };
+    const models = { teams: [], circuits: [], track, lamps: new Float32Array(), layout: getLayout('silverstone'), race };
+    const data = new SceneData(models.lamps, undefined, RACE_CAPACITY), lap = await createRoadInputs(gpu, data.road);
+    await Promise.all(LAYERS.map(create => create(gpu, { models, data, lap })));
+    for (const label of ['props', 'marks', 'puffs', 'confetti']) expect(pipelines.map(p => p.label)).toContain(label);
+    expect(pipelines.length).toBeGreaterThan(50);
     expect(pipelines.filter(({ textures }) => textures > LIMIT)).toEqual([]);
   }
 });

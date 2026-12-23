@@ -352,3 +352,19 @@ describe('in-car cameras', () => {
     expect(run.rig.camera.position.distanceTo(rest)).toBeLessThan(1e-9);
   });
 });
+
+test('with less motion the view neither leans nor widens', () => {
+  const circle = (t: number) => ({ x: 100 * Math.cos(-.5 * t), z: 100 * Math.sin(-.5 * t), yaw: Math.PI + .5 * t, speed: 50, surface: 'kerb' as const });
+  for (const mode of ['chase', 'cockpit'] as const) {
+    const roll = (calm: boolean) => {
+      const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+      run.c.settings = { ...DEFAULT_SETTINGS, reduceMotion: calm };
+      drive(run, mode, 3, 60, circle);
+      return [Math.abs(new THREE.Euler().setFromQuaternion(run.rig.camera.quaternion, 'YXZ').z), run.rig.camera.fov];
+    };
+    const [leaning, wide] = roll(false), [level, narrow] = roll(true);
+    expect(leaning).toBeGreaterThan(.004);
+    expect(level).toBeLessThan(1e-6);
+    expect(wide).toBeGreaterThan(narrow + 1);
+  }
+});

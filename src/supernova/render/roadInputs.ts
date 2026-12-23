@@ -3,7 +3,7 @@ import type { SceneGpu } from './layer';
 import { ROAD_MAP_WGSL, type RoadMap } from './roadMap';
 import gritSource from './wgsl/grit.wgsl?raw';
 
-/** Group 3 of everything that lies on the road or mirrors it: the lap seen from above, and asphalt by the millimetre. */
+/** Group 3 of everything that lies on the road or that it mirrors: the lap seen from above, and asphalt by the millimetre. */
 export async function createRoadInputs(gpu: SceneGpu, map: RoadMap) {
   const { device, tier } = gpu, { width, depth } = map;
   const inputs = bindings(device, 3, 'road', {
@@ -36,3 +36,4 @@ export async function createRoadInputs(gpu: SceneGpu, map: RoadMap) {
     dispose() { for (const resource of [place, roads, grit]) resource.destroy(); },
   };
 }
+export type RoadInputs = Awaited<ReturnType<typeof createRoadInputs>>;

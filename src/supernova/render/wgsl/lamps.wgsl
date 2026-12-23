@@ -17,6 +17,13 @@ fn lampBeam(slopes: vec2f, below: f32) -> f32 {
   return smoothstep(BEAM_ALONG, BEAM_ALONG * .3, abs(slopes.x)) * smoothstep(-BEAM_BEHIND, 0, slopes.y) * smoothstep(BEAM_ACROSS, BEAM_ACROSS * .5, slopes.y)
     * smoothstep(LAMP_FAR, LAMP_FAR * .7, below);
 }
+// One lamp from a place in the air: the direction to its lens and how strongly it shines there. floodlight() gives every metre of
+// level road the same light, however flat it comes. In the air nothing lies flat to it, so there is no such gain.
+fn lampAt(lamp: Floodlight, p: vec3f) -> vec4f {
+  let off = lamp.at.xyz - p;
+  let slopes = -vec2f(off.z * lamp.aim.x - off.x * lamp.aim.y, dot(off.xz, lamp.aim.xy)) / max(off.y, .8);
+  return vec4f(normalize(off), select(lampBeam(slopes, off.y), 0, off.y < .8));
+}
 // All lamps that may light a place: the first and the end of their list in `cells`.
 fn lampsAt(p: vec3f) -> vec2u {
   let cell = vec2i(floor((p.xz - floodlights.corner) / LAMP_CELL));

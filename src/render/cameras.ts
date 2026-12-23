@@ -27,6 +27,8 @@ export interface RigContext {
   tvSpots: TvSpot[];
   /** tunnel spans [s0, s1] (m); a car inside one is covered from inside the tunnel, never by an outside TV spot */
   tunnels?: { s0: number; s1: number }[];
+  /** the camera is shaken elsewhere (supernova/cameraMotion.ts) */
+  steady?: boolean;
 }
 
 // ───────────── tunables: driving feel ─────────────
@@ -182,12 +184,15 @@ export class CameraRig {
     this.lastTarget.set(tx, ty, tz);
     const speed = Number.isFinite(target.speed) ? Math.max(0, target.speed) : 0;
     const baseFov = clamp(Number.isFinite(ctx.settings.fov) ? ctx.settings.fov : 68, 40, 100);
-    const speedFov = 8 * smoothstep(25, 92, speed);
+    const calm = ctx.settings.reduceMotion;
+    const speedFov = calm ? 0 : 8 * smoothstep(25, 92, speed);
     let desiredFov = baseFov + speedFov;
     const d = ctx.dims;
     const effMode: CameraMode | 'back' = lookBack && mode !== 'tv' ? 'back' : mode;
     const inCar = effMode === 'cockpit' || effMode === 'tcam';
     this.trackDynamics(target, speed, yaw, ctx.time, snap, dt, inCar ? HEAD_SPRING_OMEGA : CHASE_SPRING_OMEGA);
+    // no leaning, nodding or looking into corners
+    if (calm) this.gLong.x = this.gLat.x = this.lookTurn = 0;
     /** camera roll applied after lookAt (rad, + = right side down) and in-car head pitch (rad, + = nose up) */
     let roll = 0;
     let headPitch = 0;
@@ -271,7 +276,7 @@ export class CameraRig {
     }
 
     // optional shake (speed, surface, impacts); never for tv
-    if (ctx.settings.cameraShake && mode !== 'tv') {
+    if (ctx.settings.cameraShake && !calm && !ctx.steady && mode !== 'tv') {
       const surf = SURFACE_SHAKE[target.surface] ?? 0;
       const imp = Number.isFinite(target.impact) ? clamp(target.impact / 3000, 0, 1) * 0.1 : 0;
       const shakeInCar = effMode === 'cockpit' || effMode === 'nose' || effMode === 'tcam';

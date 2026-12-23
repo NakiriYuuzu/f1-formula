@@ -9,14 +9,8 @@
   out.local = vec3f(out.p.y - road, 0, 0);
   return out;
 }
-// Alpha: 1 / metres from the eye to the mirrored place, which tells how far a rough road blurs it. 0 is the sky.
 @fragment fn reflected(in: Fragment) -> @location(0) vec4f {
   if (in.local.x < .025) { discard; }
   if (in.kind == LEAVES && textureSampleLevel(oak, linearSampler, in.material.xy, 2).a < .45) { discard; }
-  let n = normalize(in.normal);
-  let lamps = f.night * (.3 + .25 * saturate(n.y)) * (1 - smoothstep(9, 16, in.local.x));
-  let light = skylight.sun.rgb * saturate(dot(n, f.sun)) * .31831 + ambient(n) + lamps;
-  let far = length(f.eye - in.p + vec3f(0, 2 * in.local.x, 0));
-  // The atmosphere layer only sees the road the mirror lies in, so the mirrored distance takes its haze here.
-  return vec4f(mix(in.color * light + emission(in), skylight.horizon.rgb, hazeOver(far)), 1 / far);
+  return mirroredLight(in.p, normalize(in.normal), in.color, emission(in), in.local.x);
 }

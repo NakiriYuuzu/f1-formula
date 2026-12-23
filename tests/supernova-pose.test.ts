@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
-import { PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
+import { BoxGeometry, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
 import type { CarRenderState } from '../src/core/types';
+import { brokenOff, harmOf } from '../src/supernova/car/pieces';
 import { plainSky } from '../src/supernova/daylight';
-import { SceneData, type RaceView } from '../src/supernova/pose';
+import { JOINTS, pack } from '../src/supernova/mesh';
+import { POSE_FLOATS, SceneData, type RaceView } from '../src/supernova/pose';
 import { FRAME } from '../src/supernova/render/frame';
 
 /** The followed car stands at (x, z), the camera 7 m behind it. */
@@ -29,4 +31,24 @@ test('the sky stands still to a fifth of a pixel 2 km from the origin, even for 
     const exact = new Vector3(.31, .42, .5).applyMatrix4(camera.projectionMatrixInverse).transformDirection(camera.matrixWorld);
     expect(ray.distanceTo(exact)).toBeLessThan(.2 * pixel);
   }
+});
+
+test('lost pieces, a flat tyre and hot discs keep out of each other\'s way in the poses', () => {
+  const car = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 70, brake: 1, steerAngle: 0, wheelSpin: 0, carId: 1, compound: 'soft',
+    damage: { frontWing: .8, rearWing: 0, suspension: .7, corner: 3 } } as unknown as CarRenderState;
+  const camera = new PerspectiveCamera(), scene = new SceneData(new Float32Array());
+  const view = { target: car, camera, sky: plainSky(false, false), time: 0, dt: 0, wet: 0, rain: 0, lit: 0, line: 'off', first: true } as unknown as RaceView;
+  scene.update([car], view, 100, 100);
+  const data = (joint: number) => [...scene.poses.subarray((1 + joint) * POSE_FLOATS + 16, (2 + joint) * POSE_FLOATS)];
+  expect(JOINTS).toBe(9);
+  const [gone, flat] = data(8);
+  expect(gone).toBe(brokenOff(harmOf(car), 1));
+  expect(gone).toBeGreaterThan(0);
+  // The shader compares it with the joint of the vertex.
+  const tyre = pack([{ name: 'tyre', geometry: new BoxGeometry(), color: 0, roughness: 1, finish: 'rubber', group: 'wheel', corner: 3 }]);
+  expect(flat).toBe(tyre.vertices[12]);
+  const heat = [1, 2, 3, 4].map(joint => data(joint)[0]);
+  expect(heat[0]).toBeGreaterThan(.8);
+  expect(heat[2]).toBeLessThan(heat[0]);
+  expect(heat[3]).toBe(heat[2]);
 });

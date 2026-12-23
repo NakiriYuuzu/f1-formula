@@ -1,0 +1,120 @@
+// What tyres leave on the ground: rubber, turned-up earth, furrows in gravel, dirt carried onto the road and the dry line they
+// press out of standing water. Every mark is one stretch between two moments of a wheel (effects/recorder.ts).
+struct Mark {
+  p: vec3f, strength: f32,
+  q: vec3f, strengthAfter: f32,
+  side: vec2f, sideAfter: vec2f,
+  along: f32, long: f32, kind: f32, born: f32,
+}
+const RUBBER = 0u;
+const SOIL_TRACK = 1u;
+const FURROW = 2u;
+const DIRT = 3u;
+const WET_TRACK = 4u;
+const SCAR = 5u; // on a barrier: its sides point away from it, as long as it is high
+
+struct Trail {
+  @builtin(position) clip: vec4f,
+  @location(0) p: vec3f,
+  @location(1) at: vec2f, // -1..1 across, metres along
+  @location(2) strength: f32,
+  @location(3) @interpolate(flat) kind: u32,
+  @location(4) @interpolate(flat) across: vec3f,
+}
+@vertex fn trail(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Trail {
+  let m = marks[instance];
+  let second = (vertex & 2u) == 2u;
+  let edge = f32(vertex & 1u) * 2 - 1;
+  var out: Trail;
+  let age = f.time - m.born;
+  let kind = u32(m.kind);
+  // Water closes over a track again; the rest stays for the race.
+  let kept = select(smoothstep(fx.worn - 45, fx.worn, m.born), 1 - smoothstep(.12, 1, age / WET_LIFE), kind == WET_TRACK);
+  let centre = select(m.p, m.q, second);
+  let distance = length(centre - f.eye);
+  if (m.long == 0 || age < 0 || kept <= 0 || distance > fx.marks) { out.clip = vec4f(2, 2, 2, 1); return out; }
+  var side = select(m.side, m.sideAfter, second);
+  if (kind == SOIL_TRACK || kind == FURROW) { side *= 1.25; }
+  // Far away a mark is drawn a pixel wide at least, and the paler.
+  let half = length(side);
+  let widened = max(1., .0009 * distance / half);
+  let across = vec3f(side.x, 0, side.y) * widened;
+  out.p = centre + across * edge + vec3f(0, .006, 0);
+  if (kind == SCAR) { out.p = centre + vec3f(0, edge * half, 0) + across / half * .012; }
+  out.clip = projectWorld(out.p);
+  // Drawn as if a little nearer: the road is a mesh of its own and not exactly where the wheel felt it.
+  out.clip.z *= 1.006 + .03 / max(out.clip.w, .5);
+  out.at = vec2f(edge, m.along + select(0., m.long, second));
+  out.strength = select(m.strength, m.strengthAfter, second) * kept / widened * (1 - smoothstep(.7, 1, distance / fx.marks));
+  out.kind = kind;
+  out.across = normalize(across);
+  return out;
+}
+
+@fragment fn worn(in: Trail) -> @location(0) vec4f {
+  let x = in.at.x;
+  let dx = dpdx(in.p.xz);
+  let dz = dpdy(in.p.xz);
+  let far = smoothstep(18, 70, length(in.p - f.eye));
+  let grain = mix(noise(in.p.xz * 34), .5, far);
+  let patchy = noise(in.p.xz * vec2f(2.1, 2.3));
+  let streaks = mix(noise(vec2f(x * 9, in.at.y * 1.3)), .5, far * .7);
+  var s: Surface;
+  s.p = in.p;
+  s.v = normalize(f.eye - in.p);
+  s.n = vec3f(0, 1, 0);
+  s.face = s.n;
+  s.dielectric = .04;
+  s.rough = .85;
+  var cover = 0.;
+  switch (in.kind) {
+    case RUBBER: {
+      // Darker at the shoulders of the tread, and only on the tips of the asphalt where the slide was light.
+      let edge = 1 - smoothstep(.86, 1, abs(x));
+      s.base = vec3f(.018, .018, .019);
+      s.rough = .75;
+      let height = stones(&s, dx, dz, .5);
+      cover = edge * (.8 + .2 * smoothstep(.3, .85, abs(x))) * (.45 + .55 * streaks) * smoothstep(.75 - in.strength, 1.35 - in.strength, .35 + .65 * height + .2 * in.strength) * min(1, .3 + .9 * in.strength);
+      // Water on it mirrors as it does beside it.
+      cover *= 1 - .5 * smoothstep(.2, .7, f.wet);
+    }
+    case SOIL_TRACK, FURROW: {
+      let ragged = abs(x) + .38 * (noise(vec2f(in.at.y * 5, x * 3 + 7)) - .5) + .2 * (grain - .5);
+      cover = (1 - smoothstep(.72, .95, ragged)) * in.strength;
+      // A trough with a thrown-up lip on both sides.
+      let slope = select(.55, .95, in.kind == FURROW) * (smoothstep(.35, .75, abs(x)) - 1.6 * smoothstep(.75, 1, abs(x))) * sign(x) * cover * (1 - .6 * far);
+      s.n = normalize(vec3f(0, 1, 0) - in.across * slope + vec3f(grain - .5, 0, patchy - .5) * .5 * (1 - far));
+      s.base = select(fx.soil, vec3f(.4, .31, .2), in.kind == FURROW) * (.55 + .5 * grain) * (1 - .35 * f.wet);
+      cover *= select(.9, .8, in.kind == FURROW);
+      s.rough = 1;
+    }
+    case DIRT: {
+      let edge = 1 - smoothstep(.7, 1, abs(x) + .3 * (streaks - .5));
+      cover = edge * in.strength * smoothstep(.42, .9, .25 + .4 * grain + .5 * patchy * in.strength) * .85;
+      s.base = fx.soil * 1.15;
+      s.rough = 1;
+    }
+    case SCAR: {
+      // Paint and carbon rubbed off along the wall, and the bare concrete under it.
+      // The side bounces on it: smears of uneven height that start and end, with single scratches running out of them.
+      let height = x + .55 * (noise(vec2f(in.at.y * .35, 5)) - .5) + .2 * (noise(vec2f(in.at.y * 1.7, 11)) - .5);
+      let touch = smoothstep(.28, .62, noise(vec2f(in.at.y * .55, 2)) * .65 + .35 * noise(vec2f(in.at.y * 2.6, 17)));
+      let smear = (1 - smoothstep(.15, .75, abs(height + .15))) * touch * (.35 + .65 * noise(vec2f(height * 7, in.at.y * .9))) * (.55 + .45 * grain);
+      let scratch = smoothstep(.74, .8, noise(vec2f(height * 23, in.at.y * .22 + 3))) * smoothstep(.35, .6, noise(vec2f(in.at.y * .8, floor(height * 9) * 7.3)));
+      cover = (1 - smoothstep(.7, 1, abs(x))) * in.strength * min(1, 1.15 * smear + .6 * scratch);
+      s.n = in.across;
+      s.base = mix(vec3f(.03, .029, .028), vec3f(.36, .35, .33), smoothstep(.6, .7, noise(vec2f(height * 13, in.at.y * .6 + 9))) * (1 - .7 * smear));
+      s.rough = .9;
+    }
+    default: {
+      // Pressed out of the water: the stones of the road show, damp and dark, without their mirror.
+      let edge = 1 - smoothstep(.4, 1, abs(x) + .3 * (streaks - .5));
+      cover = edge * in.strength * .5;
+      s.base = vec3f(.031, .0313, .0323);
+      s.dielectric = .015;
+      _ = stones(&s, dx, dz, 0);
+    }
+  }
+  if (cover < .004) { discard; }
+  return vec4f(shade(s) * cover, cover);
+}

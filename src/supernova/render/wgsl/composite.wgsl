@@ -20,17 +20,21 @@ fn film(c: vec3f) -> vec3f {
 }
 @fragment fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // The scene may be smaller than its place on the canvas.
-  let uv = (pos.xy - f.rect.xy) / f.rect.zw;
+  let straight = (pos.xy - f.rect.xy) / f.rect.zw;
+  // Drops on the lens and hot air, see lens.wgsl. The glow is a blurred picture of the scene.
+  let bent = textureSampleLevel(lens, linearSampler, straight, 0);
+  let uv = straight + bent.xy;
   let texel = 1 / f.size;
-  let glow = textureSampleLevel(bloom, linearSampler, uv, 0).rgb * f.glow;
+  let blurred = textureSampleLevel(bloom, linearSampler, uv, 0).rgb;
+  let glow = blurred * f.glow;
   let gain = exposure[u32(f.slot)];
   let here = textureSampleLevel(scene, linearSampler, uv, 0);
   var keep = 1 - f.glow;
   // Alpha is the share of the light that comes from all around, see lit().
   if (OCCLUSION) { keep *= 1 - here.a * (1 - opennessAt(uv * f.size)); }
-  let c = film(gain * (keep * here.rgb + glow));
+  let c = film(gain * (keep * mix(here.rgb, blurred, bent.z) + glow) * (1 - bent.w));
   var sharp = c;
-  if (f.sharpen > 0) {
+  if (f.sharpen > 0 && bent.z < .06) {
     let n = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0).rgb + glow));
     let s = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(0, texel.y), 0).rgb + glow));
     let e = film(gain * (keep * textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0).rgb + glow));

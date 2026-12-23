@@ -1,11 +1,12 @@
 import { blockedAt, type SceneryContext } from '../../render/track/context';
-import { indexAtS, sampleAt } from '../../track/loop';
+import { indexAtS, inRangeS, sampleAt } from '../../track/loop';
 import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
+import { foamBoards } from './furniture';
 import { Batch, frame } from './geometry';
 
 // Five rows of three bits. Solid runs form one outward-facing quad, without a canvas atlas.
-const glyphs: Record<string, number[]> = {
+export const glyphs: Record<string, number[]> = {
   '0': [7, 5, 5, 5, 7], '1': [2, 6, 2, 2, 7], '2': [7, 1, 7, 4, 7], '5': [7, 4, 7, 1, 7],
   D: [6, 5, 5, 5, 6], R: [6, 5, 6, 5, 5], S: [7, 4, 7, 1, 7],
   P: [7, 5, 7, 4, 4], I: [7, 2, 2, 2, 7], T: [7, 2, 2, 2, 2],
@@ -54,11 +55,15 @@ export function markerBoards(ctx: SceneryContext): Part[] {
     }
     board(`DRS-activation-${i + 1}`, 'DRS', zone.activation, -f.pitSign, green, white);
   }
+  const foam = foamBoards(t, ctx.tunnels);
   for (const [i, corner] of t.corners.entries()) {
+    // The second part of a chicane has no braking zone of its own.
+    if (t.corners.some(c => c !== corner && inRangeS(t, c.apexS, corner.startS - 150, corner.startS))) continue;
     let approach = 0;
     for (let d = 40; d <= 320; d += 20) approach = Math.max(approach, sampleAt(t, t.speedProfile, corner.startS - d));
     if (approach - corner.minSpeed <= 18) continue;
     for (const d of [200, 150, 100]) {
+      if (foam.some(({ corner: n, metres }) => n === i && metres === d)) continue;
       board(`Braking-${i + 1}-${d}`, String(d), corner.startS - d, -corner.direction, white, dark);
     }
   }

@@ -11,7 +11,7 @@ const coast = { throttle: 0, brake: 0, steer: 0 };
 const view: View = { camera: 'chase', wet: true, night: false, time: 4, dt: 1 / 60, team: 0 };
 const wetSurface = (x: number, z: number) => sampleRoad(x, z, true);
 
-test('wet right-front contact drives the corresponding wheel, upright and spray emitter in the GPU buffer', () => {
+test('wet right-front contact drives the corresponding wheel and upright in the GPU buffer', () => {
   const car = createVehicle(-7.46, 301.3, 0, 26);
   stepVehicle(car, coast, wetSurface);
   const scene = new SceneData(new Float32Array());
@@ -22,12 +22,6 @@ test('wet right-front contact drives the corresponding wheel, upright and spray 
   expect(car.wheels.map(w => w.height > .05)).toEqual([false, true, false, false]);
   expect(read(3, 52)).toBeCloseTo(WHEEL_RADIUS + .06, 5);
   expect(read(7, 52)).toBeCloseTo(read(3, 52), 6);
-  expect(read(3, 64)).toBeCloseTo(car.wheels[1].spray, 6);
-  expect(read(3, 68)).toBeCloseTo(.0008, 6);
-  expect(read(2, 68)).toBeCloseTo(.0016, 6);
-  expect(read(3, 72)).toBeCloseTo(car.wheels[1].slip, 6);
-  expect(read(3, 76)).toBeCloseTo(car.wheels[1].load, 2);
-  expect(read(3, 76)).toBeGreaterThan(read(2, 76));
   expect(read(3, 20)).not.toBeCloseTo(1);
   expect(read(7, 20)).toBeCloseTo(1);
 });

@@ -1,16 +1,18 @@
 import { Color, Matrix4, Plane, Vector3, WebGPUCoordinateSystem, type PerspectiveCamera } from 'three';
 import { COMPOUND_INFO } from '../core/defaults';
-import { smoothstep } from '../core/math';
-import type { BuiltTrack, CarRenderState, RacingLineMode, SafetyCarRenderState } from '../core/types';
+import type { BuiltTrack, CarRenderState, RacingLineMode, RenderFrame, SafetyCarRenderState } from '../core/types';
 import { SC_AXLE_Z, SC_WHEEL_RADIUS, SC_WHEEL_X } from '../render/car/safetyCarGeometry';
 import { lightBarPhase } from '../render/car/safetyCarMath';
 import { CREW_SERVICE, serviceClock } from '../render/track/pitCrewMath';
 import { projectToTrack } from '../track/project';
 import { FILM_GRID } from '../data/filmGrid';
 import type { axleGeometry } from '../physics/spec';
-import { CORNERS, WATER, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
+import { brokenOff, frontSag, harmOf, PIECE, PUNCTURE } from './car/pieces';
+import { CORNERS, WHEEL_RADIUS, type Vehicle, type Wheel } from './contract';
 import { plainSky, type Sky } from './daylight';
 import { DiscHeat } from './discs';
+import type { Recall } from './effects/recall';
+import type { Truck } from './effects/recovery';
 import { Floodlights } from './lamps';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
@@ -21,12 +23,20 @@ export const FLEET = FILM_GRID.teams.length * 2;
 export const RACE_CAPACITY = 24 + 2; // grid, ghost, safety car
 export const SAFETY_CAR = -2;
 type Contact = Pick<Wheel, 'compression' | 'load' | 'spin' | 'slip' | 'spray' | 'water'>;
-export type DrawCar = Vehicle | (CarRenderState & { wheels?: readonly Contact[] })
+export type DrawCar = Vehicle | (CarRenderState & {
+  wheels?: readonly Contact[];
+  /** the pieces it has lost, see car/pieces.ts: by default those its damage costs */
+  gone?: number;
+  /** hangs from a recovery vehicle, or has been put down by one */
+  carried?: boolean;
+})
   | (SafetyCarRenderState & { carId: typeof SAFETY_CAR; pitch: number; roll: 0; steerAngle: 0 });
 export interface RaceView {
   axles?: ReturnType<typeof axleGeometry>;
   target: CarRenderState;
   camera: PerspectiveCamera;
+  /** the camera goes along with the car, it does not stand beside the track */
+  rides: boolean;
   rect: { x: number; y: number; w: number; h: number }; // place on the canvas
   scale?: number; // share of its width and height the scene is drawn at, 1 by default
   slot?: number; // which view of a split screen, 0 by default
@@ -40,6 +50,12 @@ export interface RaceView {
   sky: Sky;
   time: number;
   dt: number;
+  control?: RenderFrame['raceControl'];
+  trucks?: readonly Truck[];
+  /** what the cars did at an earlier race time, where that is known */
+  history?: (time: number) => { time: number; cars: DrawCar[]; wet: number; control?: RenderFrame['raceControl'] } | undefined;
+  /** how much of it to look up in this frame */
+  recall?: Recall;
 }
 export const POSE_FLOATS = 20;
 export type Camera = 'chase' | 'onboard' | 'quarter' | 'front' | 'side' | 'aerial';
@@ -66,6 +82,8 @@ export const LAMPS_ON = .12;
 const TREADS = { inter: 1, wet: 2 } as Partial<Record<CarRenderState['compound'], number>>;
 const up = new Vector3(0, 1, 0);
 const hiddenWheel = new Vector3(0, 0, 0);
+/** How far the body leans to a corner without its wheel (rad), and the share of that with a flat tyre there. A flat tyre is so much lower (m). */
+const LEAN = { roll: .045, pitch: .022 }, FLAT = { share: .4, sink: .075 };
 
 export class SceneData {
   readonly satelliteId?: string;
@@ -104,8 +122,12 @@ export class SceneData {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
       const start = (1 + i * JOINTS) * POSE_FLOATS;
-      transform.makeRotationY(car.yaw).multiply(rotation.makeRotationX(-car.pitch)).multiply(rotation.makeRotationZ(car.roll));
       const state = 'damage' in car ? car : undefined;
+      const harm = state && harmOf(state), gone = state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0;
+      const corner = harm?.corner ?? 0, side = corner % 2 ? -1 : 1, lost = gone >> (PIECE.wheel + corner) & 1;
+      const flat = harm && !lost && harm.suspension >= PUNCTURE ? 1 : 0, lean = lost + FLAT.share * flat;
+      transform.makeRotationY(car.yaw).multiply(rotation.makeRotationX((corner < 2 ? 1 : -1) * LEAN.pitch * lean - car.pitch))
+        .multiply(rotation.makeRotationZ(car.roll - side * LEAN.roll * lean));
       const safety = 'lightsOn' in car;
       const axles = state && 'target' in view ? view.axles : undefined;
       const body = car.y + ('heave' in car ? car.heave ?? 0 : 0);
@@ -116,13 +138,13 @@ export class SceneData {
         transform.multiply(rotation.makeScale(axles.width / 2, 1, axles.wheelbase / (CORNERS[0].z - CORNERS[2].z)).setPosition(0, 0, offset));
       }
       transform.toArray(poses, start);
-      const job = state?.pitWork;
-      const front = job?.kind === 'frontWing' ? job.progress : job && job.kind !== 'penalty' ? 1 : 0;
-      const rear = job?.kind === 'rearWing' ? job.progress : job && job.kind !== 'penalty' && job.kind !== 'frontWing' ? 1 : 0;
-      poses[start + 16] = (state?.damage.frontWing ?? 0) * (1 - smoothstep(.3, .65, front));
-      poses[start + 17] = (state?.damage.rearWing ?? 0) * (1 - smoothstep(.3, .65, rear));
-      poses[start + 7 * POSE_FLOATS + 16] = Math.sin(Math.PI * front) ** 2;
-      poses[start + 7 * POSE_FLOATS + 17] = Math.sin(Math.PI * rear) ** 2;
+      // Slopes of the wings, down on the side that was hit.
+      poses[start + 16] = side * frontSag(harm?.frontWing ?? 0);
+      poses[start + 17] = side * .3 * (harm?.rearWing ?? 0) ** 2;
+      poses[start + 7 * POSE_FLOATS + 16] = Math.sin(Math.PI * (harm?.front ?? 0)) ** 2;
+      poses[start + 7 * POSE_FLOATS + 17] = Math.sin(Math.PI * (harm?.rear ?? 0)) ** 2;
+      poses[start + 8 * POSE_FLOATS + 16] = gone;
+      poses[start + 8 * POSE_FLOATS + 17] = flat * (2 + corner); // as the wheel is numbered in the mesh, see pack()
       poses[start + 18] = Number(state?.drsOpen ?? false);
       poses[start + 19] = car.speed;
       // Upright matrices use only the first 16 floats; their spare vec4s carry per-car shader inputs.
@@ -131,7 +153,7 @@ export class SceneData {
       poses[lights + 1] = Number(state?.ghost ?? false);
       poses[lights + 2] = safety ? 1 + (lightBarPhase(view.time, car.lightsOn) ?? -1) : 0;
       poses[lights + 3] = state?.brake ?? 0;
-      if (state) poses.set(this.discs.step(state.carId, state, heating, jumped).map(temp => temp / 1000), lights + 3 * POSE_FLOATS);
+      const discs = state && this.discs.step(state.carId, state, heating, jumped);
       poses[start + 7 * POSE_FLOATS + 18] = car.y;
       const service = serviceClock(state?.pitService ?? 0);
       const wheelsOff = service >= CREW_SERVICE.tyreOff && service < CREW_SERVICE.tyreOn;
@@ -148,23 +170,15 @@ export class SceneData {
         const offset = start + (1 + w) * POSE_FLOATS;
         const hub = offset + 4 * POSE_FLOATS;
         const ride = wheel ? car.pitch * z + car.roll * x + wheel.compression : (state?.groundPitch ?? car.pitch) * z;
-        const y = body + ride + (safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS);
+        const y = body + ride + (safety ? SC_WHEEL_RADIUS : WHEEL_RADIUS) - (flat && w === corner ? FLAT.sink : 0);
         transform.makeRotationY(car.yaw - (w < 2 ? car.steerAngle : 0));
-        if (state?.damage.suspension && w === (state.damage.corner ?? 0)) {
-          const aligned = job?.kind === 'suspension' ? job.progress : job && (job.kind === 'tyres' || job.kind === 'fuel') ? 1 : 0;
-          const bend = state.damage.suspension - Math.max(0, state.damage.suspension - .25) * aligned;
-          transform.multiply(rotation.makeRotationZ(Math.sign(x) * bend * .48));
-        }
+        if (harm?.suspension && w === corner) transform.multiply(rotation.makeRotationZ(Math.sign(x) * harm.suspension * .48));
         transform.setPosition(car.x + x * cos + z * sin, y, car.z + z * cos - x * sin);
         transform.toArray(poses, hub);
         const spin = wheel?.spin ?? ('wheelSpin' in car ? car.wheelSpin : 0);
         if (wheelsOff) transform.scale(hiddenWheel);
         transform.multiply(rotation.makeRotationX(spin)).toArray(poses, offset);
-        const dry = state?.ghost || state?.visible === false;
-        poses[offset + 16] = dry ? 0 : wheel?.spray ?? +view.wet * Math.min(1, Math.abs(car.speed) / 48);
-        poses[offset + 17] = wheel?.water ?? +view.wet * WATER.asphalt;
-        poses[offset + 18] = wheel?.slip ?? state?.slip ?? 0;
-        poses[offset + 19] = wheel?.load ?? 1;
+        poses[offset + 16] = (discs?.[w] ?? 0) / 1000;
       }
     }
     const car = 'target' in view ? view.target : cars[0];

@@ -69,6 +69,7 @@ export class ReplayRuntime {
     const settings = deps.settings();
     this.view = { carId: pkg.focusCarId, camera: 'tv', lookBack: false, viewport: { x: 0, y: 0, w: 1, h: 1 } };
     this.scene = scene;
+    scene.remember?.((time) => sampleClip(pkg.clip, time));
     try {
       this.hud = new HudLayer(deps.uiRoot, pkg.track, [{ playerIndex: 0, carId: pkg.focusCarId, region: 'full' }], settings, INERT_HUD);
     } catch (err) {

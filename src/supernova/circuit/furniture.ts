@@ -1,0 +1,146 @@
+/**
+ * What stands beside the lap for the marshals and for the cars that leave the road: posts with their light panel, brake
+ * markers of foam and the soft blocks in front of a barrier. Only places here; render/layers/props.ts draws them.
+ */
+import type { BuiltTrack } from '../../core/types';
+import type { TrackFrame } from '../../render/track/trackFrame';
+import { inRangeS, indexAtS, sampleAt, signedDeltaS, wrapS } from '../../track/loop';
+import { barrierLimits, poseAt, projectToTrack } from '../../track/project';
+
+export interface Place { x: number; y: number; z: number; yaw: number; s: number; side: 1 | -1 }
+export interface Post extends Place {
+  sector: number;
+  /** metres from the middle of the road to its barrier */
+  wall: number;
+  /** the fence stands on this barrier: the panel hangs in front of it */
+  fenced: boolean;
+}
+export interface Board extends Place { metres: 50 | 100 | 150; corner: number }
+export interface Block extends Place { corner: number; tint: number }
+export interface Furniture {
+  /** where a recovery vehicle waits, behind a short row of soft blocks */
+  bays: Place[];
+  posts: Post[];
+  boards: Board[];
+  blocks: Block[];
+  /** where the chequered flag is waved */
+  finish: Place;
+}
+
+/** Every so many metres a post, from the first one on. */
+const POST_GAP = 260, FIRST_POST = 120;
+/** A corner has to be braked for by this much to get markers and soft blocks (m/s). */
+const BRAKING = 18;
+/** Room beside the road that a marker needs, and that a row of blocks leaves (m). */
+const MARKER_ROOM = 3.4, BLOCK_ROOM = 7;
+/** Most blocks in the row of one corner. */
+const ROW = 44;
+export const BLOCK = { long: 1.5, deep: .9, high: 1.16 } as const;
+const BOARD = 1.35;
+
+type Tunnels = readonly { s0: number; s1: number }[];
+const covered = (t: BuiltTrack, tunnels: Tunnels, s: number) => t.deck[indexAtS(t, s)] > 0 || tunnels.some(({ s0, s1 }) => inRangeS(t, s, s0 - 12, s1 + 12));
+
+/** Corners that are braked for, with the speed they are approached at. */
+const braked = (t: BuiltTrack) => t.corners.filter(({ startS, minSpeed }) => {
+  let approach = 0;
+  for (let d = 40; d <= 320; d += 20) approach = Math.max(approach, sampleAt(t, t.speedProfile, startS - d));
+  return approach - minSpeed > BRAKING;
+});
+
+/** Markers of foam at the side of the road, where there is room for them. circuit/markers.ts hangs a plate on the barrier elsewhere. */
+export function foamBoards(t: BuiltTrack, tunnels: Tunnels = []): Board[] {
+  const boards: Board[] = [];
+  for (const corner of braked(t)) for (const metres of [150, 100, 50] as const) {
+    const s = wrapS(t, corner.startS - metres), i = indexAtS(t, s), side = -corner.direction as 1 | -1;
+    const kerb = (side > 0 ? t.kerbRight : t.kerbLeft)[i], room = (side > 0 ? t.runoffRight : t.runoffLeft)[i];
+    if (room - kerb < MARKER_ROOM || covered(t, tunnels, s)) continue;
+    // The second part of a chicane has no braking zone of its own.
+    if (t.corners.some(c => c !== corner && inRangeS(t, c.apexS, s, corner.startS))) continue;
+    // Not on the way into or out of the pits, and not in the middle of another corner.
+    if (side === t.pit.side && inRangeS(t, s, t.pit.entry - 60, t.pit.exit + 60)) continue;
+    if (t.corners.some(c => c !== corner && inRangeS(t, s, c.startS, c.endS))) continue;
+    const at = poseAt(t, s, side * (t.halfWidth[i] + kerb + BOARD));
+    if (boards.some(b => Math.hypot(b.x - at.x, b.z - at.z) < 8)) continue;
+    boards.push({ ...at, s, side, metres, corner: t.corners.indexOf(corner) });
+  }
+  return boards;
+}
+
+function softBlocks(t: BuiltTrack, tunnels: Tunnels): Block[] {
+  const blocks: Block[] = [];
+  braked(t).forEach((corner, n) => {
+    const side = -corner.direction as 1 | -1, reach = signedDeltaS(t, corner.apexS, corner.startS);
+    // Along the outside, where a car that brakes too late arrives.
+    let row = 0;
+    for (let s = corner.startS + .3 * reach - 10, end = corner.apexS + 32; s < end && row < ROW;) {
+      const here = wrapS(t, s), wall = Math.abs(side > 0 ? barrierLimits(t, here, side).max : barrierLimits(t, here, side).min);
+      const i = indexAtS(t, here), room = wall - t.halfWidth[i];
+      // The row is longer than the road beside it on the outside of the bend.
+      s += (BLOCK.long + .04) / Math.max(.4, 1 - side * wall * t.curvature[i]);
+      if (room < BLOCK_ROOM || covered(t, tunnels, here)) continue;
+      if (side === t.pit.side && inRangeS(t, here, t.pit.entry - 40, t.pit.exit + 40)) continue;
+      const at = poseAt(t, here, side * (wall - BLOCK.deep / 2 - .06));
+      if (blocks.some(b => b.corner !== n && Math.hypot(b.x - at.x, b.z - at.z) < 2)) continue;
+      // Not where another stretch of the lap passes.
+      const before = blocks.at(-1);
+      const yaw = before && before.corner === n && Math.hypot(before.x - at.x, before.z - at.z) < 2.4 ? Math.atan2(at.x - before.x, at.z - before.z) : at.yaw;
+      blocks.push({ ...at, yaw, s: here, side, corner: n, tint: row++ % 8 < 4 ? 0 : 1 });
+    }
+  });
+  return blocks;
+}
+
+/** A recovery vehicle stands this far from the barrier, and drives along it (m). */
+export const LANE = 2.4;
+const BAY_GAP = 320, BAY_ROOM = 10;
+/** Pockets in wide run-off areas where nobody arrives at speed. Street circuits have none. */
+function recoveryBays(t: BuiltTrack, f: TrackFrame, tunnels: Tunnels): Place[] {
+  const bays: Place[] = [];
+  const wall = (i: number, side: number) => side > 0 ? f.barrierR[i] : f.barrierL[i];
+  for (const side of [1, -1] as const) for (let s = 60, last = -Infinity; s < t.length - 60; s += 20) {
+    if (s - last < BAY_GAP) continue;
+    let room = Infinity;
+    for (let d = -8; d <= 16; d += 4) { const i = indexAtS(t, wrapS(t, s + d)); room = Math.min(room, wall(i, side) - t.halfWidth[i] - (side > 0 ? t.kerbRight : t.kerbLeft)[i]); }
+    if (room < BAY_ROOM || covered(t, tunnels, s) || (side === t.pit.side && inRangeS(t, s, t.pit.entry - 80, t.pit.exit + 80))) continue;
+    // Not on the outside of a bend.
+    if (t.corners.some(c => c.direction !== side && inRangeS(t, s, c.startS - 30, c.endS + 70))) continue;
+    const i = indexAtS(t, s), at = poseAt(t, s, side * (wall(i, side) - LANE));
+    if (!f.isClearOfOther(at.x, at.z, 9, i, 60)) continue;
+    bays.push({ ...at, s, side });
+    last = s;
+  }
+  return bays;
+}
+/** The blocks that hide the vehicle from the road. */
+const screen = (t: BuiltTrack, { s, side, x, z, yaw }: Place, n: number): Block[] => Array.from({ length: 9 }, (_, k) => {
+  const along = -3.4 + k * (BLOCK.long + .04), across = -side * 1.9, sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const at = { x: x + sin * along - cos * across, z: z + cos * along + sin * across };
+  return { ...at, y: projectToTrack(t, at.x, at.z).height, yaw, s: wrapS(t, s + along), side, corner: 1000 + n, tint: k % 8 < 4 ? 1 : 0 };
+});
+
+function marshalPosts(t: BuiltTrack, f: TrackFrame, tunnels: Tunnels): Post[] {
+  const posts: Post[] = [];
+  const count = Math.max(3, Math.round((t.length - FIRST_POST) / POST_GAP));
+  for (let n = 0; n < count; n++) for (let side = (n % 2 ? -1 : 1) as 1 | -1, tries = 0; tries < 8; tries++, side = -side as 1 | -1) {
+    // Now this side, now the other, and a little farther on each time.
+    const s = wrapS(t, FIRST_POST + n * (t.length - FIRST_POST) / count + 14 * (tries >> 1)), i = indexAtS(t, s);
+    if (covered(t, tunnels, s) || (side === f.pitSign && f.inPit[i])) continue;
+    const wall = side > 0 ? f.barrierR[i] : f.barrierL[i], at = poseAt(t, s, side * (wall + 1.1));
+    if (!f.isClearOfOther(at.x, at.z, 1.6, i, 60)) continue;
+    const sector = t.sectorStarts.findLastIndex(start => s >= start);
+    posts.push({ ...at, s, side, wall, sector, fenced: !!(t.def.street || f.pitStraight[i]) });
+    break;
+  }
+  return posts;
+}
+
+export function furnish(t: BuiltTrack, f: TrackFrame, tunnels: Tunnels): Furniture {
+  // The starter stands on the pit wall, or across the road where there is none beside the line.
+  const pit = f.pitStraight[0], side = (pit ? t.pit.side : -f.pitSign) as 1 | -1;
+  const at = poseAt(t, wrapS(t, 6), side * (pit ? Math.abs(t.pit.wallOffset) + .1 : (side > 0 ? f.barrierR : f.barrierL)[0] + .5));
+  const bays = recoveryBays(t, f, tunnels), rows = softBlocks(t, tunnels);
+  // Not where a row of blocks already stands.
+  const free = bays.filter(bay => !rows.some(b => Math.hypot(b.x - bay.x, b.z - bay.z) < 14));
+  return { bays: free, posts: marshalPosts(t, f, tunnels), boards: foamBoards(t, tunnels), blocks: [...rows, ...free.flatMap((bay, n) => screen(t, bay, n))], finish: { ...at, y: at.y + (pit ? 1.18 : 1), s: 6, side } };
+}
