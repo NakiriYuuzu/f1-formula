@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Matrix4, Vector3 } from 'three';
+import { Rng } from '../../src/render/core/canvas';
+import { Frame, leafGrandstand, newChannels, type ArchEnv } from '../../src/render/track/landmarkArch';
 import { FILM_GRID } from '../../src/data/filmGrid';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { buildCircuit } from '../../src/supernova/circuit/scenery';
@@ -83,6 +85,23 @@ test('the grandstands give seats, not cut-out people: uneven, with gaps, facing 
   buildCircuit([], seats);
   expect(seats.length).toBeGreaterThan(1000);
   expect(BENCH).toBeCloseTo(.42, 6);
+}, 60000);
+
+test('the leaf grandstand has people on both of its slopes, each with the back to the spine and a step under the feet, and no blocks of colour', () => {
+  const people: { at: Vector3; yaw: number }[] = [], depth = 60, length = 120, built = (sit?: ArchEnv['sit']) => {
+    const parts = newChannels();
+    leafGrandstand(parts, new Frame(100, -40, .7, 3), { rng: new Rng(5), level: 'medium', biome: 'tropical', night: false, ground: () => 3, sit }, depth, length, .4, true);
+    return parts.struct.build().getAttribute('position');
+  };
+  const steps = built((at, yaw) => people.push({ at, yaw })), spine = new Frame(100, -40, .7, 3).w(depth / 2, 0, 0);
+  expect(steps.count).toBe(built().count);
+  expect(people.length).toBeGreaterThan(4000);
+  const heights = [...new Set(Array.from({ length: steps.count }, (_, i) => Math.round(steps.getY(i) * 1000) / 1000))], ways = people.map(({ at, yaw }) => (at.x - spine.x) * Math.cos(.7) - (at.z - spine.z) * Math.sin(.7) < 0 ? yaw - (.7 - Math.PI / 2) : yaw - (.7 + Math.PI / 2));
+  expect(Math.max(...ways.map(Math.abs))).toBeLessThan(1e-6);
+  for (const { at } of people) if (!heights.some(h => Math.abs(h - at.y) < .035)) throw Error(`nothing under the feet at ${at.y}`);
+  const seats: Seat[] = [];
+  buildWorld(buildLayout('sepang'), 'race', [], undefined, [], seats);
+  expect(seats.length).toBeGreaterThan(10000);
 }, 60000);
 
 test('race engineers stand in the garages and at the pit wall of every circuit, never in the lane, in the shirt of their team', () => {

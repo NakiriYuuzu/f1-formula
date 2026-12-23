@@ -31,7 +31,7 @@ export interface PeopleSource {
   readonly teams?: readonly Kit[];
 }
 /** Smallest height on the picture (pixels, sole to crown, at `people` 1 in quality.ts) for which a body is drawn at the first and the second level, and for which somebody in a stand is a body at all. */
-const CLOSE = 300, MIDDLE = 105, SEATED = 78;
+const CLOSE = 440, MIDDLE = 160, SEATED = 78;
 /** A level slides into the next over so much of its last heights. */
 const SLIDE = .3;
 /** Most bodies in the stands at `people` 1; most people at work; so many moments of each pose of the crowd. */

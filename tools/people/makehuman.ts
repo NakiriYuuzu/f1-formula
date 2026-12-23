@@ -1,5 +1,6 @@
 /** Reads the CC0 assets of MakeHuman: base mesh, targets, clothes, weights. Metres, +Y up, facing +Z, +X to the left. */
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 
 export type V3 = [number, number, number];
 export interface Shape {
@@ -90,3 +91,16 @@ export function wear({ refs, shares, offsets, scale }: Fit, body: Float64Array):
 
 /** Bones by name with [vertex, weight]. */
 export const readWeights = (path: string): Record<string, [number, number][]> => JSON.parse(readFileSync(path, 'utf8')).weights;
+
+/** How solid a picture is (0..1) at a place of it, from the fourth channel of a PNG of 8 bits. */
+export function readAlpha(path: string) {
+  const file = readFileSync(path), packed: Uint8Array[] = [];
+  for (let at = 8; at < file.length; at += file.readUInt32BE(at) + 12) if (file.toString('latin1', at + 4, at + 8) === 'IDAT') packed.push(file.subarray(at + 8, at + 8 + file.readUInt32BE(at)));
+  const wide = file.readUInt32BE(16), high = file.readUInt32BE(20), line = wide * 4, raw = inflateSync(Buffer.concat(packed)), out = new Uint8Array(line * high);
+  if (file[24] !== 8 || file[25] !== 6 || file[28]) throw Error(`${path}: not a plain RGBA picture`);
+  for (let y = 0; y < high; y++) for (let i = 0; i < line; i++) {
+    const o = y * line + i, a = i < 4 ? 0 : out[o - 4], b = y ? out[o - line] : 0, c = i < 4 || !y ? 0 : out[o - line - 4], p = a + b - c, [x, z, w] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+    out[o] = raw[y * (line + 1) + 1 + i] + [0, a, b, a + b >> 1, x <= z && x <= w ? a : z <= w ? b : c][raw[y * (line + 1)]];
+  }
+  return (u: number, v: number) => out[(Math.min(high - 1, Math.max(0, Math.floor(v * high))) * wide + Math.min(wide - 1, Math.max(0, Math.floor(u * wide)))) * 4 + 3] / 255;
+}

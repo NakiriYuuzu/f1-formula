@@ -5,13 +5,15 @@
  */
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { Vector3 } from 'three';
 import { BONES } from '../../src/supernova/people/bones';
 import { DETAIL, GRID, PARTS, STRIDE, type PartName } from '../../src/supernova/people/format';
 import { MATERIALS } from '../../src/supernova/people/materials';
+import { ASLANT, PALM } from '../../src/supernova/people/person';
 import { REST, JOINTS, type Joint } from '../../src/supernova/people/skeleton';
 import { add, bone, len, mul, sub, unit } from './body';
-import type { V3 } from './makehuman';
-import { empty, garment, join, lead, loft, normals, outwards, person, relax, skin, smooth, type Model, type Piece } from './pieces';
+import { readAlpha, type V3 } from './makehuman';
+import { empty, garment, join, lead, loft, normals, outwards, person, relax, skin, smooth, tuck, type Model, type Piece } from './pieces';
 import { shade } from './shade';
 import { simplify } from './simplify';
 
@@ -144,12 +146,12 @@ function neck(model: Model) {
   return { at, base, above: (p: V3) => p[1] - base(Math.atan2(p[0], p[2] - lean(p[1]))) };
 }
 /** Stand-up collar around the neck, in place of that of the shirt the overalls are made from, and the shoulders below it closed. */
-function collar(model: Model): Piece {
+function collar(model: Model, suit: Piece): Piece {
   const { at, base, above } = neck(model), ring = (up: number, lift: number) => around(32, a => at(a, base(a) + up * (1 - .25 * (1 + Math.cos(a)) / 2), lift));
   const hold = (p: V3): [Parameters<typeof bone>[0], number][] => { const n = smooth(1.46, 1.55, p[1]) * .6; return [['chest', 1 - n], ['neck', n]]; };
-  const band = outwards(loft(model, [ring(-.022, .004), ring(-.006, .0145), ring(.012, .0145), ring(.034, .0135), ring(.038, .011), ring(.034, .008), ring(.006, .006)], 'collar', hold), p => [0, p[1], -.01]);
-  const yoke = skin(model, undefined, p => above(p) < .012 && Math.hypot(p[0], p[2] + .02) < .17 && p[1] > (p[2] > .02 ? 1.27 : 1.36) && Math.abs(p[0]) < .15 ? 'suit' : undefined, p => .007 + .006 * smooth(0, -.03, above(p)));
-  return join(band, yoke);
+  const band = outwards(loft(model, [ring(-.022, .004), ring(-.006, .016), ring(.012, .016), ring(.034, .015), ring(.038, .011), ring(.034, .006), ring(.006, .003)], 'collar', hold), p => [0, p[1], -.01]);
+  const yoke = skin(model, undefined, p => above(p) < .012 && Math.hypot(p[0], p[2] + .02) < .2 && p[1] > (p[2] > .02 ? 1.27 : 1.36) && Math.abs(p[0]) < .18 ? 'suit' : undefined, p => .007 + .006 * smooth(0, -.03, above(p)));
+  return join(band, tuck(yoke, suit, .005));
 }
 
 // ---------- things on a head ----------
@@ -190,7 +192,7 @@ function poncho(model: Model): Piece {
 }
 /** Held in the right hand: at rest its stick runs through the palm towards the thumb. */
 function umbrella(model: Model): Piece {
-  const at = (r: number, a: number, up: number): V3 => [-.602 + r * Math.cos(a), .972 + r * Math.sin(a), -.012 + up];
+  const at = (r: number, a: number, up: number): V3 => { const p = new Vector3(r * Math.cos(a), r * Math.sin(a), up).applyQuaternion(ASLANT.R); return [PALM.R[0] + p.x, PALM.R[1] + p.y, PALM.R[2] + p.z]; };
   const n = 24, rows = [[0.002, .86], [.12, .85], [.27, .815], [.41, .752], [.52, .665]];
   const top = outwards(loft(model, rows.map(([r, up]) => Array.from({ length: n }, (_, i) => { const rib = i % 3 === 0 ? 1 : .955; return at(r * (r > .3 ? rib : 1), 2 * Math.PI * i / n, up); })), 'umbrella', 'handR'), () => at(0, 0, .4));
   return join(top, lead(model, [at(0, 0, -.14), at(0, 0, .3), at(0, 0, .88)], .006, 'metal', 'handR', 6, 2), lead(model, [at(0, 0, -.16), at(0, 0, -.05), at(0, 0, .04)], .013, 'plastic', 'handR', 8, 2));
@@ -217,13 +219,13 @@ export function assemble(root: string): Record<PartName, Piece> {
   const shoes = (model: Model, mat: 'boot' | 'shoe') => ground(garment(model, root, 'shoes04', 'shoe', p => p[1] < (mat === 'boot' ? .115 : .1) ? mat : undefined));
   // The shirt's own collar goes, and the end of the sleeve that would show through the glove.
   const lapel = (p: V3) => p[1] > 1.425 - .1 * smooth(.03, .1, p[2]) * smooth(.075, .02, Math.abs(p[0])) && Math.hypot(p[0], p[2] + .02) < .147;
-  const suit = relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) && down(p) > .543) ? undefined : 'suit', p => add(p, [0, 0, .009 * knee(p)])), loose);
+  const gloves = skin(male, undefined, p => down(p) > .505 && isArm(p) ? 'glove' : undefined, p => .0022 + .016 * smooth(.562, .54, down(p)));
+  const suit = tuck(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) && down(p) > .543) ? undefined : 'suit', p => add(p, [0, 0, .009 * knee(p)])), loose), gloves, .003);
   // What shows between the trousers and the shoe when the foot is bent.
   const ankles = (model: Model, mat: 'boot' | 'gasket') => skin(model, undefined, p => p[1] > .05 && p[1] < .26 && p[2] < .08 && !isArm(p) ? mat : undefined, () => .003);
-  const overalls = join(suit, collar(male), shoes(male, 'boot'), ankles(male, 'boot'), belt(male, suit));
-  const gloves = skin(male, undefined, p => down(p) > .505 && isArm(p) ? 'glove' : undefined, p => .0022 + .016 * smooth(.562, .54, down(p)));
+  const overalls = join(suit, collar(male, suit), shoes(male, 'boot'), ankles(male, 'boot'), belt(male, suit));
   const { yoke, belts } = restraint(male, suit);
-  const racer = join(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) ? down(p) > .543 : p[1] < 1.02) ? undefined : 'suit'), loose), collar(male), belts);
+  const racer = join(tuck(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) ? down(p) > .543 : p[1] < 1.02) ? undefined : 'suit'), loose), gloves, .003), collar(male, suit), belts);
   // Thinner where the sleeve lies over it.
   const bare = (model: Model, from: number) => skin(model, model === male ? 'face' : 'lady face', p => isArm(p) && down(p) > from ? 'skin' : undefined, p => -.007 * smooth(from + .055, from + .02, down(p)));
   const eyes = (model: Model) => {
@@ -237,17 +239,19 @@ export function assemble(root: string): Record<PartName, Piece> {
     });
     return join(...both);
   };
-  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > 1.43 + (model === male ? .03 : .012) * smooth(.02, .06, p[2]) && Math.abs(p[0]) < .125 ? 'skin' : undefined), eyes(model));
+  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > (model === male ? 1.4 : 1.43 + .012 * smooth(.02, .06, p[2])) && Math.abs(p[0]) < .125 ? 'skin' : undefined), eyes(model));
   const tee = relax(garment(male, root, 'male_casualsuit06', 'tee', (_, [, v]) => v > .585 ? 'shirt' : 'trousers'), loose);
   const inner = (u: number, v: number) => (u > .57 && u < .71 && v > .69) || (u > .83 && v > .43 && v < .77) || (u < .17 && v > .78 && v < .92) || (u > .6 && u < .82 && v > .36 && v < .435);
   const coat = relax(garment(male, root, 'male_casualsuit05', 'jacket', (p, [u, v]) => p[1] < .84 || (u < .545 && v < .46) ? 'jeans' : inner(u, v) ? 'shirt' : 'jacket'), loose);
   const lady = relax(garment(female, root, 'female_casualsuit01', 'lady', (_, [u, v]) => v > .6 || (u > .72 && v < .45) ? 'shirt' : 'jeans'), loose);
-  const hair = (name: string, model: Model) => { const h = garment(model, root, name, 'hair', () => 'hair'); h.w = h.w.map(() => [[bone('head'), 1]]); return h; };
+  // The outline of the cropped hair is in the picture of its maker only.
+  const cropped = readAlpha(`${root}/sys/hair/short04/short04_diffuse.png`);
+  const hair = (name: string, model: Model) => { const h = garment(model, root, name, 'hair', (_, [u, v]) => name === 'short04' && cropped(u, 1 - v) < .5 ? undefined : 'hair'); h.w = h.w.map(() => [[bone('head'), 1]]); return h; };
   const { cap, headset } = headgear(male);
   return {
     overalls, gloves, helmet: join(helmet(male), hood(male), radio(male, suit)), racer, yoke: join(yoke, hood(male)),
-    head: face(male), hands: bare(male, .5), tee: join(tee, bare(male, .135), ankles(male, 'gasket'), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), ankles(male, 'gasket'), shoes(male, 'shoe')),
-    ladyHead: face(female), lady: join(lady, bare(female, .125), ankles(female, 'gasket'), shoes(female, 'shoe')),
+    head: tuck(face(male), tee, .009), hands: bare(male, .5), tee: join(tee, bare(male, .135), ankles(male, 'gasket'), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), ankles(male, 'gasket'), shoes(male, 'shoe')),
+    ladyHead: tuck(face(female), lady, .009), lady: join(lady, bare(female, .125), ankles(female, 'gasket'), shoes(female, 'shoe')),
     hairShort: hair('short02', male), hairCrop: hair('short04', male), hairBob: hair('bob01', female), hairTail: hair('ponytail01', female),
     cap, headset, poncho: poncho(male), umbrella: umbrella(male), bag: bag(male),
   };

@@ -318,7 +318,9 @@ function surroundings(ctx: SceneryContext, height: (x: number, z: number) => num
 /** `race`: the pit lane, boxes and trackside of a race; `practice`: the practice page's open circuit. */
 export function buildWorld(track: BuiltTrack, use: 'race' | 'practice', lamps: number[] = [], city?: City, teamColors: string[] = [], seats: Seat[] = []): Part[] {
   const { biome, street, timeOfDay } = track.def;
+  const luck = new Rng(Math.round(track.length) + 29);
   const ctx: SceneryContext = {
+    sit: ({ x, y, z }, yaw) => { if (luck.next() > .14) seats.push({ x, y, z, yaw, seed: (luck.next() + luck.int(0, 4)) / 5 }); },
     track, frame: new TrackFrame(track), biome, street, timeOfDay, geometryOnly: true,
     quality: qualityProfile('medium'), disposer: new Disposer(), anisotropy: 1, seed: Math.round(track.length),
     exclusions: [], lampMaterials: [], lampBase: [], lampSites: [], terrainEdits: [], featureStands: [],

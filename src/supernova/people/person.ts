@@ -55,21 +55,24 @@ export function kitOf({ primary, secondary, accent }: Pick<Livery, 'primary' | '
   return { suit, second, trim, helmet: new Color(primary) };
 }
 
-/** Middle of the closed hand in the rest pose (m): what it grips runs through here along Z, towards the thumb. */
-export const PALM = { L: [.602, .972, -.012], R: [-.602, .972, -.012] } as const;
+/** Middle of the closed hand in the rest pose (m), and the way of what it grips through there, towards the thumb: aslant across the palm, at the little finger nearer to the wrist. */
+export const PALM = { L: [.578, .976, -.012], R: [-.578, .976, -.012] } as const;
+export const HELD = { L: new Vector3(.205, -.215, 1).normalize(), R: new Vector3(-.205, -.215, 1).normalize() } as const;
+/** Turns Z into that way. */
+export const ASLANT = { L: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), HELD.L), R: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), HELD.R) } as const;
 const hands = { L: JOINTS.indexOf('handL'), R: JOINTS.indexOf('handR') };
 const REST_HANDS = { L: REST[hands.L], R: REST[hands.R] };
 const at = new Vector3(), turn = new Quaternion(), yawing = new Quaternion(), up = new Vector3(0, 1, 0);
 
 /**
- * Where a rigid thing in this hand belongs, in the world: model it in the person's own axes around the origin, as if the person
- * stood in the rest pose with the palm there.
+ * Where a rigid thing in this hand belongs, in the world: model it around the origin, which comes into the palm, with what is gripped along Z,
+ * the thumb at +Z.
  */
 export function gripOf({ figure, x, y, z, yaw, scale }: Person, side: 'L' | 'R', out = new Matrix4()): Matrix4 {
   const o = hands[side] * JOINT_FLOATS, rest = REST_HANDS[side];
   turn.set(figure[o + 4], figure[o + 5], figure[o + 6], figure[o + 7]);
   at.set(PALM[side][0] - rest[0], PALM[side][1] - rest[1], PALM[side][2] - rest[2]).applyQuaternion(turn);
   at.set(figure[o] + at.x, figure[o + 1] + at.y, figure[o + 2] + at.z).multiplyScalar(scale).applyAxisAngle(up, yaw);
-  turn.premultiply(yawing.setFromAxisAngle(up, yaw));
+  turn.multiply(ASLANT[side]).premultiply(yawing.setFromAxisAngle(up, yaw));
   return out.makeRotationFromQuaternion(turn).setPosition(at.x + x, at.y + y, at.z + z);
 }

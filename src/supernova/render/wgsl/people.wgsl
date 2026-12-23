@@ -318,7 +318,8 @@ fn dressed(in: Shape) -> Surface {
   let leg = in.rest.y < .93 && abs(in.rest.x) < .25;
   let along = select(downArm(in.rest), in.rest.y, leg);
   let loose = select(smoothstep(-.05, .02, in.rest.z), smoothstep(.07, -.02, in.rest.z), leg);
-  let ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * loose * .0052;
+  var ridge = 0.;
+  if (in.uv.w * loose > .004) { ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * loose * .0052; }
   return wearing(in, k, texel, vec2f(dpdx(ridge), dpdy(ridge)));
 }
 @fragment fn people(in: Shape) -> @location(0) vec4f { return lit(dressed(in)); }
