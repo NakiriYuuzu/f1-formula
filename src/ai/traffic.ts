@@ -31,6 +31,15 @@ const ATTACK_RANGE = 60;
 const STALK_GAP = 3;
 /** Gap (m) within which the car ahead limits our speed. */
 const FOLLOW_RANGE = 55;
+/**
+ * A wreck on the line: every car takes the wider side of it from WRECK_RANGE m on, also behind other cars. One that has to
+ * stop for it stands WRECK_GAP m short (it cannot steer round from nose to tail) and creeps on at WRECK_CREEP m/s.
+ */
+const WRECK_RANGE = 150;
+const WRECK_GAP = 7;
+const WRECK_CREEP = 4;
+/** Lateral rate (m/s) of that move: quicker than the line sweeps away from it into a bend. */
+const WRECK_RATE = 5;
 /** Closing speed (m/s) above which a car in the lane we steer into counts as in our path (see intoLane). */
 const SWEEP_CLOSING = 8;
 /**
@@ -256,6 +265,20 @@ function givesWay(track: BuiltTrack, car: CarEntry, other: CarEntry, ds: number,
   return otherInside ? ds > -half * 0.5 : ds > half * 0.5;
 }
 
+/** The next wreck on or beside the road ahead, null = none within WRECK_RANGE. */
+function nextWreck(world: WorldState, track: BuiltTrack, car: CarEntry): CarEntry | null {
+  let next: CarEntry | null = null;
+  let best = WRECK_RANGE;
+  for (const o of world.cars) {
+    if (o === car || o.status !== 'retired' || !o.race.hazard) continue;
+    const ds = signedDeltaS(track, car.phys.s, o.phys.s);
+    if (ds < (car.spec.length + o.spec.length) / 2 || ds > best) continue;
+    next = o;
+    best = ds;
+  }
+  return next;
+}
+
 /** Strongest racing-line curvature (1/m, signed) over the next `range` metres. */
 function upcomingCurvature(track: BuiltTrack, s: number, range: number): number {
   let k = 0;
@@ -302,6 +325,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   // a car alongside limits our lane (not only a car behind claiming one); squeezedBy: one of them is level or ahead
   let sideBand = false;
   let squeezedBy = false;
+  const wreckAhead = nextWreck(world, track, car);
 
   for (const o of world.cars) {
     if (o === car || !isObstacle(track, o)) continue;
@@ -309,11 +333,13 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const ds = signedDeltaS(track, me.s, op.s);
     if (ds < -45 || ds > 150) continue;
     const half = (myL + o.spec.length) / 2;
-    const widthSum = (myW + o.spec.width) / 2;
+    const wreck = o.status === 'retired';
+    // (a wreck: as wide as it lies)
+    const widthSum = myW / 2 + (wreck ? halfSpan(track, o) : o.spec.width / 2);
     const dLat = op.lateral - me.lateral;
     if (ds > half) {
       const t = Math.min(1, ds / lookahead);
-      const myLatThere = me.lateral + (ctx.plannedLateral - me.lateral) * t;
+      const myLatThere = wreck ? myLatAt(ds) : me.lateral + (ctx.plannedLateral - me.lateral) * t;
       // in our path where we are heading — or still overlapping our current line while close
       const overlapNow = ds - half < 30 && Math.abs(op.lateral - me.lateral) < widthSum + 0.3;
       // into a bend, a much slower car (not the one we attack) in the lane we are steering into, within the look-ahead:
@@ -354,12 +380,14 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
         // in a tight corner the car that gives way bends its line; of the others the outside car keeps the outside
         // line (no turning in on an inside car alongside) and a car more than half alongside is never squeezed
         // (squeezing a car onto a hairpin kerb spins it) …
-        if (!inCorner || gives || otherInside || Math.abs(ds) < half * 0.5) {
-          if (dLat >= 0) plan.hi = Math.min(plan.hi, op.lateral - need);
+        if (wreck || !inCorner || gives || otherInside || Math.abs(ds) < half * 0.5) {
+          // (round a wreck on the side with room, wherever we stand)
+          const left = dLat >= 0 ? !wreck || op.lateral - need > -edge : wreck && op.lateral + need > edge;
+          if (left) plan.hi = Math.min(plan.hi, op.lateral - need);
           else plan.lo = Math.max(plan.lo, op.lateral + need);
           sideBand = true;
           // (squeezed by a car level or ahead that does not give way to us itself)
-          if (ds > -0.4 && !givesWay(track, o, car, -ds, half)) squeezedBy = true;
+          if (ds > -0.4 && !wreck && !givesWay(track, o, car, -ds, half)) squeezedBy = true;
         } else if (dLat >= 0) {
           // … and the inside car runs out to the exit leaving the outside one its width to the edge
           plan.hi = Math.min(plan.hi, edge - widthSum - EXIT_ROOM);
@@ -367,13 +395,14 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
           plan.lo = Math.max(plan.lo, -edge + widthSum + EXIT_ROOM);
         }
         // both giving way (into an S-bend each sees the other on the inside) would slow both to a halt: only the
-        // car behind does
-        if (gives && (Math.abs(dLat) < need - 0.3 || inCorner) && (ds > 0 || !givesWay(track, o, car, -ds, half))) yieldTo = o;
+        // car behind does; nobody waits for a wreck to go first
+        if (gives && !wreck && (Math.abs(dLat) < need - 0.3 || inCorner) && (ds > 0 || !givesWay(track, o, car, -ds, half))) yieldTo = o;
       }
     } else {
-      // mirror check: a closing car just behind, already offset to one side, claims that lane
+      // mirror check: a closing car just behind, already offset to one side, claims that lane (not the one past a wreck: we
+      // are in front, and both would wait for ever)
       const need = widthSum + SIDE_CLEARANCE * 0.6;
-      if (Math.abs(kAhead) < TIGHT_CORNER && ds > -half - 5 - 6 * ai.awareness && Math.abs(dLat) > widthSum * 0.8 && Math.abs(dLat) < need + 1.5 && alongSpeed(track, o) > vMe - 0.5) {
+      if (!wreckAhead && Math.abs(kAhead) < TIGHT_CORNER && ds > -half - 5 - 6 * ai.awareness && Math.abs(dLat) > widthSum * 0.8 && Math.abs(dLat) < need + 1.5 && alongSpeed(track, o) > vMe - 0.5) {
         if (dLat >= 0) plan.hi = Math.min(plan.hi, op.lateral - need);
         else plan.lo = Math.max(plan.lo, op.lateral + need);
       }
@@ -438,13 +467,13 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   if (ahead) {
     const vO = alongSpeed(track, ahead);
     const op = ahead.phys;
-    const widthSum = (myW + ahead.spec.width) / 2;
+    const widthSum = myW / 2 + (ahead.status === 'retired' ? halfSpan(track, ahead) : ahead.spec.width / 2);
     updateClosing(world, car, ahead, vMe, ctx.dt);
     ai.followTimer = aheadGap < 18 ? ai.followTimer + ctx.dt : Math.max(0, ai.followTimer - ctx.dt);
     const committed = ai.attackTarget === ahead.id && ai.attackTimer > 0;
-    // a car far slower than us (stopped, spun, crawling) — not merely a slower start off the line — or a
+    // a wreck, a car far slower than us (stopped, spun, crawling) — not merely a slower start off the line — or a
     // stationary car we have been queued behind
-    stopped = (vO < 8 && vMe > vO + 8) || (vO < 2 && ai.followTimer > 2.5 && !ctx.openingLapStart);
+    stopped = ahead.status === 'retired' || (vO < 8 && vMe > vO + 8) || (vO < 2 && ai.followTimer > 2.5 && !ctx.openingLapStart);
     // a willing (aggression) and skilled (craft) attacker tries with less closing speed and sooner when held up
     const closingNeeded = (ctx.openingLap ? 2.2 : 0.5) - 0.3 * ai.aggression - 0.2 * ai.craft;
     const mine = paceOf(car, world.weather.wetness);
@@ -523,13 +552,22 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     // racing (from lap 2): brake about where the car ahead does instead of well before it — not in the opening-lap
     // pack, behind a car in trouble or under a (virtual) safety car
     const close = !ctx.openingLap && !neutralised && !troubled;
-    const gMin = stalking && !troubled ? STALK_GAP + 0.04 * Math.max(0, vMe) : 2 + (close ? 0.07 : 0.1) * Math.max(0, vMe);
+    const wreck = pathCar.status === 'retired';
+    const gMin = wreck ? WRECK_GAP + 0.1 * Math.max(0, vMe) : stalking && !troubled ? STALK_GAP + 0.04 * Math.max(0, vMe) : 2 + (close ? 0.07 : 0.1) * Math.max(0, vMe);
     const a = Math.max(5, ctx.brakeDecel * (close ? 0.9 : 0.75));
     const follow =
       pathGap < gMin ? Math.max(0, vP - (gMin - pathGap) * 1.2) : Math.sqrt(Math.max(0, vP) ** 2 + 2 * a * (pathGap - gMin));
     plan.speedLimit = Math.min(plan.speedLimit, follow);
     // queued behind a stationary car while pulling out around it: creep forward
-    if (stopped && stalking && pathGap > 1.2 && vP < 2) plan.speedLimit = Math.max(plan.speedLimit, 4);
+    if (wreck || (stopped && stalking && pathGap > 1.2 && vP < 2)) plan.speedLimit = Math.max(plan.speedLimit, WRECK_CREEP);
+  }
+  if (wreckAhead) {
+    const { s, lateral } = wreckAhead.phys;
+    const need = myW / 2 + halfSpan(track, wreckAhead) + SIDE_CLEARANCE;
+    if (Math.abs(sampleAt(track, track.racingLine, s) - lateral) < need) {
+      plan.lateral = clamp(lateral + (lateral > 0 ? -need : need), -edge, edge);
+      plan.rate = WRECK_RATE;
+    }
   }
   if (ai.attackTimer <= 0 && ai.mode === 'attack') ai.mode = 'race';
   if (ai.attackTimer <= 0 && ai.attackPhase !== 'none') {
