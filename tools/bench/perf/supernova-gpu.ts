@@ -120,14 +120,14 @@ try {
     assert(difference(field, wet) > width * height * .1, 'Wet pass missing');
     if (count === 22) {
       let changes = 0;
-      sabotage = code => code.replace('film.rough) * clear; }', () => { changes++; return 'film.rough) * clear * 0.0; }'; });
+      sabotage = code => code.replace('return vec4f(light, 1 - (own', () => { changes++; return 'return vec4f(light * 0.0, 1 - (own'; });
       const noMirror = await createRenderer(device, format, models, tier);
       assert(changes, 'The reflection term was not found');
       sabotage = code => code;
       noMirror(target, simulation.cars, { team: 1, camera: 'chase', night: false, wet: true, dt: 0, time: 0 });
       const changed = difference(wet, await capture());
       console.log('Pixels changed by reflections alone:', changed);
-      assert(changed > 100, 'No planar reflection on wet asphalt');
+      assert(changed > 100, 'No reflection on wet asphalt');
     }
     for (let i = 0; i < 24; i++) {
       simulation.advance(1 / 60, empty);
