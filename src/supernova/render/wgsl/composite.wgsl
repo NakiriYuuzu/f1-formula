@@ -15,6 +15,18 @@ fn opennessAt(at: vec2f, depth: f32) -> f32 {
   let weight = vec4f((1 - t.x) * t.y, t.x * t.y, t.x * (1 - t.y), (1 - t.x) * (1 - t.y)) / (.02 + close) + .0001;
   return dot(textureGather(0, openness, nearest, corner), weight) / dot(weight, vec4f(1));
 }
+// How much is left of the light of a pixel beside a car. On its outline the alpha of the car, below -.5, has run into that of the road
+// behind: a quarter of road would count for nothing, and bright dashes would line the slots of a wing. The road is mostly the brighter part.
+fn opennessAtOutline(at: vec2f, depth: f32, alpha: f32) -> f32 {
+  var share = around(alpha);
+  var place = depth;
+  if (alpha < 0 || abs(textureLoad(sceneDepth, vec2i(at), SAMPLES - 1) - depth) > .02 * depth) {
+    share = sqrt((alpha + .5) / 1.5);
+    let near = textureGather(0, halfDepth, nearest, (floor(at * .5 - .25) + 1) / vec2f(textureDimensions(halfDepth)));
+    place = min(min(near.x, near.y), min(near.z, near.w));
+  }
+  return 1 - share * (1 - opennessAt(at, place));
+}
 // The curve of a television camera: that of BT.709 up to its knee, from where it bends towards white at 2.2 times the light of a
 // white line in the sun. On a screen it makes the picture a fifth steeper than the scene, which is what photographs of races show:
 // road in the sun at sRGB 65 to 107, a shadow a twelfth of it, white paint at 220 to 236, and hardly anything clipped.
@@ -41,20 +53,7 @@ fn film(c: vec3f) -> vec3f {
   let depth = textureLoad(sceneDepth, vec2i(uv * f.size), 0);
   var keep = 1 - f.glow;
   // Alpha is the share of the light that comes from all around, see lit().
-  if (OCCLUSION) {
-    let at = uv * f.size;
-    var share = around(here.a);
-    var place = depth;
-    // On the outline of a car its alpha, below -.5, has run into that of the road behind: a quarter of road would count for nothing, and
-    // the slots of a wing would be lined with bright dashes. The road is mostly the brighter part.
-    let other = textureLoad(sceneDepth, vec2i(at), SAMPLES - 1);
-    if (here.a > -.499 && (here.a < 0 || abs(other - depth) > .02 * depth)) {
-      share = sqrt((here.a + .5) / 1.5);
-      let near = textureGather(0, halfDepth, nearest, (floor(at * .5 - .25) + 1) / vec2f(textureDimensions(halfDepth)));
-      place = min(min(near.x, near.y), min(near.z, near.w));
-    }
-    keep *= 1 - share * (1 - opennessAt(at, place));
-  }
+  if (OCCLUSION) { keep *= 1 - around(here.a) * (1 - opennessAt(uv * f.size, depth)); }
   var light = here.rgb;
   var open = 0.;
   if (BLUR_TAPS > 0) {
@@ -67,12 +66,19 @@ fn film(c: vec3f) -> vec3f {
   } else if (f.sharpen > 0 && bent.z < .06) {
     // Contrast-adaptive (AMD CAS): strong in flat detail, off at hard edges, so that nothing rings. In the square root of light,
     // which is near what the curve makes of it.
+    let north = textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0);
+    let south = textureSampleLevel(scene, linearSampler, uv + vec2f(0, texel.y), 0);
+    let east = textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0);
+    let west = textureSampleLevel(scene, linearSampler, uv - vec2f(texel.x, 0), 0);
+    if (OCCLUSION && here.a > -.499 && min(min(north.a, south.a), min(east.a, west.a)) < -.499) {
+      keep = (1 - f.glow) * opennessAtOutline(uv * f.size, depth, here.a);
+    }
     let bright = .7 * gain * keep;
     let c = sqrt(bright * light);
-    let n = sqrt(bright * textureSampleLevel(scene, linearSampler, uv - vec2f(0, texel.y), 0).rgb);
-    let s = sqrt(bright * textureSampleLevel(scene, linearSampler, uv + vec2f(0, texel.y), 0).rgb);
-    let e = sqrt(bright * textureSampleLevel(scene, linearSampler, uv + vec2f(texel.x, 0), 0).rgb);
-    let w = sqrt(bright * textureSampleLevel(scene, linearSampler, uv - vec2f(texel.x, 0), 0).rgb);
+    let n = sqrt(bright * north.rgb);
+    let s = sqrt(bright * south.rgb);
+    let e = sqrt(bright * east.rgb);
+    let w = sqrt(bright * west.rgb);
     let low = min(c, min(min(n, s), min(e, w)));
     let high = max(c, max(max(n, s), max(e, w)));
     let weight = -.2 * f.sharpen * sqrt(saturate(min(low, 1 - high) / max(high, vec3f(.0001))));
