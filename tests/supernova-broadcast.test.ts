@@ -12,11 +12,11 @@ import { PIECE } from '../src/supernova/car/pieces';
 import { furnish } from '../src/supernova/circuit/furniture';
 import { startLights } from '../src/supernova/circuit/propMeshes';
 import { siteOf, skyAt } from '../src/supernova/daylight';
-import { installSeasonTracks } from '../src/supernova/seasonTracks';
 import { Shutter } from '../src/supernova/shutter';
 import { poseAt } from '../src/track/project';
+import { useSeasonTracks } from './seasonFixture';
 
-installSeasonTracks();
+useSeasonTracks();
 const axles = axleGeometry(), mounts = onboard(axles), material = new MeshBasicMaterial({ side: DoubleSide });
 /** From a point of the physics' car frame to the frame car/ is built in. */
 const built = ([x, y, z]: readonly [number, number, number]) => new Vector3(x, y, (z - (axles.cgToFront - axles.cgToRear) / 2) * 3.6 / axles.wheelbase);
