@@ -7,17 +7,17 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { uprightness } from '../src/core/attitude';
-import { rightX, rightZ } from '../src/core/math';
+import { forwardX, forwardZ, rightX, rightZ } from '../src/core/math';
 import type { BuiltTrack, CarEntry, GameEvent, SessionConfig, SessionKind, SessionRules, WorldState } from '../src/core/types';
 import { computeAIInput } from '../src/ai/index';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
 import { isBroken } from '../src/physics/index';
 import { REST } from '../src/physics/wreck';
-import { buildRenderFrame, createWorld, stepWorld } from '../src/race/index';
+import { buildRenderFrame, createWorld, forceIncident, stepWorld } from '../src/race/index';
 import { BROKEN_REASON } from '../src/race/damageRules';
 import { climbed } from '../src/race/wreck';
-import { barrierLimits, poseAt, projectToTrack } from '../src/track/track';
+import { barrierLimits, poseAt, projectToTrack, sampleAt } from '../src/track/track';
 import { ReplayRecorder, sampleClip } from '../src/app/replay';
 import { useFictionalRoster } from './rosterFixture';
 
@@ -50,11 +50,19 @@ function step(world: WorldState, seconds: number, each: () => boolean | void = (
   return events;
 }
 
-/** A race 25 s in, with every car on the move. */
+/** Going along a straight at speed, with nobody near. */
+function onOpenRoad(world: WorldState, { phys: p, id }: CarEntry): boolean {
+  const straight = [0, 50, 100].every((ahead) => Math.abs(sampleAt(track, track.curvature, p.s + ahead)) < 0.002);
+  return straight && p.speed > 40 && world.cars.every((c) => c.id === id || Math.hypot(c.phys.x - p.x, c.phys.z - p.z) > 30);
+}
+
+/** A race with every car on the move, and the first one on open road. */
 function racing(rules?: Partial<SessionRules>, kind?: SessionKind, cars?: number): { world: WorldState; me: CarEntry } {
   const world = createWorld(config(rules, kind, cars), track);
-  step(world, 25);
-  return { world, me: world.cars[0]! };
+  const me = world.cars[0]!;
+  step(world, 120, () => world.time > 20 && onOpenRoad(world, me));
+  expect(onOpenRoad(world, me)).toBe(true);
+  return { world, me };
 }
 
 /** Put a car `away` m from the barrier, going `speed` m/s at `angle` (rad) to it. */
@@ -197,11 +205,10 @@ describe('thrown up by another tyre', () => {
     step(world, 8, () => me.phys.internal.wreck === null);
     expect(me.phys.internal.wreck).toBeNull();
     expect(uprightness(me.phys)).toBeGreaterThan(0.98);
-    if (!isBroken(me.phys)) {
-      const at = me.timing.progress;
-      step(world, 10);
-      expect(me.timing.progress).toBeGreaterThan(at + 50);
-    }
+    expect(isBroken(me.phys)).toBe(false);
+    const at = me.timing.progress;
+    step(world, 10);
+    expect(me.timing.progress).toBeGreaterThan(at + 50);
   }, 60_000);
 
   for (const damage of ['full', 'reduced'] as const) {
@@ -217,6 +224,33 @@ describe('thrown up by another tyre', () => {
       expect(me.status).toBe('retired');
       expect(events.filter((e) => e.type === 'terminalDamage')).toHaveLength(1);
       expect(w.still).toBeGreaterThanOrEqual(REST);
+    }, 60_000);
+  }
+
+  for (const flag of ['green', 'red'] as const) {
+    test(`pushed along slowly on its roof it is not withdrawn before it lies still, under a ${flag} flag`, () => {
+      const { world } = racing({ redFlags: true });
+      // the last car: nobody comes upon it
+      let car = world.cars[0]!;
+      step(world, 120, () => onOpenRoad(world, (car = world.cars[world.race.order.at(-1)!]!)));
+      if (flag === 'red') expect(forceIncident(world, track, 'red')).toBe(true);
+      climbed(world, car, 1, 900);
+      const w = car.phys.internal.wreck!;
+      Object.assign(w, { wz: 5, vy: 6 });
+      step(world, 5, () => w.over);
+      // slower than what race control takes for standing, longer than it waits for
+      step(world, 3, () => {
+        const { phys: p } = car, along = projectToTrack(track, p.x, p.z, p.trackIndex).heading;
+        p.vx = forwardX(along);
+        p.vz = forwardZ(along);
+      });
+      expect(w.still).toBe(0);
+      expect(car.status).not.toBe('retired');
+      step(world, 5, () => car.status === 'retired');
+      expect(car.status).toBe('retired');
+      expect(w.still).toBeGreaterThanOrEqual(REST);
+      // race control's doing: the others are warned of it
+      expect(car.race.hazard).toBe(true);
     }, 60_000);
   }
 
