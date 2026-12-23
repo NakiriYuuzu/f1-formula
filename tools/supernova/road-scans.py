@@ -65,7 +65,16 @@ def integrated(across, down, wide):
     keep = (square * wide ** 2) ** 2
     waves *= keep / (1 + keep)
     waves[0, 0] = 0
-    return np.fft.ifft2(waves).real
+    return np.fft.ifft2(evened(waves, np.sqrt(square) * n)).real
+
+
+def evened(waves, ring):
+    """The normal maps have lost most of the short waves along one diagonal, all four of them the same one, and what is left
+    lies in strokes. Every direction gets the mean power of its wavelength."""
+    ring = ring.round().astype(int)
+    power = ndimage.gaussian_filter(np.abs(waves) ** 2, 8, mode='wrap')
+    mean = np.bincount(ring.ravel(), power.ravel()) / np.maximum(1, np.bincount(ring.ravel()))
+    return waves * np.clip(np.sqrt(mean[ring] / np.maximum(power, 1e-20)), .4, 3)
 
 
 OUT.mkdir(exist_ok=True)
