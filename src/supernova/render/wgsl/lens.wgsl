@@ -62,8 +62,8 @@ struct Bead {
   // The middle of what the disc sees of the drop. A drop bends light by up to 40 degrees at its edge, towards its middle: it shows a
   // wide piece of the scene, upside down.
   let seen = q * min(1, 1 / max(r, 1e-4)) * size * size / (size * size + .5 * opening * opening);
-  // One that is small against the opening of the lens shows no picture at all: a patch in the colour of what is there.
-  let bend = mix(-seen * (.22 + .4 * dot(seen, seen)), -in.at / (2 * fx.glass.x), smoothstep(1.1, .7, size / opening));
+  // One that is small against the opening of the lens shows no picture at all, it only blurs what is there.
+  let bend = -seen * (.22 + .4 * dot(seen, seen)) * smoothstep(.7, 1.1, size / opening);
   let uv = vec2f(in.look.x * bend.x + in.look.y * bend.y, in.look.y * bend.x - in.look.x * bend.y) * vec2f(f.size.y / f.size.x, -1);
   // At its rim light goes astray.
   let rim = smoothstep(.72, 1.05, r) * smoothstep(1.6, .4, opening / size);
