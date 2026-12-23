@@ -30,11 +30,11 @@ fn scatter(n: u32) -> vec3f {
   let p = f.eye + offset - way * end + side / max(length(side), .1) * (f32(vertex & 1u) * 2 - 1) * width;
   var out: Fall;
   out.clip = projectWorld(p);
-  if (distance < .5 || out.clip.w < f.near) { out.clip = vec4f(2, 2, 2, 1); return out; }
+  if (distance < .5) { out.clip = vec4f(2, 2, 2, 1); return out; }
   // Spread over its way, a drop hides little of what is behind it.
   let cover = min(.5, 1.5 * size / width * (.3 + .7 * min(1, .12 / long))) * (1 - smoothstep(5, 9, distance)) * smoothstep(.5, 1.2, distance);
   out.light = vec4f(throughDrop(f.eye + offset, toEye) * cover, cover);
   out.at = vec2f(f32(vertex & 1u), end) * 2 - 1;
   return out;
 }
-@fragment fn wetLine(in: Fall) -> @location(0) vec4f { return in.light * (1 - in.at.x * in.at.x) * (1 - in.at.y * in.at.y) * 1.4; }
+@fragment fn wetLine(in: Fall) -> @location(0) vec4f { return in.light * saturate(1 - in.at.x * in.at.x) * saturate(1 - in.at.y * in.at.y) * 1.4; }
