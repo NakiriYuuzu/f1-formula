@@ -49,12 +49,10 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const dry: GPUColorTargetState = { format: WATER, writeMask: 0 };
   const main = { inputs: lighting.layout, targets: [{ format: HDR }, dry] as GPUColorTargetState[], multisample: { count: samples } };
   const blended: GPUColorTargetState[] = [{ format: HDR, blend: cover }];
-  const single = { inputs: empty.layout, targets: [{ format: HDR }] satisfies GPUColorTargetState[], depthStencil: visible };
   const stages: Record<Stage, { inputs: GPUBindGroupLayout; targets: GPUColorTargetState[] } & Pick<GPURenderPipelineDescriptor, 'multisample' | 'depthStencil'>> = {
-    probe: single,
+    probe: { inputs: empty.layout, targets: [{ format: HDR }], depthStencil: visible },
     shadow: { inputs: casting.layout, targets: [],
       depthStencil: { format: SHADOW_DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.2 } },
-    mirror: single,
     opaque: { ...main, depthStencil: visible },
     // Its alpha is spent on coverage: it takes no ambient occlusion.
     cutout: { ...main, targets: [{ format: HDR, blend: uncovered }, dry], depthStencil: visible, multisample: { count: samples, alphaToCoverageEnabled: samples > 1 } },
@@ -82,7 +80,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
   const gpu: SceneGpu = {
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, terrainShade: unshaded.createView(), lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
-      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};`, shared.wgsl, COMMON, ...sources].join('\n') }),
+      code: [DECLARATIONS, `const SAMPLES = ${samples};\nconst CASCADES = ${tier.shadowReach.length}u;\nconst SOFT = ${tier.softShadows};\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, water }: PipelineOptions) {
       const { inputs, multisample, depthStencil } = stages[stage];
       const targets = stages[stage].targets.map(target => water && target === dry ? { format: WATER, ...(stage === 'transparent' && { blend: { color: covered, alpha: covered } }) } : target);

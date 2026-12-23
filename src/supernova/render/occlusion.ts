@@ -7,7 +7,7 @@ export const OPENNESS = 'r8unorm';
 
 /** Ambient occlusion at half size, from the depth of the main pass. composite.wgsl takes it from the light it applies to. */
 export async function createOcclusion(gpu: SceneGpu) {
-  const { device, tier } = gpu, on = tier.occlusionSlices > 0, halving = on || tier.searchScale > 0;
+  const { device, tier } = gpu, on = tier.occlusionSlices > 0;
   const whole = bindings(device, 1, 'whole depth', { sceneDepth: gpu.depthType });
   const input = bindings(device, 1, 'occlusion', { halfDepth: 'unfilterable texture_2d<f32>', rawOcclusion: 'unfilterable texture_2d<f32>', nearest: 'nearest sampler' });
   const nearest = device.createSampler();
@@ -20,9 +20,9 @@ export async function createOcclusion(gpu: SceneGpu) {
 
   /** What depends on the size of a view. */
   function targets(sceneDepth: GPUTextureView, width: number, height: number) {
-    // Tiers without occlusion only need something to bind.
+    // Tiers without occlusion only need something to bind for it.
     const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
-    const [depths, between, open] = (['r32float', OPENNESS, OPENNESS] as const).map((format, i) => device.createTexture({ label: 'occlusion', size: on || halving && !i ? half : [1, 1], format,
+    const [depths, between, open] = (['r32float', OPENNESS, OPENNESS] as const).map((format, i) => device.createTexture({ label: 'occlusion', size: on || !i ? half : [1, 1], format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
     const halfDepth = depths.createView(), halfway = between.createView(), openness = open.createView();
     return {
@@ -36,9 +36,9 @@ export async function createOcclusion(gpu: SceneGpu) {
     };
   }
 
-  /** Also makes the depth of half size for reflections.ts. `more` draws the occlusion stage of the layers. */
-  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, more: (pass: GPURenderPassEncoder) => void) {
-    if (!halving) return;
+  /** Also makes the depth of half size, for reflections.ts when it is `wet`. `more` draws the occlusion stage of the layers. */
+  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, wet: boolean, more: (pass: GPURenderPassEncoder) => void) {
+    if (!on && !wet) return;
     const fill = (target: GPUTextureView, pipeline: GPURenderPipeline, group: GPUBindGroup, then?: (pass: GPURenderPassEncoder) => void) => {
       const pass = gpu.screenPass(encoder, { label: 'occlusion', colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);

@@ -20,9 +20,7 @@ export interface RenderTier {
   lampShadows: number;
   /** directions in which ambient occlusion looks for what hides the sky. 0: none, only a dark patch under each car */
   occlusionSlices: number;
-  /** size of the wet-road mirror relative to the view: the scene drawn once more, turned over. Next to a search it only fills what the view does not show. 0: none */
-  mirrorScale: number;
-  /** how finely the wet road looks for what it mirrors in the finished picture, as a share of its width. 0: the mirror alone */
+  /** how finely the wet road looks for what it mirrors in the finished picture, as a share of its width */
   searchScale: number;
   /** edge of the two maps that surfaces mirror: the sky, and what stands around the followed car */
   probeSize: number;
@@ -46,10 +44,10 @@ export interface RenderTier {
 }
 
 const TIERS: Record<QualityLevel, RenderTier> = {
-  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, shadowReach: [22, 110], softShadows: false, lampShadows: 0, occlusionSlices: 0, mirrorScale: 0, searchScale: .5, probeSize: 128, fineSurfaces: false, cloudWidth: 2048, anisotropy: 2, bloomLevels: 4, sharpen: 0, puffReach: 14, puffScale: .25, marks: 8192, markReach: 120, rainDrops: 1200 },
-  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1536, shadowReach: [15, 60, 240], softShadows: false, lampShadows: 1, occlusionSlices: 1, mirrorScale: 0, searchScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 3072, anisotropy: 4, bloomLevels: 5, sharpen: .4, puffReach: 25, puffScale: .33, marks: 16384, markReach: 200, rainDrops: 2500 },
-  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 2, mirrorScale: 0, searchScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 4096, anisotropy: 8, bloomLevels: 6, sharpen: .5, puffReach: 30, puffScale: .4, marks: 32768, markReach: 300, rainDrops: 4500 },
-  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 3072, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 3, mirrorScale: 0, searchScale: .5, probeSize: 512, fineSurfaces: true, cloudWidth: 6144, anisotropy: 16, bloomLevels: 6, sharpen: .5, puffReach: 70, puffScale: .5, marks: 65536, markReach: 450, rainDrops: 7000 },
+  low: { maxPixels: 1.05e6, pixelRatio: 1, minScale: .6, samples: 4, shadowSize: 1024, shadowReach: [22, 110], softShadows: false, lampShadows: 0, occlusionSlices: 0, searchScale: .5, probeSize: 128, fineSurfaces: false, cloudWidth: 2048, anisotropy: 2, bloomLevels: 4, sharpen: 0, puffReach: 14, puffScale: .25, marks: 8192, markReach: 120, rainDrops: 1200 },
+  medium: { maxPixels: 2.1e6, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 1536, shadowReach: [15, 60, 240], softShadows: false, lampShadows: 1, occlusionSlices: 1, searchScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 3072, anisotropy: 4, bloomLevels: 5, sharpen: .4, puffReach: 25, puffScale: .33, marks: 16384, markReach: 200, rainDrops: 2500 },
+  high: { maxPixels: 2560 * 1440, pixelRatio: 1.5, minScale: .6, samples: 4, shadowSize: 2048, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 2, searchScale: .5, probeSize: 256, fineSurfaces: true, cloudWidth: 4096, anisotropy: 8, bloomLevels: 6, sharpen: .5, puffReach: 30, puffScale: .4, marks: 32768, markReach: 300, rainDrops: 4500 },
+  ultra: { maxPixels: 3840 * 2160, pixelRatio: 2, minScale: .5, samples: 4, shadowSize: 3072, shadowReach: [15, 60, 240], softShadows: true, lampShadows: 2, occlusionSlices: 3, searchScale: .5, probeSize: 512, fineSurfaces: true, cloudWidth: 6144, anisotropy: 16, bloomLevels: 6, sharpen: .5, puffReach: 70, puffScale: .5, marks: 65536, markReach: 450, rainDrops: 7000 },
 };
 
 export interface GraphicsSettings { quality: QualityLevel; shadows: boolean; antialias: boolean }

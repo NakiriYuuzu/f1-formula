@@ -69,15 +69,11 @@ fn unseen(ray: vec3f, place: vec3f) -> vec4f {
   let place = fromEye(pixel + .5, max(depth, 1e-7));
   let wet = textureLoad(water, vec2i(pixel), 0).w;
   var shown: vec4f;
-  if (MIRROR_SCALE > 0) {
-    shown = textureSampleLevel(mirror, linearSampler, uv, 0);
+  // What is not road is only for the blurs beside it: where a thing stands on the road, its image begins with itself, and flat land shows the sky.
+  if (wet > 0) {
+    shown = vec4f(sky(normalize(place * vec3f(1, -1, 1)), .1), 0);
   } else {
-    // Only for the blurs beside it: where a thing stands on the road, its image begins with itself, and flat land shows the sky.
-    if (wet > 0) {
-      shown = vec4f(sky(normalize(place * vec3f(1, -1, 1)), .1), 0);
-    } else {
-      shown = vec4f(textureSampleLevel(scene, linearSampler, uv, 0).rgb, 1 / length(place));
-    }
+    shown = vec4f(textureSampleLevel(scene, linearSampler, uv, 0).rgb, 1 / length(place));
   }
   if (wet > .005) {
     let on = ((place.xz + f.eye.xz - roadMap.corner) * roadMap.step + .5) / vec2f(textureDimensions(tilts));
@@ -92,7 +88,7 @@ fn unseen(ray: vec3f, place: vec3f) -> vec4f {
     let start = vec3f((pixel + .5) * .5, depth);
     let goal = vec3f((end.xy / end.w * vec2f(.5, -.5) + .5) * f.size * .5, f.near / end.w);
     let found = follow(start, goal);
-    if (found.what == SKY_ONLY) { shown = vec4f(sky(ray, .1), 0); } else if (MIRROR_SCALE == 0) { shown = unseen(ray, place); }
+    if (found.what == SKY_ONLY) { shown = vec4f(sky(ray, .1), 0); } else { shown = unseen(ray, place); }
     if (found.what == FOUND || found.what == HIDDEN) {
       let hit = found.at.xy / (f.size * .5);
       let far = length(fromEye(found.at.xy * 2, found.at.z) - place);
@@ -105,11 +101,8 @@ fn unseen(ray: vec3f, place: vec3f) -> vec4f {
       // From behind it meets the side that the view does not show, mostly the dark one under a car.
       light *= mix(1, .25, smoothstep(.1, .5, found.behind));
       light = mix(light, skylight.horizon.rgb, hazeOver(far));
-      // Things fade out where the picture ends. The mirror knows better what lies behind something else, but it does not reach far.
-      let above = smoothstep(0, .03, hit.y);
-      var sure = above;
-      if (MIRROR_SCALE > 0) { sure = select(smoothstep(.7, 1, length(place) / MIRROR_REACH), above * smoothstep(0, .03, min(hit.x, 1 - hit.x)), found.what == FOUND); }
-      shown = mix(shown, vec4f(light, 1 / (length(place) + far)), sure);
+      // Things fade out where the picture ends.
+      shown = mix(shown, vec4f(light, 1 / (length(place) + far)), smoothstep(0, .03, hit.y));
     }
   }
   textureStore(written, id.xy, shown);

@@ -103,12 +103,11 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     const targets = sized.get(current);
 
     const encoder = device.createCommandEncoder();
-    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor, more?: (pass: GPURenderPassEncoder) => void, sooner?: (pass: GPURenderPassEncoder) => void) {
+    function pass(inputs: GPUBindGroup, sees: Sees, stages: Exclude<Stage, 'shadow' | 'occlusion'>[], descriptor: GPURenderPassDescriptor, sooner?: (pass: GPURenderPassEncoder) => void) {
       const pass = gpu.screenPass(encoder, descriptor);
       pass.setBindGroup(1, inputs);
       sooner?.(pass);
       for (const stage of stages) for (const layer of layers) layer.draw[stage]?.(pass, current, sees);
-      more?.(pass);
       pass.end();
     }
     const cleared = (view: GPUTextureView, stored: GPUStoreOp = 'discard', far = 0): GPURenderPassDepthStencilAttachment =>
@@ -128,19 +127,13 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     }
     shadows.finish(encoder, casting);
     const sees = culler();
-    const mirrored = view.wet && (tier.mirrorScale || tier.searchScale);
-    if (mirrored && tier.mirrorScale) {
-      const [eyeX, , eyeZ] = data.frame.subarray(FRAME.eye);
-      pass(none, ({ x, y, z }, radius) => Math.hypot(x - eyeX, z - eyeZ) - radius < reflections.reach && sees({ x, y: 2 * data.road.mirrorHeight(x, z, focus, data.frame[FRAME.bridge] > 0) - y, z }, radius), ['mirror'],
-        { label: 'mirror', colorAttachments: [{ view: targets.wet.mirror.target, ...black }], depthStencilAttachment: cleared(targets.wet.mirror.depth) }, reflections.drawSky);
-    }
     pass(targets.lighting, sees, ['opaque', 'road', 'cutout', 'sky', 'transparent'], { label: 'scene',
-      colorAttachments: [{ ...black, ...targets.color }, { ...black, ...(mirrored ? targets.puddles : targets.noPuddles) }], depthStencilAttachment: cleared(targets.depth, 'store') });
-    occlusion.encode(encoder, targets.open, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
-    if (mirrored) reflections.find(encoder, targets.wet);
+      colorAttachments: [{ ...black, ...targets.color }, { ...black, ...(view.wet ? targets.puddles : targets.noPuddles) }], depthStencilAttachment: cleared(targets.depth, 'store') });
+    occlusion.encode(encoder, targets.open, !!view.wet, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
+    if (view.wet) reflections.find(encoder, targets.wet);
     for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
     pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] },
-      undefined, mirrored ? pass => reflections.lay(pass, targets.wet) : undefined);
+      view.wet ? pass => reflections.lay(pass, targets.wet) : undefined);
 
     const last = race?.last ?? true;
     post.encode(encoder, targets.glow, output.createView(), current, rect, last ? timer?.stop : undefined);

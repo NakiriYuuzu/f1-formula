@@ -11,9 +11,6 @@
  *   before(encoder)       compute work and buffer copies: simulation, culling, look-up tables
  *   draw.probe            map of what stands and drives around the followed car, for car paint. probe.ts blurs it into levels
  *   draw.shadow           depth into one shadow map of the sun or of a floodlight, several times a view. See Shadows below
- *   draw.mirror           the scene mirrored in the wet road, reduced size. Wet views only. Turn things over with mirrorHeight()
- *                         (roadMap.wgsl), which follows the hills, and put 1 / distance into alpha: mirror.ts then adds the sky,
- *                         and wetOver.wgsl takes the more blur the farther a thing is from the road
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
  *   draw.road             main pass: the lap itself and the land, behind everything that stands on them. The road writes a second picture,
  *                         what the water on it is like (waterOf() in wet.wgsl). Only pipelines that say `water: true` write it
@@ -23,7 +20,7 @@
  *   draw.transparent      main pass, blended over, depth tested but not written. The haze takes it for as far away as what is behind it,
  *                         so this is only for what lies on a surface
  *   draw.occlusion        darkens the ambient occlusion where the depth cannot show what hides the sky. Only on tiers with occlusionSlices
- *   (reflections.ts)      looks for what the wet road mirrors in the picture as it is now, and fills up from the mirror
+ *   (reflections.ts)      looks for what the wet road mirrors in the picture as it is now
  *   after(encoder, depth) own passes that need the depth of the main pass: froxels
  *   draw.air              blended over the resolved picture, no depth test, with the depth readable: haze, wire mesh, soft particles,
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0). The haze comes first
@@ -38,14 +35,14 @@
  *   0  `f` (frame.ts), `poses` and the shared samplers: declared in every module
  *   1  what earlier passes produced: gpu.lighting for the main pass, gpu.air for the air stage, empty in the others
  *   2  the layer's own, from bindings()
- *   3  the layer's own, for what changes between draws, or source.lap: roadAt(), mirrorHeight() and mirroredLight() in roadMap.wgsl read it
+ *   3  the layer's own, for what changes between draws, or source.lap: roadAt() in roadMap.wgsl reads it
  *
  * Textures. A shader stage may read 16, on every device, and all of a pipeline's groups count, used or not. Group 1 takes 6 in the main
  * pass, 7 in the air stage and 1 in the occlusion stage. That leaves the groups 2 and 3 of a layer together
  *   10  opaque, road, cutout, sky, transparent
  *    9  air: also for a layer that shares one table of materials between the air stage and others
  *   15  occlusion
- *   16  probe, shadow, mirror and compute
+ *   16  probe, shadow and compute
  * tests/supernova-textures.test.ts counts them for every pipeline. Maps of one size and format go into one array texture.
  *
  * Shaders. gpu.module() puts the shared declarations and wgsl/common.wgsl in front of the given sources; anything a
@@ -102,7 +99,7 @@ import type { Bindings } from './bindings';
 import type { RenderTier } from './quality';
 import type { RoadInputs } from './roadInputs';
 
-export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'road' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
+export type Stage = 'probe' | 'shadow' | 'opaque' | 'road' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
 export type Sees = (center: { x: number; y: number; z: number }, radius: number) => boolean;
 

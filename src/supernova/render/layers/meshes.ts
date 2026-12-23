@@ -9,7 +9,6 @@ import car from '../wgsl/car.wgsl?raw';
 import contact from '../wgsl/contact.wgsl?raw';
 import cutout from '../wgsl/cutout.wgsl?raw';
 import mesh from '../wgsl/mesh.wgsl?raw';
-import mirror from '../wgsl/mirror.wgsl?raw';
 import probe from '../wgsl/probe.wgsl?raw';
 import road from '../wgsl/road.wgsl?raw';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
@@ -35,19 +34,18 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
   const module = gpu.module('meshes', gpu.air.wgsl, gpu.casting.wgsl, gpu.occlusion.wgsl, materials.wgsl, lap.wgsl, FINISHES, LIGHTING, CASTING,
-    mesh, shadow, roadMap, mirror, probe, surface, barriers, stones, road, wet, car, cutout, contact);
+    mesh, shadow, roadMap, probe, surface, barriers, stones, road, wet, car, cutout, contact);
   const pipeline = (stage: Stage, vertex: string, fragment?: string, options?: Partial<PipelineOptions>) =>
     gpu.pipeline(stage, { label: fragment ?? vertex, module, vertex, fragment, buffers: [MESH_VERTEX], groups, ...options });
   const litPipelines = (stage: Stage, fragment: string, water = false) =>
     gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups, water, constants: { ON_ROAD: +water } });
   /** The stage that darkens the road under the cars. Without shadows of the sun its light has to go too. */
   const under = gpu.tier.occlusionSlices && gpu.tier.shadowSize ? 'occlusion' : 'transparent';
-  const [probed, probedCars, shaded, shadedLeaves, mirrored, solid, tarred, grounded, bodies, holed, fenced, ghost, contactShade] = await Promise.all([
+  const [probed, probedCars, shaded, shadedLeaves, solid, tarred, grounded, bodies, holed, fenced, ghost, contactShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('probe', 'probeCar', 'probeLight'),
     pipeline('shadow', 'shadow'),
     pipeline('shadow', 'shadow', 'shadowLeaves'),
-    pipeline('mirror', 'mirrorScene', 'reflected'),
     litPipelines('opaque', 'opaque'),
     litPipelines('road', 'tarred', true),
     litPipelines('road', 'grounded', true),
@@ -110,12 +108,6 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
         cars.draw(pass, view, sees, { texel });
         begin(pass, shadedLeaves);
         circuit.draw(pass, sees, 'leaves');
-      },
-      mirror(pass, view, sees) {
-        begin(pass, mirrored);
-        circuit.draw(pass, sees, 'solid', 'ground', 'leaves', 'crowd');
-        drawCrew(pass, sees);
-        cars.draw(pass, view, sees, { scale: gpu.tier.mirrorScale });
       },
       opaque(pass, view, sees) {
         // The cars first: they hide a good part of the road.

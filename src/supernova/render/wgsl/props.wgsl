@@ -21,7 +21,6 @@ struct Thing {
   @location(3) material: vec2f, // roughness and metalness, or the place on a panel or a flag from its lower left corner
   @location(4) @interpolate(flat) kind: u32,
   @location(5) @interpolate(flat) data: vec4f,
-  @location(6) above: f32, // the wet road that mirrors it (m)
 }
 const YELLOW = 1u;
 const DOUBLE_YELLOW = 2u;
@@ -67,13 +66,6 @@ fn thingAt(v: PropVertex) -> Thing {
   var p = v.p;
   if (u32(v.material.z) == CLOTH) { p = cloth(v.p.xy, prop.data); }
   return castShadow((prop.model * vec4f(p, 1)).xyz);
-}
-@vertex fn thingMirrored(v: PropVertex) -> Thing {
-  var out = thingAt(v);
-  let road = mirrorHeight(out.p.xz);
-  out.clip = projectWorld(vec3f(out.p.x, 2 * road - out.p.y, out.p.z));
-  out.above = out.p.y - road;
-  return out;
 }
 
 // Letters of three by five cells, a bit each, from the upper left.
@@ -177,11 +169,4 @@ fn surfaceOfThing(in: Thing) -> Surface {
     default: {}
   }
   return lit(s);
-}
-@fragment fn mirroredThing(in: Thing) -> @location(0) vec4f {
-  if (in.above < .025) { discard; }
-  var s = surfaceOfThing(in);
-  if (in.kind == PANEL) { panel(&s, in.material, in.data, vec2f(1)); }
-  if (in.kind == CLOTH) { s.base = flagColour(u32(in.data.x)); }
-  return mirroredLight(in.p, s.n, s.base, s.glow, in.above);
 }

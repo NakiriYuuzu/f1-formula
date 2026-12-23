@@ -57,7 +57,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
   const [puffs, bits, marks, weather, props, finale] = await Promise.all([
     createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx, lap), createWeather(gpu, fx),
-    wreck && createProps(gpu, { furniture, wreck, signals, loose, lap }), racing && createFinale(gpu, track, data.frame, fx),
+    wreck && createProps(gpu, { furniture, wreck, signals, loose }), racing && createFinale(gpu, track, data.frame, fx),
   ]);
 
   /** Under the roof of a tunnel it does not rain. */
@@ -119,7 +119,6 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
     },
     draw: {
       shadow(pass, view, sees, map) { props?.draw.shadow(pass, view, sees, map); },
-      mirror(pass, view, sees) { props?.draw.mirror(pass, view, sees); },
       opaque(pass, view, sees) { props?.draw.opaque(pass, view, sees); bits.opaque(pass, view); },
       transparent(pass, view) { marks.transparent(pass, view); bits.transparent(pass); finale?.transparent(pass, view); weather.transparent(pass, falling); },
       air(pass, view) { puffs.compose(pass, view); },
