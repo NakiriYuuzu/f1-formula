@@ -1,6 +1,6 @@
 // Boats at their berths, from circuit/hulls.ts and circuit/boats.ts. They heave and roll a little in the wash.
 struct HullPoint {
-  @location(0) p: vec3f, @location(1) n: vec3f, @location(2) colour: vec4f, // what the surface is: 0 paint, 1 glass, 2 lamp
+  @location(0) p: vec3f, @location(1) n: vec3f, @location(2) colour: vec4f, // what the surface is: 0 paint, .75 a screen, 1 a window, 2 a lamp
   @location(3) place: vec4f, // position, yaw
   @location(4) make: vec4f, // scale, seed, length, 0
 }
@@ -35,7 +35,7 @@ fn aglow(in: BoatPoint) -> vec3f {
   let along = in.local.z / 1.3;
   let pane = smoothstep(.02, .06, abs(fract(along) - .5) * -1 + .5);
   let cabin = .25 + .75 * step(.45, hash(vec2f(floor(along / 3), floor(in.local.y / 2.4) * 7 + in.seed * 91)));
-  return vec3f(1, .72, .4) * .42 * on * cabin * pane * step(.5, in.colour.a);
+  return vec3f(1, .72, .4) * .42 * on * cabin * pane * step(.9, in.colour.a);
 }
 @fragment fn boats(in: BoatPoint) -> @location(0) vec4f {
   var s: Surface;

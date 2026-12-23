@@ -232,7 +232,7 @@ export function surveyWater(geo: Geo, near: Field, far: Field, scale: number): W
 
 /** A stream too narrow to be an area of water: x, height and z of points every few metres downstream, race coordinates. */
 export interface Brook { line: [x: number, y: number, z: number][]; width: number }
-/** How far the water of a stream lies under the ground beside it (m), at least and where it cuts through a rise. */
+/** How far the water of a stream lies under the ground beside it (m), at least and at most: under a higher rise it runs in a pipe. */
 const CUTTING = [.4, 2.6] as const;
 /** Streams are drawn at least this wide (m): the ground has a node every 5 m or so, and a thinner line of water frays. */
 const NARROWEST = 4.2;
@@ -248,7 +248,7 @@ function eased(line: number[]) {
  * and lowered: they take theirs from it and never flow uphill.
  */
 export function layStreams({ rivers }: Geo['water'], scale: number, { x0, z0, step, width, depth, heights }: Field, { shore, level, body }: Shores, lap: Float32Array): Brook[] {
-  const brooks: Brook[] = [], inside = (x: number, z: number) => x > x0 + step && z > z0 + step && x < x0 + (width - 2) * step && z < z0 + (depth - 2) * step;
+  const runs: Brook[] = [], brooks: Brook[] = [], inside = (x: number, z: number) => x > x0 + step && z > z0 + step && x < x0 + (width - 2) * step && z < z0 + (depth - 2) * step;
   const heightAt = (x: number, z: number) => {
     const u = (x - x0) / step, v = (z - z0) / step, i = Math.floor(u), j = Math.floor(v), k = j * width + i, p = u - i, q = v - j;
     return (heights[k] * (1 - p) + heights[k + 1] * p) * (1 - q) + (heights[k + width] * (1 - p) + heights[k + width + 1] * p) * q;
@@ -257,7 +257,7 @@ export function layStreams({ rivers }: Geo['water'], scale: number, { x0, z0, st
     if (kind === 'ditch' || kind === 'drain') continue;
     const half = Math.max(NARROWEST, across) / 2, course = eased(line);
     let run: Brook['line'] = [];
-    const end = () => { if (run.length > 3) brooks.push({ line: run, width: 2 * half }); run = []; };
+    const end = () => { if (run.length > 3) runs.push({ line: run, width: 2 * half }); run = []; };
     for (let i = 2; i < course.length; i += 2) {
       const [ax, az, bx, bz] = [course[i - 2], course[i - 1], course[i], course[i + 1]].map(v => v / scale), pieces = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / (1.5 * step)));
       for (let p = i > 2 ? 1 : 0; p <= pieces; p++) {
@@ -267,12 +267,17 @@ export function layStreams({ rivers }: Geo['water'], scale: number, { x0, z0, st
     }
     end();
   }
-  for (const { line } of brooks) {
+  for (const { line, width } of runs) {
     const ground = line.map(([x, , z]) => heightAt(x, z));
-    let last = Infinity;
+    let last = Infinity, open: Brook['line'] = [];
     for (const [i, point] of line.entries()) {
       const around = ground.slice(Math.max(0, i - 3), i + 4), smooth = around.reduce((a, b) => a + b) / around.length;
-      point[1] = last = Math.max(Math.min(last, Math.min(smooth, ground[i]) - CUTTING[0]), ground[i] - CUTTING[1]);
+      point[1] = last = Math.min(last, smooth - CUTTING[0], ground[i] - CUTTING[0]);
+      if (ground[i] - last < CUTTING[1]) open.push(point);
+      if (open.length && (ground[i] - last >= CUTTING[1] || i === line.length - 1)) {
+        if (open.length > 3) brooks.push({ line: open, width });
+        open = [];
+      }
     }
   }
   for (const { line, width: across } of brooks) for (let n = 1; n < line.length; n++) {

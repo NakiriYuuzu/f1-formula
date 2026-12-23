@@ -98,6 +98,9 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   var level = 1 - smoothstep(.3, 1.6, abs(f.mirrorLevel - p.y)) * step(f.wet, 0);
   if (f.wet == 0 && f.mirrorLevel < -1e5) { level = 0; }
   let ahead = normalize(v.xz + 1e-6);
+  // Every ray stands for the rows of the mirror up to the next one: a smaller copy of it holds their mean, if it has one.
+  let rows = 2 * 2.6 * spread / f32(TAPS) * .5 * f32(textureDimensions(reflection).y) * length(vec3f(f.clip[0].y, f.clip[1].y, f.clip[2].y));
+  let copy = clamp(log2(max(1, rows)), 0, f32(textureNumLevels(reflection)) - 1);
   var sum = vec3f(0);
   for (var i = 0; i < TAPS; i++) {
     let lean = spread * ((f32(i) + jitter) / f32(TAPS) * 2.6 - 1.3);
@@ -107,7 +110,7 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
     // The mirror holds every place turned over at its plane.
     let place = p + ray * 160;
     let image = f.clip * vec4f(place - f.roadPlane.xyz * (2 * dot(f.roadPlane, vec4f(place, 1))), 1);
-    let read = textureSampleLevel(reflection, linearSampler, image.xy / image.w * vec2f(.5, -.5) + .5, 0) * level * step(.01, image.w);
+    let read = textureSampleLevel(reflection, linearSampler, image.xy / image.w * vec2f(.5, -.5) + .5, copy) * level * step(.01, image.w);
     // Every one of these rays stands for a few degrees. A wider look at the sky would take in the ground below the horizon.
     sum += read.rgb + (1 - read.a) * sky(ray, .35 * rough);
   }

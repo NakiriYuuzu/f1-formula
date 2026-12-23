@@ -4,7 +4,7 @@
  */
 type Point = [number, number, number];
 type Colour = [number, number, number];
-/** Position, normal, colour and what the surface is: 0 paint, 1 glass, 2 lamp. */
+/** Position, normal, colour and what the surface is: 0 paint, .75 a screen on deck, 1 the window of a room, 2 a lamp. */
 export const HULL_FLOATS = 10;
 export interface Hull { vertices: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer>; length: number; beam: number; height: number }
 
@@ -151,7 +151,7 @@ function cruiser(detail: boolean): Hull {
   house(yard, { from: -5.4, to: 5.6, width: 4.3, y: 1.7, height: 1.85, rake: 2.6, roof: 2.8, steps, glass: [.3, .86] });
   // The flying bridge: a low coaming with a screen, seats and an arch.
   yard.block([0, 3.72, -1.6], [3.6, .55, 5.2], WHITE, { narrow: .93 });
-  yard.block([0, 4.2, .9], [3, .5, .12], GLASS, { shift: -.35, narrow: .9, kind: 1 });
+  yard.block([0, 4.2, .9], [3, .5, .12], GLASS, { shift: -.35, narrow: .9, kind: .75 });
   yard.block([0, 4.22, -3.6], [3.5, 1.15, .7], WHITE, { shift: -.6, narrow: .86 });
   if (detail) {
     yard.block([0, 4.24, -.9], [2.2, .35, 1.3], CUSHION);
@@ -168,7 +168,7 @@ function cruiser(detail: boolean): Hull {
 function dayboat(detail: boolean): Hull {
   const yard = new Yard(), length = 8.2, beam = 2.7, lines = hull(yard, { length, beam, freeboard: .85, shoulder: .42, sheer: .42, stations: detail ? 9 : 4, paint: WHITE, deck: CREAM, stripe: CLOTH });
   yard.block([0, .8, .55], [1.5, .75, 1.7], WHITE, { shift: -.2, narrow: .8 });
-  yard.block([0, 1.5, 1], [1.5, .5, .1], GLASS, { shift: -.3, narrow: .9, kind: 1 });
+  yard.block([0, 1.5, 1], [1.5, .5, .1], GLASS, { shift: -.3, narrow: .9, kind: .75 });
   yard.block([0, .8, -.9], [1.6, .55, .7], CUSHION);
   yard.block([0, .8, -2.7], [2, .4, .7], CUSHION);
   if (detail) {
