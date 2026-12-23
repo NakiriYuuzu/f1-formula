@@ -11,8 +11,8 @@ import { paint, type P3, type Solid } from './solid';
 
 /** Floats of a row that people sit in: its ends (x, z, x, z), the lap on the left of the way from one to the other, and the height of the floor. */
 export const ROW_FLOATS = 5;
-/** Depth of a row (m). */
-const STEP = .82;
+/** Depth of a row and width of the stairs between two blocks (m). */
+const STEP = .82, AISLE = 1.25;
 
 export interface Stand {
   /** Points along the front row, the lap on the left of the way from one to the next. */
@@ -34,6 +34,9 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
   const n = front.length / 2, seats = paint(colours.seats, 'seats'), concrete = paint('b3b0a8', 'concrete'), steel = paint('d9dbdb', 'steel'), dark = paint('4c5357', 'steel'), cladding = paint('c9cccb', 'cladding'), sheet = paint('989fa3', 'sheet'), trim = paint(colours.trim);
   const depth = rows * STEP, last = first + (rows - 1) * rise;
   const at = (i: number, d: number, y: number): P3 => [front[2 * i] + back[2 * i] * d, y, front[2 * i + 1] + back[2 * i + 1] * d];
+  const pale = paint('cfccc2', 'concrete');
+  /** Between two points of a section, `share` of the way to the second one. */
+  const between = ([ax, ay, az]: P3, [bx, by, bz]: P3, share: number): P3 => [ax + (bx - ax) * share, ay + (by - ay) * share, az + (bz - az) * share];
   for (let i = 0; i + 1 < n; i++) {
     const j = i + 1, low = Math.min(ground[i], ground[j]) - 1;
     // The walk before the first row, with its wall and rail.
@@ -41,6 +44,8 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
     solid.face([at(i, -1.7, first), at(j, -1.7, first), at(j, 0, first), at(i, 0, first)].reverse(), concrete);
     solid.face([at(i, -1.72, first - .75), at(i, -1.72, first - .05), at(j, -1.72, first - .05), at(j, -1.72, first - .75)].reverse(), trim);
     if (detailed) for (const h of [.55, 1.05]) solid.beam(at(i, -1.62, first + h), at(j, -1.62, first + h), .05, .05, steel);
+    // A flight of stairs runs up beside every second section.
+    const wide = Math.hypot(front[2 * j] - front[2 * i], front[2 * j + 1] - front[2 * i + 1]), stairs = detailed && i % 2 === 1 && wide > 5 ? AISLE / wide : 0;
     let top = -1;
     for (let r = 0; r < rows; r++) {
       const y = first + r * rise, a = at(i, (r + .5) * STEP, y), b = at(j, (r + .5) * STEP, y);
@@ -49,13 +54,26 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
       if (detailed) {
         solid.face([at(i, r * STEP, y - rise), at(i, r * STEP, y), at(j, r * STEP, y), at(j, r * STEP, y - rise)].reverse(), concrete);
         solid.face([at(i, r * STEP, y), at(j, r * STEP, y), at(j, (r + 1) * STEP, y), at(i, (r + 1) * STEP, y)].reverse(), concrete);
-        solid.face([at(i, (r + .62) * STEP, y + .42), at(i, (r + .78) * STEP, y + .84), at(j, (r + .78) * STEP, y + .84), at(j, (r + .62) * STEP, y + .42)].reverse(), seats);
-        const p = at(i, (r + .52) * STEP, y), q = at(j, (r + .52) * STEP, y);
+        const seat = (d: number, h: number) => { const b = at(j, (r + d) * STEP, y + h); return [between(at(i, (r + d) * STEP, y + h), b, stairs), b] as const; }, [low0, low1] = seat(.62, .42), [high0, high1] = seat(.78, .84);
+        solid.face([low0, high0, high1, low1].reverse(), seats);
+        if (stairs && r) {
+          // Two steps for every row, the edge of each in a lighter paint.
+          const step = (d: number, h: number) => { const a = at(i, (r + d) * STEP, y + h); return [a, between(a, at(j, (r + d) * STEP, y + h), stairs)] as const; }, [a, b] = step(-.5, -rise / 2), [c, d] = step(0, -rise / 2), [e, f] = step(-.5, -rise);
+          solid.face([e, a, b, f].reverse(), pale);
+          solid.face([a, b, d, c].reverse(), pale);
+        }
+        const p = between(at(i, (r + .52) * STEP, y), at(j, (r + .52) * STEP, y), stairs), q = at(j, (r + .52) * STEP, y);
         people.push(p[0], p[2], q[0], q[2], y);
       } else if (r === 0) solid.face([at(i, 0, y), at(j, 0, y), at(j, depth, last), at(i, depth, last)].reverse(), seats);
     }
     if (top < 0) continue;
     const rear = (top + 1) * STEP, high = first + top * rise;
+    if (stairs) {
+      // A rail up the side of the stairs, on a post at every third row.
+      const rail = (r: number, h: number) => between(at(i, r * STEP, first + r * rise + h), at(j, r * STEP, first + r * rise + h), stairs * .96);
+      solid.beam(rail(.4, .95), rail(top + .4, .95), .05, .05, steel);
+      for (let r = 0; r <= top; r += 3) solid.beam(rail(r + .4, 0), rail(r + .4, .95), .045, .045, steel);
+    }
     // The back, open below on columns.
     const deck = Math.max(low + 1, high - 3.2);
     solid.face([at(i, rear, deck), at(j, rear, deck), at(j, rear, high + 1.2), at(i, rear, high + 1.2)].reverse(), cladding);
@@ -72,7 +90,12 @@ export function drawStand(solid: Solid, people: number[], { front, back, ground,
       solid.face([at(i, edge, tall + lift - .2), at(j, edge, tall + lift - .2), at(j, edge, tall + lift + .3), at(i, edge, tall + lift + .3)].reverse(), trim);
       solid.face([at(i, edge + .6, tall + lift - .06), at(j, edge + .6, tall + lift - .06), at(j, edge + .9, tall + lift - .06), at(i, edge + .9, tall + lift - .06)], paint('fff0d8', 'neon'));
       if (detailed) {
-        solid.beam(at(i, over - .6, tall - .6), at(i, edge + .4, tall + lift - .25), .16, .5, steel);
+        // A lattice girder over every column, and purlins from one to the next.
+        const under = (d: number) => tall + lift * (over - d) / (over - edge) - .3, depthAt = (d: number) => .28 + .75 * Math.max(0, (d - edge) / (over - edge)), cells = Math.max(4, Math.round((over - edge) / 2.2)), node = (k: number) => edge + .5 + (over - edge - 1) * k / cells;
+        solid.beam(at(i, node(0), under(node(0))), at(i, node(cells), under(node(cells))), .12, .12, steel);
+        solid.beam(at(i, node(0), under(node(0)) - depthAt(node(0))), at(i, node(cells), under(node(cells)) - depthAt(node(cells))), .12, .12, steel);
+        for (let k = 0; k < cells; k++) { const [d, e] = [node(k), node(k + 1)], down = k % 2; solid.beam(at(i, d, under(d) - down * depthAt(d)), at(i, e, under(e) - (1 - down) * depthAt(e)), .07, .07, steel); }
+        for (let k = 1; k < cells; k += 2) solid.beam(at(i, node(k), under(node(k)) + .1), at(j, node(k), under(node(k)) + .1), .08, .14, steel);
         solid.beam(at(i, rear - .3, high + 1.6), at(i, rear * .55, tall + lift * .4 - .3), .14, .14, steel);
       }
     }
