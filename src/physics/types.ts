@@ -8,7 +8,6 @@ import type { Four, Wheel } from '../supernova/contract';
 export interface WheelRoad {
   grade: number;
   crossGrade: number;
-  spring: number;
   patches: Four<{ surface: SurfaceKind; height: number; water: number }>;
 }
 
@@ -48,7 +47,7 @@ export interface CarSpec {
   batteryCapacity: number;
   /** drag area Cd*A (m²) */
   dragArea: number;
-  /** downforce area Cl*A (m²) */
+  /** downforce area Cl*A (m²) at the floor's nominal height (aero.ts) */
   downforceArea: number;
   /** fraction of downforce on the front axle */
   aeroBalance: number;
@@ -67,6 +66,10 @@ export interface CarSpec {
   rearGrip: number;
   /** slip angle (rad) of the tyres' peak cornering force */
   peakSlipAngle: number;
+  /** height (m) of the floor over the road at rest */
+  rideHeight: number;
+  /** rate (N/m) of the spring at each wheel */
+  springRate: number;
   /** 0..1 on-throttle differential lock (setup diffOnThrottle mapped) */
   diffLock: number;
   /** fraction of brake force on the front axle (0.5..0.7) */
@@ -84,6 +87,8 @@ export interface CarSpec {
   drivetrainEfficiency: number;
   /** grip multiplier on kerbs (setup dependent, ≈ 0.92) */
   kerbGrip: number;
+  /** tyre pressure (psi) of the front and rear pair, set at the temperature of the blankets */
+  tyrePressure: readonly [number, number];
   /** multiplier on tyre heating, wear and grip from setup (tyre pressure) */
   tyreHeatScale: number;
   tyreWearScale: number;
@@ -123,9 +128,6 @@ export interface PhysicsInternal {
   /** filtered body accelerations (m/s²) used for load transfer and g readouts */
   accelLong: number;
   accelLat: number;
-  /** previous-step axle lateral tyre forces (N, wheel frame) for combined-slip TC/ABS */
-  fyFront: number;
-  fyRear: number;
   /** 0..1 smoothed rear wheel-spin intensity */
   spin: number;
   /** distance driven (m) */

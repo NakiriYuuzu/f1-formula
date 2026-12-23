@@ -31,7 +31,7 @@ import { TAU, wrapAngle } from '../core/math';
 import type { Wheel } from '../supernova/contract';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 
@@ -421,29 +421,37 @@ export interface OwnState {
 
 /**
  * The leaves of CarPhysicsState sent in binary, by dotted path: numbers as float64 (the client predicts on from
- * exactly the host's state), flags as bits, texts as UTF-8; the suspension has its own layout (SUSPENSION_BYTES). A
- * leaf not listed here, or holding another kind of value, goes as JSON behind them, so the state always arrives whole
- * (a test lists the leaves of real states: add new ones).
+ * exactly the host's state), flags as bits, texts as UTF-8; the suspension has its own layout (SUSPENSION_BYTES). As
+ * float32, to stay under the upload limit (SUSPENSION_BYTES): readouts no step builds on, small whole numbers (exact),
+ * and the lists of the tyres and discs, whose heat moves by less than that error in a step. A leaf not listed here, or
+ * holding another kind of value, goes as JSON behind them, so the state always arrives whole (a test lists the leaves
+ * of real states: add new ones).
  */
 const OWN_NUMBERS: readonly string[] = [
   'x', 'y', 'z', 'yaw', 'pitch', 'roll', 'vx', 'vz', 'yawRate', 'speed', 'vLong', 'vLat', 'steerAngle', 'throttle', 'brake',
-  'gear', 'rpm', 'wheelSpin', 'slipAngleFront', 'slipAngleRear', 'slipRatio', 'lockup', 'gLat', 'gLong',
-  'tire.wear', 'tire.temp', 'tire.laps', 'fuelKg', 'ers.charge', 'ers.deployedLap', 'ers.harvestedLap',
-  'damage.frontWing', 'damage.rearWing', 'damage.floor', 'damage.suspension', 'damageCorner', 'impact', 'trackIndex',
-  's', 'lateral',
+  'rpm', 'wheelSpin', 'slipAngleRear', 'lockup', 'tire.wear', 'fuelKg', 'ers.charge', 'ers.deployedLap', 'ers.harvestedLap',
+  'damage.frontWing', 'damage.rearWing', 'damage.floor', 'damage.suspension', 'impact', 's', 'lateral',
   'internal.shiftTimer', 'internal.shiftCooldown', 'internal.brakeHoldTime', 'internal.accelLong', 'internal.accelLat',
-  'internal.fyFront', 'internal.fyRear', 'internal.spin', 'internal.odometer', 'internal.ersDeployW',
-  'internal.ersHarvestW', 'internal.icePowerW',
+  'internal.spin', 'internal.odometer',
 ];
+export const OWN_SINGLES: readonly string[] = [
+  'gear', 'damageCorner', 'trackIndex', 'tire.laps', 'slipAngleFront', 'slipRatio', 'gLat', 'gLong',
+  'internal.ersDeployW', 'internal.ersHarvestW', 'internal.icePowerW',
+];
+/** by length */
+export const OWN_LISTS: Readonly<Record<string, number>> = { 'tire.tread': 4, 'tire.carcass': 4, discs: 4, 'tire.graining': 2, 'tire.blistering': 2 };
 const OWN_FLAGS: readonly string[] = [
   'ers.overtakeAvailable', 'ers.overtakeActive', 'drs.eligible', 'drs.available', 'drs.open', 'limiter',
   'internal.held', 'internal.revDriven', 'internal.revArmed',
 ];
 const OWN_TEXTS: readonly string[] = ['tire.compound', 'ers.mode', 'surface'];
-const OWN_LEAVES: readonly [string, 'number' | 'boolean' | 'string'][] = [
-  ...OWN_NUMBERS.map((p) => [p, 'number'] as [string, 'number']),
-  ...OWN_FLAGS.map((p) => [p, 'boolean'] as [string, 'boolean']),
-  ...OWN_TEXTS.map((p) => [p, 'string'] as [string, 'string']),
+type LeafKind = 'number' | 'single' | 'list' | 'boolean' | 'string';
+const OWN_LEAVES: readonly [string, LeafKind][] = [
+  ...OWN_NUMBERS.map((p) => [p, 'number'] as [string, LeafKind]),
+  ...OWN_SINGLES.map((p) => [p, 'single'] as [string, LeafKind]),
+  ...Object.keys(OWN_LISTS).map((p) => [p, 'list'] as [string, LeafKind]),
+  ...OWN_FLAGS.map((p) => [p, 'boolean'] as [string, LeafKind]),
+  ...OWN_TEXTS.map((p) => [p, 'string'] as [string, LeafKind]),
 ];
 /** one bit per OWN_LEAVES entry: present in binary */
 const OWN_MASK_BYTES = Math.ceil(OWN_LEAVES.length / 8);
@@ -515,12 +523,13 @@ export function stateLeaves(obj: Record<string, unknown>, prefix = '', out = new
 /** Leaves of an own state that do not travel in binary (JSON behind it): none for the states the physics makes. */
 export function ownStateExtras(phys: CarPhysicsState): string[] {
   const leaves = ownLeaves(phys);
-  for (const [path, kind] of OWN_LEAVES) if (binaryLeaf(leaves.get(path), kind)) leaves.delete(path);
+  for (const [path, kind] of OWN_LEAVES) if (binaryLeaf(path, leaves.get(path), kind)) leaves.delete(path);
   return [...leaves].filter(([, val]) => val !== undefined).map(([path]) => path);
 }
 
-function binaryLeaf(val: unknown, kind: 'number' | 'boolean' | 'string'): boolean {
-  return typeof val === kind && (kind !== 'string' || utf8.encode(val as string).length <= 255);
+function binaryLeaf(path: string, val: unknown, kind: LeafKind): boolean {
+  if (kind === 'list') return Array.isArray(val) && val.length === OWN_LISTS[path] && val.every((x) => typeof x === 'number');
+  return typeof val === (kind === 'single' ? 'number' : kind) && (kind !== 'string' || utf8.encode(val as string).length <= 255);
 }
 
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -548,24 +557,27 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
   const suspension = s.phys.internal?.suspension;
   const mask = new Uint8Array(OWN_MASK_BYTES);
   const numbers: number[] = [];
+  const singles: number[] = [];
   const flagBits = new Uint8Array(OWN_FLAG_BYTES);
   const texts: Uint8Array[] = [];
   OWN_LEAVES.forEach(([path, kind], i) => {
     const val = leaves.get(path);
-    if (!binaryLeaf(val, kind)) return;
+    if (!binaryLeaf(path, val, kind)) return;
     leaves.delete(path);
     mask[i >> 3]! |= 1 << (i & 7);
     if (kind === 'number') numbers.push(val as number);
+    else if (kind === 'single') singles.push(val as number);
+    else if (kind === 'list') singles.push(...(val as number[]));
     else if (kind === 'string') texts.push(utf8.encode(val as string));
     else if (val) {
-      const k = i - OWN_NUMBERS.length;
+      const k = i - OWN_NUMBERS.length - OWN_SINGLES.length - Object.keys(OWN_LISTS).length;
       flagBits[k >> 3]! |= 1 << (k & 7);
     }
   });
   const rest: Record<string, unknown> = {};
   for (const [path, val] of leaves) if (val !== undefined) rest[path] = val;
   const extra = Object.keys(rest).length > 0 ? utf8.encode(JSON.stringify(rest)) : new Uint8Array(0);
-  const size = OWN_HEADER + numbers.length * 8 + OWN_FLAG_BYTES + texts.reduce((n, t) => n + 1 + t.length, 0) + 2 + extra.length;
+  const size = OWN_HEADER + numbers.length * 8 + singles.length * 4 + OWN_FLAG_BYTES + texts.reduce((n, t) => n + 1 + t.length, 0) + 2 + extra.length;
   const buf = new ArrayBuffer(size + (suspension ? SUSPENSION_BYTES : 0));
   const v = new DataView(buf);
   const bytes = new Uint8Array(buf);
@@ -585,6 +597,10 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
   for (const x of numbers) {
     v.setFloat64(o, x);
     o += 8;
+  }
+  for (const x of singles) {
+    v.setFloat32(o, x);
+    o += 4;
   }
   bytes.set(flagBits, o);
   o += OWN_FLAG_BYTES;
@@ -629,6 +645,13 @@ export function decodeOwnState(data: unknown): OwnState | null {
     if (o + 8 > end) return null;
     setPath(phys, path, v.getFloat64(o));
     o += 8;
+  }
+  for (const [path, n] of [...OWN_SINGLES.map((p) => [p, 1] as const), ...Object.entries(OWN_LISTS)]) {
+    if (!has(i++)) continue;
+    if (o + 4 * n > end) return null;
+    const got = Array.from({ length: n }, (_, k) => v.getFloat32(o + 4 * k));
+    setPath(phys, path, path in OWN_LISTS ? got : got[0]);
+    o += 4 * n;
   }
   if (o + OWN_FLAG_BYTES > end) return null;
   OWN_FLAGS.forEach((path, k) => {

@@ -92,7 +92,8 @@ function describePlayer(car: CarEntry): Record<string, unknown> {
     lateral: r2(p.lateral),
     surface: p.surface,
     status: car.status,
-    tyre: { compound: p.tire.compound, wear: r3(p.tire.wear), temp: r1(p.tire.temp) },
+    tyre: { compound: p.tire.compound, wear: r3(p.tire.wear), carcass: p.tire.carcass.map(r1), tread: p.tire.tread.map(r1) },
+    discs: p.discs.map((t) => Math.round(t)),
     ers: { charge: r3(p.ers.charge), mode: p.ers.mode },
     drs: { available: p.drs.available, open: p.drs.open },
     damage: {

@@ -29,7 +29,7 @@ const WINGS: Readonly<Record<string, number>> = {
 
 /** Public roads and the dusty asphalt of Mexico City grip less, cold Las Vegas least of all. */
 const GRIPS: Readonly<Record<string, number>> = {
-  'las-vegas': 0.83, 'mexico-city': 0.89, baku: 0.89, montreal: 0.92, singapore: 0.93, monaco: 0.93, hungaroring: 0.96, miami: 0.98,
+  'las-vegas': 0.82, 'mexico-city': 0.89, baku: 0.89, montreal: 0.92, singapore: 0.93, monaco: 0.93, hungaroring: 0.96, miami: 0.98,
   suzuka: 0.99, cota: 0.99, zandvoort: 1.04, 'yas-marina': 1.04,
 };
 

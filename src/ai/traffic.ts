@@ -16,7 +16,7 @@
 import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
 import type { AIState } from './types';
 import { angleDiff, clamp, clamp01, damp, nextRandom } from '../core/math';
-import { tyreGrip } from '../physics/index';
+import { rubberGrip, wetGrip } from '../physics/index';
 import { DRS_GAP } from '../race/drs';
 import { inGarage } from '../race/events';
 import { forwardDistance, inRangeS, sampleAt, signedDeltaS } from '../track/track';
@@ -159,8 +159,10 @@ export interface TrafficContext {
   lookahead: number;
   /** track-limited target speed (m/s) right now */
   trackSpeed: number;
-  /** braking capability (m/s²) at the current speed, used for following distances */
+  /** braking capability (m/s²) at the current speed */
   brakeDecel: number;
+  /** … on the way down to the speed (m/s) of a car being caught, in its dirty air (default: brakeDecel) */
+  catchDecel?: (speed: number) => number;
   /** step length (s) */
   dt: number;
   /** opening lap of a race (extra caution) */
@@ -242,7 +244,7 @@ export function paceOf(car: CarEntry, wetness: number): number {
 export function estimatedPace(car: CarEntry, wetness: number): number {
   if (!(car.ai.paceTime > 0)) return 0;
   const t = car.phys.tire;
-  const grip = Math.max(0.3, tyreGrip(t.compound, t.wear, t.temp, wetness));
+  const grip = Math.max(0.3, wetGrip(t.compound, wetness) * rubberGrip(t));
   return (car.ai.paceTime / Math.sqrt(grip)) * (1 + 0.15 * car.phys.damage.frontWing);
 }
 
@@ -526,7 +528,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     // pack, behind a car in trouble or under a (virtual) safety car
     const close = !ctx.openingLap && !neutralised && !troubled;
     const gMin = stalking && !troubled ? STALK_GAP + 0.04 * Math.max(0, vMe) : 2 + (close ? 0.07 : 0.1) * Math.max(0, vMe);
-    const a = Math.max(5, ctx.brakeDecel * (close ? 0.9 : 0.75));
+    const a = Math.max(5, (ctx.catchDecel?.(vP) ?? ctx.brakeDecel) * (close ? 0.9 : 0.75));
     const follow =
       pathGap < gMin ? Math.max(0, vP - (gMin - pathGap) * 1.2) : Math.sqrt(Math.max(0, vP) ** 2 + 2 * a * (pathGap - gMin));
     plan.speedLimit = Math.min(plan.speedLimit, follow);

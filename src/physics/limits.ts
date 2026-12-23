@@ -5,6 +5,8 @@
  */
 import type { CarSpec } from '../core/types';
 import { AIR_DENSITY, G } from '../core/math';
+import { attitudeShare, settledDownforce } from './aero';
+import { DRY, contactShare, filmLift, type Film } from './film';
 import { FRONT_ROLL_SHARE, NOMINAL_FUEL_KG, STEER_LOCK_FLOOR, STEER_SPEED_REF, downforceAt, lockStiffness } from './spec';
 import { LONG_GRIP, loadGrip, slipForUse } from './tyreForce';
 
@@ -12,31 +14,35 @@ const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? 
 const massOf = (spec: CarSpec, fuelKg: number): number => spec.mass + Math.max(0, finiteOr(fuelKg, NOMINAL_FUEL_KG));
 const muOf = (spec: CarSpec, gripScale: number): number => spec.baseMu * spec.tyreGripScale * Math.max(0, finiteOr(gripScale, 1));
 
-/** Cornering grip of an axle carrying `load` with `transfer` moved from its inside to its outside wheel. */
-function axleGrip(load: number, transfer: number): number {
+/** Cornering grip of an axle carrying `load` with `transfer` moved from its inside to its outside wheel, each with `lift` of its load on the water. */
+function axleGrip(load: number, transfer: number, lift: number): number {
   const t = Math.min(load / 2, transfer);
-  return loadGrip(load / 2 - t) + loadGrip(load / 2 + t);
+  const wheel = (l: number): number => loadGrip(l) * contactShare(l, lift);
+  return wheel(load / 2 - t) + wheel(load / 2 + t);
 }
 
 /**
  * Steady-state max lateral acceleration (m/s²) at `speed`: the axle that saturates first, with the load the corner
  * moves to its outside wheels, the front tyres' force turned by the steering angle, the rear tyres also driving the car
- * against its drag and the differential holding the outside wheel back. `gripScale` = tyreGrip × surface × difficulty factors (1 = fresh softs, dry, in their window).
+ * against its drag and the differential holding the outside wheel back. `gripScale` = tyreGrip × surface × difficulty factors
+ * (1 = fresh softs, dry, in their window); `film` = the water under the tyres, whose aquaplaning comes on top of it.
  */
-export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fuelKg = NOMINAL_FUEL_KG): number {
+export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fuelKg = NOMINAL_FUEL_KG, film: Film = DRY): number {
   const m = massOf(spec, fuelKg);
   const { wheelbase: L, cgToFront: a, cgToRear: b } = spec;
   const v2 = finiteOr(speed, 0) ** 2;
-  const df = downforceAt(spec, speed);
+  const df = settledDownforce(spec, speed);
   const mu = muOf(spec, gripScale);
-  const front = (m * G * b) / L + df * spec.aeroBalance;
-  const rear = (m * G * a) / L + df * (1 - spec.aeroBalance);
-  const resist = 0.5 * AIR_DENSITY * spec.dragArea * v2 + spec.rollingResistance * (front + rear);
+  const resist = 0.5 * AIR_DENSITY * spec.dragArea * v2 + spec.rollingResistance * (m * G + df.front + df.rear);
+  const lift = filmLift(film, speed);
   let lat = mu * G;
   for (let i = 0; i < 6; i++) {
+    const slide = v2 > 0 ? Math.min(0, (b * lat) / v2 - REAR_LIMIT_SLIP) : 0;
+    const front = (m * G * b) / L + df.front * attitudeShare('front', slide, 0);
+    const rear = (m * G * a) / L + df.rear * attitudeShare('rear', slide, 0);
     const roll = (m * lat * spec.cgHeight) / spec.trackWidth;
-    const fyF = mu * axleGrip(front, FRONT_ROLL_SHARE * roll);
-    const grip = axleGrip(rear, (1 - FRONT_ROLL_SHARE) * roll);
+    const fyF = mu * axleGrip(front, FRONT_ROLL_SHARE * roll, lift);
+    const grip = axleGrip(rear, (1 - FRONT_ROLL_SHARE) * roll, lift);
     // steering angle: the path's own (at most half a radian at a crawl) plus the slip the front needs beyond the rear's
     const steer = Math.min(0.5, (L * lat) / Math.max(1, v2)) + 0.04;
     const drive = resist + fyF * Math.sin(steer);
@@ -50,17 +56,23 @@ export function maxLateralAccel(spec: CarSpec, speed: number, gripScale = 1, fue
   return Number.isFinite(lat) ? Math.max(0, lat) : 0;
 }
 
+/** Slip angle (rad) of the rear tyres when the car corners at its limit: it slides by this, less the turn-in of the path itself. */
+const REAR_LIMIT_SLIP = 0.052;
+
 /** Braking force the tyres (or the brakes) give at `speed`, straight on with ABS: brake bias, load transfer, force cap. */
-function brakeForceLimit(spec: CarSpec, speed: number, mu: number, m: number, capped: boolean): number {
+function brakeForceLimit(spec: CarSpec, speed: number, mu: number, m: number, capped: boolean, film: Film): number {
   const { wheelbase: L } = spec;
-  const df = downforceAt(spec, speed);
   const grip = mu * LONG_GRIP * spec.brakeGrip;
   const drag = 0.5 * AIR_DENSITY * spec.dragArea * speed * speed;
-  let force = mu * m * G;
+  const lift = filmLift(film, speed);
+  let force = 0.9 * grip * (m * G + downforceAt(spec, speed));
+  if (capped) force = Math.min(force, spec.maxBrakeForce);
+  // the braking presses the nose, and with it the floor, down
+  const df = settledDownforce(spec, speed, ((force + drag) * spec.cgHeight) / L);
   for (let i = 0; i < 5; i++) {
     const transfer = ((force + drag) * spec.cgHeight) / L;
-    const front = grip * axleGrip(Math.max(0, (m * G * spec.cgToRear) / L + df * spec.aeroBalance + transfer), 0);
-    const rear = grip * axleGrip(Math.max(0, (m * G * spec.cgToFront) / L + df * (1 - spec.aeroBalance) - transfer), 0);
+    const front = grip * axleGrip(Math.max(0, (m * G * spec.cgToRear) / L + df.front + transfer), 0, lift);
+    const rear = grip * axleGrip(Math.max(0, (m * G * spec.cgToFront) / L + df.rear - transfer), 0, lift);
     force = capped
       ? Math.min(spec.maxBrakeForce * spec.brakeBias, front) + Math.min(spec.maxBrakeForce * (1 - spec.brakeBias), rear)
       : front + rear;
@@ -69,18 +81,18 @@ function brakeForceLimit(spec: CarSpec, speed: number, mu: number, m: number, ca
 }
 
 /** Drive force the rear tyres put down at `speed`, straight on, with the load the acceleration moves to them. */
-function traction(spec: CarSpec, speed: number, mu: number, m: number): number {
-  const rear = (m * G * spec.cgToFront) / spec.wheelbase + downforceAt(spec, speed) * (1 - spec.aeroBalance);
+function traction(spec: CarSpec, speed: number, mu: number, m: number, film: Film): number {
+  const rear = (m * G * spec.cgToFront) / spec.wheelbase + settledDownforce(spec, speed).rear;
   let force = 0;
-  for (let i = 0; i < 4; i++) force = LONG_GRIP * mu * axleGrip(rear + (force * spec.cgHeight) / spec.wheelbase, 0);
+  for (let i = 0; i < 4; i++) force = LONG_GRIP * mu * axleGrip(rear + (force * spec.cgHeight) / spec.wheelbase, 0, filmLift(film, speed));
   return force;
 }
 
 /** Max straight-line braking deceleration (m/s², positive) at `speed`, aero drag included. `gripScale` as in maxLateralAccel. */
-export function maxBrakeDecel(spec: CarSpec, speed: number, gripScale = 1, fuelKg = NOMINAL_FUEL_KG): number {
+export function maxBrakeDecel(spec: CarSpec, speed: number, gripScale = 1, fuelKg = NOMINAL_FUEL_KG, film: Film = DRY): number {
   const m = massOf(spec, fuelKg);
   const v = Math.abs(finiteOr(speed, 0));
-  const decel = (brakeForceLimit(spec, v, muOf(spec, gripScale), m, true) + 0.5 * AIR_DENSITY * spec.dragArea * v * v) / m;
+  const decel = (brakeForceLimit(spec, v, muOf(spec, gripScale), m, true, film) + 0.5 * AIR_DENSITY * spec.dragArea * v * v) / m;
   return Number.isFinite(decel) ? Math.max(0, decel) : 0;
 }
 
@@ -123,19 +135,25 @@ function fit(y: readonly [number, number, number]): [number, number, number] {
   return [Math.max(1, y[0] - b * x0 + c * x0 * x0), Math.max(0, b), c];
 }
 
+/** What the road and the brakes are like right now: the water under the tyres and the share of their force the discs give (heat.ts brakeBite). */
+export interface Condition {
+  film?: Film;
+  bite?: number;
+}
+
 /** Limits of a car at a grip (as in maxLateralAccel) and fuel load, using `latFactor` / `brakeFactor` of them. */
-export function carLimits(spec: CarSpec, gripScale: number, fuelKg: number, latFactor = 1, brakeFactor = 1): Capability {
+export function carLimits(spec: CarSpec, gripScale: number, fuelKg: number, latFactor = 1, brakeFactor = 1, { film = DRY, bite = 1 }: Condition = {}): Capability {
   const m = massOf(spec, fuelKg);
   const mu = muOf(spec, gripScale);
-  const lat = (v: number): number => latFactor * maxLateralAccel(spec, v, gripScale, fuelKg);
-  const brk = (v: number): number => (brakeFactor * brakeForceLimit(spec, v, mu, m, false)) / m;
+  const lat = (v: number): number => latFactor * maxLateralAccel(spec, v, gripScale, fuelKg, film);
+  const brk = (v: number): number => (brakeFactor * brakeForceLimit(spec, v, mu, m, false, film)) / m;
   const [latA, latB, latC] = fit([lat(FIT[0]), lat(FIT[1]), lat(FIT[2])]);
-  const drv = (v: number): number => traction(spec, v, mu, m) / m;
+  const drv = (v: number): number => traction(spec, v, mu, m, film) / m;
   const [brkA, brkB, brkC] = fit([brk(FIT[0]), brk(FIT[1]), brk(FIT[2])]);
   const [drvA, drvB, drvC] = fit([drv(FIT[0]), drv(FIT[1]), drv(FIT[2])]);
   return {
     latA, latB, latC, brkA, brkB, brkC, drvA, drvB, drvC,
-    brkMax: (brakeFactor * spec.maxBrakeForce) / m,
+    brkMax: (brakeFactor * spec.maxBrakeForce * bite) / m,
     drag: (0.5 * AIR_DENSITY * spec.dragArea) / m,
     trail: 0,
     maxSteer: spec.maxSteer,
@@ -211,9 +229,9 @@ export function dragUse(cap: Capability, v: number): number {
 export function understeer(spec: CarSpec, fuelKg: number, speed: number, use: number, drive: number, rearAero = 1): number {
   const { cgToFront: a, cgToRear: b } = spec;
   const weight = (massOf(spec, fuelKg) * G) / spec.wheelbase;
-  const df = downforceAt(spec, speed);
-  const front = loadGrip((weight * b + df * spec.aeroBalance) / 2);
-  const back = loadGrip((weight * a + df * (1 - spec.aeroBalance) * rearAero) / 2) * spec.rearGrip;
+  const df = settledDownforce(spec, speed);
+  const front = loadGrip((weight * b + df.front) / 2);
+  const back = loadGrip((weight * a + df.rear * rearAero) / 2) * spec.rearGrip;
   const u = Math.min(0.97, use);
   const rear = (u * a * front) / (b * back);
   const both = Math.sqrt(rear * rear + drive * drive);

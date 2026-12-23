@@ -157,7 +157,7 @@ export function aeroWakeRow(value: SessionRules, set: (key: 'aeroWake') => (v: b
     ],
     value: value.aeroWake ?? true,
     onChange: set('aeroWake'),
-    description: '正賽跟車時：直線吸尾流阻力較小，彎道髒空氣使前輪抓地變差（轉向不足）',
+    description: '正賽跟車時：直線吸尾流阻力較小，彎道髒空氣讓下壓力變少，前輪少得最多（轉向不足）',
   }).el;
 }
 

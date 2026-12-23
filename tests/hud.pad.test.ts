@@ -64,7 +64,7 @@ describe('MFD compound pick from the gamepad', () => {
   const car = {
     status: 'racing',
     pit: { requested: false, phase: 'none', nextCompound: 'medium' },
-    phys: { tire: { compound: 'soft', wear: 0.1, laps: 3 }, ers: { mode: 'balanced' } },
+    phys: { tire: { compound: 'soft', wear: 0.1, graining: [0, 0], blistering: [0, 0], laps: 3 }, ers: { mode: 'balanced' } },
     assists: { ersAssist: false },
   } as unknown as CarEntry;
   const world = { session: { kind: 'race' }, weather: { wetness: 0 } } as unknown as WorldState;

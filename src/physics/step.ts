@@ -19,7 +19,8 @@ import {
   FUEL_PER_JOULE,
 } from './powertrain';
 import { FRONT_SLIP_CAP_SPEED, FRONT_SLIP_STEER_CAP, NOMINAL_FUEL_KG, STEER_RATE, steerAngleForInput } from './spec';
-import { tyreGrip, updateTyre } from './tyres';
+import { stepHeat, type Surroundings } from './heat';
+import { updateTyre, wearGrip } from './tyres';
 
 /** Fewest chassis sub-steps per simulation step (1/240 s at SIM_DT) for stiff low-speed tyre dynamics. */
 export const SUBSTEPS = 2;
@@ -117,8 +118,11 @@ function holdStep(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, inp: Saf
   car.internal.accelLat = 0;
   const state = car.internal.suspension ??= initialSuspension(car, spec, env.wheelRoad, 0);
   for (let i = 0; i < 4; i++) state.wheels[i].water = env.wheelRoad.patches[i].water;
-  updateTyre(car.tire, { slipPower: 0, slipIntensity: 0, speed: 0 }, env.trackTemp, env.wetness, spec.tyreHeatScale, 0, 0, dt);
+  stepHeat(car, spec, surroundings(env, 0, 1), dt);
 }
+
+const surroundings = (env: PhysicsEnv, speed: number, wake: number): Surroundings =>
+  ({ trackTemp: env.trackTemp, airTemp: num(env.airTemp ?? NaN, env.trackTemp - 10), speed, airflow: speed * wake });
 
 function decayImpact(impact: number, dt: number): number {
   const v = num(impact) * Math.exp(-5 * dt);
@@ -205,13 +209,11 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     wakeRear;
 
   // grip
-  const wet = clamp01(num(env.wetness));
-  const contacts = raceContacts(car, spec, env.wheelRoad, wet, body.u);
-  const tyre = tyreGrip(car.tire.compound, car.tire.wear, car.tire.temp, wet);
+  const contacts = raceContacts(car, spec, env.wheelRoad, body.u);
   const mu =
     spec.baseMu *
     spec.tyreGripScale *
-    tyre *
+    wearGrip(car.tire.wear) *
     (1 + 0.03 * clamp01(num(env.rubber))) *
     (1 + (perf - 1) * 0.6) *
     (1 - SUSPENSION_GRIP_LOSS * clamp01(num(dmg.suspension)));
@@ -224,6 +226,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     drive: drive.force,
     brakeForce,
     engineBrake,
+    harvest: brakeForce > 0 ? harvest.watts : 0,
     extraResist: mass * (broken ? BROKEN_DRAG_DECEL : 0) + harvest.coastDrag,
     dragArea,
     clFront,
@@ -235,13 +238,9 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   };
 
   const out = createChassisOut();
-  let slipPower = 0;
   const steps = Math.max(SUBSTEPS, Math.ceil(h * 240));
   const hs = h / steps;
-  for (let i = 0; i < steps; i++) {
-    chassisSubstep(body, spec, params, hs, out);
-    slipPower += out.slipPower / steps;
-  }
+  for (let i = 0; i < steps; i++) chassisSubstep(body, spec, params, hs, out);
 
   // pose integration (semi-implicit: new yaw, then world velocity, then position)
   car.yawRate = -body.w;
@@ -261,8 +260,6 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   const it = car.internal;
   it.accelLong = damp(it.accelLong, ax * fx + az * fz, 15, h);
   it.accelLat = damp(it.accelLat, ax * rx + az * rz, 15, h);
-  it.fyFront = out.fyFront;
-  it.fyRear = out.fyRear;
   it.spin = damp(it.spin, out.spin, 10, h);
   it.odometer += Math.abs(body.u) * h;
   it.icePowerW = drive.iceW;
@@ -277,25 +274,18 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   car.slipAngleRear = out.alphaRear * dyn;
   car.slipRatio = out.slipRatio * (Math.abs(body.u) > 1 ? 1 : 0);
   car.lockup = damp(car.lockup, Math.max(out.lockFront, out.lockRear), 15, h);
-  const [fl, fr] = contacts.state.wheels;
+  const { wheels } = contacts.state;
+  const [fl, fr] = wheels;
   car.wheelSpin = (fl.spin + fr.spin) / 2;
   car.impact = decayImpact(car.impact, h);
   car.throttle = inp.throttle;
   car.brake = inp.brake;
   car.ers.overtakeActive = drive.overtakeActive;
 
-  const slipIntensity =
-    (Math.abs(car.slipAngleFront) + Math.abs(car.slipAngleRear)) / 0.1 + Math.abs(car.slipRatio) * 4 + car.lockup * 2;
-  updateTyre(
-    car.tire,
-    { slipPower, slipIntensity, speed: Math.abs(body.u) },
-    env.trackTemp,
-    wet,
-    spec.tyreHeatScale,
-    spec.tyreWearScale,
-    env.wearMultiplier,
-    h,
-  );
+  const rolled = Math.abs(body.u);
+  stepHeat(car, spec, surroundings(env, rolled, wakeDrag), h, { rubbed: contacts.rubbed, braked: contacts.braked, wheels });
+  const depth = (wheels[0].water + wheels[1].water + wheels[2].water + wheels[3].water) / 4;
+  updateTyre(car.tire, contacts.rubbed, rolled, depth, spec.tyreWearScale, env.wearMultiplier, h);
   const fuelUse = FUEL_PER_JOULE * drive.iceW * h * Math.max(0, num(env.fuelMultiplier, 1));
   car.fuelKg = Math.max(0, car.fuelKg - fuelUse);
   applyErsEnergy(car, spec, drive.ersW, harvest.watts, h);
@@ -322,8 +312,6 @@ function sanitizeState(car: CarPhysicsState, spec: CarSpec): void {
   const it = car.internal;
   it.accelLong = clamp(num(it.accelLong), -80, 80);
   it.accelLat = clamp(num(it.accelLat), -80, 80);
-  it.fyFront = num(it.fyFront);
-  it.fyRear = num(it.fyRear);
   it.spin = clamp01(num(it.spin));
   it.shiftTimer = clamp(num(it.shiftTimer), 0, 1);
   it.shiftCooldown = clamp(num(it.shiftCooldown), 0, 1);
@@ -335,8 +323,8 @@ function isStateFinite(car: CarPhysicsState): boolean {
   const vals = [
     car.x, car.z, car.yaw, car.vx, car.vz, car.yawRate, car.speed, car.vLong, car.vLat, car.steerAngle, car.rpm,
     car.wheelSpin, car.gLat, car.gLong, car.pitch, car.roll, car.slipAngleFront, car.slipAngleRear, car.slipRatio,
-    car.lockup, car.fuelKg, car.tire.temp, car.tire.wear, car.ers.charge, car.ers.deployedLap, car.ers.harvestedLap,
-    car.internal.accelLong, car.internal.accelLat, car.internal.fyFront, car.internal.fyRear,
+    car.lockup, car.fuelKg, car.tire.wear, car.ers.charge, car.ers.deployedLap, car.ers.harvestedLap,
+    car.internal.accelLong, car.internal.accelLat, ...car.tire.tread, ...car.tire.carcass, ...car.tire.graining, ...car.tire.blistering, ...car.discs,
   ];
   for (const v of vals) if (!Number.isFinite(v)) return false;
   return true;
@@ -366,7 +354,8 @@ function restoreSafe(car: CarPhysicsState, saved: { x: number; y: number; z: num
   car.rpm = num(car.rpm, 4000);
   car.wheelSpin = num(car.wheelSpin);
   car.fuelKg = Math.max(0, num(car.fuelKg));
-  car.tire.temp = num(car.tire.temp, 60);
+  for (const temps of [car.tire.tread, car.tire.carcass, car.discs]) temps.forEach((t, i) => { temps[i] = num(t, 60); });
+  for (const share of [car.tire.graining, car.tire.blistering]) share.forEach((x, i) => { share[i] = clamp01(num(x)); });
   car.tire.wear = clamp01(num(car.tire.wear));
   car.ers.charge = clamp01(num(car.ers.charge));
   car.ers.deployedLap = num(car.ers.deployedLap);
@@ -375,6 +364,4 @@ function restoreSafe(car: CarPhysicsState, saved: { x: number; y: number; z: num
   if (it.suspension) delete it.suspension;
   it.accelLong = 0;
   it.accelLat = 0;
-  it.fyFront = 0;
-  it.fyRear = 0;
 }

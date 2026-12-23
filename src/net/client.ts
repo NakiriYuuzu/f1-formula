@@ -46,8 +46,9 @@ import type {
 } from '../core/types';
 import { SIM_DT } from '../core/defaults';
 import { angleDiff, clamp, rightX, rightZ } from '../core/math';
-import { isCarHeld } from '../physics/index';
+import { isCarHeld, seenWork, stepHeat } from '../physics/index';
 import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep } from '../race/index';
+import { WATER } from '../supernova/contract';
 import { barrierLimits, forwardDistance, projectToTrack } from '../track/track';
 import { Follower, MAX_CARRY, shownTime, type Fix, type Ground, type Pose } from './follow';
 import { applyMirrorPatch, applyMirrorToWorld } from './mirror';
@@ -95,6 +96,8 @@ const MAX_PENDING = 240;
 const HANDOVER_MAX = 30;
 /** With the pit autopilot on and a stop requested, prediction hands over to the host this far (m) before the entry. */
 const PIT_HANDOFF = 150;
+/** Longest step (s) the heat of the other cars is worked out over: after a gap in the snapshots it goes on from there. */
+const MAX_HEAT_STEP = 0.25;
 /** The safety car's follower (car ids start at 0). */
 const SAFETY_CAR = -1;
 
@@ -349,10 +352,13 @@ export class ClientSession {
     const frame = this.hostFrame() ?? local;
     // where each stop is (the pit crews' clock): the snapshot leaves it out, the mirrored pit state has it
     if (frame !== local) {
+      frame.weather = { ...frame.weather, offLine: local.weather.offLine };
       for (const c of frame.cars) {
         const car = local.cars.find((l) => l.carId === c.carId);
         if (car?.pitService !== undefined) c.pitService = car.pitService;
         if (car?.pitWork) c.pitWork = car.pitWork;
+        c.tread = car?.tread;
+        c.discs = car?.discs;
       }
     }
     const car = this.car;
@@ -596,6 +602,7 @@ export class ClientSession {
 
   private onSnapshot(s: Snapshot): void {
     if (this.newest && s.time <= this.newest.time) return;
+    this.heatOthers(s, this.newest ? Math.min(MAX_HEAT_STEP, s.time - this.newest.time) : 0);
     this.newest = s;
     // host clock estimate: the earliest arrival of the last CLOCK_WINDOW s — jitter only delays snapshots, so a late
     // one does not pull it back, a window of them all behind it (the host lost time, a slower route) does; jumps
@@ -624,6 +631,24 @@ export class ClientSession {
     if (sc && s.safetyCarMotion) follow(SAFETY_CAR, sc, s.safetyCarMotion);
     else this.followers.delete(SAFETY_CAR);
     this.syncOthers();
+  }
+
+  /**
+   * Tread and disc temperatures of the other cars, worked out over the `h` seconds up to a snapshot from how they are
+   * driven (seenWork): they change too fast to be sent. The carcass is the host's (mirror.ts).
+   */
+  private heatOthers(s: Snapshot, h: number): void {
+    if (!(h > 0)) return;
+    const { trackTemp, airTemp, wetness } = this.world.weather;
+    s.frame.cars.forEach((c, i) => {
+      const car = c.carId === this.carId ? undefined : this.world.cars[c.carId];
+      const motion = s.motion[i];
+      if (!car || !motion) return;
+      const { tire, speed } = car.phys;
+      const carcass = [...tire.carcass] as typeof tire.carcass;
+      stepHeat(car.phys, car.spec, { trackTemp, airTemp, speed, airflow: speed }, h, seenWork(car.phys, car.spec, motion.accel, motion.turn, wetness * WATER.asphalt, h));
+      tire.carcass = carcass;
+    });
   }
 
   /**

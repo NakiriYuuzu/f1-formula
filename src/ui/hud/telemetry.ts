@@ -1,8 +1,9 @@
 /**
  * Driver telemetry cluster (festival look): a round gauge with the rpm arc, shift-light dots above it, the speed in the
  * centre, the gear in a disc, throttle / brake / ERS arcs, and under it the DRS, overtake,
- * limiter and aero-wake (tow / dirty air) pills; beside it a card: the tyre (compound, wear, temperature) on top, the
- * damage silhouette in the middle with a "—o" callout per part (its damage %), fuel and its bar (what is left of the
+ * limiter and aero-wake (tow / dirty air) pills; beside it a card: the tyre (compound, laps, wear and the carcass
+ * temperature of each wheel, laid out as on the car) on top, the damage silhouette in the middle with the heat of each
+ * tread and brake disc and a "—o" callout per part (its damage %), fuel and its bar (what is left of the
  * starting load; of the tank in an endurance race, where the margin over the flag gives way to by when to box) at the
  * bottom. Arcs are SVG paths with pathLength 100, filled through stroke-dashoffset.
  */
@@ -17,6 +18,11 @@ import { AttrSlot, DashSlot, ScaleSlot, ShowSlot, TextSlot, el, svgEl } from './
 import { DAMAGE_PART_LABEL, ERS_LABEL, damageBand, displaySpeed, fin, gearLabel, tempBand, unitLabel } from './labels';
 import { tyreWindow } from './tyreWindow';
 
+/** The tread swings around the carcass within a lap: its colour allows for this much (°C) below and above the window. */
+const TREAD_COOLER = 20;
+const TREAD_HOTTER = 15;
+/** Brake discs (°C) bite well between these (physics/heat.ts discBite). */
+const DISC_WINDOW = { lo: 330, hi: 950 };
 const LED_COLORS = ['g', 'g', 'g', 'g', 'r', 'r', 'r', 'b', 'b', 'b'] as const;
 /** Fraction of the idle→shift range before the shift point where the first LED lights. */
 const LED_SPAN = 0.28;
@@ -125,10 +131,9 @@ export class TelemetryPanel {
   private readonly tyreBadge: TextSlot;
   private readonly tyreCompound: AttrSlot;
   private readonly tyreWear: TextSlot;
-  private readonly tyreTemp: TextSlot;
-  private readonly tyreTempBand: AttrSlot;
   private readonly tyreLaps: TextSlot;
-  private readonly tyreBand: AttrSlot;
+  /** per wheel (FL, FR, RL, RR): carcass temperature and its band, the bands of tread and disc on the silhouette */
+  private readonly wheels: { temp: TextSlot; band: AttrSlot; tread: AttrSlot; disc: AttrSlot }[] = [];
   private readonly dmg: { part: keyof DamageState; shape: AttrSlot; tag: AttrSlot; pct: TextSlot }[] = [];
   private readonly fuelKg: TextSlot;
   private readonly fuelLaps: TextSlot;
@@ -197,16 +202,17 @@ export class TelemetryPanel {
     const carRow = el('div', 'nvh-car-row nvh-panel', this.el);
     const svg = svgEl('svg', { viewBox: `0 0 ${DMG_W} ${DMG_H}`, class: 'nvh-dmg', 'aria-hidden': 'true' }, carRow);
     const car = svgEl('g', { class: 'nvh-car', transform: `translate(${DMG_CAR_X} ${DMG_CAR_Y}) scale(${DMG_CAR_S})` }, svg);
-    const tyres = svgEl('g', { class: 'nvh-car-tyres' }, car);
-    for (const [x, y, w, h] of [
+    // each tyre with its brake disc along the inner edge
+    const heat = svgEl('g', { class: 'nvh-car-heat' }, car);
+    const drawn = [
       [2, 14, 7, 13],
       [31, 14, 7, 13],
       [1, 55, 8, 15],
       [31, 55, 8, 15],
-    ]) {
-      svgEl('rect', { x, y, width: w, height: h, rx: 2 }, tyres);
-    }
-    this.tyreBand = new AttrSlot(tyres, 'data-band');
+    ].map(([x, y, w, h], i) => ({
+      tread: new AttrSlot(svgEl('rect', { x, y, width: w, height: h, rx: 2 }, heat), 'data-band'),
+      disc: new AttrSlot(svgEl('rect', { x: i % 2 === 0 ? x + w - 2.4 : x - 0.2, y: y + 3, width: 2.6, height: h - 6, rx: 0.6, class: 'nvh-car-disc' }, heat), 'data-band'),
+    }));
     // suspension arms (wheel to body)
     const susp = svgEl('g', { class: 'nvh-car-susp' }, car);
     for (const d of ['M9 20.5L17 22', 'M31 20.5L23 22', 'M9 62.5L14 62', 'M31 62.5L26 62']) svgEl('path', { d }, susp);
@@ -231,21 +237,20 @@ export class TelemetryPanel {
     }
 
     const tyre = el('div', 'nvh-tyre', carRow);
-    const badge = el('div', 'nvh-tyre-badge', tyre);
+    const set = el('div', 'nvh-tyre-set', tyre);
+    const badge = el('div', 'nvh-tyre-badge', set);
     this.tyreBadge = new TextSlot(badge);
     this.tyreCompound = new AttrSlot(badge, 'data-compound');
+    this.tyreLaps = new TextSlot(el('span', 'nvh-tyre-laps', set));
     const tInfo = el('div', 'nvh-tyre-info', tyre);
     const wearRow = el('div', 'nvh-kv', tInfo);
     el('span', 'nvh-k', wearRow, '磨耗');
     this.tyreWear = new TextSlot(el('span', 'nvh-v', wearRow));
-    const tempRow = el('div', 'nvh-kv', tInfo);
-    el('span', 'nvh-k', tempRow, '胎溫');
-    const tempV = el('span', 'nvh-v nvh-temp', tempRow);
-    this.tyreTemp = new TextSlot(tempV);
-    this.tyreTempBand = new AttrSlot(tempV, 'data-band');
-    const lapsRow = el('div', 'nvh-kv', tInfo);
-    el('span', 'nvh-k', lapsRow, '使用');
-    this.tyreLaps = new TextSlot(el('span', 'nvh-v', lapsRow));
+    const temps = el('div', 'nvh-tyre-temps', tInfo);
+    for (const wheel of drawn) {
+      const temp = el('span', 'nvh-temp', temps);
+      this.wheels.push({ temp: new TextSlot(temp), band: new AttrSlot(temp, 'data-band'), ...wheel });
+    }
 
     const fuel = el('div', 'nvh-fuel', carRow);
     const fuelHead = el('div', 'nvh-kv', fuel);
@@ -316,11 +321,15 @@ export class TelemetryPanel {
     this.tyreBadge.set(info.letter);
     this.tyreCompound.set(p.tire.compound);
     this.tyreWear.set(`${Math.round(clamp01(fin(p.tire.wear)) * 100)}%`);
-    const temp = fin(p.tire.temp);
-    this.tyreTemp.set(`${Math.round(temp)}°C`);
-    const band = tempBand(temp, tyreWindow(p.tire.compound));
-    this.tyreTempBand.set(band);
-    this.tyreBand.set(band);
+    const window = tyreWindow(p.tire.compound);
+    const tread = { lo: window.lo - TREAD_COOLER, hi: window.hi + TREAD_HOTTER };
+    this.wheels.forEach((w, i) => {
+      const temp = fin(p.tire.carcass[i]);
+      w.temp.set(`${Math.round(temp)}°`);
+      w.band.set(tempBand(temp, window));
+      w.tread.set(tempBand(fin(p.tire.tread[i]), tread));
+      w.disc.set(tempBand(fin(p.discs[i]), DISC_WINDOW));
+    });
     this.tyreLaps.set(`${Math.max(0, Math.round(fin(p.tire.laps)))} 圈`);
 
     // Damage.

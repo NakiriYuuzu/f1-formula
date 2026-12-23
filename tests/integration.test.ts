@@ -122,7 +122,7 @@ function quickStartFrom(search: string): ReturnType<typeof buildQuickStart> {
 function expectFiniteWorld(world: WorldState): void {
   for (const c of world.cars) {
     const p = c.phys;
-    for (const v of [p.x, p.y, p.z, p.yaw, p.vx, p.vz, p.speed, p.rpm, p.tire.wear, p.tire.temp, p.fuelKg, p.ers.charge, c.timing.progress]) {
+    for (const v of [p.x, p.y, p.z, p.yaw, p.vx, p.vz, p.speed, p.rpm, p.tire.wear, ...p.tire.tread, ...p.tire.carcass, ...p.discs, p.fuelKg, p.ers.charge, c.timing.progress]) {
       expect(Number.isFinite(v)).toBe(true);
     }
   }

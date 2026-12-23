@@ -22,6 +22,7 @@ import {
   steerAngleForInput,
   steerInputForAngle,
   tyreGrip,
+  warmTyres,
 } from '../src/physics/index';
 import { MEDIUM_TRIM, wingAero } from '../src/physics/trim';
 import { DRIVERS, TEAMS } from '../src/data/teams';
@@ -50,7 +51,6 @@ const kmh = (v: number): number => v * 3.6;
 function makeEnv(assists: Partial<Assists> = {}): PhysicsEnv {
   return {
     wheelRoad: levelRoad(),
-    wetness: 0,
     rubber: 0,
     trackTemp: 35,
     assists: { ...DEFAULT_ASSISTS, ...assists },
@@ -80,7 +80,7 @@ function makeInput(p: Partial<ControlInput> = {}): ControlInput {
 function makeCar(yaw = 0): { spec: CarSpec; car: CarPhysicsState } {
   const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw }, 'soft', 50, spec);
-  car.tire.temp = 92;
+  warmTyres(car.tire, 92);
   return { spec, car };
 }
 
@@ -107,7 +107,8 @@ function isFiniteState(car: CarPhysicsState): boolean {
   const vals = [
     car.x, car.y, car.z, car.yaw, car.pitch, car.roll, car.vx, car.vz, car.yawRate, car.speed, car.vLong, car.vLat,
     car.steerAngle, car.throttle, car.brake, car.gear, car.rpm, car.wheelSpin, car.slipAngleFront, car.slipAngleRear,
-    car.slipRatio, car.lockup, car.gLat, car.gLong, car.tire.wear, car.tire.temp, car.fuelKg, car.ers.charge,
+    car.slipRatio, car.lockup, car.gLat, car.gLong, car.tire.wear, car.fuelKg, car.ers.charge,
+    ...car.tire.tread, ...car.tire.carcass, ...car.tire.graining, ...car.tire.blistering, ...car.discs,
     car.ers.deployedLap, car.ers.harvestedLap, car.impact, car.damage.frontWing, car.damage.rearWing, car.damage.floor,
   ];
   return vals.every((v) => Number.isFinite(v));
@@ -274,7 +275,7 @@ describe('part development (season R&D)', () => {
     // full physics, straight line 300 → 100 km/h at full pedal
     const brakeFrom300 = (spec: CarSpec, abs: boolean): { dist: number; lockup: number; wear: number } => {
       const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'soft', 50, spec);
-      car.tire.temp = 92;
+      warmTyres(car.tire, 92);
       car.vz = 300 / 3.6;
       car.speed = 300 / 3.6;
       car.gear = 8;
@@ -461,7 +462,7 @@ describe('handling', () => {
         car.vz = speed;
         car.speed = speed;
         car.gear = Math.round(speed / 10);
-        car.tire.temp = 95;
+        warmTyres(car.tire, 95);
         const env = { ...makeEnv({ traction: 'medium', ersAssist: true }), wearMultiplier: 0, fuelMultiplier: 0 };
         for (let i = 0; i < 3 / SIM_DT; i++) {
           stepCarPhysics(car, spec, makeInput({ steer, throttle: Math.min(1, Math.max(0, 0.3 + (speed - car.speed) * 0.5)) }), env, SIM_DT);
@@ -522,8 +523,7 @@ describe('stability', () => {
           overtakeHeld: nextRandom(rng) < 0.3,
         });
         const surface = surfaces[Math.floor(nextRandom(rng) * surfaces.length)] ?? 'asphalt';
-        env.wetness = nextRandom(rng);
-        env.wheelRoad = levelRoad(surface, env.wetness);
+        env.wheelRoad = levelRoad(surface, nextRandom(rng));
         env.assistTargetSpeed = nextRandom(rng) < 0.5 ? nextRandom(rng) * 80 : null;
         env.assists.abs = nextRandom(rng) < 0.5;
         car.drs.available = nextRandom(rng) < 0.5;
@@ -588,8 +588,9 @@ describe('tyres', () => {
     const slick = (w: number): number => tyreGrip('soft', 0, 95, w);
     const inter = (w: number): number => tyreGrip('inter', 0, 60, w);
     const wet = (w: number): number => tyreGrip('wet', 0, 50, w);
-    expect(slick(1)).toBeGreaterThan(0.5);
-    expect(slick(1)).toBeLessThan(0.6);
+    // on a flooded road a slick floats
+    expect(slick(1)).toBeGreaterThan(0.3);
+    expect(slick(1)).toBeLessThan(0.45);
     for (const w of [0.3, 0.4, 0.5, 0.6]) {
       expect(inter(w)).toBeGreaterThanOrEqual(slick(w));
       expect(inter(w)).toBeGreaterThanOrEqual(wet(w) - 1e-9);
@@ -609,7 +610,7 @@ describe('tyres', () => {
 
   test('tyres heat up when driven and cool toward track temperature when parked', () => {
     const { spec, car } = makeCar();
-    car.tire.temp = 40;
+    warmTyres(car.tire, 40);
     car.vz = 50;
     car.gear = 5;
     const env = makeEnv();
@@ -617,10 +618,12 @@ describe('tyres', () => {
       const throttle = Math.min(1, Math.max(0, (60 - car.speed) * 0.5));
       stepCarPhysics(car, spec, makeInput({ throttle, steer: Math.sin(i * SIM_DT) * 0.3 }), env, SIM_DT);
     }
-    expect(car.tire.temp).toBeGreaterThan(60);
-    const hot = car.tire.temp;
+    const tread = (): number => car.tire.tread.reduce((a, t) => a + t / 4, 0);
+    const hot = tread();
+    expect(hot).toBeGreaterThan(60);
+    expect(Math.min(...car.tire.carcass)).toBeGreaterThan(45);
     run(car, spec, makeInput({ brake: 1 }), env, 60);
-    expect(car.tire.temp).toBeLessThan(hot);
+    expect(tread()).toBeLessThan(hot);
   });
 
   test('wear disabled by wearMultiplier 0; fitTyres resets and repairs', () => {

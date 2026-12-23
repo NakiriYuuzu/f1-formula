@@ -24,15 +24,17 @@ import {
   wetTechnique,
   type Capability,
 } from '../ai/index';
-import { circuitTrim, createCarSpec, tyreGrip } from '../physics/index';
+import { circuitTrim, createCarSpec, dampGrip, filmUnder } from '../physics/index';
 import { inRangeS } from '../track/track';
 import { FLYING_LAP_FUEL, computeSpeedProfile, lapTime } from '../track/speedProfile';
 import { kerbData, lineData, scaleAero } from '../ai/profile';
+import { WATER } from '../supernova/contract';
 
 /**
  * Calibration: real AI flying laps / point-mass prediction, fitted in headless runs (best of 2 solo laps). Over all 90
  * layouts × 4 drivers of the film grid × difficulty 0 / 30 / 60 / 90 / 110 in the dry, and 24 circuits × 2 drivers in
- * light and heavy rain (2088 runs), it is within 0.39 % rms, −1.9 / +1.2 % at the extremes.
+ * light and heavy rain (2088 runs), it is within 0.39 % rms, −1.9 / +1.2 % at the extremes. (With tyre heat per wheel and
+ * aquaplaning, on 12 circuits at 90: 0.47 % rms in the dry, 0.37 % in light and 0.42 % in heavy rain.)
  * Above difficulty 90 an AI car in clean air gives up part of its high-speed margin (pace.ts limitShare), which the
  * point-mass lap does not model: LIMIT_CAL × limitShare off.
  */
@@ -115,33 +117,18 @@ export function predictLapTime(
   const wetF = wetPaceFactor(wetness, sk.wet);
   const wetT = wetTechnique(wetness, sk.wet);
   const compound = qualifyingCompound(wetness);
-  const tyre = tyreGrip(compound, 0, compoundMidTemp(compound), wetness);
-  const grip = tyre * (1 + 0.03 * QUALI_RUBBER) * (1 + (pace.performance - 1) * 0.6);
+  // new tyres in their window, warm brakes
+  const grip = dampGrip(compound, wetness) * (1 + 0.03 * QUALI_RUBBER) * (1 + (pace.performance - 1) * 0.6);
   // the driver's style, as the on-track AI applies it (createAIState / driveAI)
   const style = fitStyle(styleFactors(driverStyle(driver)), pace.latFactor);
   const brakeF = Math.min(0.99, Math.min(0.97, pace.brakeFactor * style.brake) * wetF * wetBrakeFactor(wetness, sk.wet));
   const trail = trailBraking(difficulty, sk.pace, sk.consistency) * wetT;
-  const cap = capability(spec, grip, FLYING_LAP_FUEL, pace.latFactor * wetF, brakeF, undefined, trail);
+  const cap = capability(spec, grip, FLYING_LAP_FUEL, pace.latFactor * wetF, brakeF, undefined, trail, { film: filmUnder(compound, 0, wetness * WATER.asphalt, spec.tyrePressure[0]) });
   cap.latA *= style.low;
   scaleAero(cap, style.high);
   const mass = spec.mass + FLYING_LAP_FUEL;
   const power = (spec.icePower * pace.performance + spec.ersPower * ERS_SHARE * pace.performance) * spec.drivetrainEfficiency * POWER_SHARE;
   return pointMassLap(track, spec, cap, power, mass, kerbSkill(difficulty, sk.pace, sk.consistency) * wetT);
-}
-
-function compoundMidTemp(c: TireCompound): number {
-  switch (c) {
-    case 'soft':
-      return 92;
-    case 'medium':
-      return 97;
-    case 'hard':
-      return 100;
-    case 'inter':
-      return 62;
-    case 'wet':
-      return 52;
-  }
 }
 
 function hashString(s: string): number {

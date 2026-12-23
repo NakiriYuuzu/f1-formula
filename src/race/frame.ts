@@ -5,6 +5,7 @@
 import type { BuiltTrack, CarEntry, CarRenderState, GhostData, RenderFrame, SafetyCarRenderState, WorldState } from '../core/types';
 import { TAU, angleDiff, clamp01, wrapAngle } from '../core/math';
 import { sampleAt } from '../track/track';
+import { wheelSlides } from '../supernova/dynamics/race';
 import { fin, inGarage } from './events';
 import { isHazard } from './control';
 import { GHOST_DT } from './timing';
@@ -36,6 +37,7 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
   // (online host: a held / extra step of a remote player's car drawn spread out)
   const d = car.race.netDraw;
   const suspension = p.internal.suspension;
+  const slides = suspension && wheelSlides(p, car.spec, suspension);
   return {
     carId: car.id,
     x: fin(p.x + (d ? d.x : 0)),
@@ -48,8 +50,10 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
     wheelSpin: fin(p.wheelSpin) % TAU,
-    ...(suspension ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }) =>
-      ({ spin, compression, load, water, slip, spray })) } : {}),
+    ...(suspension && slides ? { heave: suspension.heave, wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
+      ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression) })) } : {}),
+    tread: [...p.tire.tread],
+    discs: [...p.discs],
     throttle: fin(p.throttle),
     brake: fin(p.brake),
     rpm: fin(p.rpm),
@@ -147,7 +151,10 @@ export function renderFrame(world: WorldState, track: BuiltTrack): RenderFrame {
     time: world.time,
     cars,
     startLights: { lit: s.lightsOn, out: raceStarted },
-    weather: { kind: world.weather.kind, rain: clamp01(fin(world.weather.rain)), wetness: clamp01(fin(world.weather.wetness)) },
+    weather: {
+      kind: world.weather.kind, rain: clamp01(fin(world.weather.rain)),
+      wetness: clamp01(fin(world.weather.wetness)), offLine: clamp01(fin(world.weather.offLine, world.weather.wetness)),
+    },
     safetyCar: safetyCarState(world, track),
     raceControl: s.kind === 'race' ? { mode: s.control.mode, sectorFlags: s.control.sectorFlags.slice() } : undefined,
   };

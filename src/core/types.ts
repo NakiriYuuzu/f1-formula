@@ -14,6 +14,7 @@
  */
 
 import type { AIState } from '../ai/types';
+import type { Four } from '../supernova/contract';
 import type { CarSpec, PhysicsInternal, WheelRoad } from '../physics/types';
 import type { CarRaceInternal, WorldRaceInternal } from '../race/types';
 
@@ -482,8 +483,12 @@ export interface TireState {
   compound: TireCompound;
   /** 0 = new .. 1 = destroyed */
   wear: number;
-  /** surface temperature °C */
-  temp: number;
+  /** tread (surface) and carcass temperatures °C (FL, FR, RL, RR): physics/heat.ts */
+  tread: Four<number>;
+  carcass: Four<number>;
+  /** graining (cold rubber torn up, wears off again) and blistering (overheated, stays) of the front and rear pair, 0..1 */
+  graining: [number, number];
+  blistering: [number, number];
   /** laps on this set */
   laps: number;
 }
@@ -559,6 +564,8 @@ export interface CarPhysicsState {
   gLat: number;
   gLong: number;
   tire: TireState;
+  /** brake disc temperatures °C (FL, FR, RL, RR) */
+  discs: Four<number>;
   fuelKg: number;
   ers: ErsState;
   drs: DrsState;
@@ -588,14 +595,14 @@ export interface AeroWake {
 
 export interface PhysicsEnv {
   pitSpeedLimit?: number; // m/s
-  /** road under each wheel */
+  /** road and water under each wheel */
   wheelRoad: WheelRoad;
-  /** water on track 0..1 */
-  wetness: number;
   /** track rubber-in 0..1 (slight grip gain) */
   rubber: number;
   /** track temperature °C */
   trackTemp: number;
+  /** air temperature °C; absent = ten degrees below the track's */
+  airTemp?: number;
   assists: Assists;
   /** braking-assist target speed (m/s) for the upcoming corner, null = no limit */
   assistTargetSpeed: number | null;
@@ -925,8 +932,10 @@ export interface WeatherState {
   kind: WeatherKind;
   /** current rain intensity 0..1 */
   rain: number;
-  /** water on track 0..1 (lags rain) */
+  /** water on the racing line 0..1 (lags rain) */
   wetness: number;
+  /** water on the rest of the road 0..1: the cars dry their line first (race/weather.ts wetnessAt) */
+  offLine: number;
   dynamic: boolean;
   /** upcoming changes (world time) */
   forecast: { time: number; kind: WeatherKind }[];
@@ -1019,8 +1028,15 @@ export interface CarRenderState {
   speed: number;
   steerAngle: number;
   wheelSpin: number;
-  /** FL, FR, RL, RR. Radians, metres, newtons, metres, signed slip ratio and spray intensity. */
-  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number }[];
+  /**
+   * FL, FR, RL, RR: turned angle (rad), suspension travel (m), load (N), water under the tyre (m), signed slip ratio,
+   * spray 0..1, sliding (combined slip over its peak: 1 = the limit, above it the tyre slides, smokes and marks the
+   * road) and the height of the floor over the road there (m)
+   */
+  wheels?: { spin: number; compression: number; load: number; water: number; slip: number; spray: number; slide: number; ride: number }[];
+  /** surface temperature (°C) of each tread and brake disc, FL, FR, RL, RR (a disc glows from about 600) */
+  tread?: number[];
+  discs?: number[];
   throttle: number;
   brake: number;
   rpm: number;
@@ -1067,7 +1083,8 @@ export interface RenderFrame {
   time: number;
   cars: CarRenderState[];
   startLights: { lit: number; out: boolean };
-  weather: { kind: WeatherKind; rain: number; wetness: number };
+  /** `wetness` = water on the racing line, `offLine` = on the rest of the road (0..1; absent = the same) */
+  weather: { kind: WeatherKind; rain: number; wetness: number; offLine?: number };
   /** safety car pose while it is on track (absent / null otherwise) */
   safetyCar?: SafetyCarRenderState | null;
   /** trackside marshal light panels: mode + per-sector flags (0 green, 1 yellow, 2 double yellow) */

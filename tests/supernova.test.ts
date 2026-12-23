@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Matrix4, Vector3 } from 'three';
 import { FILM_GRID } from '../src/data/filmGrid';
-import { DT, WHEEL_RADIUS } from '../src/supernova/contract';
+import { DT, WATER, WHEEL_RADIUS } from '../src/supernova/contract';
 import { HALF_WIDTH, LENGTH, project, sampleRoad } from '../src/supernova/circuit';
 import { assist, createVehicle, stepVehicle } from '../src/supernova/dynamics';
 import { Simulation } from '../src/supernova/simulation';
@@ -24,7 +24,7 @@ test('wet right-front contact drives the corresponding wheel, upright and spray 
   expect(read(7, 52)).toBeCloseTo(read(3, 52), 6);
   expect(read(3, 64)).toBeCloseTo(car.wheels[1].spray, 6);
   expect(read(3, 68)).toBeCloseTo(.0008, 6);
-  expect(read(2, 68)).toBeCloseTo(.0016, 6);
+  expect(read(2, 68)).toBeCloseTo(WATER.asphalt, 6);
   expect(read(3, 72)).toBeCloseTo(car.wheels[1].slip, 6);
   expect(read(3, 76)).toBeCloseTo(car.wheels[1].load, 2);
   expect(read(3, 76)).toBeGreaterThan(read(2, 76));

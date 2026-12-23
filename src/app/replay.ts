@@ -233,18 +233,29 @@ export function decodeFrame(time: number, a: Float32Array, b: Float32Array | nul
 interface ReplayDetail {
   /** per car: the body's heave, then six fields of each wheel (NaN: a car without them) */
   wheels: Float32Array;
+  /** per car and wheel in HEAT_STEPS: tread and disc temperature (0: a car without them), sliding, height of the floor */
+  heat: Uint8Array;
+  offLine?: number;
   safetyCar: RenderFrame['safetyCar'];
   work?: Record<number, CarRenderState['pitWork']>;
 }
 
 const DETAIL_FIELDS = 1 + 4 * 6;
+/** °C, °C, combined slip, m */
+const HEAT_STEPS = [1, 5, 0.02, 0.0005] as const;
+const HEAT_FIELDS = 4 * HEAT_STEPS.length;
 
 function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
-  if (!frame.cars.some(c => c.wheels || c.pitWork) && !frame.safetyCar) return;
+  if (!frame.cars.some(c => c.wheels || c.pitWork || c.tread) && !frame.safetyCar) return;
   const wheels = new Float32Array(frame.cars.length * DETAIL_FIELDS);
+  const heat = new Uint8Array(frame.cars.length * HEAT_FIELDS);
   let work: ReplayDetail['work'];
   frame.cars.forEach((car, i) => {
     if (car.pitWork) (work ??= {})[car.carId] = { ...car.pitWork };
+    for (let w = 0; w < 4; w++) {
+      const at = car.wheels?.[w];
+      [car.tread?.[w], car.discs?.[w], at?.slide, at?.ride].forEach((x, k) => { heat[i * HEAT_FIELDS + w * 4 + k] = clamp(Math.round((x ?? 0) / HEAT_STEPS[k]), 0, 255); });
+    }
     let j = i * DETAIL_FIELDS;
     if (!car.wheels) { wheels[j] = NaN; return; }
     wheels[j++] = car.heave ?? 0;
@@ -253,7 +264,7 @@ function captureDetail(frame: RenderFrame): ReplayDetail | undefined {
       wheels[j++] = w.water; wheels[j++] = w.slip; wheels[j++] = w.spray;
     }
   });
-  return { wheels, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work };
+  return { wheels, heat, offLine: frame.weather.offLine, safetyCar: frame.safetyCar && { ...frame.safetyCar }, work };
 }
 
 function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): RenderFrame {
@@ -268,9 +279,15 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
     speed: lerp(sc.speed, next.speed, f), wheelSpin: lerp(sc.wheelSpin, next.wheelSpin, f), lightsOn: (f < .5 ? sc : next).lightsOn,
   };
   else if (near.safetyCar) frame.safetyCar = { ...near.safetyCar };
+  if (near.offLine !== undefined) frame.weather.offLine = near.offLine;
   frame.cars.forEach((car, i) => {
     const work = near.work?.[car.carId];
     if (work) car.pitWork = { ...work };
+    const heat = (w: number, k: number): number => near.heat[i * HEAT_FIELDS + w * 4 + k] * HEAT_STEPS[k];
+    if (heat(0, 1) > 0) {
+      car.tread = [0, 1, 2, 3].map((w) => heat(w, 0));
+      car.discs = [0, 1, 2, 3].map((w) => heat(w, 1));
+    }
     let j = i * DETAIL_FIELDS;
     if (!Number.isFinite(near.wheels[j])) return;
     const o = HEADER + i * CAR_FIELDS;
@@ -282,7 +299,9 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
       return blend ? lerp(first.wheels[field], last.wheels[field], f) : near.wheels[field];
     };
     car.heave = read();
-    car.wheels = Array.from({ length: 4 }, () => ({ spin: read(), compression: read(), load: read(), water: read(), slip: read(), spray: read() }));
+    car.wheels = Array.from({ length: 4 }, (_, w) => ({
+      spin: read(), compression: read(), load: read(), water: read(), slip: read(), spray: read(), slide: heat(w, 2), ride: heat(w, 3),
+    }));
   });
   return frame;
 }

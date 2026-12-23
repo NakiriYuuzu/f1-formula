@@ -63,8 +63,8 @@ export const SETUP_RANGES: SetupRange[] = [
   { key: 'rearWing', label: '尾翼角度', min: 0, max: 50, step: 1, description: '提高：後軸抓地與穩定性增加，但極速下降' },
   { key: 'diffOnThrottle', label: '差速器（油門）', min: 10, max: 100, step: 5, description: '提高：出彎牽引力更好，但較易轉向不足' },
   { key: 'brakeBias', label: '煞車平衡（前 %）', min: 50, max: 70, step: 1, description: '提高：前輪較易鎖死，後輪較穩定' },
-  { key: 'suspension', label: '懸吊硬度', min: 1, max: 11, step: 1, description: '提高：反應更直接、空力平台穩定，但壓過路緣石時較不穩' },
-  { key: 'rideHeight', label: '車身高度', min: 1, max: 11, step: 1, description: '提高：下壓力下降，但壓路緣石較不易失控' },
+  { key: 'suspension', label: '懸吊硬度', min: 1, max: 11, step: 1, description: '提高：反應更直接，高速時底板較不會被壓低，但壓過路緣石時較不穩' },
+  { key: 'rideHeight', label: '車身高度', min: 1, max: 11, step: 1, description: '提高：下壓力下降，但壓路緣石較穩。太低時底板在高速會失速、彈跳、磨到路面' },
   { key: 'tyrePressure', label: '胎壓', min: 1, max: 11, step: 1, description: '提高：直線較快、升溫快，但抓地與耐磨下降' },
 ];
 

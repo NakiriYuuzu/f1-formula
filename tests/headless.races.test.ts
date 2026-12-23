@@ -71,7 +71,7 @@ interface RaceRun {
 function finiteCar(world: WorldState): boolean {
   for (const c of world.cars) {
     const p = c.phys;
-    const vals = [p.x, p.y, p.z, p.yaw, p.vx, p.vz, p.speed, p.rpm, p.fuelKg, p.tire.wear, p.tire.temp, p.ers.charge, c.timing.progress];
+    const vals = [p.x, p.y, p.z, p.yaw, p.vx, p.vz, p.speed, p.rpm, p.fuelKg, p.tire.wear, ...p.tire.tread, ...p.tire.carcass, ...p.discs, p.ers.charge, c.timing.progress];
     if (vals.some((v) => !Number.isFinite(v))) return false;
   }
   return true;

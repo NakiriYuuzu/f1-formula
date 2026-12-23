@@ -98,10 +98,9 @@ export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir'>, setup:
   const frontDf = neutralBalance * (1 + 0.004 * (fw - 25)) * (1 + 0.016 * g('frontWing'));
   const rearDf = (1 - neutralBalance) * (1 + 0.004 * (rw - 25)) * (1 + 0.005 * g('rearWing'));
   const wingDf = frontDf + rearDf;
-  const platform = (1 - 0.012 * dRide) * (1 + 0.004 * dSusp);
   const aeroEff = 1 - 0.6 * (1 - aero);
   const base = wingAero(trim.wing);
-  const downforceArea = base.downforceArea * wingDf * platform * aeroEff * (1 + 0.01 * g('floor'));
+  const downforceArea = base.downforceArea * wingDf * aeroEff * (1 + 0.01 * g('floor'));
   const dragArea =
     (base.dragArea + 0.0017 * (fw - 25) + 0.0051 * (rw - 25)) * (1 - 0.004 * dRide) * (1 + 0.3 * (1 - aero)) * (1 - 0.008 * g('rearWing'));
 
@@ -149,7 +148,10 @@ export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir'>, setup:
     rollingResistance: 0.011 * (1 - 0.03 * dPress),
     drivetrainEfficiency: 0.94 + 0.004 * g('gearbox'),
     peakSlipAngle: 0.1 / (1 + 0.02 * dSusp),
+    rideHeight: 0.027 + 0.003 * ride,
+    springRate: 200_000 * (1 + 0.04 * dSusp),
     kerbGrip: clamp(clamp(0.92 - 0.012 * dSusp + 0.006 * dRide, 0.8, 0.98) + 0.01 * g('suspension'), 0.8, 0.98),
+    tyrePressure: [23 + 0.4 * dPress, 21 + 0.4 * dPress],
     tyreHeatScale: 1 + 0.03 * dPress,
     tyreWearScale: (1 + 0.03 * dPress) * (1 - 0.02 * g('suspension')),
     tyreGripScale: 1 - 0.006 * dPress,
@@ -230,7 +232,7 @@ export function lockStiffness(spec: CarSpec, gap: number, drive: number): number
   return force / Math.sqrt(LOCK_SLIP * LOCK_SLIP + gap * gap);
 }
 
-/** Aero downforce (N) at forward speed `speed` for this spec (no DRS, no damage). */
+/** Aero downforce (N) at forward speed `speed` for this spec (no DRS, no damage), the floor at its nominal height (aero.ts). */
 export function downforceAt(spec: CarSpec, speed: number): number {
   const v = finiteOr(speed, 0);
   return 0.5 * AIR_DENSITY * spec.downforceArea * v * v;

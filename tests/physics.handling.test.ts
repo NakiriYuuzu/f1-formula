@@ -8,7 +8,7 @@ import type { Assists, ControlInput, PhysicsEnv } from '../src/core/types';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
 import { stepDigitalSteer, steerRampRate } from '../src/input/smoothing';
-import { createCarPhysics, createCarSpec, stepCarPhysics, steerInputForAngle } from '../src/physics/index';
+import { createCarPhysics, createCarSpec, stepCarPhysics, steerInputForAngle, warmTyres } from '../src/physics/index';
 import { createWorld, stepWorld } from '../src/race/index';
 import { poseAt, sampleAt } from '../src/track/track';
 import { levelRoad } from './wheelRoadFixture';
@@ -30,10 +30,9 @@ const input = (throttle: number, brake: number, steer: number): ControlInput => 
 function maxBodySlip(kmh: number, throttle: number, brake: number, steer: number, assists: Assists): number {
   const spec = createCarSpec(team, DEFAULT_SETUP);
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'medium', 20, spec);
-  car.tire.temp = 92;
+  warmTyres(car.tire, 92);
   const env: PhysicsEnv = {
     wheelRoad: levelRoad(),
-    wetness: 0,
     rubber: 0.3,
     trackTemp: 30,
     assists,

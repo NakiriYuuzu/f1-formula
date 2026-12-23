@@ -9,7 +9,7 @@
  */
 import type { AeroWake, BuiltTrack, CarSpec } from '../core/types';
 import { angleDiff, clamp, clamp01 } from '../core/math';
-import { SPEED_CAP, brakingDecel, carLimits, cornerSpeed, type Capability } from '../physics/limits';
+import { SPEED_CAP, brakingDecel, carLimits, cornerSpeed, type Capability, type Condition } from '../physics/limits';
 import { RACING_LINE_MARGIN, computeRacingLine, sampleAt } from '../track/track';
 
 export { SPEED_CAP, brakingDecel, brakingLimit, cornerSpeed, lateralLimit, type Capability } from '../physics/limits';
@@ -144,7 +144,8 @@ export function kerbReachAt(
 }
 
 /** The spec as the air sees it in a wake: drag and front / rear downforce scaled (downforce balance shifts rearward). */
-function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
+export function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
+  if (wake.drag === 1 && wake.frontDownforce === 1 && wake.rearDownforce === 1) return spec;
   const f = clamp(wake.frontDownforce, 0.5, 1);
   const r = clamp(wake.rearDownforce, 0.5, 1);
   const front = spec.aeroBalance * f;
@@ -160,7 +161,7 @@ function wakeSpec(spec: CarSpec, wake: AeroWake): CarSpec {
 /**
  * Capability of a car right now. `gripScale` = tyre × rubber × performance grip (1 = fresh dry softs),
  * factors = fraction of the physical limit the driver uses, `wake` = the aero wake it runs in (none = clean air),
- * `trail` = trail-braking skill (0 = the conservative friction circle).
+ * `trail` = trail-braking skill (0 = the conservative friction circle), `condition` = water and brake discs (none = dry, warm).
  */
 export function capability(
   baseSpec: CarSpec,
@@ -170,13 +171,14 @@ export function capability(
   brakeFactor: number,
   wake?: AeroWake,
   trail = 0,
+  condition?: Condition,
 ): Capability {
-  const spec = wake && (wake.drag !== 1 || wake.frontDownforce !== 1 || wake.rearDownforce !== 1) ? wakeSpec(baseSpec, wake) : baseSpec;
+  const spec = wake ? wakeSpec(baseSpec, wake) : baseSpec;
   const g = Number.isFinite(gripScale) && gripScale > 0 ? gripScale : 1;
   const fuel = Number.isFinite(fuelKg) ? Math.max(0, fuelKg) : 0;
   const lf = Number.isFinite(latFactor) ? Math.max(0.3, latFactor) : 0.9;
   const bf = Number.isFinite(brakeFactor) ? Math.max(0.3, brakeFactor) : 0.85;
-  const cap = carLimits(spec, g, fuel, lf, bf);
+  const cap = carLimits(spec, g, fuel, lf, bf, condition);
   cap.trail = Number.isFinite(trail) ? clamp(trail, 0, 1) : 0;
   return cap;
 }

@@ -9,8 +9,9 @@
  *      throttle > 0.05 (or a shift-up), which engages 1st and launches with clutch slip.
  *   setCarHeld(car, true) may also be used to pin a car during a pit stop (gear is kept).
  */
-import type { CarPhysicsState, CarSpec, TireCompound } from '../core/types';
+import type { CarPhysicsState, CarSpec, TireCompound, TireState } from '../core/types';
 import { clamp, wrapAngle } from '../core/math';
+import { DISCS_GRID, DISCS_WARM } from './heat';
 import { COMPOUND_PARAMS } from './tyres';
 
 export {
@@ -32,7 +33,9 @@ export {
 } from './spec';
 export { maxLateralAccel, maxBrakeDecel, maxCornerSpeed, MAX_CORNER_SPEED } from './limits';
 export { circuitTrim } from './trim';
-export { tyreGrip, wetGrip, temperatureGrip, wearGrip, COMPOUND_PARAMS, SURFACE_GRIP, SURFACE_DRAG_DECEL } from './tyres';
+export { tyreGrip, wetGrip, dampGrip, temperatureGrip, wearGrip, rubberGrip, COMPOUND_PARAMS, SURFACE_GRIP, SURFACE_DRAG_DECEL } from './tyres';
+export { MID_STOP, brakeBite, seenWork, stepHeat, tyrePressure } from './heat';
+export { filmUnder } from './film';
 export { stepCarPhysics, SUBSTEPS, isBroken } from './step';
 export { collideWithBarrier, collideCars, applyImpactDamage, contactCorner, isFrontalContact } from './collision';
 export { REVERSE_HOLD_TIME, REVERSE_MAX_SPEED, UPSHIFT_TIME, DOWNSHIFT_TIME, assistedErsMode, nextErsMode } from './powertrain';
@@ -75,7 +78,8 @@ export function createCarPhysics(
     lockup: 0,
     gLat: 0,
     gLong: 0,
-    tire: { compound, wear: 0, temp: COMPOUND_PARAMS[compound].blanketTemp, laps: 0 },
+    tire: newTyres(compound),
+    discs: grid ? [DISCS_GRID, DISCS_GRID, DISCS_GRID, DISCS_GRID] : [DISCS_WARM, DISCS_WARM, DISCS_WARM, DISCS_WARM],
     fuelKg: clamp(fin(fuelKg), 0, Math.max(0, spec.fuelCapacity)),
     ers: { charge: 1, mode: 'medium', deployedLap: 0, harvestedLap: 0, overtakeAvailable: false, overtakeActive: false },
     drs: { eligible: false, available: false, open: false },
@@ -96,8 +100,6 @@ export function createCarPhysics(
       revArmed: false,
       accelLong: 0,
       accelLat: 0,
-      fyFront: 0,
-      fyRear: 0,
       spin: 0,
       odometer: 0,
       ersDeployW: 0,
@@ -127,10 +129,22 @@ export function isCarHeld(car: CarPhysicsState): boolean {
   return car.internal.held;
 }
 
+/** A new set out of its blankets. */
+function newTyres(compound: TireCompound): TireState {
+  const t = COMPOUND_PARAMS[compound].blanketTemp;
+  return { compound, wear: 0, tread: [t, t, t, t], carcass: [t, t, t, t], graining: [0, 0], blistering: [0, 0], laps: 0 };
+}
+
+/** Bring a set to one temperature all through (a flying start comes with warm tyres). */
+export function warmTyres(tire: TireState, temp: number): void {
+  tire.tread.fill(temp);
+  tire.carcass.fill(temp);
+}
+
 /** Fit a new set of tyres (wear 0, warm-ish blanket temp) and optionally repair the wings and floor (a pit stop only
  * straightens a bent suspension partly: race/pitlane.ts). */
 export function fitTyres(car: CarPhysicsState, compound: TireCompound, repair: boolean): void {
-  car.tire = { compound, wear: 0, temp: COMPOUND_PARAMS[compound].blanketTemp, laps: 0 };
+  car.tire = newTyres(compound);
   if (repair) {
     car.damage.frontWing = 0;
     car.damage.rearWing = 0;

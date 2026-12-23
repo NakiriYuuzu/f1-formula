@@ -1,10 +1,12 @@
 /**
  * Weather: initial state from the session config, a seeded forecast for dynamic weather, and per-step evolution —
  * rain intensity eases toward the current kind's level, track water lags the rain (fast wetting, slow
- * temperature-dependent drying), temperatures follow the sky, rubber builds up in the dry and washes off in rain.
+ * temperature-dependent drying, the racing line well before the rest of the road), temperatures follow the sky, rubber
+ * builds up in the dry and washes off in rain.
  */
 import type { BuiltTrack, SessionConfig, WeatherKind, WeatherState, WorldState } from '../core/types';
-import { clamp, clamp01, moveToward, nextRandom, type RngState } from '../core/math';
+import { clamp, clamp01, lerp, moveToward, nextRandom, smoothstep, type RngState } from '../core/math';
+import { sampleAt } from '../track/track';
 import { emit, fin } from './events';
 
 /** Rain intensity each weather kind settles at. */
@@ -64,12 +66,27 @@ export function createWeather(config: SessionConfig, track: BuiltTrack, rng: Rng
     kind,
     rain: RAIN_LEVEL[kind],
     wetness: WETNESS_LEVEL[kind],
+    offLine: WETNESS_LEVEL[kind],
     dynamic,
     forecast,
     airTemp: air,
     trackTemp: trackTemperature(config, air, kind),
     rubber: kind === 'lightRain' || kind === 'heavyRain' ? rubber * 0.5 : rubber,
   };
+}
+
+/** Off the line the road dries at this share of the line's rate: no tyres there to carry the water away. */
+const OFF_LINE_DRYING = 0.35;
+/** Distance (m) from the racing line up to which a wheel runs on the dried strip, and from which it is off it. */
+const LINE_HALF = 1.3;
+const LINE_EDGE = 3;
+
+/** Water (0..1) on the road at a place: the racing line's or, away from it, what still lies beside it. */
+export function wetnessAt(track: BuiltTrack, w: Pick<WeatherState, 'wetness' | 'offLine'>, s: number, lateral: number): number {
+  const line = clamp01(fin(w.wetness));
+  const rest = clamp01(fin(w.offLine, line));
+  if (rest <= line) return line;
+  return lerp(line, rest, smoothstep(LINE_HALF, LINE_EDGE, Math.abs(lateral - sampleAt(track, track.racingLine, s))));
 }
 
 /** Step (s) of the wetness prediction. */
@@ -110,13 +127,11 @@ export function stepWeather(world: WorldState, track: BuiltTrack, dt: number): v
   const rainTarget = RAIN_LEVEL[w.kind];
   w.rain = clamp01(moveToward(fin(w.rain), rainTarget, dt / 70));
   const wetTarget = clamp01(w.rain * (WETNESS_LEVEL.heavyRain / RAIN_LEVEL.heavyRain));
-  const wet = clamp01(fin(w.wetness));
-  if (wet < wetTarget) {
-    w.wetness = clamp01(wet + (wetTarget - wet) * (1 - Math.exp(-dt / 30)));
-  } else {
-    const dryRate = 0.0022 * (1 + Math.max(0, fin(w.trackTemp, 25) - 18) / 22);
-    w.wetness = Math.max(wetTarget, wet - dryRate * dt);
-  }
+  const dryRate = 0.0022 * (1 + Math.max(0, fin(w.trackTemp, 25) - 18) / 22);
+  const follow = (wet: number, rate: number): number =>
+    wet < wetTarget ? clamp01(wet + (wetTarget - wet) * (1 - Math.exp(-dt / 30))) : Math.max(wetTarget, wet - rate * dt);
+  w.wetness = follow(clamp01(fin(w.wetness)), dryRate);
+  w.offLine = Math.max(w.wetness, follow(clamp01(fin(w.offLine, w.wetness)), dryRate * OFF_LINE_DRYING));
   const air = airTemperature(world.config, track, w.kind);
   w.airTemp = moveToward(fin(w.airTemp, air), air, dt / 60);
   const tt = trackTemperature(world.config, w.airTemp, w.kind) - 10 * w.wetness;

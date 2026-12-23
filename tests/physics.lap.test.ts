@@ -12,6 +12,7 @@ import {
   maxLateralAccel,
   stepCarPhysics,
   steerInputForAngle,
+  warmTyres,
 } from '../src/physics/index';
 import { TEAMS } from '../src/data/teams';
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
@@ -82,7 +83,6 @@ function driveLaps(compound: TireCompound, laps: number): LapResult {
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, compound, 100, spec);
   const env: PhysicsEnv = {
     wheelRoad: levelRoad(),
-    wetness: 0,
     rubber: 0.5,
     trackTemp: 35,
     assists: { ...DEFAULT_ASSISTS, traction: 'medium', abs: true, ersAssist: true },
@@ -94,7 +94,7 @@ function driveLaps(compound: TireCompound, laps: number): LapResult {
   };
   car.vz = 60;
   car.gear = 5;
-  car.tire.temp = 90;
+  warmTyres(car.tire, 90);
   const n = path.x.length;
   const fuel0 = car.fuelKg;
   let time = 0;
@@ -152,7 +152,7 @@ function driveLaps(compound: TireCompound, laps: number): LapResult {
         SIM_DT,
       );
       time += SIM_DT;
-      tempSum += car.tire.temp;
+      tempSum += car.tire.carcass.reduce((a, t) => a + t / 4, 0);
       tempN++;
       minCharge = Math.min(minCharge, car.ers.charge);
       maxCharge = Math.max(maxCharge, car.ers.charge);

@@ -6,5 +6,5 @@ import { WATER } from '../src/supernova/contract';
 export function levelRoad(surface: SurfaceKind = 'asphalt', wetness = 0): WheelRoad {
   const depth = surface === 'kerb' ? WATER.kerb : surface === 'grass' || surface === 'gravel' ? WATER.grass : WATER.asphalt;
   const patch = { surface, height: 0, water: wetness * depth };
-  return { grade: 0, crossGrade: 0, spring: 200_000, patches: [patch, patch, patch, patch] };
+  return { grade: 0, crossGrade: 0, patches: [patch, patch, patch, patch] };
 }

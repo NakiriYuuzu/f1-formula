@@ -9,7 +9,7 @@ import type { Assists, CarPhysicsState, CarSetup, CarSpec, ControlInput, Physics
 import { DEFAULT_ASSISTS, DEFAULT_SETUP, SIM_DT } from '../src/core/defaults';
 import { G } from '../src/core/math';
 import { TEAMS } from '../src/data/teams';
-import { createCarPhysics, createCarSpec, maxBrakeDecel, maxLateralAccel, rpmForSpeed, stepCarPhysics } from '../src/physics/index';
+import { createCarPhysics, createCarSpec, maxBrakeDecel, maxLateralAccel, rpmForSpeed, stepCarPhysics, warmTyres } from '../src/physics/index';
 import { circuitTrim } from '../src/physics/trim';
 import { levelRoad } from './wheelRoadFixture';
 
@@ -25,7 +25,7 @@ const input = (p: Partial<ControlInput>): ControlInput => ({
 });
 
 const env = (assists: Partial<Assists> = {}): PhysicsEnv => ({
-  wheelRoad: levelRoad(), wetness: 0, rubber: 0, trackTemp: 35, assists: { ...DEFAULT_ASSISTS, traction: 'full', ersAssist: false, ...assists },
+  wheelRoad: levelRoad(), rubber: 0, trackTemp: 35, assists: { ...DEFAULT_ASSISTS, traction: 'full', ersAssist: false, ...assists },
   assistTargetSpeed: null, wearMultiplier: 0, fuelMultiplier: 0, damageMultiplier: 1, performanceScale: 1,
 });
 
@@ -33,7 +33,7 @@ const env = (assists: Partial<Assists> = {}): PhysicsEnv => ({
 function carAt(wing: number, kmh = 0, setup: CarSetup = DEFAULT_SETUP): { spec: CarSpec; car: CarPhysicsState } {
   const spec = createCarSpec(TEAMS[0]!, setup, {}, { wing, grip: 1 });
   const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0 }, 'soft', FUEL, spec);
-  car.tire.temp = TEMP;
+  warmTyres(car.tire, TEMP);
   const v = kmh / 3.6;
   car.vz = car.speed = car.vLong = v;
   car.gear = 1;
@@ -91,7 +91,7 @@ function lateralG(wing: number, kmh: number): number {
     trim = Math.max(-1, Math.min(1, trim + err * 0.02));
     const steer = Math.min(1, 0.05 + (i * SIM_DT) / (seconds * 0.9));
     stepCarPhysics(car, spec, input({ throttle: Math.max(0, Math.min(1, err * 0.8 + trim)), steer }), e, SIM_DT);
-    car.tire.temp = TEMP;
+    warmTyres(car.tire, TEMP);
     mean += (Math.abs(car.gLat) - mean) * (1 - Math.exp(-SIM_DT / 0.1));
     if (i > 60 && Math.abs(err) < 1.5) best = Math.max(best, mean);
   }
@@ -163,7 +163,7 @@ describe('one set of limits', () => {
       for (const kmh of [260, 200, 150, 100, 60]) {
         while (car.speed * 3.6 > kmh) {
           stepCarPhysics(car, spec, input({ brake: 1 }), e, SIM_DT);
-          car.tire.temp = TEMP;
+          warmTyres(car.tire, TEMP);
         }
         const ratio = (-car.gLong * G) / maxBrakeDecel(spec, car.speed, 1, FUEL);
         expect(ratio, `wing ${wing} at ${kmh}`).toBeGreaterThan(0.97);

@@ -10,7 +10,7 @@ import type { BuiltTrack, CarEntry, ControlInput, TireCompound, WorldState } fro
 import { COMPOUNDS } from '../core/defaults';
 import { clamp, forwardX, forwardZ } from '../core/math';
 import { computeAIInput, decidePitStop, safetyCarCap } from '../ai/index';
-import { isCarHeld, setCarHeld, stepCarPhysics } from '../physics/index';
+import { isCarHeld, setCarHeld, stepCarPhysics, stepHeat } from '../physics/index';
 import { indexAtS, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { updateClassification } from './classification';
 import { barrierContact, carContacts } from './contact';
@@ -70,6 +70,12 @@ function limitToSafetyCar(world: WorldState, track: BuiltTrack, car: CarEntry, i
   };
 }
 
+/** Tyres and brakes of a car moved along by the pit-lane or parking autopilot. */
+function coolDown(world: WorldState, car: CarEntry, dt: number): void {
+  const { trackTemp, airTemp } = world.weather;
+  stepHeat(car.phys, car.spec, { trackTemp, airTemp, speed: car.phys.speed, airflow: car.phys.speed }, dt);
+}
+
 function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: readonly (ControlInput | null)[], dt: number): void {
   const p = car.phys;
   const r = car.race;
@@ -88,11 +94,13 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   if (car.pit.phase !== 'none' && !manualPit) {
     if (p.internal.suspension) delete p.internal.suspension;
     stepPitLane(world, track, car, dt);
+    coolDown(world, car, dt);
     return;
   }
   if (r.parking) {
     if (p.internal.suspension) delete p.internal.suspension;
     stepParking(track, car, dt);
+    coolDown(world, car, dt);
     return;
   }
   const proj = projectToTrack(track, p.x, p.z, p.trackIndex);

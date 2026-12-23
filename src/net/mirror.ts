@@ -39,14 +39,15 @@ function plain(v: unknown, digits = 1000): Json {
 
 /**
  * Another car's physics subset. Continuous values the guest shows for no car but its own come in coarse steps (fuel
- * 0.1 kg, tyre temperature 1 °C, battery 10 %), so they change now and then instead of in every patch; the per-lap ERS
- * energy counters (that car's own physics' business) not at all.
+ * 0.1 kg, tyre carcass 5 °C, battery 10 %), so they change now and then instead of in every patch; the per-lap ERS
+ * energy counters and the state of its rubber (that car's own physics' business) not at all: the heat of its treads and
+ * discs the guest works out from how the car is driven (ClientSession.heatOthers).
  */
 function otherPhys(p: CarPhysicsState): { [k: string]: Json } {
   const phys: { [k: string]: Json } = {};
   for (const k of PHYS_KEYS) phys[k] = plain(p[k]);
   phys.fuelKg = plain(p.fuelKg, 10);
-  (phys.tire as { [k: string]: Json }).temp = plain(p.tire.temp, 1);
+  phys.tire = plain({ compound: p.tire.compound, wear: p.tire.wear, laps: p.tire.laps, carcass: p.tire.carcass.map((t) => 5 * Math.round(t / 5)) });
   const ers = phys.ers as { [k: string]: Json };
   ers.charge = plain(p.ers.charge, 10);
   delete ers.deployedLap;

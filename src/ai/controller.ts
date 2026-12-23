@@ -8,14 +8,16 @@
 import type { AIState, BuiltTrack, CarEntry, ControlInput, WorldState } from '../core/types';
 import type { AIMistake } from './types';
 import { AIR_DENSITY, angleDiff, clamp, clamp01, moveToward, nextRandom, worldToLocal } from '../core/math';
-import { isCarHeld, steerInputForAngle, tyreGrip } from '../physics/index';
+import { MID_STOP, brakeBite, dampGrip, filmUnder, isCarHeld, rubberGrip, steerInputForAngle, tyrePressure } from '../physics/index';
 import { forwardDistance, inRangeS, pitLaneOffsetAt, pitRampLength, pitZoneLength, poseAt, sampleAt } from '../track/track';
 import { PACE_MODE_FACTOR, difficulty01, highSpeedMargin, limitShare, wetBrakeFactor, wetMistakeFactor, wetPaceFactor, wetTechnique } from './pace';
-import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, targetSpeedAt, type SpeedProbe } from './profile';
-import { dragUse, understeer } from '../physics/limits';
+import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, targetSpeedAt, wakeSpec, type SpeedProbe } from './profile';
+import { dragUse, understeer, type Condition } from '../physics/limits';
 import { slipForUse } from '../physics/tyreForce';
 import { neutralPlan } from './neutral';
-import { aeroWake } from '../race/wake';
+import { aeroWake, tuckedIn } from '../race/wake';
+import { wetnessAt } from '../race/weather';
+import { WATER } from '../supernova/contract';
 import { eliminationRisk } from '../race/elimination';
 import { EDGE_MARGIN, TRAIN_DRS_KEEP, planTraffic } from './traffic';
 
@@ -156,10 +158,17 @@ export function lookaheadDistance(speed: number): number {
   return clamp(7 + 0.42 * Math.abs(fin(speed)), 8, 48);
 }
 
-/** Grip multiplier the car has right now (tyre × rubber × performance), as used by the physics. */
+/** What the water on the road (0..1) and the heat of the discs make of the car's limits right now. */
+export function carCondition(car: CarEntry, wetness: number): Condition {
+  const { tire, discs } = car.phys;
+  const film = filmUnder(tire.compound, tire.wear, clamp01(wetness) * WATER.asphalt, tyrePressure(car.spec, 0, (tire.carcass[0] + tire.carcass[1]) / 2));
+  return { film, bite: brakeBite(discs, car.spec.brakeBias, MID_STOP) };
+}
+
+/** Grip multiplier the car has right now (tyre × rubber × performance), as used by the physics; its aquaplaning is in carCondition. */
 export function carGripScale(car: CarEntry, wetness: number, rubber: number, performance: number): number {
   const t = car.phys.tire;
-  const tyre = tyreGrip(t.compound, t.wear, t.temp, wetness);
+  const tyre = dampGrip(t.compound, wetness) * rubberGrip(t);
   return tyre * (1 + 0.03 * clamp01(fin(rubber))) * (1 + (clamp(fin(performance, 1), 0.5, 1.5) - 1) * 0.6);
 }
 
@@ -457,9 +466,11 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   // (a bent suspension costs up to 8 % grip: ≈ 4 % cornering speed)
   const damageFactor =
     1 - 0.28 * clamp01(dmg.frontWing) - 0.16 * clamp01(dmg.rearWing) - 0.12 * clamp01(dmg.floor) - 0.04 * clamp01(fin(dmg.suspension));
-  const wetF = wetPaceFactor(weather.wetness, ai.wetSkill);
+  // the water where the car is: off the line it lies longer
+  const wetness = wetnessAt(track, weather, p.s, p.lateral);
+  const wetF = wetPaceFactor(wetness, ai.wetSkill);
   // trail braking and kerb use fade on a wet track (faster for a poor wet driver)
-  const wetT = wetTechnique(weather.wetness, ai.wetSkill);
+  const wetT = wetTechnique(wetness, ai.wetSkill);
   const kerbUse = ai.kerbSkill * wetT;
   const offPenalty = 1 - 0.01 * Math.min(4, Math.abs(ai.offset));
   const cooldown = car.status === 'finished';
@@ -483,16 +494,18 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   const latF = Math.min(1, ai.latFactor * push * modeF * ai.rhythm) * wetF * damageFactor * offPenalty * (ai.mistakeTimer > 0 ? 1.02 : 1);
   // attacking: brake a little later (late-braking move) — not when dropping back for a switchback
   const lateBrake = ai.mode === 'attack' && ai.attackPhase !== 'switchback' ? 1.05 : 1;
-  const wetBrake = wetBrakeFactor(weather.wetness, ai.wetSkill);
+  const wetBrake = wetBrakeFactor(wetness, ai.wetSkill);
   const brkF = Math.min(0.97, ai.brakeFactor * push * modeF * ai.rhythm * wetF * wetBrake * ai.brakeNoise * lateBrake);
-  const grip = carGripScale(car, weather.wetness, weather.rubber, ai.performance);
+  const grip = carGripScale(car, wetness, weather.rubber, ai.performance);
   // trail braking needs the car on its intended path (line + tactical offset): it fades out over TRAIL_OFF_LINE m
   // off it (a big correction under braking already loads the tyres sideways) and while the rear slides
   const offLine = Math.abs(p.lateral - kerbLineAt(track, p.s, kerbUse) - ai.offset - ai.lineNoise);
   const sliding = Math.abs(fin(p.slipAngleRear)) > TRAIL_SLIDE;
   const trail = sliding ? 0 : ai.trail * wetT * clamp01((TRAIL_OFF_LINE - offLine) / (TRAIL_OFF_LINE - TRAIL_ON_LINE));
-  // in a car's dirty air the corners are slower (and its tow makes the straights quicker)
-  const cap = capability(spec, grip, p.fuelKg, latF, brkF, aeroWake(world, track, car), trail);
+  // in a car's dirty air the corners are slower and the front pushes wide (and its tow makes the straights quicker)
+  const wake = aeroWake(world, track, car);
+  const air = wakeSpec(spec, wake);
+  const cap = capability(air, grip, p.fuelKg, latF, brkF, undefined, trail, carCondition(car, wetness));
   // keep extra margin in fast corners: steering authority is tiny at speed, so a slide there cannot be caught — alone
   // on the road, above difficulty 90, less of it
   scaleAero(cap, highSpeedMargin(ai.difficulty > 90 && inCleanAir(world, track, car) ? limitShare(ai.difficulty) : 0));
@@ -525,6 +538,10 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     lookahead: ld,
     trackSpeed: target,
     brakeDecel: brakingLimit(cap, v),
+    catchDecel: (speed) => {
+      const share = tuckedIn(world, car, wake);
+      return brakingLimit({ ...cap, brkB: cap.brkB * share, brkC: cap.brkC * share }, Math.sqrt((v * v + speed * speed) / 2));
+    },
     dt: h,
     openingLap: world.config.kind === 'race' && car.timing.lapsCompleted === 0,
     noOvertake: neutral.noOvertake,
@@ -533,6 +550,8 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     kerbRight: Math.max(kerbHere.right, kerbAhead.right),
   });
   target = Math.min(target, traffic.speedLimit);
+  // (queuing or at the delta speed: the pedal follows the pace, it does not stab at a corner's braking)
+  const queuing = neutral.cap < target * neutral.scale;
   target = Math.min(target * neutral.scale, neutral.cap);
 
   // pit request: line up on the pit side before the entry
@@ -597,7 +616,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   const use = (v * v * Math.abs(arc) * latF) / lateralLimit(cap, v);
   // off its line it may need a tighter arc than the plan knew of: slow down to what that arc allows
   if (use > ARC_SPARE) target = Math.min(target, v * Math.sqrt(ARC_SPARE / use));
-  let angle = Math.atan(arc * spec.wheelbase) + Math.sign(arc) * understeer(spec, p.fuelKg, v, use, dragUse(cap, v), p.drs.open ? spec.drsRearDownforceScale : 1);
+  let angle = Math.atan(arc * spec.wheelbase) + Math.sign(arc) * understeer(air, p.fuelKg, v, use, dragUse(cap, v), p.drs.open ? spec.drsRearDownforceScale : 1);
   if (ai.mistakeTimer > 0) angle *= 0.97;
   const slideR = fin(p.slipAngleRear);
   const slideExcess = Math.abs(slideR) - Math.abs(fin(p.slipAngleFront)) - 0.02;
@@ -617,10 +636,10 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     const mass = spec.mass + Math.max(0, fin(p.fuelKg));
     const drag = (0.5 * AIR_DENSITY * spec.dragArea * v * v) / mass;
     const decel = brakingDecel(cap, v, lineCurvatureAt(track, p.s, kerbUse));
-    const ff = clamp(((decel - drag) * mass) / Math.max(1, spec.maxBrakeForce), 0, 1);
+    const ff = clamp(((decel - drag) * mass) / Math.max(1, spec.maxBrakeForce * brakeBite(p.discs, spec.brakeBias)), 0, 1);
     // never brake much harder than the friction circle allows on this (curved) sample: a hard stab mid-corner
     // unloads the rear and spins the car
-    input.brake = clamp(ff + (-err - 0.25) * 0.3, 0.05, Math.min(1, ff * 1.35 + 0.08));
+    input.brake = clamp((queuing ? 0 : ff) + (-err - 0.25) * 0.3, queuing ? 0 : 0.05, Math.min(1, ff * 1.35 + 0.08));
     // a sliding rear under braking: ease off so the rear can grip again
     if (slideExcess > 0.02 && Math.abs(slideR) > 0.07) input.brake *= 0.45;
     input.throttle = 0;

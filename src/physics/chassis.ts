@@ -8,9 +8,12 @@
 import type { CarSpec, TractionControl } from '../core/types';
 import { AIR_DENSITY, G, clamp, lerp, moveToward, smoothstep } from '../core/math';
 import { axleForces, suspensionLoads, type RaceContacts } from '../supernova/dynamics/race';
+import { attitudeShare, floorGain, floorLag } from './aero';
 
 const KIN_BLEND_LO = 1.5;
 const KIN_BLEND_HI = 3;
+/** Friction of the plank and its skids on the road. */
+const PLANK_FRICTION = 0.3;
 const MAX_TURN_RATE = 6;
 const MAX_U = 130;
 const MAX_V = 80;
@@ -33,12 +36,15 @@ export interface ChassisParams {
   /** total brake force demand (N) incl. assists, and engine braking (N, rear) */
   brakeForce: number;
   engineBrake: number;
+  /** braking power (W) the ERS takes at the rear axle */
+  harvest: number;
   /** other resistive forces (N): regen coasting drag, a broken corner */
   extraResist: number;
   dragArea: number;
+  /** downforce areas (m²) of the axles with the floor at its nominal height */
   clFront: number;
   clRear: number;
-  /** friction coefficient of the tyres right now, at LOAD_REF (tyreForce.ts) */
+  /** friction coefficient the wheels share right now, at LOAD_REF (tyreForce.ts); each wheel's own part is in `contacts` */
   mu: number;
   abs: boolean;
   tc: TractionControl;
@@ -46,33 +52,26 @@ export interface ChassisParams {
   accelLong: number;
 }
 
-/** Results of the latest sub-step (forces in the wheel frame, slip values). */
+/** Results of the latest sub-step. */
 export interface ChassisOut {
-  fyFront: number;
-  fyRear: number;
   alphaFront: number;
   alphaRear: number;
   slipRatio: number;
   spin: number;
   lockFront: number;
   lockRear: number;
-  /** frictional slip power (W) */
-  slipPower: number;
   /** kinematic blend weight 0..1 */
   kinematic: number;
 }
 
 export function createChassisOut(): ChassisOut {
   return {
-    fyFront: 0,
-    fyRear: 0,
     alphaFront: 0,
     alphaRear: 0,
     slipRatio: 0,
     spin: 0,
     lockFront: 0,
     lockRear: 0,
-    slipPower: 0,
     kinematic: 1,
   };
 }
@@ -89,17 +88,24 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   // ── normal loads ──
   const q = 0.5 * AIR_DENSITY * u * u;
   const transfer = clamp((m * p.accelLong * spec.cgHeight) / L, -0.35 * m * G, 0.35 * m * G);
-  const fzF = Math.max((0.15 * m * G * b) / L, (m * G * b) / L + q * p.clFront - transfer);
-  const fzR = Math.max((0.15 * m * G * a) / L, (m * G * a) / L + q * p.clRear + transfer);
   const contacts = p.contacts;
+  const { car, state } = contacts;
+  const lag = floorLag(spec, u);
+  const slide = v / Math.max(3, absU);
+  const downforce = (axle: 'front' | 'rear', z: number, area: number): number => {
+    const height = spec.rideHeight + state.heave + z * car.pitch - lag * (state.heaveRate + z * state.pitchRate);
+    return q * area * floorGain(height) * attitudeShare(axle, slide, car.roll);
+  };
+  const fzF = Math.max((0.15 * m * G * b) / L, (m * G * b) / L + downforce('front', a, p.clFront) - transfer);
+  const fzR = Math.max((0.15 * m * G * a) / L, (m * G * a) / L + downforce('rear', -b, p.clRear) + transfer);
   const loads = suspensionLoads(contacts, spec, p, fzF, fzR, h);
 
   // ── tyre forces ──
   const delta = p.steer;
   const cosD = Math.cos(delta);
   const sinD = Math.sin(delta);
-  const front = axleForces(contacts, spec, p, body, 0, 0, p.brakeForce * spec.brakeBias, h);
-  const rear = axleForces(contacts, spec, p, body, 2, p.drive, p.brakeForce * (1 - spec.brakeBias) + p.engineBrake, h);
+  const front = axleForces(contacts, spec, p, body, 0, 0, p.brakeForce * spec.brakeBias, 0, h);
+  const rear = axleForces(contacts, spec, p, body, 2, p.drive, p.brakeForce * (1 - spec.brakeBias), p.engineBrake, h);
   const fyF = front.fy;
   const fyR = rear.fy;
 
@@ -107,7 +113,7 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   const rolling = spec.rollingResistance * loads.normal;
   const drag = q * p.dragArea;
   const loose = m * loads.drag * clamp(absU / 20, 0.15, 1);
-  const resist = drag + (absU > 0.05 ? rolling + p.extraResist + loose : 0);
+  const resist = drag + (absU > 0.05 ? rolling + p.extraResist + loose + PLANK_FRICTION * loads.plank : 0);
   const fxFree = rear.fx + front.fx * cosD - fyF * sinD - m * G * contacts.road.grade;
   const steerForce = front.fx * sinD;
   const fyBody = fyF * cosD + fyR + steerForce - m * G * contacts.road.crossGrade;
@@ -130,8 +136,6 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   body.w = clamp(w1, -MAX_TURN_RATE, MAX_TURN_RATE);
 
   // ── outputs ──
-  out.fyFront = fyF;
-  out.fyRear = fyR;
   const vF = v + w * a;
   out.alphaFront = Math.atan2(cosD * vF - sinD * u, Math.max(Math.abs(cosD * u + sinD * vF), 0.5));
   out.alphaRear = Math.atan2(v - w * b, Math.max(absU, 0.5));
@@ -141,5 +145,4 @@ export function chassisSubstep(body: BodyState, spec: CarSpec, p: ChassisParams,
   out.spin = rear.spin;
   out.lockFront = front.lock;
   out.lockRear = rear.lock;
-  out.slipPower = front.slipPower + rear.slipPower;
 }

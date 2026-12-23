@@ -15,10 +15,10 @@ describe('the other cars as the guest draws them', () => {
       // while spinning, 1.46 rad slow. With the tow at 0.22 the races run differently: 9c3e7ea then draws 0.29–0.41 (0.35
       // over the six, 0.41 on the spin at 37 s, this model 0.40 there and 0.21 over the six), so one spin is gated at
       // 9c3e7ea's worst and the six at well under its mean. The moments are ones where the car spun comes to a stop
-      // (slowYawMax needs one) in the races the load-sensitive tyres give; over 24 spins (link seeds 9-12) the worst slow
-      // car is 0.17 rad off, but for one of 0.22 that the barrier it scrapes along turns five times
+      // (slowYawMax needs one) in the races these cars give; over 72 spins (link seeds 9 and 11, 12 to 47 s) the worst slow
+      // car is 0.19 rad off, but for one of 0.34: the tail of a spin still being drawn in, or a barrier turning the car
       const spinning: number[] = [];
-      for (const [seed, at] of [[9, 16], [9, 26], [9, 33], [9, 38], [9, 44], [11, 33]] as const) {
+      for (const [seed, at] of [[9, 14], [9, 26], [9, 35], [9, 40], [9, 44], [11, 33]] as const) {
         const r = spin(seed, at);
         spinning.push(r.spinYawMean);
         expect(r.spinYawMean).toBeLessThan(0.41);

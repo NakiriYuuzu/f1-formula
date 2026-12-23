@@ -12,6 +12,9 @@ import { FUEL_CHOICES, fillLabel, fuelChoiceLabel, fuelChoiceTarget, type FuelCh
 import { AttrSlot, ShowSlot, TextSlot, clickable, el } from './dom';
 import { ALL_COMPOUNDS, ERS_LABEL, ERS_MODES, cycle, fin } from './labels';
 
+/** Graining / blistering (0..1) of the worse axle from which the tyre line names it: about 1.5 % of its grip. */
+const SURFACE_SHOWN = 0.25;
+
 /** Sensible next compound: weather crossover first, otherwise a different dry compound. */
 function suggestCompound(car: CarEntry, world: WorldState): TireCompound {
   const wet = fin(world.weather.wetness);
@@ -197,7 +200,9 @@ export class MfdPanel {
     const tyre = car.phys.tire;
     const cur = COMPOUND_INFO[tyre.compound]?.label ?? '';
     const wear = Math.round(clamp01(fin(tyre.wear)) * 100);
-    this.tyreInfo.set(`目前輪胎：${cur} · ${Math.max(0, Math.round(fin(tyre.laps)))} 圈 · 磨耗 ${wear}%`);
+    const torn = Math.max(...tyre.graining) > SURFACE_SHOWN ? ' · 顆粒化' : '';
+    const blistered = Math.max(...tyre.blistering) > SURFACE_SHOWN ? ' · 起泡' : '';
+    this.tyreInfo.set(`目前輪胎：${cur} · ${Math.max(0, Math.round(fin(tyre.laps)))} 圈 · 磨耗 ${wear}%${torn}${blistered}`);
   }
 
   /** Keyboard shortcuts while open. Returns true when the key was consumed. */
