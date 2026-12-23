@@ -18,7 +18,14 @@ and Tomislav Bacinger's f1-circuits (see ../supernova-circuits-LICENSE.txt).
 Asphalt (asphalt.jpg)
 Aerial Asphalt 01, Poly Haven https://polyhaven.com/a/aerial_asphalt_01
 CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
-1K diffuse map, tiled at two scales and colour-adjusted in game.
+1K diffuse map. In game only what is wider than a hand is kept of it, as faint brightness of the road.
+
+Road up close (road/*.jpg), cut to seamless metres by tools/supernova/road-scans.py: brightness and height of the scans
+worn.jpg: Asphalt Pit Lane, https://polyhaven.com/a/asphalt_pit_lane
+laid.jpg: Asphalt Track, https://polyhaven.com/a/asphalt_track
+gravel.jpg: Gravel Floor 02, https://polyhaven.com/a/gravel_floor_02
+concrete.jpg: Concrete Wall 009, https://polyhaven.com/a/concrete_wall_009
+Poly Haven (Dimitrios Savva, Jenelle van Heerden, Charlotte Baglioni) CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 
 Surface detail (surface.webp)
 Red/green: Aerial Asphalt 01 normal map, https://polyhaven.com/a/aerial_asphalt_01

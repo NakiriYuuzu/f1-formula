@@ -71,10 +71,10 @@ struct Trail {
     case RUBBER: {
       // Darker at the shoulders of the tread, and only on the tips of the asphalt where the slide was light.
       let edge = 1 - smoothstep(.86, 1, abs(x));
-      s.base = vec3f(.018, .018, .019);
-      s.rough = .75;
-      let height = stones(&s, dx, dz, .5);
-      cover = edge * (.8 + .2 * smoothstep(.3, .85, abs(x))) * (.45 + .55 * streaks) * smoothstep(.75 - in.strength, 1.35 - in.strength, .35 + .65 * height + .2 * in.strength) * min(1, .3 + .9 * in.strength);
+      let height = saturate(.5 + 1.2 * stones(&s, dx, dz, .5));
+      s.base = vec3f(.0205, .0205, .0215);
+      s.rough = mix(s.rough, .55, .7);
+      cover = edge * (.8 + .2 * smoothstep(.3, .85, abs(x))) * (.45 + .55 * streaks) * smoothstep(.75 - in.strength, 1.35 - in.strength, .35 + .65 * height + .2 * in.strength) * min(.82, .3 + .9 * in.strength);
       // Water on it mirrors as it does beside it.
       cover *= 1 - .5 * smoothstep(.2, .7, f.wet);
     }
@@ -110,9 +110,9 @@ struct Trail {
       // Pressed out of the water: the stones of the road show, damp and dark, without their mirror.
       let edge = 1 - smoothstep(.4, 1, abs(x) + .3 * (streaks - .5));
       cover = edge * in.strength * .5;
-      s.base = vec3f(.031, .0313, .0323);
-      s.dielectric = .015;
       _ = stones(&s, dx, dz, 0);
+      s.base = drenched(s.base);
+      s.dielectric = .02;
     }
   }
   if (cover < .004) { discard; }

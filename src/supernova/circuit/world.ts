@@ -48,7 +48,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, ground: number, racing: boolean)
   const apron = new Batch('Painted runoff', APRON[t.def.biome], .7, 'roadPaint');
   const stripes = [new Batch('Red kerbs', 0xdd2436, .65, 'kerb'), new Batch('White kerbs', 0xf7f5ed, .65, 'kerb')];
   const verge = new Batch('Verges', ground, .97, 'grass');
-  const gravel = new Batch('Gravel traps', 0xb9a280, .96);
+  const gravel = new Batch('Gravel traps', 0x837a6c, .96, 'gravelBed');
   const runoff = new Batch('Paved runoff', 0x575961, .86, 'asphalt');
   const wall = new Batch('Concrete barriers', 0xaeada8, .82, 'barrier');
   const wire = new Batch('Wire mesh', 0x505760, .51, 'meshFence', .55);

@@ -26,11 +26,11 @@ const PROBE_REACH = 100;
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
-  const satellite = imageTexture(device, 512, 1), tarmac = imageTexture(device, 1024, 11), oak = imageTexture(device, 512, 10);
+  const satellite = imageTexture(device, 512, 1), oak = imageTexture(device, 512, 10);
   const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), streets = imageTexture(device, 2048, 1, 2048, 'rgba8unorm');
-  const textures = { satellite, tarmac, oak, surfaceDetail, streets };
+  const textures = { satellite, oak, surfaceDetail, streets };
   const materials = bindings(device, 2, 'materials', {
-    satellite: 'texture_2d<f32>', tarmac: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
+    satellite: 'texture_2d<f32>', oak: 'texture_2d<f32>', surfaceDetail: 'texture_2d<f32>', streets: 'texture_2d<f32>',
   });
   const groups = [materials.layout, lap.layout];
   // The declarations of the air stage are those of the main pass and the depth of the picture, which the wire fence reads.
@@ -57,9 +57,9 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     data.satelliteId && uploadImage(device, satellite, `earth/${data.satelliteId}.jpg`),
     data.satelliteId && uploadImage(device, streets, `city/${data.satelliteId}.png`),
-    uploadImage(device, tarmac, 'asphalt.jpg'), uploadImage(device, oak, 'oak.webp'), uploadImage(device, surfaceDetail, 'surface.webp'),
+    uploadImage(device, oak, 'oak.webp'), uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const group = materials.bind({ satellite: satellite.createView(), tarmac: tarmac.createView(), oak: oak.createView(),
+  const group = materials.bind({ satellite: satellite.createView(), oak: oak.createView(),
     surfaceDetail: surfaceDetail.createView(), streets: streets.createView() });
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline) {
     pass.setPipeline(pipe);

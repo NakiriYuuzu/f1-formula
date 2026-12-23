@@ -49,7 +49,7 @@ export interface Part {
   color: number;
   roughness: number;
   metalness?: number;
-  finish?: 'paint' | 'asphalt' | 'grass' | 'kerb' | 'lamp' | 'rubber' | 'brake' | 'rainLight' | 'glass'
+  finish?: 'paint' | 'asphalt' | 'gravelBed' | 'grass' | 'kerb' | 'lamp' | 'rubber' | 'brake' | 'rainLight' | 'glass'
     | 'line' | 'start' | 'podLeft' | 'podRight' | 'centre' | 'headlight' | 'compound' | 'flap' | 'frontWing' | 'rearWing' | 'terrain' | 'leaves' | 'facade' | 'barrier' | 'meshFence' | 'crew' | 'spectator' | 'steering'
     | 'carbon' | 'visor' | 'roadPaint' | 'tyreWall' | 'guardRail' | 'panel' | 'cloth';
   startLight?: number; // 1..5, left to right from the grid

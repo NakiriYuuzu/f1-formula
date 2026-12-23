@@ -1,119 +1,156 @@
-// The lap itself: asphalt, kerbs, painted lines, and the water on them.
+// The lap itself: asphalt, kerbs, painted lines, gravel, and the water on them.
 
-// Rubber that a lap record has left on the line, and how far this place is from it.
-struct Lane { band: f32, tracks: f32 }
-struct Ground { coarse: f32, footprint: f32 }
-
+// What is wider than a hand, read once for every kind of ground. `mottled`: brightness of old asphalt over its mean; `clouds`:
+// 0 to 1 without a grid; `stains`: as `mottled`, but as strong as where nobody sweeps. `footprint`: metres to the next pixel.
+struct Ground { mottled: f32, stains: f32, clouds: f32, footprint: f32 }
+fn wide(at: vec2f, dx: vec2f, dz: vec2f) -> vec4f { return textureSampleGrad(gritty, tileSampler, at, WIDE, dx, dz); }
+fn broadly(uv: vec2f, k: Slopes) -> Ground {
+  // The picture from the air is 15 m wide. A second look, three times as large and turned, hides that it repeats.
+  let turn = mat2x2f(.0174, -.0121, .0121, .0174);
+  let near = wide(uv.yx / 15, k.dx.yx / 15, k.dz.yx / 15);
+  let far = wide(turn * uv, turn * k.dx, turn * k.dz);
+  let mottled = mix(1, near.b * 2.5, .4) * mix(1, far.b * 2.5, .25);
+  return Ground(mottled, mix(1, near.b * 2.5, .8) * mix(1, far.b * 2.5, .5), saturate(.5 + (near.a - .5) * .7 + (far.a - .5) * .9), max(length(k.dx), length(k.dz)));
+}
 fn seam(distance: f32, half: f32, footprint: f32) -> f32 {
   let wide = max(half, footprint * .6);
   return (1 - smoothstep(wide * .5, wide, abs(distance))) * half / wide;
 }
 
-// `lap`: metres from the racing line and along the lap + 1. `road`: metres from the middle, half the width, share of braking here.
-fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: vec3f) -> Lane {
+// What the water needs to know of the ground: height of the stones, how low the place lies, how well the tyres clear it.
+struct Bed { height: f32, low: f32, dry: f32 }
+
+// `lap`: metres from the racing line and along the lap + 1. `road`: metres from the middle, half the width.
+fn asphalt(s: ptr<function, Surface>, k: Slopes, g: Ground, lap: vec2f, road: vec2f) -> Bed {
   let uv = (*s).p.xz;
-  let photo = textureSampleGrad(tarmac, tileSampler, uv.yx / 41, k.dx.yx / 41, k.dz.yx / 41).g;
-  var tone = (.8 + photo * 1.9) * (.9 + .2 * g.coarse) * (.92 + .16 * noise(uv * .031));
-  var lane = Lane(0, 0);
-  (*s).rough = .86;
-  (*s).metal = 0;
   if (lap.y < 1) {
-    // Beside the lap: laid in one go, seldom driven on.
-    (*s).base = mix(vec3f(dot((*s).base, LUMA)), (*s).base, .35);
-    (*s).base *= tone;
-    _ = stones(s, k.dx, k.dz, 0);
-    return lane;
+    // Beside the lap: laid in one go, seldom driven on, never swept.
+    let tone = dot((*s).base, LUMA) * 1.05 * g.stains;
+    let grain = strewn(WORN, uv, k.dx, k.dz);
+    paved(s, grain, tone, 0);
+    (*s).base = mix((*s).base, roadMap.dust * grain.shade, .16 * smoothstep(.45, .8, g.clouds));
+    return Bed(grain.height, .36 + .5 * (g.clouds - .5), 0);
   }
   let along = lap.y - 1;
-  let fp = g.footprint;
-  // Laid by pavers side by side, in stretches of a night's work.
-  let stretch = along / 87;
-  let nights = floor(stretch);
-  let wander = (noise(vec2f(along * .021, 7.)) - .5) * .5;
-  // Three strips, so two joints along the lap.
-  let row = (road.x + wander * .3) / max(road.y, 1) * 1.5 + 1.5;
-  tone *= .93 + .14 * hash(vec2f(nights, 3.)) + (hash(vec2f(floor(row), nights)) - .5) * .07;
-  let joint = (row - clamp(round(row), 1, 2)) * road.y / 1.5;
-  var dark = (seam(joint, .02, fp) * .5 + seam((stretch - round(stretch)) * 87, .03, fp) * .55) * smoothstep(.15, .7, noise(vec2f(along * .37, road.x * .5)));
-  // Mended places: cut out square, newer and darker, with a sealed edge.
-  let cell = floor(along / 31);
-  let chance = hash(vec2f(cell, 11.));
-  if (chance > .62) {
-    let size = vec2f(.7 + 1.1 * hash(vec2f(cell, 5.)), 1.4 + 4.4 * hash(vec2f(cell, 8.)));
-    let off = vec2f(road.x - (hash(vec2f(cell, 2.)) * 2 - 1) * (road.y - size.x - .5), along - (cell + .5) * 31 - (hash(vec2f(cell, 6.)) - .5) * 18);
-    let edge = max(abs(off.x) - size.x, abs(off.y) - size.y);
-    tone *= mix(1, .74 + .16 * hash(vec2f(cell, 9.)), smoothstep(fp, -fp, edge));
-    dark = max(dark, seam(edge, .035, fp) * .6);
+  // The lap unrolled, see lapMap.ts.
+  let across = clamp(road.x / road.y * .5 + .5, .004, .996);
+  let scale = vec2f(.5 / road.y, roadMap.lap);
+  let there = textureSampleGrad(unrolled, tileSampler, vec2f(across, along * roadMap.lap), k.du * scale, k.dv * scale);
+  let lane = wide(lap / LANE, k.du / LANE, k.dv / LANE);
+  let off = abs(lap.x);
+
+  // Laid by pavers side by side, so two joints along the lap, and mended in places.
+  let joint = abs(road.x + (g.clouds - .5) * .12) - road.y / 3;
+  let strip = select(-.025, .03, joint > 0) * smoothstep(0, .3, abs(joint));
+  let inside = (there.a - .5) * 3;
+  let sealed = seam(joint, .012, g.footprint) * .5 * smoothstep(.35, .7, lane.g) + seam(inside, .025, g.footprint) * .6;
+
+  let old = strewn(WORN, uv, k.dx, k.dz);
+  let tone = roadMap.tar * g.mottled * (1 + strip + (lane.g - .5) * .2);
+  var grain = old;
+  paved(s, old, tone, 0);
+  // Fresh bitumen still covers the stones: their tips come through first.
+  let fresh = smoothstep(-.12, .12, inside + old.height * .1);
+  if (fresh > .01) {
+    let young = strewn(LAID, uv, k.dx, k.dz);
+    let base = vec3f(roadMap.tar * .68) * young.shade * g.mottled;
+    (*s).base = mix((*s).base, base, fresh * .85);
+    grain.height = mix(old.height, young.height, fresh);
   }
-  // Tyres lay down rubber where they run: two tracks and what the wide cars smear between them, most of it where they brake.
-  let off = abs(lap.x + (noise(vec2f(along * .035, 2.)) - .5) * .47);
-  let work = road.z;
-  let streaks = mix(.5, noise(vec2f(lap.x * 17, along * .09)), 1 - smoothstep(.024, .12, max(abs(k.du.x), abs(k.dv.x))));
-  let broad = noise(vec2f(lap.x * 2.6, along * .013 + 40));
-  lane.band = 1 - smoothstep(1., 2.7, off);
-  lane.tracks = 1 - smoothstep(.12, .62, abs(off - .8));
-  let laid = saturate(lane.band * (.2 + .3 * work + .2 * broad) + lane.tracks * (.16 + .3 * work) * (.45 + 1.1 * streaks));
-  let height = stones(s, k.dx, k.dz, laid);
-  let cover = saturate(laid * (.8 + .5 * height));
-  (*s).base = mix((*s).base * tone, vec3f(.021, .021, .0225), cover * .88) * (1 - dark);
-  // Off the line nobody sweeps: dust, and near the eye the crumbs of rubber that tyres throw.
-  let dusty = smoothstep(2.2, 4.4, off);
-  let crumbs = smoothstep(.77, .93, noise(uv * 43)) * smoothstep(.45, .7, g.coarse) * dusty * (1 - smoothstep(.004, .016, fp));
-  (*s).base = mix((*s).base * (1 + .1 * dusty), vec3f(.02), crumbs * .85);
-  (*s).rough = mix(.87, .5, cover) - .1 * dark;
-  (*s).dielectric = mix(.04, .05, cover);
-  return lane;
+  // Tyres lay down rubber on the tips of the stones, in tracks of single cars that lie closest on the line.
+  // Rain washes it off again: the line that dries is a pale one.
+  let laid = saturate(there.r * (.7 + 2.6 * lane.r) * mix(.8, 1.2, lane.g)) * (1 - .7 * smoothstep(0, .4, f.wet));
+  let cover = saturate(laid + grain.height * 1.6 * laid * (1 - laid));
+  (*s).base = mix((*s).base, vec3f(.0205, .0205, .0215), cover * .86) * (1 - sealed);
+  (*s).n = normalize(mix((*s).n, (*s).face, laid * .5));
+  (*s).rough = mix((*s).rough, .55, cover * .8);
+  // Off the line dust settles between the stones, and near the eye lie the crumbs of rubber that the tyres throw there.
+  let dusty = there.g * (.55 + .9 * g.clouds);
+  (*s).base = mix((*s).base, roadMap.dust * (.55 + .45 * grain.shade), saturate(dusty * (.12 - .3 * grain.height)));
+  if (FINE && g.footprint < .012 && dusty > .3) {
+    let crumb = strewn(GRAVEL, uv * 1.35, k.dx * 1.35, k.dz * 1.35);
+    let lies = smoothstep(.3, .38, crumb.height - .3 * (1 - smoothstep(.3, .9, dusty + (g.clouds - .5) * .8))) * (1 - smoothstep(.005, .012, g.footprint));
+    (*s).base = mix((*s).base, vec3f(.019) * (.5 + .5 * crumb.shade), lies);
+    (*s).n = normalize((*s).n + vec3f(crumb.lean.x, 0, crumb.lean.y) * .5 * lies);
+  }
+  // The line that dries first, as wide as the cars wander.
+  let used = off + (lane.g - .5) * .9 + (g.clouds - .5) * .5;
+  let dry = max(.9 * (1 - smoothstep(1, 3.4, used)), 1 - smoothstep(.14, .6, abs(used - .82)));
+  return Bed(grain.height, there.b + (g.clouds - .5) * .62 + (lane.g - .5) * .05, dry);
 }
 
-// Paint on stones: worn through on their tips, greyed by tyres.
-fn coated(s: ptr<function, Surface>, k: Slopes, g: Ground, worn: f32) {
+// Paint on asphalt: it bridges the fine gaps, the deep ones stay open. Where tyres cross it wears off the tips and turns grey.
+fn coated(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f) -> Bed {
   let uv = (*s).p.xz;
-  let color = (*s).base;
-  (*s).base = vec3f(.085);
-  let height = stones(s, k.dx, k.dz, .55);
-  let bare = smoothstep(.62, .3, height * .8 + .08 + (1.05 - worn * 1.2) * .5 - (g.coarse - .5) * .5 - (noise(uv * 5.3) - .5) * .35) * .8;
-  let grey = .66 + .16 * noise(uv * 1.7);
-  (*s).base = mix(color * grey, (*s).base, bare);
-  (*s).rough = mix(.5, .85, bare);
-  (*s).metal = 0;
+  let paint = (*s).base;
+  let grain = strewn(WORN, uv, k.dx, k.dz);
+  let lap = select(vec2f(3, uv.y), at, at.y >= 1);
+  let lane = wide(lap / LANE, k.du / LANE, k.dv / LANE);
+  let crossed = select(.12, 1 - smoothstep(.8, 3.2, abs(at.x)), at.y >= 1);
+  paved(s, grain, roadMap.tar, .4);
+  let stone = (*s).base;
+  let open = (1 - smoothstep(-.42, -.2, grain.height)) * .75;
+  let worn = smoothstep(.38, .75, grain.height * .7 + .16 + .5 * crossed * (.35 + 1.3 * lane.r) + (g.clouds - .5) * .5);
+  let dirt = (.95 - .2 * g.clouds) * mix(1, clamp(g.stains, .5, 1.15), .55) * (.82 + .18 * min(grain.shade, 1.4));
+  let rubber = saturate(crossed * (.12 + 1.1 * lane.r) * (.7 + 1.2 * grain.height));
+  (*s).base = mix(mix(paint * dirt, vec3f(.028), rubber * .8), stone, max(open, worn * .85));
+  (*s).n = normalize(mix((*s).n, (*s).face, .35 * (1 - worn)));
+  (*s).rough = mix(blurred(.52, grain.blurred), (*s).rough, max(worn, rubber));
+  return Bed(grain.height * .5, .38 + .4 * (g.clouds - .5), crossed * .5);
 }
 
-// `at`: metres from the tarmac, metres along the lap + 1. `way`: direction of the lap. `wide`: width of the kerb.
-fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, wide: f32) {
+// `at`: metres from the tarmac, metres along the lap + 1. `way`: direction of the lap. `broad`: width of the kerb.
+fn kerb(s: ptr<function, Surface>, k: Slopes, g: Ground, at: vec2f, way: vec3f, broad: f32) -> Bed {
   let fp = g.footprint;
   let along = at.y - 1;
   let uv = (*s).p.xz;
-  if (at.y >= 1) {
-    // Cast in blocks of 1.2 m, red and white in turn, with a joint between two of them.
-    let block = along / 1.2;
-    let edge = (abs(fract(block) - .5) - .5) * 1.2;
-    let blur = min(max(length(vec2f(k.du.y, k.dv.y)), .004), .6);
-    let other = select(1., 0., (i32(floor(block)) & 1) == 0);
-    let red = mix(other, 1 - other, .5 * smoothstep(-blur, 0, edge));
-    (*s).base = mix(vec3f(.7, .69, .65), vec3f(.52, .022, .03), red);
-    // Ribs across the kerb, 25 mm high on the outer half: a slow rise and a steep fall each 0.3 m.
-    let rib = fract(along / .3);
-    let shape = smoothstep(.16, .4, at.x / max(wide, .2)) * (1 - smoothstep(.02, .11, fp));
-    (*s).n = normalize((*s).n + way * (mix(-.12, .6, smoothstep(.8, .9, rib)) * shape));
-    (*s).base *= 1 - .3 * shape * smoothstep(.72, 1, rib) - .5 * seam(edge, .01, fp);
+  let grain = strewn(CONCRETE, uv, k.dx, k.dz);
+  if (at.y < 1) {
+    (*s).base *= (.85 + .3 * g.clouds) * grain.shade;
+    (*s).rough = .7;
+    return Bed(grain.height, .3, 0);
   }
-  let paint = (*s).base;
-  let grain = grit(uv, k.dx, k.dz, .83);
-  let concrete = vec3f(.3, .29, .27) * (.6 + .8 * grain.z);
-  // Cars ride the inner half: the paint goes first there, and rubber comes instead.
-  let ridden = 1 - smoothstep(.1, .75, at.x / max(wide, .2));
-  // It chips at the edges of the blocks and wears thin in between.
-  let chips = noise(uv * 3.1) * .34 + noise(uv * 13.) * .3 + noise(uv * 47.) * .16 * (1 - smoothstep(.006, .02, fp)) + grain.w * .2 + ridden * .1;
-  let wear = smoothstep(.6, .67 + fp * 3, chips);
-  (*s).base = mix(paint * (.74 + .16 * g.coarse + .2 * grain.z), concrete, wear * .8);
-  let scuffs = noise(vec2f(at.x * 24, along * .33));
-  let black = select(0., saturate((.25 + .75 * ridden) * smoothstep(.44, .85, scuffs) * (.35 + g.coarse)), at.y >= 1);
-  (*s).base = mix((*s).base, vec3f(.03), black * .8);
+  // Cast in blocks of 1.2 m, red and white in turn, with a joint between two of them.
+  let block = along / 1.2;
+  let edge = (abs(fract(block) - .5) - .5) * 1.2;
+  let blur = min(max(length(vec2f(k.du.y, k.dv.y)), .004), .6);
+  let other = select(1., 0., (i32(floor(block)) & 1) == 0);
+  let red = mix(other, 1 - other, .5 * smoothstep(-blur, 0, edge));
+  let paint = mix(vec3f(.71, .7, .67), vec3f(.47, .026, .03), red);
+  // Ribs across the kerb, 25 mm high on the outer half: a slow rise and a steep fall each 0.3 m.
+  let rib = fract(along / .3);
+  let shape = smoothstep(.16, .4, at.x / max(broad, .2)) * (1 - smoothstep(.02, .11, fp));
+  (*s).n = normalize((*s).n + way * (mix(-.12, .6, smoothstep(.8, .9, rib)) * shape) + vec3f(grain.lean.x, 0, grain.lean.y) * 1.4);
+
+  // Cars ride the inner half and leave it at a slant: what their tyres rub off and what they leave lies in bundles of lines.
+  let slant = mat2x2f(3 / LANE.x, 0, .45 / LANE.x, 1. / 9);
+  let lane = wide(slant * vec2f(at.x, along), slant * k.du, slant * k.dv);
+  let ridden = 1 - smoothstep(.2, .95, at.x / max(broad, .2) + (g.clouds - .5) * .5);
+  let marked = ridden * saturate((lane.r - .03) * 3) * mix(.5, 1.4, lane.g);
+  let grime = saturate((.25 + .75 * (1 - smoothstep(0, .45, at.x))) * mix(.5, 1.5, lane.g) * smoothstep(.15, .65, g.clouds));
+  let bare = smoothstep(.8, 1.7, marked + grime * .6 + grain.height * .8 + (grain.shade - 1) * 2) * .7;
+  let black = saturate(marked * (.75 + .5 * grain.height) + grime * .2);
+  // Sand and soil dry on it in patches, most of them at the outer edge.
+  let soil = smoothstep(.58, .85, g.clouds + .22 * at.x / max(broad, .2)) * .5;
+  let concrete = vec3f(.3, .29, .27) * grain.shade;
+  (*s).base = mix(paint * (.92 + .1 * g.clouds) * mix(1, grain.shade, .8), concrete, bare);
+  (*s).base = mix(mix((*s).base, (*s).base * vec3f(.52, .45, .36), grime), vec3f(.026), black * .85);
+  (*s).base = mix((*s).base, roadMap.dust * .75, soil * (.4 + .6 * lane.g));
+  (*s).base *= 1 - .22 * shape * smoothstep(.72, 1, rib) - .55 * seam(edge, .008, fp);
   // Grass and soil creep over the outer edge.
-  (*s).base = mix((*s).base, vec3f(.07, .06, .035), smoothstep(.12, 0., wide - at.x + (g.coarse - .5) * .1) * f32(at.y >= 1) * .7);
-  (*s).n = normalize((*s).n + vec3f(grain.x - .5, 0, grain.y - .5) * .5);
-  (*s).rough = mix(.46, .8, max(wear, black * .5));
-  (*s).metal = 0;
+  (*s).base = mix((*s).base, vec3f(.07, .06, .035), (1 - smoothstep(0, .12, broad - at.x + (g.clouds - .5) * .16)) * .7);
+  (*s).rough = mix(.42, .75, max(max(bare, black * .6), soil));
+  return Bed(grain.height * .5, .25 + .3 * (g.clouds - .5), .4 * ridden);
+}
+
+// A trap of loose round stones.
+fn gravel(s: ptr<function, Surface>, k: Slopes, g: Ground) -> Bed {
+  let uv = (*s).p.xz;
+  let grain = strewn(GRAVEL, uv, k.dx, k.dz);
+  (*s).base *= grain.shade * (.8 + .4 * g.clouds) * mix(1, g.mottled, .5);
+  (*s).n = normalize((*s).n + vec3f(grain.lean.x, 0, grain.lean.y) * .55);
+  (*s).rough = blurred(.8, grain.blurred * .3);
+  return Bed(grain.height, 0, 0);
 }
 
 // Rings of rain drops on standing water, as slopes.
@@ -134,63 +171,64 @@ fn rings(xz: vec2f, footprint: f32) -> vec2f {
   return sum * f.rain * (1 - smoothstep(.004, .012, footprint));
 }
 
-// Water on the ground: it darkens the stones, then fills the gaps between them, then stands. `dry`: how well the tyres clear this place.
-fn soak(s: ptr<function, Surface>, g: Ground, dry: f32, hollow: f32) -> Film {
+// Water on the ground: it soaks the pores, then stands between the stones, then over them.
+fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed) -> Film {
   let level = (*s).face;
   if (f.wet <= .01) { return Film(0, .02, .2, level); }
-  let uv = (*s).p.xz;
-  let bowl = noise(uv * .23) * .62 + noise(uv * .71 + 9) * .38 + hollow;
   // While it rains the tyres press out less than falls. After it their line is the first to dry.
-  let clears = dry * mix(.55, .16, smoothstep(.05, .4, f.rain));
-  let depth = f.wet * 1.12 + (bowl - .5) * .7 * smoothstep(0., .4, f.wet) - clears;
-  let damp = smoothstep(-.02, .3, depth);
-  let film = smoothstep(.16, .62, depth);
-  let pool = smoothstep(.93, 1.12, depth + .1 * f.rain);
-  (*s).base *= mix(1, .42, damp);
-  (*s).rough = mix((*s).rough, .55, damp * .6);
+  let clears = bed.dry * mix(.8, .22, smoothstep(.05, .4, f.rain));
+  let depth = .9 * pow(f.wet, .7) + (bed.low - .32) * 1.5 * smoothstep(0, .4, f.wet) - clears;
+  let damp = smoothstep(-.02, .28, depth + bed.height * -.12);
+  // The water line against the height of the stones, in the same measure. Where stones are too small to see, their mean.
+  let line = (depth - .5) * 1.6;
+  let soft = .07 + min(.5, g.footprint * 22);
+  let film = smoothstep(-soft, soft, line - bed.height * (1 - min(1, soft)));
+  let pool = smoothstep(.74, .94, depth);
+  (*s).base = mix((*s).base, drenched((*s).base), damp);
+  // Under water a stone has nearly no mirror of its own: .0035 instead of .04.
+  (*s).dielectric = mix((*s).dielectric, mix(.012, .0035, film), damp);
   (*s).n = normalize(mix((*s).n, level, pool));
-  let wind = vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5;
-  let slope = (wind * .034 * pool + rings(uv, g.footprint) * (.05 + .13 * pool)) * (1 - smoothstep(.02, .1, g.footprint));
-  // Between the stones the water follows them. A pool is level.
-  let n = normalize(mix(level, (*s).n, .3 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
-  // Rings too small to see still roughen the picture.
-  let rough = mix(mix(.42, .29, film), .07, pool) + .13 * f.rain * smoothstep(.003, .012, g.footprint);
-  return Film(film * mix(.62, 1, pool), .02, rough, n);
+  var slope = rings((*s).p.xz, g.footprint) * (.05 + .13 * pool);
+  if (pool > 0 && g.footprint < .1) {
+    let uv = (*s).p.xz;
+    let wind = vec2f(noise(uv * vec2f(5, 3) + f.time * vec2f(1.1, .7)), noise(uv * vec2f(3.4, 5.7) - f.time * vec2f(.8, 1.2))) - .5;
+    slope += wind * .034 * pool * (1 - smoothstep(.02, .1, g.footprint));
+  }
+  // Between the stones the water climbs up to them. A pool is level.
+  let n = normalize(mix(level, (*s).n, .42 * (1 - pool)) + vec3f(slope.x, 0, slope.y));
+  // Rings and stones too small to see still roughen the picture.
+  let rough = mix(mix(.55, .32, film), .07, pool) + .13 * f.rain * smoothstep(.003, .012, g.footprint);
+  // Ground that is only damp has no surface that mirrors.
+  return Film(max(film * mix(.9, 1, pool), damp * .08), .02, rough, n);
+}
+// The share of the light that a film mirrors. Seen flat, a rough one shows the sides that lean towards the eye.
+fn filmMirror(film: Film, v: vec3f) -> f32 {
+  let nv = saturate(dot(film.n, v));
+  let a = film.rough * film.rough;
+  return film.share * schlick(film.f0, sqrt(nv * nv + .8 * a * a)) * (1 - .3 * film.rough);
 }
 
 @fragment fn tarred(in: Fragment) -> @location(0) vec4f {
   var s = surfaceOf(in);
   let k = slopes(in, s.n);
-  let g = Ground(noise(s.p.xz * .81), max(length(k.dx), length(k.dz)));
+  let g = broadly(s.p.xz, k);
   let way = normalize((dpdy(in.p) * k.du.x - dpdx(in.p) * k.dv.x) * sign(k.du.x * k.dv.y - k.dv.x * k.du.y) + vec3f(1e-9, 0, 0));
-  var dry = 0.;
-  var hollow = 0.;
   let at = in.material.xy;
+  var bed: Bed;
+  s.metal = 0;
   switch (in.kind) {
-    case ASPHALT: {
-      if (at.y >= 1) { s.base = vec3f(.088, .089, .092); }
-      let lane = asphalt(&s, k, g, at, in.color);
-      dry = max(lane.band * .8, lane.tracks);
-      // Water runs to the edges.
-      if (at.y >= 1) { hollow = .16 * smoothstep(1.6, .2, in.color.y - abs(in.color.x)); }
-    }
-    case KERB: {
-      kerb(&s, k, g, at, way, in.color.x);
-      hollow = -.12;
-    }
-    default: {
-      // Lines go where the racing line crosses them: there cars slide over them and leave rubber.
-      let crossed = select(.35, 1 - smoothstep(1.2, 3.4, abs(at.x)), at.y >= 1);
-      coated(&s, k, g, .2 + .42 * crossed);
-      s.base = mix(s.base, vec3f(.03), crossed * .35 * noise(vec2f(at.y * .21, at.x * 9)));
-      hollow = -.06;
-    }
+    case ASPHALT: { bed = asphalt(&s, k, g, at, in.color.xy); }
+    case KERB: { bed = kerb(&s, k, g, at, way, in.color.x); }
+    case GRAVEL_BED: { bed = gravel(&s, k, g); }
+    default: { bed = coated(&s, k, g, at); }
   }
-  let film = soak(&s, g, dry, hollow);
+  // Seen flat the tips of the stones hide the dark between them.
+  s.base *= 1 + .3 * pow(1 - saturate(dot(s.face, s.v)), 4);
+  let film = soak(&s, g, bed);
   let fall = falling(s, film);
   let nv = saturate(dot(s.n, s.v));
   let matt = sky(reflect(-s.v, s.n), s.rough) * mirrored(vec3f(s.dielectric), s.rough, nv);
-  let clear = film.share * schlick(film.f0, saturate(dot(film.n, s.v))) * (1 - .5 * film.rough);
+  let clear = filmMirror(film, s.v);
   var over = vec3f(0);
   if (clear > .002) { over = wetMirror(s.p, s.v, in.clip.xy, film.n, s.face, film.rough) * clear; }
   return leaving((fall.around + matt) * (1 - clear) + fall.light + over, fall.around, matt);

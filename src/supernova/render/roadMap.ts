@@ -1,13 +1,14 @@
 import type { BuiltTrack } from '../../core/types';
 import { GRADE_CLEARANCE } from '../../track/crossings';
+import { asphaltOf } from './lapMap';
 import { uniformStruct } from './uniform';
 
 /** Metres between two texels, and how far from the tarmac the map knows more than the nearest height. */
 const STEP = 4, REACH = 90;
 /** Metres from the eye over which things stop being mirrored at the height of the road beside them. */
 const NEAR = 200, FAR = 700;
-/** The map in the world, for wgsl/roadMap.wgsl: its first texel, and 1 / metres per texel. */
-const PLACE = uniformStruct('RoadMap', { corner: 'vec2f', step: 'f32' });
+/** The map in the world, for wgsl/roadMap.wgsl: its first texel, and 1 / metres per texel. For wgsl/road.wgsl: 1 / metres of the lap, and its asphalt. */
+const PLACE = uniformStruct('RoadMap', { corner: 'vec2f', step: 'f32', lap: 'f32', dust: 'vec3f', tar: 'f32', age: 'f32' });
 export const ROAD_MAP_WGSL = `${PLACE.wgsl}
 const MIRROR_NEAR = f32(${NEAR});
 const MIRROR_FAR = f32(${FAR});`;
@@ -44,13 +45,13 @@ export class RoadMap {
   private readonly top: number;
 
   /** Without a layout: level tarmac everywhere. */
-  constructor(layout?: BuiltTrack) {
+  constructor(readonly layout?: BuiltTrack) {
     const { minX, maxX, minZ, maxZ } = layout?.bounds ?? { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
     this.left = minX - REACH;
     this.top = minZ - REACH;
     this.width = Math.ceil((maxX + REACH - this.left) / STEP) + 1;
     this.depth = Math.ceil((maxZ + REACH - this.top) / STEP) + 1;
-    PLACE.set(this.place, { corner: [this.left, this.top], step: 1 / STEP });
+    PLACE.set(this.place, { corner: [this.left, this.top], step: 1 / STEP, lap: 1 / (layout?.length ?? 1), ...asphaltOf(layout) });
     this.roads = new Float32Array(4 * this.width * this.depth);
     if (!layout) { for (let i = 1; i < this.roads.length; i += 2) this.roads[i] = REACH; return; }
     const levels = crossing(layout);
