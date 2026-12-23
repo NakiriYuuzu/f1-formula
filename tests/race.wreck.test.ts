@@ -236,14 +236,15 @@ describe('thrown up by another tyre', () => {
       if (flag === 'red') expect(forceIncident(world, track, 'red')).toBe(true);
       climbed(world, car, 1, 900);
       const w = car.phys.internal.wreck!;
-      Object.assign(w, { wz: 5, vy: 6 });
-      step(world, 5, () => w.over);
+      Object.assign(w, { lift: 1, vy: 0, wx: 0, wy: 0, wz: 0 });
+      Object.assign(car.phys, { pitch: 0, roll: Math.PI });
       // slower than what race control takes for standing, longer than it waits for
       step(world, 3, () => {
         const { phys: p } = car, along = projectToTrack(track, p.x, p.z, p.trackIndex).heading;
         p.vx = forwardX(along);
         p.vz = forwardZ(along);
       });
+      expect(w.over && uprightness(car.phys) < 0).toBe(true);
       expect(w.still).toBe(0);
       expect(car.status).not.toBe('retired');
       step(world, 5, () => car.status === 'retired');

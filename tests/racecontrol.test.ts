@@ -143,19 +143,21 @@ describe('safety car', () => {
 
 describe('virtual safety car', () => {
   test('AI keeps a positive delta; a human driving flat out is warned and penalised', () => {
-    const { world, track } = race({ layout: 'mirage-sands', laps: 5 });
+    // the human leads: nobody in its way who keeps to the VSC
+    const { world, track } = race({ layout: 'mirage-sands', laps: 5, start: 1 });
     run(world, track, 40);
     expect(forceIncident(world, track, 'vsc')).toBe(true);
-    expect(world.session.control.mode).toBe('vsc');
+    const c = world.session.control;
+    expect(c.mode).toBe('vsc');
     const player = world.cars.find((c) => c.playerIndex === 0)!;
     let minAiDelta = Infinity;
     let warnings = 0;
     let penalties = 0;
     for (let i = 0; i < Math.round(15 / SIM_DT); i++) {
-      // the human ignores the VSC: full throttle on the racing line
+      // the human ignores the VSC: the AI's racing input as if the race were green
+      c.mode = 'green';
       const input = computeAIInput(world, player, track, SIM_DT);
-      input.throttle = 1;
-      input.brake = 0;
+      c.mode = 'vsc';
       stepWorld(world, track, [input, null], SIM_DT);
       for (const e of world.events) {
         if (e.type === 'controlWarning' && e.carId === player.id) warnings++;
@@ -163,12 +165,12 @@ describe('virtual safety car', () => {
         if (e.type === 'penalty' && e.carId === player.id && e.reason === '低於虛擬安全車最短時間') penalties++;
       }
       world.events.length = 0;
-      for (const c of world.cars) {
-        if (c.playerIndex === -1 && c.status === 'running' && c.pit.phase === 'none' && c.flags.delta !== null && i > 600) {
-          minAiDelta = Math.min(minAiDelta, c.flags.delta);
+      for (const o of world.cars) {
+        if (o.playerIndex === -1 && o.status === 'running' && o.pit.phase === 'none' && o.flags.delta !== null && i > 600) {
+          minAiDelta = Math.min(minAiDelta, o.flags.delta);
         }
       }
-      if (world.session.control.mode !== 'vsc') break;
+      if (c.mode !== 'vsc') break;
     }
     expect(minAiDelta).toBeGreaterThan(-0.3);
     expect(warnings).toBeGreaterThan(0);
