@@ -67,7 +67,9 @@ const STEER_SLIP_SPARE = 0.01;
  * Share of a bend's change of curvature up to the aim point that an arc through that point holds too early: a third on
  * paper, less for the time the car takes to turn in.
  */
-const ARC_LEAD = 0.25;
+const ARC_LEAD = 0.2;
+/** Wheel angle (rad) per rad/s the car turns less than its arc asks for. */
+const TURN_HOLD = 0.1;
 /** Lateral use (1 = the plan's limit) an arc may ask for before the car slows down for it. */
 const ARC_SPARE = 1.05;
 /** Opposite lock (rad) per radian the rear slips beyond CATCH_SLIP: near its peak, more than any corner needs. */
@@ -634,6 +636,8 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   // off its line it may need a tighter arc than the plan knew of: slow down to what that arc allows
   if (use > ARC_SPARE) target = Math.min(target, v * Math.sqrt(ARC_SPARE / use));
   let angle = Math.atan(arc * spec.wheelbase) + Math.sign(arc) * understeer(air, p.fuelKg, v, use, dragUse(cap, v), p.drs.open ? spec.drsRearDownforceScale : 1);
+  // … and what the car still turns too little or too much for it: rear tyres busy driving in the wet let it swing about its way
+  angle += TURN_HOLD * (arc * v + fin(p.yawRate));
   if (ai.mistakeTimer > 0) angle *= 0.97;
   const slideR = fin(p.slipAngleRear);
   const slideExcess = Math.abs(slideR) - Math.abs(fin(p.slipAngleFront)) - 0.02;
