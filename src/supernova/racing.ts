@@ -33,6 +33,8 @@ import type { Part } from './contract';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
+import type { Seat } from './people/crowd';
+import { engineers } from './people/garage';
 import { PitLane } from './people/motion/pitLane';
 import { kitOf } from './people/person';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
@@ -104,8 +106,8 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
   return cars;
 }
 
-function trackMesh(track: BuiltTrack, lamps: number[], city?: City, teamColors?: string[]): Mesh {
-  const parts = buildWorld(track, 'race', lamps, city, teamColors).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
+function trackMesh(track: BuiltTrack, lamps: number[], seats: Seat[], city?: City, teamColors?: string[]): Mesh {
+  const parts = buildWorld(track, 'race', lamps, city, teamColors, seats).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
   const home = poseAt(track, 0, 0);
   for (const light of startLights()) {
     light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
@@ -144,21 +146,23 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
   const offset = (axles.cgToFront - axles.cgToRear) / 2;
   const dims = { ...carDims(), eyeY: .735, eyeZ: offset + .29 * axles.wheelbase / 3.6, frontAxleZ: axles.cgToFront };
   const rig: RigContext = { track, frame, time: 0, tvSpots, tunnels, settings: opts.settings, dims, steady: true };
-  const lamps: number[] = [];
+  const lamps: number[] = [], seats: Seat[] = [];
   const models: Models = {
-    layout: track, track: trackMesh(track, lamps, city, opts.teamColors), lamps: new Float32Array(lamps), teams: [], circuits: [],
+    layout: track, track: trackMesh(track, lamps, seats, city, opts.teamColors), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
     race: { full, corners, cars: raceCars(opts) }, furniture: furnish(track, frame, tunnels),
   };
-  const lane = new PitLane(track, frame, (opts.teamColors ?? []).map((colour, i) => {
-    const cars = opts.cars.filter(({ pitBox }) => pitBox === i);
-    return { cars: cars.map(({ carId }) => carId), kit: kitOf(cars[0]?.livery ?? { primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
-  }));
-  return { models, rig, axles, lane, tools: crewInstances(lane, blankets(lane, opts.teamColors ?? [])) };
+  // Who belongs to which team: drivers by car, mechanics and engineers by bay.
+  const liveries = new Map(opts.cars.map(({ carId, livery }) => [carId, kitOf(livery)])), bays = (opts.teamColors ?? []).map((colour, i) => {
+    const cars = opts.cars.filter(({ pitBox }) => pitBox === i).map(({ carId }) => carId);
+    return { cars, kit: liveries.get(cars[0]) ?? kitOf({ primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
+  });
+  const lane = new PitLane(track, frame, bays), people = { kits: liveries, gather: [() => lane.people, engineers(track, bays.map(({ kit }) => kit))] };
+  return { models, rig, axles, lane, people, tools: crewInstances(lane, blankets(lane, opts.teamColors ?? [])) };
 }
 
 /** Two stacks of four wheels in their blankets stand beside every garage door. */
 function blankets(lane: PitLane, colours: readonly string[]): Stack[] {
-  return lane.doors.flatMap(({ x, y, z, yaw, side }, i) => [-5.2, 5.2].flatMap(along => {
+  return lane.doors.flatMap(({ x, y, z, yaw, side }, i) => [-5.7, 5.7].flatMap(along => {
     const { r, g, b } = new Color(colours[i]).lerp(new Color('#2a2c31'), .55), sin = Math.sin(yaw), cos = Math.cos(yaw);
     return [0, 1, 2, 3].map((level): Stack => ({ x: x + along * sin + side * .75 * cos, y: y + .2 + level * .41, z: z + along * cos - side * .75 * sin, colour: [r, g, b] }));
   }));
@@ -185,9 +189,9 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
-  const { models, rig, axles, lane, tools } = prepare(track, opts, await loadCity(track.def.id));
+  const { models, rig, axles, lane, people, tools } = prepare(track, opts, await loadCity(track.def.id));
   let tier = renderTier(opts.settings);
-  let draw = await createRenderer(device, format, models, tier, tools);
+  let draw = await createRenderer(device, format, models, tier, tools, people);
   let resolution = new DynamicResolution(tier.minScale);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
   catch (error) { draw.dispose(); throw error; }
@@ -209,7 +213,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
     building = true;
     tier = next;
     try {
-      const replacement = await createRenderer(device, format, models, next, tools);
+      const replacement = await createRenderer(device, format, models, next, tools, people);
       if (disposed) { replacement.dispose(); return; }
       draw.dispose();
       draw = replacement;

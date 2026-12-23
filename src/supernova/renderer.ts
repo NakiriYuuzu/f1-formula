@@ -7,6 +7,7 @@ import { FRAME, setFrame } from './render/frame';
 import { createSceneGpu, DEPTH, HDR } from './render/gpu';
 import type { FrameView, Sees, Stage } from './render/layer';
 import { LAYERS } from './render/layers';
+import type { PeopleSource } from './render/layers/people';
 import { createMirror } from './render/mirror';
 import { createOcclusion } from './render/occlusion';
 import { perSize } from './render/perSize';
@@ -20,16 +21,18 @@ import { createTimer } from './render/timer';
 /** The eye may move this far on its own between two frames (m), and turn this far (cosine), before it counts as a cut. */
 const CUT_DISTANCE = 2, CUT_TURN = .6;
 
-export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, models: Models, tier: RenderTier, crew?: ReturnType<typeof crewInstances>) {
+export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, models: Models, tier: RenderTier, crew?: ReturnType<typeof crewInstances>,
+  who: Pick<PeopleSource, 'gather' | 'kits' | 'teams'> = { gather: [], kits: new Map() }) {
   const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
   const uniforms = device.createBuffer({ size: data.frame.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const poses = device.createBuffer({ size: data.poses.byteLength + (crew?.poses.byteLength ?? 0), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const { gpu, none, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);
   const target = (label: string, width: number, height: number, format: GPUTextureFormat, samples = 1, use = GPUTextureUsage.TEXTURE_BINDING) =>
     device.createTexture({ label, size: [width, height], format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT | use });
+  const people: PeopleSource = { ...who, seats: models.seats ?? [], beside: [] };
   const timer = createTimer(device), lap = await createRoadInputs(gpu, data.road);
   const [post, shadows, occlusion, probe, mirror, layers] = await Promise.all([
-    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew, lap }))),
+    createPost(gpu, format), createShadows(gpu, data), createOcclusion(gpu), createProbe(gpu), createMirror(gpu), Promise.all(LAYERS.map(create => create(gpu, { models, data, crew, people, lap }))),
   ]);
 
   const sized = perSize((width, height) => {

@@ -26,3 +26,10 @@ Blue: Concrete Wall 007 luminance, https://polyhaven.com/a/concrete_wall_007
 Poly Haven CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 
 Oak (oak.webp) generated locally by tools/supernova/vegetation.py.
+
+People (people/people.bin and people/*.webp)
+Bodies, clothes, shoes, hair, faces and skin: MakeHuman, https://github.com/makehumancommunity/makehuman (base mesh, skeleton, targets)
+and its system assets, https://files2.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/ • released by Data Collection AB, Joel Palmius and Jonas Hauquier in September 2020
+Reshaped to one skeleton, bound to it, coloured and reduced by tools/people. Helmets, gloves, belts, radios, headsets, caps, ponchos, umbrellas
+and bags are made by tools/people/build.ts.

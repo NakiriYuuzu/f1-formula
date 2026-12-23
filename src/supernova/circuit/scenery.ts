@@ -2,6 +2,8 @@ import type { Part } from '../contract';
 import { Batch, frame, type Point } from './geometry';
 import { HALF_WIDTH, LENGTH, pointAt } from './index';
 import { BEVEL, BLOCK, HALF_LAP, KERB_WIDTH, STRAIGHT, kerbHeight } from './profile';
+import type { Seat } from '../people/crowd';
+import { BENCH } from '../people/poses';
 
 function materials() {
   return {
@@ -24,8 +26,7 @@ function materials() {
     concrete: new Batch('Pit apron and terraces', 0x949da0),
     canopy: new Batch('Grandstand wing roofs', 0xe9ede9, 0.55),
     seat: new Batch('Grandstand seating', 0x29658a),
-    coral: new Batch('Coral spectator section', 0xe05639),
-    faces: new Batch('Spectators', 0xac775b),
+    coral: new Batch('Coral section', 0xe05639),
     bark: new Batch('Palm trunks', 0x82684b),
     pine: new Batch('Maritime pines', 0x244e3e, 1),
     leaf: new Batch('Palm fronds', 0x50763c, 1),
@@ -248,9 +249,8 @@ function pits(m: Kit) {
   for (const z of [123, 130]) m.rail.taper(26, z, 22.7, z === 123 ? 30 : 26, 0.14, 0.046);
 }
 
-function grandstand(m: Kit, x: number, z: number, yaw: number) {
-  const p = frame(x, z, yaw);
-  const shirts = [m.teal, m.coral, m.gold, m.shell, m.navy, m.seat];
+function grandstand(m: Kit, x: number, z: number, yaw: number, seats: Seat[]) {
+  const p = frame(x, z, yaw), [ax, , az] = p(0, 0, 0), [bx, , bz] = p(1, 0, 0), facing = Math.atan2(bx - ax, bz - az);
   for (let row = 0; row < 14; row++) {
     const u = -row * 0.95, h = 1.5 + 0.52 * row;
     m.concrete.box(...p(u, h - 0.32, 0), 0.96, 0.64, 58, yaw);
@@ -258,10 +258,8 @@ function grandstand(m: Kit, x: number, z: number, yaw: number) {
     for (let col = 0; col < 80; col++) {
       const n = 80 * row + col + z;
       if (col % 16 < 2 || noise(n) < 0.22) continue;
-      const v = (col - 40) * 0.72, top = h + 0.91 + 0.22 * noise(n * 3);
-      const shirt = shirts[Math.floor(noise(2 * n + 7) * shirts.length)];
-      shirt.quad(p(u, h + 0.34, v - 0.24), p(u, top, v - 0.18), p(u, top, v + 0.18), p(u, h + 0.34, v + 0.24));
-      m.faces.quad(p(u, top, v - 0.1), p(u, top + 0.23, v - 0.1), p(u, top + 0.23, v + 0.1), p(u, top, v + 0.1));
+      const [sx, sy, sz] = p(u - .16, h + .36 - BENCH, (col - 40) * .72);
+      seats.push({ x: sx, y: sy, z: sz, yaw: facing, seed: noise(2 * n + 7) });
     }
   }
   m.navy.box(...p(-6.5, 0.6, 0), 13.8, 1.2, 58, yaw);
@@ -362,7 +360,7 @@ function harbour(m: Kit) {
   }
 }
 
-export function buildCircuit(lamps?: number[]): Part[] {
+export function buildCircuit(lamps?: number[], seats: Seat[] = []): Part[] {
   const kit = materials();
   pavement(kit);
   finish(kit);
@@ -373,10 +371,10 @@ export function buildCircuit(lamps?: number[]): Part[] {
   pits(kit);
   finish(kit, 'Race-control');
   for (const z of [46, 110, 174]) {
-    grandstand(kit, -21, z, 0);
+    grandstand(kit, -21, z, 0, seats);
     finish(kit, `Grandstand-${z}`);
   }
-  grandstand(kit, 76, -100, -Math.PI / 2);
+  grandstand(kit, 76, -100, -Math.PI / 2, seats);
   finish(kit, 'Grandstand-coast');
   vegetation(kit);
   harbour(kit);

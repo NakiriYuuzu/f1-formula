@@ -46,7 +46,7 @@ const WEAR = 45;
 export interface EffectsUniform { wgsl: string; resource: GPUBindingResource }
 
 /** What the cars throw up and leave behind: smoke, dust, spray, sparks, stones and tyre marks, and the rain. One recorder for all views, see effects/recorder.ts. */
-export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
+export const effects: LayerFactory = async (gpu, { models, data, people, lap }) => {
   const { device, tier } = gpu, track = models.layout;
   const tunnels = track ? layoutFeatures(track, sites[track.def.id]).filter(feature => feature.kind === 'tunnel') : [];
   const racing = track && models.race, { furniture } = models, signals = racing && new Signals(track);
@@ -57,7 +57,7 @@ export const effects: LayerFactory = async (gpu, { models, data, lap }) => {
   const fx: EffectsUniform = { wgsl: FX.wgsl, resource: { buffer: uniform } };
   const [puffs, bits, marks, weather, props, finale] = await Promise.all([
     createPuffs(gpu, recorder, data, fx), createBits(gpu, recorder, fx), createMarks(gpu, recorder, fx, lap), createWeather(gpu, fx),
-    wreck && createProps(gpu, { furniture, wreck, signals, loose, lap }), racing && createFinale(gpu, track, data.frame, fx),
+    wreck && createProps(gpu, { furniture, wreck, signals, loose, lap, beside: people?.beside }), racing && createFinale(gpu, track, data.frame, fx),
   ]);
 
   /** Under the roof of a tunnel it does not rain. */

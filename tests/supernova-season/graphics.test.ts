@@ -5,6 +5,8 @@ import { TrackFrame } from '../../src/render/track/trackFrame';
 import { CORNERS } from '../../src/supernova/contract';
 import { crewInstances } from '../../src/supernova/crew';
 import { PitLane } from '../../src/supernova/people/motion/pitLane';
+import { kitOf } from '../../src/supernova/people/person';
+import { JOINT_FLOATS, JOINTS as JOINTS_OF } from '../../src/supernova/people/skeleton';
 import { FILM_GRID } from '../../src/data/filmGrid';
 import { axleGeometry, createCarSpec } from '../../src/physics/spec';
 import { DEFAULT_SETUP } from '../../src/core/defaults';
@@ -28,10 +30,9 @@ function state(carId: number, s: number): CarRenderState {
 }
 
 test('WebGPU pit box: 22 people wait, serve the right car, stand still with the clock, and clear the box after release', () => {
-  const lane = new PitLane(track, new TrackFrame(track), [{ cars: [3, 4] }]), data = crewInstances(lane, []);
+  const kit = kitOf(FILM_GRID.teams[0].livery), lane = new PitLane(track, new TrackFrame(track), [{ cars: [3, 4], kit }]), data = crewInstances(lane, []);
   const { x, z, yaw, side } = lane.doors[0], away = 8, box = poseAt(track, 0, 0);
   const c = { ...state(3, 0), x: x - side * away * Math.cos(yaw), z: z + side * away * Math.sin(yaw), yaw, y: box.y, speed: 0 }, other = { ...c, carId: 4, z: c.z + 22 };
-  const count = (name: string) => data.batches.find(b => b.mesh === names.get(name))!.source.count, names = new Map(data.batches.map((b, i) => [i === 0 ? 'torso' : `${i}`, b.mesh]));
   function capture(kind?: PitWork['kind'], service = -2, time = 1) {
     const work = kind && { kind, progress: .5, activeSeconds: kind === 'penalty' ? 0 : 3, left: 3, corner: 2, compound: c.compound, seconds: 8, tyres: 2.5 };
     lane.update([{ ...c, pitService: kind ? service : undefined, pitWork: work }, other], time, []);
@@ -39,11 +40,19 @@ test('WebGPU pit box: 22 people wait, serve the right car, stand still with the 
     expect(total).toBeLessThanOrEqual(data.poses.length / 20);
     expect(data.poses.every(Number.isFinite)).toBe(true);
     expect(lane.service(4)).toBeUndefined();
-    return data.poses.slice(0, total * 20);
+    return [...data.poses.slice(0, total * 20), ...lane.people.flatMap(({ x, y, z, figure }) => [x, y, z, ...figure])];
   }
   capture();
   expect(lane.service(3)).toBeUndefined();
-  expect(count('torso')).toBe(22);
+  expect(lane.people.length).toBe(22);
+  for (const { kit: own, figure, y } of lane.people) {
+    expect(own).toBe(kit);
+    expect(figure.every(Number.isFinite)).toBe(true);
+    // The lower foot is on the ground of the box.
+    expect(Math.min(...(['footL', 'footR'] as const).map(name => figure[JOINTS_OF.indexOf(name) * JOINT_FLOATS + 1]))).toBeCloseTo(.085, 1);
+    expect(Math.abs(y - lane.doors[0].y)).toBeLessThan(.12);
+  }
+  expect(new Set(lane.people.map(({ seed }) => seed.toFixed(3))).size).toBe(22);
   const waiting = capture('penalty');
   expect(lane.service(3)).toEqual({ front: 0, rear: 0, off: 0, gone: 0 });
   const poses = new Set([waiting.join(',')]);

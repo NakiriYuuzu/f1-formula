@@ -1,19 +1,4 @@
-// Finishes with holes: leaves, people. Coverage becomes MSAA samples.
-fn spectator(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
-  let shirt = (*s).base;
-  let seed = hash(vec2f(floor(uv.x * .5), shirt.r));
-  let p = vec2f(fract(uv.x * .5) * 2 - .5, uv.y);
-  let head = length((p - vec2f((seed - .5) * .15, .15)) * vec2f(.6, 1.));
-  let shoulders = length(vec2f(p.x * .54, max(0., .43 - p.y))) - .214;
-  let px = clamp((length(k.du) + length(k.dv)) * .16, .013, .23);
-  let skin = mix(vec3f(.125, .068, .041), vec3f(.74, .49, .345), seed);
-  let cap = mix(vec3f(.026, .018, .012), shirt, step(.57, seed));
-  let base = mix(shirt, mix(skin, cap, 1 - smoothstep(.09, .135, p.y)), 1 - smoothstep(.098, .13, head));
-  (*s).base = base * ((.5 + .34 * seed) * (1 - .6 * smoothstep(.56, .92, p.y)));
-  (*s).rough = .88;
-  (*s).metal = 0;
-  return 1 - smoothstep(-px, px, min(head - .122, shoulders));
-}
+// A finish with holes: leaves. Coverage becomes MSAA samples.
 fn leaves(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
   let card = textureSampleGrad(oak, linearSampler, uv, k.du, k.dv);
   let canopy = 1 - smoothstep(.14, .83, uv.y);
@@ -39,7 +24,6 @@ fn leaves(s: ptr<function, Surface>, k: Slopes, uv: vec2f) -> f32 {
   var coverage = 1.;
   switch (in.kind) {
     case LEAVES: { coverage = leaves(&s, k, in.material.xy); }
-    case SPECTATOR: { coverage = spectator(&s, k, in.material.xy); }
     default: {}
   }
   // Without MSAA a pixel is all or nothing.
