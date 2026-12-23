@@ -129,6 +129,7 @@ export function cheering(figure: Figure, { stir, turn }: Mood, sits: boolean, ti
     else set(.27, 1.74 + .09 * beat(1.35), .12, false, -1, 0, 0, 0, 1, 0);
     hand.from = high > 0 ? hanging[i] : knees[i]; hand.to = high > 0 ? to : hanging[i]; hand.s = high > 0 ? high : rise;
   }
+  goals.rest = 1;
   look[0] = 4 * Math.sin(turn); look[1] = body[1] + .55; look[2] = body[2] + 4 * Math.cos(turn);
   solve(figure, 1, nothing, at);
   for (let o = 0; o < figure.length; o += 8) { figure[o] += at[0]; figure[o + 2] += at[1]; }

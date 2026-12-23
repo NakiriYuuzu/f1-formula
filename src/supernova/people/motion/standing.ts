@@ -5,14 +5,14 @@
 import { JOINT_FLOATS, type Figure } from '../skeleton';
 import { BODY, THING_FLOATS } from './body';
 import { chance, hump, wander } from './math';
-import { grip, HANDS, Plan, press, stance, type More, type Stance } from './plan';
+import { FOLDED, grip, HANDS, Plan, press, stance, type More, type Stance } from './plan';
 import type { Task } from '../../effects/marshal';
 
 /** Height of a desk to stand at, and how far from the middle of him the hands lie on it (m). */
 const DESK = 1.055, KEYS = [.13, .37], MOUSE = [.33, .36];
 const key = press(0, 0, 0, 0, 0, -1, 0, { close: .5, fz: 1 }), keys = [key, { ...key, on: 1 }] as const, mouse = { ...key, on: 2, close: .35 };
 /** At the ear, on the cup of the headset. */
-const ear = { ...HANDS.helmet, x: .115, wrist: undefined }, folded = [HANDS.folded, { ...HANDS.folded, y: HANDS.folded.y + .055, z: HANDS.folded.z + .035, wrist: undefined }] as const;
+const ear = { ...HANDS.helmet, x: .115, wrist: undefined };
 /** Places on the screens before him. */
 const SCREENS = [[-.42, -.2, .9], [.38, -.16, .9], [0, -.22, .9], [.08, -.42, .6]] as const;
 
@@ -34,10 +34,10 @@ function planOf(work: Work | Task, seed: number): Plan {
     for (let t = .6, n = 0; t < PERIOD - 1; t += own(10 + n, 1.6, 3.4), n++) { const [x, y, z] = SCREENS[Math.floor(own(30 + n, 0, 4)) % 4]; plan.look(t, t + .35, -1, x, y, z); }
     return plan.look(PERIOD - .5, PERIOD - .1, -1, 0, -.25, 2.5);
   }
-  const talks = work === 'radio', arms = talks ? [HANDS.hips, ear] as const : own(5, 0, 1) < .6 ? folded : [HANDS.hips, HANDS.hips] as const, plan = new Plan(seed, first, arms);
+  const talks = work === 'radio', arms = talks ? [HANDS.hips, ear] as const : own(5, 0, 1) < .6 ? FOLDED : [HANDS.hips, HANDS.hips] as const, plan = new Plan(seed, first, arms);
   // Arms down for a while, a step, and back.
   if (talks) plan.hand(1, a, a + .8, HANDS.hang, [.05, 0, .1]).go(b - 2, b - 1.2, second).hand(0, b, b + .8, HANDS.hang).hand(1, b + 3, b + 3.8, ear, [.05, 0, .1]).hand(0, c, c + .8, HANDS.hips).go(c + 1.5, c + 2.4, first);
-  else plan.hand(0, a, a + .9, HANDS.hang, [.08, 0, .1]).hand(1, a + .1, a + .95, HANDS.hang, [.08, 0, .1]).go(b - 2, b - 1.2, second).hand(0, b, b + .9, arms === folded ? HANDS.hips : HANDS.ready)
+  else plan.hand(0, a, a + .9, HANDS.hang, [.08, 0, .1]).hand(1, a + .1, a + .95, HANDS.hang, [.08, 0, .1]).go(b - 2, b - 1.2, second).hand(0, b, b + .9, arms === FOLDED ? HANDS.hips : HANDS.ready)
     .hand(0, c, c + .9, arms[0], [.05, 0, .1]).hand(1, c + .12, c + 1, arms[1], [.05, 0, .1]).go(c + 1.5, c + 2.4, first);
   for (let t = .8, n = 0; t < PERIOD - 1.2; t += own(10 + n, 2, 4.5), n++) plan.look(t, t + .45, -1, own(30 + n, -2.4, 2.4), own(50 + n, -.45, .1), 2.5);
   return plan.look(PERIOD - .6, PERIOD - .1, -1, 0, -.25, 2.5);

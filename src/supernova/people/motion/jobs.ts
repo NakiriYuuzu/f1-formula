@@ -6,7 +6,7 @@
 import { THING_FLOATS } from './body';
 import { Curve, qMix, span } from './math';
 import { grip, HANDS, Plan, press, stance, STANCES, type Stance } from './plan';
-import { AXLES, CAR, carried, FRONT_HANDLE, HELD, NOSE_NEW, NOSE_OLD, put, SCRIPT, TAIL_NEW, TAIL_OLD, TOOL, WORK, type Act, type Clock, type PitCrew } from './stop';
+import { AXLES, CAR, carried, FRONT_HANDLE, HELD, JACK, NOSE_NEW, NOSE_OLD, put, SCRIPT, SPARES, TAIL_NEW, TAIL_OLD, TOOL, WORK, type Act, type Clock, type PitCrew } from './stop';
 
 type Swap = 'nose' | 'tail';
 /** So much damage to a wing gets a new one. How long the rules of the game make a nose, a rear wing take (s), see race/pitlane.ts: less damage is touched up in a share of that. */
@@ -29,6 +29,8 @@ interface Work {
   stroke: Point; pace: number;
   /** so long before the job ends he is back (s) */
   ready: number;
+  /** which way his palms press there, and his fingers point; one for both unless there are two */
+  palms?: readonly (readonly [number, number, number, number, number, number])[];
 }
 type Point = readonly [number, number, number];
 
@@ -50,26 +52,27 @@ export class Jobs {
   private exchangeNose(): void {
     const { crew, nose } = this, s = -crew.lane, bar = (on: number) => [grip(on, -.33, .012, .03, .8, 0, .6), grip(on, .33, .012, .03, -.8, 0, .6)] as const;
     // The one who takes the old one: out to stand before the car, in for the nose, and home with it.
-    const [l, r] = bar(NOSE_OLD), old = this.again(14);
+    const [l, r] = bar(NOSE_OLD), old = crew.people[14].plan.branch(-50).hands(-14, -13.3, HANDS.hang);
     crew.out(old, -2.6, stance('ready', s * .35, 4.75, Math.PI + s * .1, { y: .86, lean: .2 })).look(-3, -2, CAR, 0, .3, 3)
       .go(.03, .92, stance('stoop', 0, 3.52, Math.PI, { y: .74, lean: .86 }), true).hand(0, .15, 1.05, l).hand(1, .15, 1.05, r).look(.1, .5, NOSE_OLD)
       .go(1.22, 1.72, stance('stoop', 0, 4.02, Math.PI, { y: .84, lean: .34 }), true).go(1.72, 2.72, stance('ready', s * 1.75, 5.1, s * 2.2, { y: .9, lean: .08 }), true);
     const { x, z } = old.first, home = crew.retire(old, 2.86);
     old.look(2, 2.5, -1, 0, -.2, 4).go(home + .1, home + .8, stance('stoop', x, z, s * Math.PI / 2, { y: .72, lean: .9 }))
-      .hands(home + .9, home + 1.4, HANDS.hang).go(home + 1, home + 1.8, stance('stand', x, z, s * Math.PI / 2));
+      .hands(home + .9, home + 1.4, HANDS.hang).go(home + 1, home + 2, old.first).hands(home + 2.1, home + 2.9, ...crew.pulls(SPARES[0] + 1));
     nose.set(14, old);
     // The one with the new one waits ahead of the box on the side of the lane, and comes in when the old one is out of the way.
-    const [a, b] = bar(NOSE_NEW), fresh = this.again(15);
+    const [a, b] = bar(NOSE_NEW), { plan: second } = crew.people[15], fresh = new Plan(second.seed, { ...second.first, yaw: crew.lane * Math.PI / 2 });
     crew.out(fresh.hand(0, -100, -99, a).hand(1, -100, -99, b), -2.2, stance('ready', -s * 1.75, 6.0, Math.PI, { y: .9, lean: .08 })).look(-3, -2, CAR, 0, .3, 2)
       .go(1.9, 3.05, stance('ready', 0, 4.12, Math.PI, { y: .86, lean: .24 }), true).go(3.08, 3.6, stance('stoop', 0, 3.54, Math.PI, { y: .74, lean: .84 }), true)
-      .hands(4.3, 4.75, HANDS.reach).go(4.4, 6.5, stance('stand', s * 2.7, 5.4, s * 1.1)).hands(5, 5.6, HANDS.hang).look(4.6, 5.2, -1, 0, -.1, 4);
-    crew.back(fresh, 3.2, 0, NOSE);
+      .hands(4.3, 4.75, HANDS.reach).go(4.4, 5.4, stance('ready', s * 1.35, 4.35, Math.PI + s * .3, { y: .9, lean: .1 }), true).go(5.5, 7.9, stance('stand', s * 2.7, 5.4, s * 1.1)).hands(5, 5.6, HANDS.hang).look(4.6, 5.2, -1, 0, -.1, 4);
+    const there = crew.back(fresh, 3.2, 0, NOSE);
+    fresh.go(there, there + .9, second.first).hands(there + 1, there + 1.8, ...crew.pulls(SPARES[1] + 1));
     nose.set(15, fresh);
     // The front jack waits farther off, and is under the nose when that is on.
     const jack = this.again(12), wait = crew.people[12].plan.branch(HELD);
     const [jl, jr] = [grip(FRONT_HANDLE, -.2, 0, 1.15, 1, 0, 0), grip(FRONT_HANDLE, .2, 0, 1.15, -1, 0, 0)];
-    crew.out(jack, -2.2, stance('ready', -s * .3, 7.9, Math.PI, { y: .88, lean: .16 })).hand(0, -100, -99, jl).hand(1, -100, -99, jr).look(-3, -2, CAR, 0, .3, 3);
-    jack.go(3.9, NOSE - .3, wait.here, true);
+    crew.out(jack, -2.2, stance('ready', -s * .3, 7.6, Math.PI, { y: .88, lean: .16 }), JACK).hand(0, -100, -99, jl).hand(1, -100, -99, jr).look(-3, -2, CAR, 0, .3, 3);
+    jack.go(3.7, NOSE - .3, wait.here, true);
     nose.set(12, jack);
     // Two undo the fasteners beside the nose, step back for the exchange, and fasten the new one.
     for (const i of [18, 20]) {
@@ -99,9 +102,10 @@ export class Jobs {
       .shift(3.7, 4.15, { y: .80, lean: .52 }).hands(4.2, 4.65, HANDS.ready).resume(4.22, 6.75, rear, HELD, 6.2);
     tail.set(13, old);
     const [a, b] = side(TAIL_NEW), { plan: fetcher } = crew.people[21], fresh = new Plan(fetcher.seed, fetcher.first);
-    const far = Math.hypot(fresh.here.x, fresh.here.z + 4.1) / 2.7 + .9;
-    fresh.hand(0, -100, -99, a).hand(1, -100, -99, b).go(Math.max(.1, 4.65 - far), 4.7, stance('ready', 0, -3.75, 0, { y: .9, lean: .08 })).look(3, 4, CAR, 0, .8, -2.2).go(4.75, 5.4, stance('ready', 0, -2.98, 0, { y: .88, lean: .3 }), true)
-      .hands(6.3, 6.7, HANDS.ready).go(6.5, 7.9, stance('ready', -s * 1.8, -5, 0, { y: .9, lean: .1 }), true).hands(7.4, 8, HANDS.hang);
+    // Round behind the two who undo it.
+    const aside = stance('ready', s * 1.9, -5, -s * .9, { y: .9, lean: .08 }), far = Math.hypot(fresh.here.x - aside.x, fresh.here.z - aside.z) / 2.5 + 1;
+    fresh.hand(0, -100, -99, a).hand(1, -100, -99, b).go(2.85 - far, 2.85, aside).go(2.95, 4.55, stance('ready', 0, -3.75, 0, { y: .9, lean: .08 }), true).look(3, 4, CAR, 0, .8, -2.2).go(4.75, 5.4, stance('ready', 0, -2.98, 0, { y: .88, lean: .3 }), true)
+      .hands(6.2, 6.6, HANDS.ready).go(6.4, 8.1, stance('ready', -s * 1.8, -5, 0, { y: .9, lean: .1 }), true).hands(7.4, 8, HANDS.hang);
     crew.back(fresh, 3.4, 0, TAIL);
     tail.set(21, fresh);
     // The two who wait behind the rear wheels undo and fasten it.
@@ -116,7 +120,7 @@ export class Jobs {
     return {
       old: [{ from: -100, curve: new Curve([[OFF.tail, ...at], [2.35, 0, y + .16, z - .16, 0, 0], [2.8, 0, y + .2, z - .62, 0, 0]]), held: [2.4, 2.85] as const },
         { from: 3.7, curve: new Curve([[3.75, lx, y + .2, lz, -s * .4, 0], [4.18, lx, .42, lz, -s * .4, 0]]), held: [100, 101] as const }],
-      fresh: [{ from: -100, curve: new Curve([[4.7, 0, y + .22, z - .76, 0, 0], [5.3, 0, y + .14, z - .08, 0, 0], [ON.tail, ...at]]), held: [4.6, 4.85] as const }],
+      fresh: [{ from: -100, curve: new Curve([[4.78, 0, y + .22, z - .76, 0, 0], [5.38, 0, y + .14, z - .08, 0, 0], [ON.tail, ...at]]), held: [4.6, 4.85] as const }],
     };
   }
 
@@ -124,11 +128,11 @@ export class Jobs {
   private worksOf(kind: string, corner: number): Work[] {
     const { lane } = this.crew, axle = AXLES[+(corner > 1)], garage = lane > 0 ? 19 : 17;
     switch (kind) {
-      case 'frontWing': return [18, 20].map((who, i) => ({ who, at: stance('kneel', 1.27, 3.12, -2.5, { lean: .4, bend: .3 }), hands: [[.72, .26, 2.62]], stroke: [.06, .01, .03], pace: 1.1 + .2 * i, ready: .4 }));
-      case 'rearWing': return [7, 10].map((who, i) => ({ who, at: stance('stoop', 1.12, -2.72, -.95, { y: .84, lean: .5, bend: .34 }), hands: [[.58, .70, -2.12], [.54, .52, -2.2]], stroke: [.0, .05, .03], pace: 1 + .2 * i, ready: .6 }));
-      case 'floor': return [17, 19].map((who, i) => ({ who, at: stance('kneel', 1.56, -.02, -1.5, { lean: .2, bend: .3 }), hands: [[.86, .15, -.22], [.86, .15, .18]], stroke: [.01, .01, .11], pace: .8 + .15 * i, ready: 1.6 }));
-      case 'suspension': return [{ who: corner * 3 + 1, at: stance('stoop', 1.3, axle.z - .78, -.9, { y: .72, lean: .74, bend: .42 }), hands: [[.60, .42, axle.z - .46], [.50, .27, axle.z - .50]], stroke: [.02, .035, .02], pace: 1.4, ready: .6 }];
-      case 'fuel': return [{ who: garage, at: stance('lunge', 1.06, -.36, -Math.PI / 2 - .3, { lean: .3, y: .86 }), hands: [[.42, .60, -.62], [.64, .64, -.60]], stroke: [.002, .002, 0], pace: .3, ready: 1.6 }];
+      case 'frontWing': return [18, 20].map((who, i) => ({ who, at: stance('kneel', 1.27, 3.12, -2.5, { lean: .4, bend: .3 }), hands: [[.72, .26, 2.62]], palms: [[0, -1, 0, -.6, 0, -.8]], stroke: [.06, .01, .03], pace: 1.1 + .2 * i, ready: .4 }));
+      case 'rearWing': return [7, 10].map((who, i) => ({ who, at: stance('stoop', 1.12, -2.72, -.95, { y: .84, lean: .5, bend: .34 }), hands: [[.58, .70, -2.12], [.54, .52, -2.2]], palms: [[-1, 0, 0, 0, -.2, 1], [0, -1, 0, -.7, 0, .7]], stroke: [.0, .05, .03], pace: 1 + .2 * i, ready: .6 }));
+      case 'floor': return [17, 19].map((who, i) => ({ who, at: stance('kneel', 1.56, -.02, -1.5, { lean: .2, bend: .3 }), hands: [[.86, .15, .18], [.86, .15, -.22]], palms: [[-1, -.2, 0, -.2, -1, 0]], stroke: [.01, .01, .11], pace: .8 + .15 * i, ready: 1.6 }));
+      case 'suspension': return [{ who: corner * 3 + 1, at: stance('stoop', 1.3, axle.z - 1.12, -.7, { y: .74, lean: .72, bend: .4 }), hands: [[.60, .42, axle.z - .46], [.50, .27, axle.z - .50]], palms: [[0, -1, 0, -.6, 0, .8]], stroke: [.02, .035, .02], pace: 1.4, ready: .6 }];
+      case 'fuel': return [{ who: garage, at: stance('lunge', 1.24, -.55, -Math.PI / 2 - .1, { lean: .44, y: .86 }), hands: [[.52, .60, -.50], [.52, .60, -.72]], stroke: [.002, .002, 0], pace: .3, ready: 1.6 }];
     }
     return [];
   }
@@ -141,12 +145,18 @@ export class Jobs {
       let there = .2 + Math.max(.55, way / 1.5);
       const kneels = !!work.at.knees[1], bent = { ...STANCES.stoop, x: work.at.x + .1, z: work.at.z, yaw: work.at.yaw };
       if (kneels) act.look(.05, .5, WORK).go(.2, there, bent, true).go(there, there += .8, work.at); else act.look(.05, .5, WORK).go(.2, there, work.at, true);
-      work.hands.forEach((h, i) => { if (h) act.hand(i as 0 | 1, there - .35, there + .15, press(WORK, h[0] - work.hands[0][0], h[1] - work.hands[0][1], h[2] - work.hands[0][2], -.8, -.6, 0, { close: .45 })); });
+      const { palms = [[-.8, -.6, 0, -.6, .8, 0]] } = work;
+      work.hands.forEach((h, i) => {
+        if (!h) return;
+        const [ax, ay, az, fx, fy, fz] = palms[i] ?? palms[0];
+        act.hand(i as 0 | 1, there - .35, there + .15, press(WORK, h[0] - work.hands[0][0], h[1] - work.hands[0][1], h[2] - work.hands[0][2], ax, ay, az, { close: .3, fx, fy, fz }));
+      });
       const back = there + .5;
-      // up from his knee before he goes
-      const up = kneels ? back + .8 : back;
+      // who goes far lets go first, and is up from his knee before he goes
+      const first = kneels || way > 1.2 ? .45 : 0, up = back + (kneels ? .8 : first && .25);
+      if (first) work.hands.forEach((h, i) => { if (h) act.hand(i as 0 | 1, back, back + first, HANDS.ready); });
       if (kneels) act.go(back, up, bent);
-      act.resume(up, up + Math.max(.6, way / 1.5), plan, HELD, back, true);
+      act.resume(up, up + Math.max(.6, way / 1.5), plan, HELD, back + first, true);
       return { who: work.who, plan: act, work, back };
     });
     this.works.set(key, made);
@@ -238,6 +248,6 @@ export class Jobs {
       for (let c = 0; c < 3; c++) things[o + c] = [x, y, z][c] + (things[w + c] - [x, y, z][c]) * on;
       qMix(things, o + 3, things, o + 3, things, w + 3, on);
     }
-    if (back > 0) carried(things, TOOL, plan, t, -.2, .92, .72, 0, 0, .5, back);
+    if (back > 0) carried(things, TOOL, plan, t, -.12, .98, .84, 0, -.2, .2, back);
   }
 }

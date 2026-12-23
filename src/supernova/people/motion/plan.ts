@@ -23,7 +23,7 @@ type Shape = Omit<Stance, 'x' | 'z' | 'yaw'>;
 const shape = (y: number, lean: number, bend: number, feet: Stance['feet'], idle = 1): Shape => ({ y, lean, bend, roll: 0, side: 0, twist: 0, feet, knees: [0, 0], idle });
 /** The stances of a crew. A knee on the ground carries the pelvis at a height that follows from the length of the thigh. */
 export const STANCES = {
-  stand: shape(.938, .03, .02, [[.12, .11, .12, 0], [-.12, .12, -.12, 0]]),
+  stand: shape(.955, .01, .02, [[.12, .05, .12, 0], [-.12, .06, -.12, 0]]),
   /** on the toes, before something happens */
   ready: shape(.86, .30, .22, [[.2, .22, .15, 0], [-.2, -.02, -.2, .12]], .6),
   /** bent over a wheel */
@@ -45,7 +45,7 @@ const goal = (on: number, x: number, y: number, z: number, ax: number, ay: numbe
 /** A fist around a bar of a thing; a is along the bar, towards the thumb. */
 export const grip = (on: number, x: number, y: number, z: number, ax: number, ay: number, az: number, more?: Partial<Goal>) => goal(on, x, y, z, ax, ay, az, more);
 /** The palm on a surface; a goes into it. */
-export const press = (on: number, x: number, y: number, z: number, ax: number, ay: number, az: number, more?: Partial<Goal>) => goal(on, x, y, z, ax, ay, az, { flat: true, close: .22, ...more });
+export const press = (on: number, x: number, y: number, z: number, ax: number, ay: number, az: number, more?: Partial<Goal>) => goal(on, x, y, z, ax, ay, az, { flat: true, close: .04, ...more });
 /** A hand held free, as the left one, from the ground of somebody upright: it moves with the chest. */
 const free = (x: number, y: number, z: number, ax: number, ay: number, az: number, more?: Partial<Goal>) => goal(CHEST, x, y - 1.22, z + .018, ax, ay, az, { close: .32, ...more });
 const l = Math.hypot(.3, .95);
@@ -60,12 +60,14 @@ export const HANDS = {
   hips: free(.20, .985, .02, .25, .55, .80, { close: .5, out: .55 }),
   up: free(.27, 1.93, .12, -.97, 0, -.243, { close: .06 }),
   /** a palm beside the head: done */
-  done: free(.29, 1.60, .26, -.95, .1, -.29, { close: .06 }),
+  done: free(.36, 1.62, .22, -.95, .1, -.29, { close: .06 }),
   folded: free(-.10, 1.20, .20, 0, .8, .6, { close: .4 }),
   /** at the side of the helmet */
   helmet: free(.13, 1.62, .05, -.2, .8, -.56, { close: .15, out: .8 }),
   knee: goal(KNEE_L, .01, .07, .075, 0, 0, -1, { flat: true, close: .4 }),
 };
+/** Arms crossed, the right one on top. */
+export const FOLDED = [HANDS.folded, { ...HANDS.folded, y: HANDS.folded.y + .055, z: HANDS.folded.z + .035, wrist: undefined }] as const;
 /** the same for the right hand */
 const mirrored = (g: Goal): Goal => g.on >= 0 ? g : { ...g, on: g.on === CHEST ? CHEST : KNEE_L + 0 === g.on ? g.on - 1 : g.on, x: -g.x, ax: -g.ax, fx: -g.fx, wrist: undefined };
 
@@ -130,19 +132,22 @@ export class Plan {
     this.key(a + time, this.last = there);
     return a + time;
   }
-  /** From one stance to the next between two moments, on as many steps as that takes. straight: does not turn to where he goes. */
-  go(a: number, b: number, to: Stance, straight = false): this {
+  /** From one stance to the next between two moments, on as many steps as that takes. straight: does not turn to where he goes. bow: goes round something, so far aside in the middle of the way (m). */
+  go(a: number, b: number, to: Stance, straight = false, bow = 0): this {
     const from = this.last, dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz);
     this.key(a, from);
     const [way, t0, t1] = legs(a, b, from, to);
     if (d > FAR && !straight && t1 - t0 > .3) {
       // Turn, go, turn: a turn takes its own steps.
-      const end = nearest(to.yaw, way), speed = d / (t1 - t0);
+      const end = nearest(to.yaw, way), speed = d / (t1 - t0), aside = bow * 4 / d, facing = (share: number) => way + Math.atan(aside * (1 - 2 * share));
       const upright = (s: Stance): Partial<Stance> => ({ feet: STANCES.stand.feet, y: Math.max(.88, s.y), lean: Math.min(.2, s.lean), bend: Math.min(.2, s.bend), knees: [0, 0], idle: 0 });
-      if (t0 > a) this.move(a, t0, { ...from, ...upright(from), yaw: way });
+      if (t0 > a) this.move(a, t0, { ...from, ...upright(from), yaw: facing(0) });
       const stride = { ...STANCES.stand, yaw: way, y: .925 - .012 * speed, lean: .03 + .05 * speed, bend: .04 + .03 * speed, idle: 0 };
-      for (const [when, share] of PACE.slice(1, -1)) this.key(t0 + (t1 - t0) * when, { ...stride, x: from.x + dx * share, z: from.z + dz * share });
-      this.move(t0, t1, t1 < b ? { ...to, ...upright(to), yaw: way } : { ...to, yaw: end });
+      for (const [when, share] of PACE.slice(1, -1)) {
+        const off = aside * share * (1 - share);
+        this.key(t0 + (t1 - t0) * when, { ...stride, yaw: facing(share), x: from.x + dx * share + dz * off, z: from.z + dz * share - dx * off });
+      }
+      this.move(t0, t1, t1 < b ? { ...to, ...upright(to), yaw: facing(1) } : { ...to, yaw: end });
       if (t1 < b) this.move(t1, b, { ...to, yaw: end });
     } else this.move(a, b, { ...to, yaw: nearest(to.yaw, from.yaw) });
     return this;
@@ -203,6 +208,8 @@ export class Plan {
     for (const { a, b, from, to, step } of this.moves) {
       const now = this.plants.map(list => list[list.length - 1]), end = [spot(to, 0), spot(to, 1)];
       const dx = to.x - (now[0].x + now[1].x) / 2, dz = to.z - (now[0].z + now[1].z) / 2, d = Math.hypot(dx, dz), time = b - a;
+      // steps to the side are shorter
+      const across = Math.abs(dx * Math.cos(from.yaw) - dz * Math.sin(from.yaw)) / Math.max(d, .01);
       const moved = end.map((e, i) => Math.hypot(e.x - now[i].x, e.z - now[i].z) > .025 || Math.abs(e.yaw - now[i].yaw) > .12 || Math.abs(e.heel - now[i].heel) > .3);
       if (!moved[0] && !moved[1]) continue;
       // the foot on the side he goes to steps first
@@ -212,7 +219,7 @@ export class Plan {
       let feet: number[];
       if (d < .8 && Math.abs(turned) < 1.1) feet = moved[0] && moved[1] ? [first, 1 - first] : [moved[0] ? 0 : 1];
       else {
-        const count = Math.max(2, Math.min(Math.max(Math.round(d / (step ?? Math.min(.9, .4 + .2 * d / time))) + 1, Math.round(Math.abs(turned) / .7)), Math.floor(time / .2)));
+        const count = Math.max(2, Math.min(Math.max(Math.round(d / (step ?? Math.min(.9, .4 + .2 * d / time) * (1 - .35 * across))) + 1, Math.round(Math.abs(turned) / .7)), Math.floor(time / .2)));
         feet = Array.from({ length: count }, (_, j) => j % 2 ? 1 - first : first);
       }
       const n = feet.length, beat = time / n, swing = beat * (step && step > .9 ? 1.34 : n > 3 && beat < .42 ? 1.12 : .86);
@@ -297,6 +304,7 @@ export class Plan {
     let n = this.looks.length - 1;
     while (n > 0 && t < this.looks[n].a) n--;
     this.eye(this.looks[n], things, look);
+    goals.rest = idle;
     if (t > this.looks[n].b) {
       const next = this.looks[n + 1], s = span(t, this.looks[n].b, next.a);
       this.eye(next, things, soft);

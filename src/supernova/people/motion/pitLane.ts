@@ -12,7 +12,7 @@ import { createFigure } from '../skeleton';
 import { THING_FLOATS } from './body';
 import { EXCHANGED, NOSE, OFF, ON, PART_AT } from './jobs';
 import { chance, qBody, qMul, qVector, span, turn } from './math';
-import { AWAY, CALL, FRONT_ARM, FRONT_BASE, FRONT_HANDLE, GUN, HELD, NEW, NOSE_NEW, NOSE_OLD, OLD, PitCrew, REAR_ARM, REAR_BASE, REAR_HANDLE, SCRIPT, TAIL_NEW, TAIL_OLD, TOOL, type Clock } from './stop';
+import { AWAY, CALL, FRONT_ARM, FRONT_BASE, FRONT_HANDLE, GUN, HELD, NEW, NOSE_NEW, NOSE_OLD, OLD, PitCrew, REAR_ARM, REAR_BASE, REAR_HANDLE, SCRIPT, SPARES, TAIL_NEW, TAIL_OLD, TOOL, type Clock } from './stop';
 
 export interface Bay { /** the cars that stop here */ cars: readonly number[]; kit?: Kit }
 /** The part of a frame the crews look at, and the same of an earlier time. */
@@ -113,7 +113,7 @@ export class PitLane {
       this.boxes.push(box);
       this.middle.x += x / bays.length; this.middle.y += y / bays.length; this.middle.z += z / bays.length;
     });
-    const room = { gun: 4, socket: 4, jack: 2, jackArm: 2, jackHandle: 2, driver: 2 };
+    const room = { gun: 4, socket: 4, jack: 4, jackArm: 4, jackHandle: 4, driver: 2 };
     for (const name of TOOLS) this.tools[name].matrices = new Float32Array(16 * room[name] * this.boxes.length);
   }
   /** how many people there are at most */
@@ -292,6 +292,7 @@ export class PitLane {
     };
     for (let c = 0; c < 4; c++) { const side = c % 2 ? -1 : 1; put('gun', c, GUN, side); put('socket', c, GUN, side, box.crew.sockets[c]); }
     put('jack', 4, FRONT_BASE); put('jack', 4, REAR_BASE); put('jackArm', 4, FRONT_ARM); put('jackArm', 4, REAR_ARM); put('jackHandle', 4, FRONT_HANDLE); put('jackHandle', 4, REAR_HANDLE);
+    for (const base of SPARES) { put('jack', 4, base); put('jackHandle', 4, base + 1); put('jackArm', 4, base + 2); }
     put('driver', 5, TOOL); put('driver', 6, TOOL, -1);
   }
 }

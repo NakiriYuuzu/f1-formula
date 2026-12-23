@@ -51,7 +51,7 @@ const between = (a: Joint, b: Joint) => REST[of(b)].map((v, i) => v - REST[of(a)
 const long = (v: number[]) => Math.hypot(...v);
 const THIGH = long(between('thighL', 'shinL')), SHIN = long(between('shinL', 'footL'));
 const UPPER = long(between('upperArmL', 'foreArmL')), FORE = long(between('foreArmL', 'handL'));
-const LEG = (THIGH + SHIN) * .99, ARM = UPPER + FORE;
+const LEG = THIGH + SHIN, ARM = UPPER + FORE;
 /** height of the joint of a knee on the ground */
 const KNEE = .058;
 /** how far a loaded ankle bends, toes up and toes down (rad) */
@@ -63,13 +63,16 @@ const unit = (v: number[]) => v.map(c => c / long(v));
 /** How far a bar in a fist runs along the fingers for so much towards the thumb. Fist and grip are those of people/hands.ts and person.ts, a test compares them. */
 const ASLANT = .285, LEVEL = Math.sqrt(1 - ASLANT * ASLANT);
 const FIST = { knuckle: 1.6, middle: .8, about: .63 * Math.SQRT1_2, thumb: -.09, tip: .68 };
+/** So far along the fingers and out of the palm, the rest towards the thumb, in the axes of the rest pose. The glove itself lies aslant to them: flat on a table, with nothing of it more than 3 mm in, at these. */
+const laid = (sign: number, along: number, out: number) => [sign * (along - out) * Math.SQRT1_2, -(along + out) * Math.SQRT1_2, along ? .01 : .995] as const;
+const PALMAR = [1, -1].map(sign => [sign * (.0998 - .99) * Math.SQRT1_2, -(.0998 + .99) * Math.SQRT1_2, -.0993]);
 // In the rest pose: along the bone, and the axis it bends about.
 const thigh0 = unit(between('thighL', 'shinL')), shin0 = unit(between('shinL', 'footL'));
 const LIMBS = {
   thigh: pair(thigh0[0], thigh0[1], thigh0[2], 1, 0, 0), shin: pair(shin0[0], shin0[1], shin0[2], 1, 0, 0),
   arm: [pair(Math.SQRT1_2, -Math.SQRT1_2, 0, -Math.SQRT1_2, -Math.SQRT1_2, 0), pair(-Math.SQRT1_2, -Math.SQRT1_2, 0, -Math.SQRT1_2, Math.SQRT1_2, 0)],
-  /** along the fingers, and towards the thumb */
-  hand: [pair(Math.SQRT1_2, -Math.SQRT1_2, 0, 0, 0, 1), pair(-Math.SQRT1_2, -Math.SQRT1_2, 0, 0, 0, 1)],
+  /** along the fingers, and towards the thumb, of a hand laid flat */
+  hand: [1, -1].map(sign => pair(...laid(sign, .995, -.0993), ...laid(sign, 0, .0998))),
   /** across a bar that is held, and along it towards the thumb: it lies aslant in the hand */
   fist: [1, -1].map(sign => pair(sign * LEVEL * Math.SQRT1_2, -LEVEL * Math.SQRT1_2, -ASLANT, sign * ASLANT * Math.SQRT1_2, -ASLANT * Math.SQRT1_2, LEVEL)),
 };
@@ -79,7 +82,7 @@ const HALFWAY = (() => { const h = Math.sin(.3) * Math.SQRT1_2; return Float64Ar
  *  below an arm that reaches out, before one that is raised, and it never jumps where an arm can be. */
 const HANG = unit([.12, -.8, .5]), ELBOW = unit([.42, -.45, -.8208]);
 /** From the wrist to what the hand holds: along the fingers, out of the palm, towards the thumb. */
-const GRIP = [.045, .040, .008], PALM = [.07, .024, -.008];
+const GRIP = [.045, .040, .008], PALM = [.073, .024, -.010];
 const SIDES = [
   { sign: 1, clavicle: of('clavicleL'), upper: of('upperArmL'), fore: of('foreArmL'), hand: of('handL'), thumb: of('thumbL'), index: of('indexL'), fingers: of('fingersL'), thigh: of('thighL'), shin: of('shinL'), foot: of('footL'), toe: of('toeL') },
   { sign: -1, clavicle: of('clavicleR'), upper: of('upperArmR'), fore: of('foreArmR'), hand: of('handR'), thumb: of('thumbR'), index: of('indexR'), fingers: of('fingersR'), thigh: of('thighR'), shin: of('shinR'), foot: of('footR'), toe: of('toeR') },
@@ -91,6 +94,8 @@ export const goals = {
   body: new Float64Array(BODY),
   feet: new Float64Array(2 * FOOT),
   hands: [{ from: rest, to: rest, s: 0, vx: 0, vy: 0, vz: 0 }, { from: rest, to: rest, s: 0, vx: 0, vy: 0, vz: 0 }] as [Hand, Hand],
+  /** 0..1: how straight the legs may be: a man who stands lets his knees rest */
+  rest: 0,
   /** the point looked at */
   look: new Float64Array(3),
 };
@@ -124,6 +129,8 @@ function direct(goal: Goal, x: number, y: number, z: number, things: Float64Arra
 }
 /** Half a turn is as far to one side as to the other: what asks for nearly that asks for nothing. */
 const fading = (angle: number) => 1 - span(angle, 2.4, 3.1);
+/** How far off the surface (m), at a third of the way .148 of this. */
+const OVER = .6;
 /** The hand's turn for a goal: from where it lies half pronated on this forearm the shortest way to what the goal asks. */
 function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: Float64Array): void {
   const sign = SIDES[i].sign;
@@ -137,7 +144,7 @@ function orient(goal: Goal, i: number, fore: number, things: Float64Array, out: 
     return;
   }
   qMul(out, 0, Q, fore * 4, HALFWAY, i * 4);
-  if (goal.flat) turn(w, 0, out, 0, -sign * Math.SQRT1_2, -Math.SQRT1_2, 0); else turn(w, 0, out, 0, sign * ASLANT * Math.SQRT1_2, -ASLANT * Math.SQRT1_2, LEVEL);
+  if (goal.flat) turn(w, 0, out, 0, PALMAR[i][0], PALMAR[i][1], PALMAR[i][2]); else turn(w, 0, out, 0, sign * ASLANT * Math.SQRT1_2, -ASLANT * Math.SQRT1_2, LEVEL);
   const x = w[1] * v[2] - w[2] * v[1], y = w[2] * v[0] - w[0] * v[2], z = w[0] * v[1] - w[1] * v[0], n = Math.max(1e-6, Math.hypot(x, y, z)), angle = Math.atan2(n, w[0] * v[0] + w[1] * v[1] + w[2] * v[2]);
   const half = angle * fading(angle) / 2, l = Math.sin(half) / n;
   q0[0] = x * l; q0[1] = y * l; q0[2] = z * l; q0[3] = Math.cos(half);
@@ -152,6 +159,9 @@ function bend(sx: number, sy: number, sz: number, sign: number, swing: number): 
   unturn(w, 0, Q, CHEST_J * 4, ux, uy, uz);
   const hx = sign * HANG[0], ex = sign * ELBOW[0], g = -(ex * w[0] + ELBOW[1] * w[1] + ELBOW[2] * w[2]) / Math.max(.04, 1 + hx * w[0] + HANG[1] * w[1] + HANG[2] * w[2]);
   turn(pole, 0, Q, CHEST_J * 4, ex + g * (hx + w[0]), ELBOW[1] + g * (HANG[1] + w[1]), ELBOW[2] + g * (HANG[2] + w[2]));
+  // Straight against that it is not quite square to the arm any more.
+  const off = pole[0] * ux + pole[1] * uy + pole[2] * uz, one = 1 / Math.hypot(pole[0] - off * ux, pole[1] - off * uy, pole[2] - off * uz);
+  pole[0] = (pole[0] - off * ux) * one; pole[1] = (pole[1] - off * uy) * one; pole[2] = (pole[2] - off * uz) * one;
   const cos = Math.cos(swing), sin = Math.sin(swing), cx = uy * pole[2] - uz * pole[1], cy = uz * pole[0] - ux * pole[2], cz = ux * pole[1] - uy * pole[0];
   pole[0] = pole[0] * cos + cx * sin; pole[1] = pole[1] * cos + cy * sin; pole[2] = pole[2] * cos + cz * sin;
   const a = (UPPER * UPPER - FORE * FORE + d * d) / (2 * d), h = Math.sqrt(Math.max(0, UPPER * UPPER - a * a));
@@ -177,7 +187,7 @@ function footing(i: number, heel: number, k: number): void {
  * frame of the goals) come back in `at`.
  */
 export function solve(figure: Figure, scale: number, things: Float64Array, at: Float64Array): void {
-  const { body, feet, hands, look } = goals, k = 1 / scale;
+  const { body, feet, hands, look } = goals, k = 1 / scale, soft = .024 - .02 * goals.rest, long = LEG * (.99 + .011 * goals.rest);
   let px = body[0] * k, py = body[1] * k, pz = body[2] * k;
   qBody(Q, 0, body[3], body[4], body[5]);
   for (let i = 0; i < 2; i++) footing(i, feet[i * FOOT + 4], k);
@@ -187,7 +197,7 @@ export function solve(figure: Figure, scale: number, things: Float64Array, at: F
     for (let i = 0; i < 2; i++) {
       const { thigh } = SIDES[i];
       turn(v, 0, Q, 0, O(thigh, 0), O(thigh, 1), O(thigh, 2));
-      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = Math.hypot(dx, dy, dz), e = excess(d - LEG, .024) / d;
+      const dx = ankles[i * 3] - px - v[0], dy = ankles[i * 3 + 1] - py - v[1], dz = ankles[i * 3 + 2] - pz - v[2], d = Math.hypot(dx, dy, dz), e = excess(d - long, soft) / d;
       px += dx * e; py += dy * e; pz += dz * e;
     }
     // A knee on the ground carries the pelvis.
@@ -321,6 +331,12 @@ function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: num
   place(from, k, things, aim);
   if (s > 0) { place(to, k, things, spot); for (let c = 0; c < 3; c++) aim[c] = aim[c] * r + spot[c] * s; }
   aim[0] += vx * hump * k; aim[1] += vy * hump * k; aim[2] += vz * hump * k;
+  // A palm leaves a surface, and comes to one, straight from above it; on the same one it goes as high as it goes far.
+  const over = OVER * k * (s > 0 && from.on === to.on && from.flat && to.flat ? Math.min(1, Math.hypot(from.x - to.x, from.y - to.y, from.z - to.z) / .3) : 1);
+  if (s > 0) for (const [goal, h] of [[from, s * r * r], [to, s * s * r]] as const) if (goal.flat && goal.on >= 0) {
+    direct(goal, goal.ax, goal.ay, goal.az, things, v);
+    for (let c = 0; c < 3; c++) aim[c] -= v[c] * h * over;
+  }
   // The collar bone lifts and swings a little with the arm.
   turn(v, 0, Q, CHEST_J * 4, sign * .185, .205, -.002);
   unturn(w, 0, Q, CHEST_J * 4, aim[0] - v[0] - P[J(CHEST_J)], aim[1] - v[1] - P[J(CHEST_J) + 1], aim[2] - v[2] - P[J(CHEST_J) + 2]);
@@ -331,20 +347,21 @@ function reach(i: number, { from, to, s, vx, vy, vz, left, taken }: Hand, k: num
   const sx = P[J(upper)], sy = P[J(upper) + 1], sz = P[J(upper) + 2];
   const a = from.wrist ?? left, b = s > 0 ? to.wrist ?? taken : a, known = (s > 0 || from.wrist) && a && b;
   let swing = known ? a[3] * r + b[3] * s : sign * 1.2 * (from.out * r + to.out * s);
-  if (known) for (let c = 0; c < 3; c++) wristA[c] = a[c] * r + b[c] * s;
   const flat = (from.flat ? r : 0) + (to.flat ? s : 0), close = from.close * r + to.close * s;
   const gx = GRIP[0] + (PALM[0] - GRIP[0]) * flat, gy = GRIP[1] + (PALM[1] - GRIP[1]) * flat, gz = GRIP[2] + (PALM[2] - GRIP[2]) * flat;
   // Forearm and hand depend on each other: a few times round, the first time from the bare point. The hand is held as the joints of
   // forearm and wrist allow, and on its way from one goal to the next it is these joints that turn.
+  // Known joints alone would find the place of a folded arm slowly: the goals bring it near.
+  const near = known && (from.on >= 0 || to.on >= 0) ? -2 : 0;
   wrist.set(aim);
   bend(sx, sy, sz, sign, swing);
-  for (let round = 0; ; round++) {
+  for (let round = near; ; round++) {
     forearm(i, sx, sy, sz, fore);
-    if (!known) {
+    if (!known || round < 0) {
       orient(from, i, fore, things, palm);
       joints(i, fore, wristA);
       if (s > 0) { orient(to, i, fore, things, palm); joints(i, fore, wristB); for (let c = 0; c < 3; c++) wristA[c] += (wristB[c] - wristA[c]) * s; }
-    }
+    } else if (round === 0 && known) for (let c = 0; c < 3; c++) wristA[c] = a[c] * r + b[c] * s;
     const twist = wristA[0];
     // twist about the forearm, then the wrist: to the palm about the thumb's axis, sideways about the palm's
     const t = limit(twist, TWIST) / 2, sin = Math.sin(t) * Math.SQRT1_2, side = limit(wristA[2], SIDEWAYS) * Math.SQRT1_2;

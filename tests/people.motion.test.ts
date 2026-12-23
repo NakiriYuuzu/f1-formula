@@ -56,6 +56,9 @@ const LIMBS: [Joint, Joint, number][] = [
   ['handL', 'fingersTipL', .03], ['handR', 'fingersTipR', .03], ['thighL', 'shinL', .075], ['shinL', 'footL', .052], ['thighR', 'shinR', .075], ['shinR', 'footR', .052], ['footL', 'toeL', .035], ['footR', 'toeR', .035],
 ];
 const ARMS = [3, 4, 5, 6, 7, 8];
+const FINGERS = (['L', 'R'] as const).flatMap(S => (['hand', 'thumb', 'thumbTip', 'index', 'indexTip', 'fingers', 'fingersTip'] as const).map(joint => `${joint}${S}` as const));
+/** out of the palm of the glove, in the rest axes of a left hand */
+const PALMAR = [-.6294, -.7706, -.0993];
 interface Capsule { a: V; b: V; r: number; arm: boolean; name: string }
 /** How far two capsules are from each other between their middles. */
 function apart(p: Capsule, q: Capsule): number {
@@ -73,6 +76,8 @@ const LIMITS = {
   slide: .01, sunk: .005, miss: .01, 'hand speed': 8, 'change of speed in a frame': 6, spin: 40,
   elbow: 156, knee: 152, hip: 135, shoulder: 160, wrist: 75, 'wrist sideways': 35, 'forearm twist': 90,
   'people in people': .1, 'arms in people': .16, 'people in the car': .085, 'arms in the car': .085, 'people in wheels': .13, 'arms in wheels': .1,
+  // the fist along the bar that it holds, the palm along the surface; the bones of a hand in the rubber: the glove is a centimetre around them
+  askew: 45, tilt: 25, 'hand in a tyre': .015,
   'wheel in wheel': .01, 'wheel in the ground': .012, 'wheel moves by itself': .05, "change of a wheel's speed in a frame": .5,
 };
 interface Stop { length: number; seed: number; lane: 1 | -1; job?: { kind: NonNullable<Clock['job']>['kind']; seconds: number; corner?: number }; swap?: 'nose' | 'tail'; from?: number; to?: number }
@@ -115,12 +120,13 @@ function measure(stop: Stop): Worst {
   for (let t = stop.from ?? -15.6; t < (stop.to ?? seconds + length + 11); t += h, step++) {
     const clock = clockOf(stop, t);
     crew.set(clock);
-    const bodies: Capsule[][] = [], gripped = new Set<string>();
+    const bodies: Capsule[][] = [], fingers: V[][] = [], gripped = new Set<string>();
     for (let i = 0; i < n; i++) {
       const f = figures[i], { group, side, plan: own } = crew.people[i], act = crew.acts[i], plan = act?.plan ?? own, time = act?.time ?? crew.times[group], who = NAMES[i];
       crew.pose(i, f, places[i]);
       const [x, z] = places[i], place = (p: V): V => [p[0] * plan.scale + x, p[1] * plan.scale, p[2] * plan.scale + z], note = (what: string, value: number) => worst.note(what, value, who, t);
       bodies.push(LIMBS.map(([a, b, r], k) => ({ a: place(at(f, a)), b: place(at(f, b)), r: r * plan.scale, arm: ARMS.includes(k), name: a })));
+      fingers.push(FINGERS.map(joint => place(at(f, joint))));
       const head = at(f, 'head'), crown = from(f, 'head', [0, .09, .02]);
       bodies[i].push({ a: place(add(head, crown)), b: place(add(head, crown, 1.2)), r: .125 * plan.scale, arm: false, name: 'head' });
       for (const [k, own] of (['L', 'R'] as const).entries()) {
@@ -135,9 +141,11 @@ function measure(stop: Stop): Worst {
         } else stood[i][k] = undefined;
         const hold = plan.held(k, time), wrist = at(f, `hand${S}`);
         if (hold && hold.on >= 0) {
-          const palm = place(add(wrist, from(f, `hand${S}`, hold.flat ? [sign * .046 * Math.SQRT1_2, -.094 * Math.SQRT1_2, -.008] : sub([...PALM[S]], [...REST[JOINTS.indexOf(`hand${S}`)]] as V))));
+          const palm = place(add(wrist, from(f, `hand${S}`, hold.flat ? [sign * .049 * Math.SQRT1_2, -.097 * Math.SQRT1_2, -.010] : sub([...PALM[S]], [...REST[JOINTS.indexOf(`hand${S}`)]] as V))));
           const things = crew.groups[group], o = hold.on * THING_FLOATS, p = add([things[o], things[o + 1], things[o + 2]], turned(things, o + 3, [hold.x, hold.y, hold.z]));
           note('miss', size(sub(palm, [p[0] * side, p[1], p[2]])));
+          const [ax, ay, az] = turned(things, o + 3, [hold.ax, hold.ay, hold.az]), lies = angle(from(f, `hand${S}`, hold.flat ? [sign * PALMAR[0], PALMAR[1], PALMAR[2]] : [...BAR[S].toArray()]), [ax * side, ay, az]);
+          if (hold.flat) note('tilt', lies); else note('askew', Math.min(lies, 180 - lies));
           gripped.add(`${group}:${hold.on}`);
         }
       }
@@ -178,6 +186,13 @@ function measure(stop: Stop): Worst {
         const q = turned(things, o + 3, [p[0] * (c % 2 ? -1 : 1) - things[o], p[1] - things[o + 1], (on ? z : p[2]) - things[o + 2]], true);
         worst.note(arm ? 'arms in wheels' : 'people in wheels', Math.min(RADIUS + r - Math.hypot(q[1], q[2]), far + r - q[0], q[0] - near + r), `${NAMES[i]} ${name} ${thing === NEW ? 'new' : 'old'} ${c}`, t);
       }
+    }
+    for (let c = 0; c < 4; c++) for (const thing of [OLD, NEW]) {
+      const things = crew.groups[c], o = thing * THING_FLOATS, on = thing === OLD ? t < 0 : clock.u > length, [near, far] = tread(c);
+      for (let i = 0; i < n; i++) fingers[i].forEach((p, k) => {
+        const q = turned(things, o + 3, [p[0] * (c % 2 ? -1 : 1) - things[o], p[1] - things[o + 1], p[2] - (on ? drive : 0) - things[o + 2]], true), r = Math.hypot(q[1], q[2]);
+        worst.note('hand in a tyre', Math.min(RADIUS - r, r - .245, far - q[0], q[0] - near), `${NAMES[i]} ${FINGERS[k]} ${thing === NEW ? 'new' : 'old'} ${c}`, t);
+      });
     }
     if (clock.u < 0 || clock.u > length) continue;
     for (let c = 0; c < 4; c++) for (let a = 0; a < 6.28; a += .2) for (const x of [tread(c)[0], 0, tread(c)[1]]) {

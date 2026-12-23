@@ -22,9 +22,9 @@ export const toolParts: Record<ToolName, () => Part[]> = {
   gun: () => [
     part('gun', rod([0, 0, -.10], [0, 0, -.145], .036, .05, 20), gunmetal), part('gun', rod([0, 0, -.145], [0, 0, -.275], .05, .05, 20), red),
     part('gun', rod([0, 0, -.275], [0, 0, -.335], .05, .036, 20), grey), part('gun', rod([0, .0, -.19], [0, 0, -.20], .0525, .0525, 20), alloy),
-    part('gun', tube([[0, -.035, -.25], [0, -.085, -.262], [0, -.15, -.278]], [.017, .022], { sides: 12 }), dark),
-    part('gun', box([0, -.066, -.226], [.012, .03, .012]), alloy), part('gun', rod([0, -.15, -.278], [0, -.185, -.287], .012), alloy),
-    part('gun', tube([[0, -.18, -.286], [0, -.27, -.32], [.01, -.42, -.40], [.02, -.60, -.44]] as Point[], .011, { steps: 6 }), dark),
+    part('gun', tube([[0, -.035, -.25], [0, -.105, -.267], [0, -.18, -.286]], [.0175, .0185], { sides: 12 }), dark),
+    part('gun', box([0, -.066, -.226], [.012, .03, .012]), alloy), part('gun', rod([0, -.18, -.286], [0, -.215, -.295], .012), alloy),
+    part('gun', tube([[0, -.21, -.294], [0, -.29, -.325], [.01, -.43, -.40], [.02, -.60, -.44]] as Point[], .011, { steps: 6 }), dark),
   ],
   socket: () => [part('socket', rod([0, 0, .03], [0, 0, -.045], .041, .044, 6), alloy), part('socket', rod([0, 0, -.045], [0, 0, -.10], .028, .034, 12), gunmetal)],
   jack: trolley,
@@ -40,6 +40,6 @@ export const toolParts: Record<ToolName, () => Part[]> = {
   // A cordless driver with a long bit, for the flap of the front wing.
   driver: () => [
     part('driver', rod([0, 0, 0], [0, 0, -.27], .0055), alloy), part('driver', rod([0, 0, -.27], [0, 0, -.33], .016, .026, 14), gunmetal), part('driver', rod([0, 0, -.33], [0, 0, -.5], .031, .029, 16), grey),
-    part('driver', tube([[0, -.02, -.448], [0, -.07, -.46], [0, -.125, -.474]], [.016, .021], { sides: 12 }), dark), part('driver', box([0, -.155, -.478], [.062, .05, .1]), red), part('driver', oval([0, 0, -.5], [.028, .028, .012]), dark),
+    part('driver', tube([[0, -.02, -.448], [0, -.08, -.4625], [0, -.15, -.48]], [.0165, .019], { sides: 12 }), dark), part('driver', box([0, -.177, -.484], [.062, .05, .1]), red), part('driver', oval([0, 0, -.5], [.028, .028, .012]), dark),
   ],
 };
