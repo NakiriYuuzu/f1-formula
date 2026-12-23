@@ -164,7 +164,7 @@ function roadMap(roads: GroundData['roads'], x0: number, z0: number, step: numbe
       }
     }
   }
-  return Uint8Array.from(reach, d => Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, d / ROAD_REACH))));
+  return new Uint8Array(reach.map(d => Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, d / ROAD_REACH)))));
 }
 
 /** The way that the most metres of streets run, or lie across. */
@@ -187,8 +187,8 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
   const i0 = Math.round((corridor.x0 - near.x0) / near.step), j0 = Math.round((corridor.z0 - near.z0) / near.step);
 
   const [open, closed] = CANOPY_FROM, trees = ground.canopy, forest = COVER.forest;
-  const crowns = blurred(Float32Array.from(trees, (high, k) => ground.cover[0][k] === forest ? high * CANOPY_RAISED : 0), SIZE, SIZE, 1), crown = (k: number) => crowns[k];
-  const nearDrawn = Float32Array.from(near.heights), fineDrawn = Float32Array.from(corridor.heights);
+  const crowns = blurred(new Float32Array(trees).map((high, k) => ground.cover[0][k] === forest ? high * CANOPY_RAISED : 0), SIZE, SIZE, 1), crown = (k: number) => crowns[k];
+  const nearDrawn = near.heights.slice(), fineDrawn = corridor.heights.slice();
   // Under water lies a bed. The water itself is a sheet over it: waterMaps.ts.
   layShores(nearDrawn, near, shores.near);
   layShores(fineDrawn, corridor, shores.corridor, k => !aside[k], ground.walled);
@@ -239,7 +239,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     drawn.push({ values: out, width: w, depth: w });
   }
   // The far ring takes the ground of the near one where they overlap.
-  const inner = drawn.pop()!, farDrawn = Float32Array.from(far.heights), offset = (SIZE - inner.width) / 2;
+  const inner = drawn.pop()!, farDrawn = far.heights.slice(), offset = (SIZE - inner.width) / 2;
   layShores(farDrawn, far, shores.far);
   for (let j = 0; j < inner.depth; j++) farDrawn.set(inner.values.subarray(j * inner.width, (j + 1) * inner.width), (j + offset) * SIZE + offset);
   for (const every of [1, 2, 4]) {
@@ -266,7 +266,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
       extents.set([low, high], 2 * (q * across + p));
     }
     const W = level < 2 ? w + (level ? 1 : 3) : RING >> (level - 2) % 3, D = level < 2 ? d + (level ? 1 : 3) : W;
-    return { width: W, height: D, extents, data: padded(Uint16Array.from(values, h => Math.round((h - base) / unit)), w, d, W, D) };
+    return { width: W, height: D, extents, data: padded(new Uint16Array(values.map(h => Math.round((h - base) / unit))), w, d, W, D) };
   });
 
   const slope = (values: Float32Array, w: number, d: number, step: number, k: number): [number, number] => {
@@ -294,7 +294,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     return (k: number) => Math.round(255 * (1 - Math.min(.6, Math.max(0, 1.1 * (around[k] - values[k]) / (r * step)))));
   };
   // The rings do not know the streams. Their banks are damp all the same.
-  const damp = Float32Array.from(shores.near.shore);
+  const damp = shores.near.shore.slice();
   for (const { line, width } of ground.streams) for (const [x, , z] of line) {
     const i = Math.round((x - near.x0) / near.step), j = Math.round((z - near.z0) / near.step);
     for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) {
@@ -340,7 +340,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
 
 /** What grows on a shore goes on under the water for a few nodes. Beyond them the bed is bare. */
 function ashore(classes: Uint8Array) {
-  const out = Uint8Array.from(classes);
+  const out = classes.slice();
   let rim: number[] = [];
   for (let k = 0; k < out.length; k++) if (out[k] !== COVER.water) rim.push(k);
   for (let pass = 0; pass < 3; pass++) {
@@ -404,7 +404,7 @@ function colours({ cover, near, far }: GroundData, slope: (k: number) => readonl
   };
   const [nearMap, farMap] = maps, encode = (v: number) => Math.round(255 / TINT * Math.min(TINT, v));
   let means: (Colour | undefined)[] | undefined;
-  const kind = Uint8Array.from(cover[0], (value, k) => LAND[lawn[k] > .5 ? 'grass' : kindOf(value)]);
+  const kind = cover[0].map((value, k) => LAND[lawn[k] > .5 ? 'grass' : kindOf(value)]);
   if (photo) {
     // The mean of the four pixels around each node, without the light of the day it was taken.
     const seen = new Float32Array(3 * count), brightness = new Float32Array(count);

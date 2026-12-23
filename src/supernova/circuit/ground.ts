@@ -144,7 +144,7 @@ function refine(values: ArrayLike<number>, i0: number, j0: number, width: number
 
 /** Fills what no node knows (weight 0) from the known around it: averages over ever larger squares, then smoothed. */
 function spread(values: Float32Array, known: Uint8Array, width: number, depth: number) {
-  let v = values, w = Float32Array.from(known), a = width, b = depth;
+  let v = values, w = new Float32Array(known), a = width, b = depth;
   const pyramid: { v: Float32Array; w: Float32Array; a: number; b: number }[] = [{ v, w, a, b }];
   while (a > 2 || b > 2) {
     const c = a + 1 >> 1, d = b + 1 >> 1, nv = new Float32Array(c * d), nw = new Float32Array(c * d);
@@ -180,7 +180,7 @@ function spread(values: Float32Array, known: Uint8Array, width: number, depth: n
 
 /** Distance of every node from the nearest marked one, in nodes (Felzenszwalb and Huttenlocher, 2012). */
 export function distances(marked: Uint8Array, width: number, depth: number) {
-  const far = 1e9, out = Float32Array.from(marked, m => m ? 0 : far), size = Math.max(width, depth);
+  const far = 1e9, out = new Float32Array(marked).map(m => m ? 0 : far), size = Math.max(width, depth);
   const line = new Float32Array(size), vertex = new Int32Array(size), edge = new Float32Array(size + 1);
   function pass(start: number, stride: number, count: number) {
     for (let i = 0; i < count; i++) line[i] = out[start + i * stride];

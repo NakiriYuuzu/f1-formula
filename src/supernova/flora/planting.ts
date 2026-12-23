@@ -45,6 +45,7 @@ function dice(i: number, j: number, salt: number) {
   return next;
 }
 
+const COMPASS = [[1, 0], [.7, .7], [0, 1], [-.7, .7], [-1, 0], [-.7, -.7], [0, -1], [.7, -.7]] as const;
 /** Marks what roads and water (1) and buildings (2) cover, with the space they need around them. */
 function occupied({ near, scale, roads, buildings, water }: GroundData) {
   const taken = new Uint8Array(CELLS * CELLS), x0 = near.x0 * scale, z0 = near.z0 * scale;
@@ -115,7 +116,7 @@ export function plantWoods(data: GroundData, circuit: string, biome: Biome, { ex
   const builds = new Map(names.map(name => [name, plants.map((p, i) => p.name === name ? i : -1).filter(i => i >= 0)]));
   const takenBy = occupied(data);
   /** Is there no building within so many metres? Asked around and halfway, as walls stand at least that wide. */
-  const airy = (x: number, z: number, reach: number) => reach < 0 || [[1, 0], [.7, .7], [0, 1], [-.7, .7], [-1, 0], [-.7, -.7], [0, -1], [.7, -.7]].every(([a, b]) => takenBy(x + a * reach, z + b * reach) < 2 && takenBy(x + a * reach / 2, z + b * reach / 2) < 2);
+  const airy = (x: number, z: number, reach: number) => reach < 0 || COMPASS.every(([a, b]) => takenBy(x + a * reach, z + b * reach) < 2 && takenBy(x + a * reach / 2, z + b * reach / 2) < 2);
   let low = Infinity, high = -Infinity;
   for (const h of near.heights) { if (h < low) low = h; if (h > high) high = h; }
   for (const h of corridor.heights) { if (h < low) low = h; if (h > high) high = h; }

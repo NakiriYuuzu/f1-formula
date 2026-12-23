@@ -140,7 +140,7 @@ function ofNodes(wet: (k: number) => boolean, width: number, depth: number, step
   for (let k = 0; k < mask.length; k++) mask[k] = +wet(k);
   const out = distances(mask, width, depth), land = distances(mask.map(m => 1 - m), width, depth);
   for (let k = 0; k < out.length; k++) out[k] = (mask[k] ? .5 - land[k] : out[k] - .5) * step;
-  const smooth = Float32Array.from(out);
+  const smooth = out.slice();
   for (let j = 1; j < depth - 1; j++) for (let i = 1; i < width - 1; i++) {
     const k = j * width + i;
     if (Math.abs(out[k]) < 6 * step) smooth[k] = (4 * out[k] + 2 * (out[k - 1] + out[k + 1] + out[k - width] + out[k + width]) + out[k - width - 1] + out[k - width + 1] + out[k + width - 1] + out[k + width + 1]) / 16;
@@ -320,7 +320,7 @@ const BEHIND = 1.2;
  * under the paving. `fixed`: nodes to leave alone. `walled`: metres from the next quay.
  */
 export function layShores(heights: Float32Array, { step, width, depth }: Pick<Plan, 'step' | 'width' | 'depth'>, { shore, level }: Shores, fixed?: (k: number) => boolean, walled?: Uint8Array) {
-  const own = Float32Array.from(heights), reach = 1.5 * step;
+  const own = heights.slice(), reach = 1.5 * step;
   const at = (values: Float32Array, u: number, v: number) => {
     const i = Math.max(0, Math.min(width - 2, Math.floor(u))), j = Math.max(0, Math.min(depth - 2, Math.floor(v))), k = j * width + i, p = Math.min(1, Math.max(0, u - i)), q = Math.min(1, Math.max(0, v - j));
     return (values[k] * (1 - p) + values[k + 1] * p) * (1 - q) + (values[k + width] * (1 - p) + values[k + width + 1] * p) * q;
