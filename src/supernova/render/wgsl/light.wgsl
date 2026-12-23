@@ -12,6 +12,8 @@ struct Surface {
   glow: vec3f, // light the surface gives off
   water: f32, // open water
   face: vec3f, // normal of the surface without bumps, for its shadow. Left out: `n`
+  fibre: vec3f, // along the threads of cloth, the longer the more of them show, see woven(). Left out: it looks the same from every side
+  lay: f32, // the share of the threads that runs along `fibre`. The others cross it
   lift: f32, // look for shadows this far towards the light (m): over the crown of a tree that is drawn as flat cards
 }
 // A clear layer over a surface: varnish on paint, water on the road.
@@ -21,35 +23,60 @@ struct Film {
   rough: f32,
   n: vec3f,
 }
-fn fresnel(f0: vec3f, cosine: f32) -> vec3f { return f0 + (1 - f0) * pow(1 - saturate(cosine), 5); }
+// `edge`: how much more it mirrors at a grazing angle. Under a clear layer no light comes in flatter than 42 degrees, so there it is 0.
+fn fresnel(f0: vec3f, edge: f32, cosine: f32) -> vec3f { return f0 + (1 - f0) * (edge * pow(1 - saturate(cosine), 5)); }
 fn schlick(f0: f32, cosine: f32) -> f32 { return f0 + (1 - f0) * pow(1 - saturate(cosine), 5); }
-// The part of a highlight that depends on the shape of the surface alone.
-fn microfacets(nl: f32, nv: f32, nh: f32, rough: f32) -> f32 {
-  let a = rough * rough;
-  let denom = nh * nh * (a * a - 1) + 1;
-  let k = .125 * (rough + 1) * (rough + 1);
-  return a * a / max(.00001, 3.14159 * denom * denom) / (4 * mix(nl, 1.0, k) * mix(nv, 1.0, k));
+fn squared(x: f32) -> f32 { return x * x; }
+// The part of a highlight that depends on the shape of the surface alone: GGX, light and view shadowed together (Heitz 2014).
+// `a2`: roughness to the fourth power.
+fn microfacets(nl: f32, nv: f32, nh: f32, a2: f32) -> f32 {
+  let denom = nh * nh * (a2 - 1) + 1;
+  return .5 * a2 / max(1e-7, 3.14159 * denom * denom * (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2)));
 }
-fn direct(n: vec3f, v: vec3f, l: vec3f, base: vec3f, f0: vec3f, rough: f32) -> vec3f {
-  let h = normalize(v + l);
+// The same for cloth of carbon fibre: every thread shines in a streak across itself. Where one pixel holds threads that run both ways
+// two streaks cross, wider for the waves of the threads. Widths from a measured tape (Meister, Kolbe, Groves 2022).
+fn woven(n: vec3f, v: vec3f, l: vec3f, h: vec3f, fibre: vec3f, lay: f32) -> f32 {
+  let across = cross(n, fibre);
+  let long = mix(.066, .024, abs(2 * lay - 1));
+  const WIDE = .27;
+  let q = vec2f(squared(dot(h, fibre)), squared(dot(h, across)));
+  let up = squared(dot(n, h));
+  let a = vec2f(1 / (long * long), 1 / (WIDE * WIDE));
+  let one = squared(dot(q, a) + up);
+  let other = squared(dot(q, a.yx) + up);
   let nl = saturate(dot(n, l));
-  let fr = fresnel(f0, dot(h, v));
-  return nl * ((1 - fr) * base * .31831 + microfacets(nl, max(.001, dot(n, v)), saturate(dot(n, h)), rough) * fr);
+  let nv = max(.001, dot(n, v));
+  let a2 = long * WIDE;
+  return .5 * (lay / one + (1 - lay) / other) / (3.14159 * a2 * (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2)) + 1e-7);
 }
+fn direct(s: Surface, l: vec3f, h: vec3f, base: vec3f, f0: vec3f, edge: f32) -> vec3f {
+  let nl = saturate(dot(s.n, l));
+  let nv = max(.001, dot(s.n, s.v));
+  var shine = microfacets(nl, nv, saturate(dot(s.n, h)), squared(s.rough * s.rough));
+  let threads = length(s.fibre);
+  if (threads > 0) { shine = mix(shine, woven(s.n, s.v, l, h, s.fibre / threads, s.lay), threads); }
+  return nl * ((1 - mirroredUnder(f0, edge, s.rough, nv)) * base * .31831 + shine * fresnel(f0, edge, dot(h, s.v)));
+}
+// The sun is a disc: it makes the sharpest highlight this much wider.
+const SUN_DISC = 2.7e-6;
 // The same through a clear layer, which has a highlight of its own.
 fn throughFilm(s: Surface, film: Film, l: vec3f, base: vec3f, f0: vec3f) -> vec3f {
-  let under = direct(s.n, s.v, l, base, f0, s.rough);
   let h = normalize(s.v + l);
+  let under = direct(s, l, h, base, f0, 1 - film.share);
   let fr = film.share * schlick(film.f0, dot(h, s.v));
   let nl = saturate(dot(film.n, l));
-  return under * (1 - fr) + nl * fr * microfacets(nl, max(.001, dot(film.n, s.v)), saturate(dot(film.n, h)), film.rough);
+  let nv = max(.001, dot(film.n, s.v));
+  // What reaches the surface under it has passed the layer twice, on its way in and out.
+  let passed = (1 - film.share * schlick(film.f0, nl)) * (1 - film.share * schlick(film.f0, nv));
+  return under * passed + nl * fr * microfacets(nl, nv, saturate(dot(film.n, h)), squared(film.rough * film.rough) + SUN_DISC);
 }
 // The share of its surroundings a surface mirrors at this angle (Karis, "Physically based shading on mobile", 2014).
-fn mirrored(f0: vec3f, rough: f32, nv: f32) -> vec3f {
+fn mirroredUnder(f0: vec3f, edge: f32, rough: f32, nv: f32) -> vec3f {
   let r = rough * vec4f(-1, -.0275, -.572, .022) + vec4f(1, .0425, 1.04, -.04);
   let k = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
-  return f0 * (-1.04 * k + r.z) + max(0., 1.04 * k + r.w);
+  return f0 * (-1.04 * k + r.z) + edge * max(0., 1.04 * k + r.w);
 }
+fn mirrored(f0: vec3f, rough: f32, nv: f32) -> vec3f { return mirroredUnder(f0, 1, rough, nv); }
 // Everything but reflections. `around`: light from the whole sky, which ambient occlusion may take away. `light`: sun, moon and lamps.
 struct Falling { around: vec3f, light: vec3f }
 fn falling(s: Surface, film: Film) -> Falling {
@@ -77,9 +104,12 @@ fn leaving(all: vec3f, around: vec3f, dull: vec3f) -> vec4f {
 fn dullness(rough: f32) -> f32 { return smoothstep(.2, .7, rough); }
 // Light from a surface that mirrors nothing but the sky.
 fn lit(s: Surface) -> vec4f {
-  let fall = falling(s, Film(0, 0, 1, s.n));
+  var fall = falling(s, Film(0, 0, 1, s.n));
   let env = sky(reflect(-s.v, s.n), s.rough);
-  let mirror = env * mirrored(mix(vec3f(s.dielectric), s.base, s.metal), s.rough, saturate(dot(s.n, s.v)));
+  let share = mirrored(mix(vec3f(s.dielectric), s.base, s.metal), s.rough, saturate(dot(s.n, s.v)));
+  let mirror = env * share;
+  // What the surface mirrors never reaches the colour under it.
+  fall.around *= 1 - share;
   return leaving(fall.around + fall.light + mirror + s.glow + env * s.water * .13, fall.around, mirror * dullness(s.rough));
 }
 fn shade(s: Surface) -> vec3f { return lit(s).rgb; }

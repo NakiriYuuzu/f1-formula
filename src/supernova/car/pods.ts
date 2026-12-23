@@ -1,7 +1,7 @@
 import type { CarDesign } from '../../render/car/designs';
 import type { Part } from '../contract';
 import {
-  carbon, dark, grid, lerp, loftRows, matte, paint, pair, seam, section, sheet, smooth, topAt,
+  carbon, dark, grid, lerp, loftRows, matte, paint, pair, section, sheet, smooth, topAt,
   type Corner, type Detail, type Point, type Station,
 } from './geometry';
 import { diffuserRoof } from './floor';
@@ -81,7 +81,6 @@ export function sidepods(design: CarDesign, p: Paints, q: Detail): Part[] {
       ...(p.lower ? [{ within: [(_x: number, y: number, z: number) => shut(z) + 0.06 - y], finish: p.lower }] : []),
       { within: [(_x, y, z) => shut(z) - y], finish: carbon },
       { within: [(_x, _y, z) => -1.3 - z, (_x, y, z) => diffuserRoof(z) + 0.004 - y], finish: null },
-      ...(q.full ? [seam(-0.34, p.sidepods, [(_x, y) => y - 0.2]), seam(0.36, p.sidepods, [(_x, y) => y - 0.3])] : []),
     ]).flatMap(({ name, geometry, ...finish }) => pair(name, geometry, finish)),
     ...pair('radiator-throat', throat, matte),
     ...pair('radiator-core', grid([inset(front - 0.3, 0.05), rim.map((): Point => [cx, cy, front - 0.3])].map(row => row.map(rake)), { ring: true, facing: [0, 0, 1] }), dark),

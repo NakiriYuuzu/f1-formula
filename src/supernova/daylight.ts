@@ -109,6 +109,8 @@ function daylight(degrees: number) {
 }
 /** What the floodlights of a circuit lay on the track (kilolux), and the sun's light above the air. */
 const FLOODLIGHT = 1.4, SOLAR = 128;
+/** The same light in scene units: LAMP_LIGHT in wgsl/lamps.wgsl. */
+const LAMPLIGHT = 2.6;
 /** Daylight on open ground in scene units, where 1 is a white wall in the sun, before the camera follows a darker hour. */
 const BRIGHT = 5.4;
 
@@ -135,6 +137,8 @@ export interface Sky {
   cover: number; overcast: number; deck: number;
   /** metres above the sea; scattering by haze and by rain, per kilometre */
   altitude: number; haze: number; mist: number;
+  /** scene units for each 1000 lux on a surface, or 1000 cd/m2 */
+  candela: number;
   /** mean brightness of a well exposed picture: what the chase camera sees at this hour, so that it needs no correction */
   key: number;
 }
@@ -162,6 +166,7 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
     cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark),
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,
     mist: 2.5 * rain ** 1.7 + .05 * wet,
+    candela: Math.min(seen / below, LAMPLIGHT / FLOODLIGHT),
     key: (.145 + (.055 - .145) * dark) * (1 - .15 * overcast - .2 * rain),
   };
 }

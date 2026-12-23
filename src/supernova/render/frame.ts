@@ -28,6 +28,7 @@ const FIELDS = {
   rect: 'vec4f', // the view's place on the canvas: first pixel, size
   glow: 'f32', sharpen: 'f32', saturation: 'f32', contrast: 'f32', // see composite.wgsl
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
+  candela: 'f32', // light of the scene for each 1000 cd/m2, or 1000 lux on a surface: for lamps of a known strength
   probe: 'vec3f', // where the car reflection probe stands
   earth: 'vec4f', // survey centre XZ, inverse map span, race-to-survey scale
 } as const;

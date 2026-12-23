@@ -94,6 +94,8 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   // The light of the two lamps that have a shadow map.
   var first = vec3f(0);
   var second = vec3f(0);
+  let wide = squared(s.rough * s.rough);
+  let matt = diffuse * (.31831 * (1 - seen)) * (1 - mirroredUnder(f0, 1 - film.share, s.rough, max(0, dot(s.n, s.v))));
   let list = lampsAt(p);
   for (var k = list.x; k < list.y; k++) {
     let index = floodlights.cells[k];
@@ -108,9 +110,9 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     let strength = power * sqrt(1 + dot(slopes, slopes));
     let h = normalize(s.v + dir);
     let nl = saturate(dot(s.n, dir));
-    let fr = fresnel(f0, dot(h, s.v));
-    let shine = noBrighter(strength * nl * microfacets(nl, max(.001, dot(s.n, s.v)), saturate(dot(s.n, h)), s.rough));
-    var light = (strength * nl * .31831 * (1 - fr) * diffuse + shine * fr) * (1 - seen);
+    let fr = fresnel(f0, 1 - film.share, dot(h, s.v));
+    let shine = noBrighter(strength * nl * microfacets(nl, max(.001, dot(s.n, s.v)), saturate(dot(s.n, h)), wide));
+    var light = strength * nl * matt + shine * fr * (1 - seen);
     if (film.share > 0) { light += film.share * schlick(film.f0, dot(h, s.v)) * noBrighter(strength * lensInFilm(film.n, s.v, dir, h, far, film.rough)); }
     sum += light;
     first += light * f32(f.lampShadows.x == f32(index));

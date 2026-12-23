@@ -89,6 +89,11 @@ const TYRE = { stiffness: 270_000, most: .038, resting: 2000 };
 /** The DRS opens its gap from 12 to 85 mm. How long the flap takes (s) is an estimate. */
 const DRS = { angle: 24 * Math.PI / 180, time: .15 };
 
+/** Laps on a set of tyres in eighths, and above them its wear in 255ths, in one number for car.wgsl. */
+export const tyreState = ({ laps, wear }: { laps: number; wear: number }) => Math.floor(Math.min(laps, 31) * 8) * 256 + Math.round(Math.min(1, Math.max(0, wear)) * 255);
+/** Of a car whose frames do not tell. */
+const USED = { laps: 3, wear: .3 };
+
 export class SceneData {
   readonly satelliteId?: string;
   /** The Frame uniform, laid out by render/frame.ts. */
@@ -159,7 +164,8 @@ export class SceneData {
       // Upright matrices use only the first 16 floats; their spare vec4s carry per-car shader inputs.
       const lights = start + 5 * POSE_FLOATS + 16;
       poses[lights] = state ? Number(state.rainLight || state.limiter) : +view.wet;
-      poses[lights + 1] = Number(state?.ghost ?? false);
+      // 1: the ghost, -1: the safety car.
+      poses[lights + 1] = safety ? -1 : Number(state?.ghost ?? false);
       poses[lights + 2] = safety ? 1 + (lightBarPhase(view.time, car.lightsOn) ?? -1) : 0;
       poses[lights + 3] = state?.brake ?? 0;
       const discs = state && this.discs.step(state.carId, state, heating, jumped);
@@ -170,9 +176,10 @@ export class SceneData {
       const service = serviceClock(state?.pitService ?? 0);
       const wheelsOff = service >= CREW_SERVICE.tyreOff && service < CREW_SERVICE.tyreOn;
       if (state) {
-        const compound = service >= CREW_SERVICE.tyreOn && state.pitWork ? state.pitWork.compound : state.compound;
+        const changed = service >= CREW_SERVICE.tyreOn && state.pitWork, compound = changed ? changed.compound : state.compound;
         this.compound.set(COMPOUND_INFO[compound].color).toArray(poses, lights + POSE_FLOATS);
         poses[lights + POSE_FLOATS + 3] = TREADS[compound] ?? 0;
+        poses[start + 8 * POSE_FLOATS + 19] = tyreState(changed ? { laps: 0, wear: 0 } : state.tyre ?? USED);
       }
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), grade = state?.groundPitch ?? car.pitch;
       for (let w = 0; w < 4; w++) {

@@ -63,11 +63,11 @@ function safetyCar(): Mesh {
 /** The team's bodywork at one level, with the parts that damage and the DRS move marked for the shader. */
 function bodywork(team: TeamDef, lod: Lod): Mesh {
   // The far mesh keeps a helmet in team colours: the driver's own is not drawn there.
-  const parts = buildCar(team, false, lod).filter(({ name }) => lod === 'far' || !name.startsWith('helmet'));
+  // The shader draws the coloured bands of the tyres.
+  const parts = buildCar(team, false, lod).filter(({ name }) => (lod === 'far' || !name.startsWith('helmet')) && !name.includes('-compound-'));
   for (const part of parts) {
     const { name } = part;
-    if (name.includes('-compound-')) part.finish = 'compound';
-    else if (name.startsWith('rear-swept-flap')) part.finish = 'flap';
+    if (name.startsWith('rear-swept-flap')) part.finish = 'flap';
     else if (/^front-(mainplane|slot|cascade|fence|tip|diveplane|footplate)/.test(name)) part.finish = 'frontWing';
     else if (/^rear-(cranked|scroll)/.test(name)) part.finish = 'rearWing';
   }

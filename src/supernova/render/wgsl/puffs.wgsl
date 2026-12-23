@@ -121,7 +121,7 @@ const RAIN_LIGHT_AT = vec4f(0, .36, -2.5, 1);
       let l = delta * inverseSqrt(square + .01);
       // The lamp looks backwards.
       let beam = smoothstep(-.1, .6, dot(l, poses[1u + 9u * i].model[2].xyz));
-      shineOn(&s, axes, l, vec3f(1, .012, .004) * .36 * beam / (.1 + square) * (1 - square / 25) * onward(-dot(front, l), true));
+      shineOn(&s, axes, l, RAIN_LIGHT_COLOUR * (RAIN_LIGHT_CANDELA * f.candela * .36) * beam / (.1 + square) * (1 - square / 25) * onward(-dot(front, l), true));
     }
   }
   let albedo = p.colour;

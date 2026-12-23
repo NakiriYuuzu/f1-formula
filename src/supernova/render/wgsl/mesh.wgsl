@@ -13,11 +13,12 @@ struct Fragment {
   @location(1) normal: vec3f,
   @location(2) color: vec3f,
   @location(3) material: vec4f,
-  @location(4) @interpolate(flat) signals: vec4f,
+  @location(4) @interpolate(flat) signals: vec4f, // poses[6].data. Of a tyre the colour of its band
   @location(5) @interpolate(flat) kind: u32,
   @location(6) local: vec3f,
   @location(7) @interpolate(flat) vehicle: u32,
-  // Of a car: height of the road below it, disc temperature at this wheel (1000 degrees C), kind of tread (0 slick, 1 inter, 2 wet), speed.
+  // Of a car: height of the road below it, disc temperature at this wheel (1000 degrees C), kind of tread (0 slick, 1 inter, 2 wet),
+  // speed. Of a tyre the second is its state, see tyreState() in pose.ts. Of the display they are thousands of turns a minute and the gear.
   // Of a wheel, the speed of its tread instead: that of a locked one is 0.
   @location(8) @interpolate(flat) car: vec4f,
 }
@@ -63,7 +64,7 @@ fn placed(v: Vertex) -> vec3f {
   let p = (model * vec4f(articulated(v, v.p, 1), 1)).xyz;
   let kind = u32(v.material.z);
   let tyre = poses[joint].data; // y: how far it is pressed in, z: slope of the road along the car
-  if ((kind != RUBBER && kind != COMPOUND) || v.material.w < 2 || v.material.w > 5 || tyre.y <= 0) { return p; }
+  if (kind != RUBBER || v.material.w < 2 || v.material.w > 5 || tyre.y <= 0) { return p; }
   let flat = poses[9u + v.instance * 9u].data.y == v.material.w;
   let d = p - model[3].xyz;
   let ahead = normalize(poses[1u + v.instance * 9u].model[2].xz);
@@ -87,7 +88,11 @@ fn transform(v: Vertex) -> Fragment {
     signals = poses[6u + first].data;
     car = vec4f(poses[8u + first].data.z, poses[2u + first + ((u32(v.material.w) + 2u) & 3u)].data.x, poses[7u + first].data.w, poses[1u + first].data.w);
     if (v.material.w >= 2 && v.material.w <= 5) { car.w = poses[poseIndex(v)].data.w; }
-    if (u32(v.material.z) == COMPOUND) { color = poses[7u + v.instance * 9u].data.xyz; }
+    switch (u32(v.material.z)) {
+      case RUBBER: { signals = poses[7u + first].data; car.y = poses[9u + first].data.w; }
+      case DISPLAY: { car.y = poses[9u + first].data.z; car.z = poses[8u + first].data.w; }
+      default: {}
+    }
   }
   var normal = articulated(v, v.normal, 0);
   if (!crew && v.material.w == 1) {
@@ -108,7 +113,7 @@ fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {
     case LAMP: { return LENS_GLOW * mix(.025, 1., f.night); }
     case BRAKE: { return glowing(in.car.y); }
-    case RAIN_LIGHT: { return vec3f(5, .025, .002) * in.signals.x * flash(); }
+    case RAIN_LIGHT: { return RAIN_LIGHT_COLOUR * (RAIN_LIGHT_LUMINANCE * f.candela * in.signals.x * flash()); }
     case LINE: { return in.color * 1.5; }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
     case POD_LEFT, POD_RIGHT: { return vec3f(8, 2.1, .01) * select(0., 1., u32(in.signals.z) == in.kind - 11u); }
