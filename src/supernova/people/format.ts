@@ -11,6 +11,8 @@ export const DETAIL: Record<PartName, readonly [number, number, number]> = {
   cap: [432, 220, 56], headset: [794, 260, 60], poncho: [1500, 480, 130], umbrella: [332, 240, 90], bag: [144, 130, 50],
   racer: [5200, 1500, 260], yoke: [900, 360, 90], scarf: [352, 200, 60], phone: [24, 24, 12], flag: [106, 90, 40],
 };
+/** Of the last of them so many are left in a fourth level, for the crews down the pit lane: a mechanic is 240 triangles. */
+export const TINY = .4;
 /** Farthest that a fold moves a vertex (m). */
 export const FOLD = .1;
 /** 32-bit words of a vertex, see `Vert` in wgsl/people.wgsl. */

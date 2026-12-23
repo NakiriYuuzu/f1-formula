@@ -441,7 +441,7 @@ fn wearing(in: Shape, front: bool, k: Slope, texel: vec3f, fold: vec2f, dx: vec3
       let dark = select(max(suit * .55, vec3f(.024)), vec3f(mix(.03, .3, step(.6, fract(seed * 3.3)))), sort == 2u);
       s.base = mix(vec3f(.03), dark, back);
       // Coloured panel over the back of the hand, between the wrist and the knuckles.
-      let panel = back * smoothstep(.3 + wide, .3 - wide, across) * smoothstep(.572 - soft, .572 + soft, down) * smoothstep(.636 + soft, .636 - soft, down);
+      let panel = back * smoothstep(.3 + wide, .3 - wide, across) * smoothstep(.572 + .014 * racing - soft, .572 + .014 * racing + soft, down) * smoothstep(.636 + soft, .636 - soft, down);
       s.base = mix(s.base, trim, panel * worn * mix(.75, 1., racing));
       // Padded knuckles and joints, a grip of rubber dots on the palm.
       let joints = line(down - .645, .006, soft) + line(down - .684, .005, soft) + line(down - .708, .004, soft);
@@ -585,8 +585,18 @@ fn dressed(in: Shape, front: bool) -> Surface {
   if (!cloth && in.uv.w * loose > .004) { ridge = sin(along * 300 + 5 * noise(q.xy * 34 + q.z * 21) + 2.4 * sin(q.x * 40 + q.z * 31)) * in.uv.w * loose * .0052; }
   return wearing(in, front, k, texel, vec2f(dpdx(ridge), dpdy(ridge)), dx, dy);
 }
+// Of a black sky dull cloth and skin mirror nothing one could see, nor is the moon's shadow seen under floodlights. From BLACK on the sky is as dark as daylight.ts makes it.
+const BLACK = .965;
+fn byNight(s: Surface) -> vec4f {
+  let around = s.base * ambient(s.n);
+  let moon = s.base * skylight.sun.rgb * (.31831 * saturate(dot(s.n, f.sun)));
+  let lamps = floodlight(s, Film(0, 0, 1, s.n), select(s.n, s.face, any(s.face != vec3f(0))), s.base, vec3f(s.dielectric));
+  return leaving(around + moon + lamps + s.glow, around, vec3f(0));
+}
 @fragment fn people(in: Shape, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  let light = lit(dressed(in, front));
+  let s = dressed(in, front);
+  var light: vec4f;
+  if (FLOODLIT && f.night > BLACK && s.rough > .35 && s.metal == 0) { light = byNight(s); } else { light = lit(s); }
   // A driver goes along with his car: a negative alpha keeps him out of the blur of the shutter, as in car.wgsl.
   return vec4f(light.rgb, select(light.a, -.5 - light.a, bodies[in.ids.x].colours[4].w == 1));
 }

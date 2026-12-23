@@ -9,7 +9,7 @@ import { deserialize } from 'node:v8';
 import { gzipSync } from 'node:zlib';
 import { Vector3 } from 'three';
 import { BONES } from '../../src/supernova/people/bones';
-import { CLOTH, DETAIL, FOLD, GRID, PARTS, STRIDE, type PartName } from '../../src/supernova/people/format';
+import { CLOTH, DETAIL, FOLD, GRID, PARTS, STRIDE, TINY, type PartName } from '../../src/supernova/people/format';
 import { MATERIALS, SHEETS } from '../../src/supernova/people/materials';
 import { ASLANT, HELD, PALM } from '../../src/supernova/people/person';
 import { REST, JOINTS, type Joint } from '../../src/supernova/people/skeleton';
@@ -309,7 +309,9 @@ function assemble(root: string): Record<PartName, Piece> {
         hand.p[3 * v + 2] += b * (round - 1);
       }
     }
-    return hand;
+    // What lay beyond the edge has no area left, but its normals would crease the hem.
+    hand.idx = hand.idx.flatMap((_, i, all) => i % 3 || [0, 1, 2].every(k => lengths[all[i + k]] <= from) ? [] : [all[i], all[i + 1], all[i + 2]]);
+    return normals(hand);
   };
   const glove = (from: number, cuff: number, wrist: number) => {
     const hand = round(skin(male, undefined, p => down(p) > from - .02 && isArm(p) ? 'glove' : undefined, p => .0024 + cuff * smooth(wrist + .022, wrist, down(p))));
@@ -342,7 +344,7 @@ function assemble(root: string): Record<PartName, Piece> {
     });
     return join(...both);
   };
-  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > (model === male ? 1.4 : 1.43 + .012 * smooth(.02, .06, p[2])) && Math.abs(p[0]) < (p[1] > 1.52 ? .125 : model === male ? .082 : .1) ? 'skin' : undefined), eyes(model));
+  const face = (model: Model) => join(skin(model, model === male ? 'face' : 'lady face', p => p[1] > (model === male ? 1.4 : 1.43 + .012 * smooth(.02, .06, p[2])) + .06 * smooth(0, -.04, p[2]) && Math.abs(p[0]) < (p[1] > 1.52 ? .125 : model === male ? .082 : .1) ? 'skin' : undefined, p => -(.005 + .012 * smooth(0, -.04, p[2])) * smooth(1.5, 1.46, p[1])), eyes(model));
   const tee = relax(garment(male, root, 'male_casualsuit06', 'tee', (_, [, v]) => v > .585 ? 'shirt' : 'trousers'), loose);
   const inner = (u: number, v: number) => (u > .57 && u < .71 && v > .69) || (u > .83 && v > .43 && v < .77) || (u < .17 && v > .78 && v < .92) || (u > .6 && u < .82 && v > .36 && v < .435);
   const coat = relax(garment(male, root, 'male_casualsuit05', 'jacket', (p, [u, v]) => p[1] < .84 || (u < .545 && v < .46) ? 'jeans' : inner(u, v) ? 'shirt' : 'jacket'), loose);
@@ -380,9 +382,9 @@ if (import.meta.main) {
     const pictures = Array.from({ length: n }, (_, v) => piece.mat[v] + 32 * piece.sheet[v] + 512 * Math.round(piece.uv[2 * v] * 8191) + 512 * 8192 * Math.round(piece.uv[2 * v + 1] * 8191));
     // What counts is how the cloth lies on somebody, not how smooth it was cut.
     const { f } = piece, lying = f ? { ...piece, p: piece.p.map((x, i) => { const v = Math.floor(i / 3), k = i % 3; return x + .5 * (f[12 * v + k] + f[12 * v + 3 + k]); }) } : piece;
-    const a = simplify(lying, piece.idx, pictures, close), b = simplify(lying, a.idx, pictures, middle), c = simplify(lying, b.idx, piece.mat, far);
+    const a = simplify(lying, piece.idx, pictures, close), b = simplify(lying, a.idx, pictures, middle), c = simplify(lying, b.idx, piece.mat, far), d = simplify(lying, c.idx, piece.mat, far * TINY);
     const open = shade(join(piece, ...(others[name] ?? []).map(o => parts[o])), n);
-    const order = [a, b, c].map(({ idx }) => ordered(idx)), used = [...new Set(order.flat())], first = vertices.length / STRIDE, own = new Map(used.map((v, i) => [v, first + i]));
+    const order = [a, b, c, d].map(({ idx }) => ordered(idx)), used = [...new Set(order.flat())], first = vertices.length / STRIDE, own = new Map(used.map((v, i) => [v, first + i]));
     for (const v of used) {
       const p: V3 = [piece.p[3 * v], piece.p[3 * v + 1], piece.p[3 * v + 2]], w = [...piece.w[v]].sort((a, b) => b[1] - a[1]), q = p.map((x, k) => Math.round(clamp((x - GRID.middle[k]) / GRID.half) * 32767) & 0xffff);
       const [x, y, z] = [piece.n[3 * v], piece.n[3 * v + 1], piece.n[3 * v + 2]], l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1, fold = (s: number, t: number) => (1 - Math.abs(t)) * (s < 0 ? -1 : 1);
@@ -401,7 +403,7 @@ if (import.meta.main) {
   // Level by level, what is worn together beside each other: one draw for all of it.
   const together: PartName[] = ['overalls', 'gloves', 'helmet', 'racer', 'gauntlets', 'yoke', 'tee', 'head', 'hairShort', 'hairCrop', 'cap', 'jacket', 'lady', 'ladyHead', 'hairTail', 'hairBob'], order = [...together, ...PARTS.filter(name => !together.includes(name))];
   for (const name of PARTS) table[name] = [];
-  for (const level of [0, 1, 2]) for (const name of order) { table[name].push({ first: indices.length, count: lists[name][level].length }); for (const i of lists[name][level]) indices.push(i); }
+  for (const level of [0, 1, 2, 3]) for (const name of order) { table[name].push({ first: indices.length, count: lists[name][level].length }); for (const i of lists[name][level]) indices.push(i); }
   // The parts of cloth stand first: how each of their vertices lies in the four poses comes after all vertices, in the same order.
   if (CLOTH.some((name, i) => PARTS[i] !== name)) throw Error('Cloth must stand first');
   const count = vertices.length / STRIDE; vertices.push(...folds);
@@ -415,7 +417,7 @@ if (import.meta.main) {
   bytes.set(new Uint8Array(Uint16Array.from(indices).buffer), 4 + head.length + pad + vertices.length * 4);
   const packed = gzipSync(bytes, { level: 9 });
   writeFileSync(out, packed);
-  console.table(Object.fromEntries(Object.entries(sizes).map(([name, [all, a, b, c, v]]) => [name, { source: all, close: a, middle: b, far: c, vertices: v }])));
+  console.table(Object.fromEntries(Object.entries(sizes).map(([name, [all, a, b, c, d, v]]) => [name, { source: all, close: a, middle: b, far: c, tiny: d, vertices: v }])));
   console.log(`${count} vertices, ${Math.floor(indices.length / 3)} triangles, ${(packed.length / 1024).toFixed(0)} KB, materials ${MATERIALS.length}, bones ${BONES.length}`);
 }
 

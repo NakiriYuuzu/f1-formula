@@ -42,15 +42,16 @@ const EXTREMES: Record<string, (f: Figure) => void> = {
 };
 const pose = (name: string) => { const f = createFigure(); EXTREMES[name](f); return f; };
 
-test('every part has its three levels, a mechanic has 12 000, 3 000 and 600 triangles, and all of them point at vertices, materials and sheets that exist', () => {
-  for (const part of PARTS) for (const level of [0, 1, 2]) {
-    const triangles = range(part, level).length / 3;
-    expect(triangles, `${part} ${level}`).toBeGreaterThan(DETAIL[part][level] * .9);
-    expect(triangles, `${part} ${level}`).toBeLessThanOrEqual(DETAIL[part][level]);
+test('every part has its four levels, a mechanic has 12 000, 3 000, 600 and 240 triangles, and all of them point at vertices, materials and sheets that exist', () => {
+  for (const part of PARTS) for (const level of [0, 1, 2, 3]) {
+    const triangles = range(part, level).length / 3, [least, most] = level < 3 ? [DETAIL[part][level] * .9, DETAIL[part][level]] : [DETAIL[part][2] * .3, DETAIL[part][2] * .46];
+    expect(triangles, `${part} ${level}`).toBeGreaterThan(least);
+    expect(triangles, `${part} ${level}`).toBeLessThanOrEqual(most);
     for (const i of range(part, level)) if (i >= people.vertices) throw Error(`${part} ${level}: vertex ${i}`);
   }
   const sum = (level: number) => (['overalls', 'gloves', 'helmet'] as const).reduce((all, part) => all + range(part, level).length / 3, 0);
   expect([sum(0), sum(1), sum(2)].map(n => Math.round(n / 100) * 100)).toEqual([12000, 3000, 600]);
+  expect(Math.round(sum(3) / 10) * 10).toBe(240);
   for (const { material, sheet } of vertices) { expect(material).toBeLessThan(MATERIALS.length); expect(sheet < SHEETS.length || sheet === 15).toBe(true); }
 });
 

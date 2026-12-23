@@ -35,8 +35,8 @@ export interface PeopleSource {
   /** the same in the showroom, by team */
   readonly teams?: readonly Kit[];
 }
-/** Smallest height on the picture (pixels, sole to crown, at `people` 1 in quality.ts) for which a body is drawn at the first and the second level, and for which somebody in a stand is a body at all. */
-const CLOSE = 600, MIDDLE = 200, SEATED = 78;
+/** Smallest height on the picture (pixels, sole to crown, at `people` 1 in quality.ts) for which a body is drawn at the first, the second and the third level, and for which somebody in a stand is a body at all. */
+const CLOSE = 600, MIDDLE = 200, FAR = 56, SEATED = 78;
 /** A level slides into the next over so much of its last heights. */
 const SLIDE = .3;
 /** Most bodies in the stands at `people` 1; most people at work; so many moments of each pose of the crowd. */
@@ -160,21 +160,21 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
   const runs: { first: number; count: number; entries: number[]; used: number }[] = [], known = new Map<string, number>(), sets = new WeakMap<readonly PartName[], number[][]>();
   function runsOf(parts: readonly PartName[]) {
     let set = sets.get(parts);
-    if (!set) sets.set(parts, set = [0, 1, 2].map(level => {
+    if (!set) sets.set(parts, set = [0, 1, 2, 3].map(level => {
       const own: { first: number; count: number }[] = [];
       for (const { first, count } of parts.map(part => model.parts[part][level]).sort((a, b) => a.first - b.first)) { const last = own[own.length - 1]; if (last && last.first + last.count === first) last.count += count; else own.push({ first, count }); }
       return own.map(({ first, count }) => { const key = `${first}/${count}`; let run = known.get(key); if (run === undefined) { known.set(key, run = runs.length); runs.push({ first, count, entries: [], used: 0 }); } return run; });
     }));
     return set;
   }
-  const close = CLOSE / share, middle = MIDDLE / share;
+  const close = CLOSE / share, middle = MIDDLE / share, distant = FAR / share;
   /** Puts bodies into the draw list: all that share a stretch become one draw. */
   function list(all: readonly Body[], sees: (body: Body) => boolean, coarser: number) {
     const drawn: { run: number; first: number; count: number }[] = [], touched: number[] = [];
     for (const body of all) {
       if (!sees(body)) continue;
-      const { pixels } = body, own = pixels >= close ? 0 : pixels >= middle ? 1 : 2, level = Math.min(2, own + coarser);
-      const edge = level ? middle : close, slide = coarser || level === 2 ? 0 : Math.min(1, Math.max(0, 1 - (pixels / edge - 1) / SLIDE));
+      const { pixels } = body, own = pixels >= close ? 0 : pixels >= middle ? 1 : 2, level = pixels < distant ? 3 : Math.min(2, own + coarser);
+      const edge = level ? middle : close, slide = coarser || level >= 2 ? 0 : Math.min(1, Math.max(0, 1 - (pixels / edge - 1) / SLIDE));
       const entry = body.record | Math.round(slide * 255) << 16 | level << 24;
       for (const run of runsOf(body.look.parts)[level]) { const own = runs[run]; if (!own.used) touched.push(run); own.entries[own.used++] = entry; }
     }
