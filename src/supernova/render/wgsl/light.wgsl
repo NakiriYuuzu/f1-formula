@@ -45,12 +45,17 @@ fn throughFilm(s: Surface, film: Film, l: vec3f, base: vec3f, f0: vec3f) -> vec3
   let nl = saturate(dot(film.n, l));
   return under * (1 - fr) + nl * fr * microfacets(nl, max(.001, dot(film.n, s.v)), saturate(dot(film.n, h)), film.rough);
 }
-// The share of its surroundings a surface mirrors at this angle (Karis, "Physically based shading on mobile", 2014).
+// The share of its surroundings a surface mirrors at this angle (Karis, "Physically based shading on mobile", 2014). That fit takes from
+// a rough surface all it mirrors at a low angle, a third of what a dry road under a grey sky sends to the eye. The last term, fitted to
+// the integral, gives it back.
 fn mirrored(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   let r = rough * vec4f(-1, -.0275, -.572, .022) + vec4f(1, .0425, 1.04, -.04);
-  let k = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
-  return f0 * (-1.04 * k + r.z) + max(0., 1.04 * k + r.w);
+  let low = exp2(-9.28 * nv);
+  let k = min(r.x * r.x, low) * r.x + r.y;
+  return f0 * (-1.04 * k + r.z) + max(0., 1.04 * k + r.w) + .08 * saturate(2.6 * rough - .95) * low;
 }
+// Where it finds them: the rougher a surface, the higher above the mirrored ray.
+fn mirrorRay(s: Surface) -> vec3f { return reflect(-s.v, s.n) + s.n * (.7 * s.rough * s.rough); }
 // Everything but reflections. `around`: light from the whole sky, which ambient occlusion may take away. `light`: sun, moon and lamps.
 struct Falling { around: vec3f, light: vec3f }
 fn falling(s: Surface, film: Film) -> Falling {
@@ -79,7 +84,7 @@ fn dullness(rough: f32) -> f32 { return smoothstep(.2, .7, rough); }
 // Light from a surface that mirrors nothing but the sky.
 fn lit(s: Surface) -> vec4f {
   let fall = falling(s, Film(0, 0, 1, s.n));
-  let env = sky(reflect(-s.v, s.n), s.rough);
+  let env = sky(mirrorRay(s), s.rough);
   let mirror = env * mirrored(mix(vec3f(s.dielectric), s.base, s.metal), s.rough, saturate(dot(s.n, s.v)));
   return leaving(fall.around + fall.light + mirror + s.glow + env * s.water * .13, fall.around, mirror * dullness(s.rough));
 }

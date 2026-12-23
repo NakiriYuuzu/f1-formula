@@ -6,6 +6,9 @@ const LAMP_LIGHT = 2.6;
 const LENS = vec2f(4.16, 1.65);
 // Half the edge of a square lens as large, halved again: a mirror turns light by twice its own turn.
 const LENS_SIZE = .65;
+// A real circuit has many more masts than this one, and each lamp here stands for a row of them. This share of its light still
+// arrives where the lamp itself is hidden, but not under a car, where no lamp shines.
+const OTHER_MASTS = .45;
 // How bright a lens looks. A mirror never shows it brighter, however narrow its highlight is: noBrighter() scales what LAMP_LIGHT will multiply.
 const LENS_GLOW = vec3f(6.15, 5.41, 4.06);
 
@@ -113,10 +116,14 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     sum += light;
     for (var map = 0u; map < LAMP_MAPS; map++) { shaded[map] += light * f32(f.lampShadows[map] == f32(index)); }
   }
+  var lost = vec3f(0);
+  var open = 0.;
   for (var map = 0u; map < LAMP_MAPS; map++) {
     let light = shaded[map] * f.lampStrength[map];
-    if (dot(light, LUMA) <= .02 * dot(sum, LUMA)) { continue; }
-    sum -= light * (1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face));
+    var shadow = 0.;
+    if (dot(light, LUMA) > .02 * dot(sum, LUMA)) { shadow = 1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face); }
+    lost += light * shadow;
+    open = max(open, 1 - shadow * f.lampStrength[map]);
   }
-  return sum * LAMP_LIGHT * vec3f(.98, .97, .92);
+  return (sum - lost * (1 - OTHER_MASTS * open)) * LAMP_LIGHT * vec3f(.98, .97, .92);
 }

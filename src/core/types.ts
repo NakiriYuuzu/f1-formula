@@ -38,7 +38,7 @@ export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 export type QualityPreset = QualityLevel | 'extreme';
 /** One thing of the picture that the player may set apart from the preset. See core/graphics.ts. */
 export type GraphicsItemId =
-  | 'resolution' | 'scale' | 'frameRate' | 'antialias' | 'bloom' | 'sharpen' | 'motionBlur' | 'lens'
+  | 'resolution' | 'scale' | 'frameRate' | 'antialias' | 'bloom' | 'sharpen' | 'motionBlur' | 'blur' | 'lens'
   | 'sunShadows' | 'lampShadows' | 'occlusion' | 'reflections' | 'sky'
   | 'materials' | 'land' | 'trees' | 'grass'
   | 'smoke' | 'rain' | 'marks' | 'debris';

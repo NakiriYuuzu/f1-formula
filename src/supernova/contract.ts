@@ -19,7 +19,7 @@ export const TYRES = {
 /** Trailing edge of the DRS flap (y, z): render/wgsl/mesh.wgsl turns the flap about it. */
 export const FLAP_HINGE = [0.962, -2.352] as const;
 /** Steering wheel hub, the column's tilt and how far the rim turns per road-wheel angle, as in mesh.wgsl. */
-export const STEERING = { y: 0.6, z: 0.5, tilt: 0.3, ratio: 9 } as const;
+export const STEERING = { y: 0.625, z: 0.61, tilt: 0.3, ratio: 9 } as const;
 export type Four<T> = [T, T, T, T]; // FL, FR, RL, RR
 export interface Surface {
   height: number;

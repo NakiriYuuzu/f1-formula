@@ -92,11 +92,12 @@ describe('overrides', () => {
   });
 
   test('one item or all of a table go back; what only the other renderer shows is kept', () => {
-    const s = settings('medium', { scale: '75%', rain: 'off?', motionBlur: '20%', sunShadows: 'off' });
-    expect(overridesOf(WEBGPU_GRAPHICS, s)).toEqual(['scale', 'sunShadows']);
+    const s = settings('medium', { scale: '75%', rain: 'off?', motionBlur: '20%', sunShadows: 'off', blur: 'high' });
+    expect(overridesOf(WEBGPU_GRAPHICS, s)).toEqual(['scale', 'motionBlur', 'blur', 'sunShadows']);
     expect(overridesOf(WEBGL_GRAPHICS, s)).toEqual(['scale', 'motionBlur', 'sunShadows']);
-    expect(restored(WEBGPU_GRAPHICS, s.graphics, ['scale'])).toEqual({ rain: 'off?', motionBlur: '20%', sunShadows: 'off' });
-    expect(restored(WEBGPU_GRAPHICS, s.graphics)).toEqual({ motionBlur: '20%' });
+    expect(restored(WEBGPU_GRAPHICS, s.graphics, ['scale'])).toEqual({ rain: 'off?', motionBlur: '20%', sunShadows: 'off', blur: 'high' });
+    expect(restored(WEBGL_GRAPHICS, s.graphics)).toEqual({ rain: 'off?', blur: 'high' });
+    expect(restored(WEBGPU_GRAPHICS, s.graphics)).toEqual({});
   });
 
   test('a level this renderer does not know falls back to the preset', () => {

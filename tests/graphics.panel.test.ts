@@ -227,7 +227,7 @@ test('a share is a slider in steps of 5 %', async () => {
 });
 
 test('a preset asks before it drops the choices, and turns automatic quality off', async () => {
-  const { menus, press, preset, now, name } = await open({ qualityAuto: true, graphics: { rain: 'low', motionBlur: '20%' } });
+  const { menus, press, preset, now, name } = await open({ qualityAuto: true, graphics: { rain: 'low' } });
   preset('極致').click();
   const dialog = page.querySelector('.nvm-confirm')!;
   expect(dialog.textContent).toContain('雨');
@@ -237,13 +237,24 @@ test('a preset asks before it drops the choices, and turns automatic quality off
   expect(now()).toMatchObject({ quality: 'high', qualityAuto: true, graphics: { rain: 'low' } });
   preset('極致').click();
   press('right', 'confirm');
-  // 動態模糊 belongs to the other renderer: not shown, not lost
-  expect(now()).toMatchObject({ quality: 'extreme', qualityAuto: false, graphics: { motionBlur: '20%' } });
+  expect(now()).toMatchObject({ quality: 'extreme', qualityAuto: false });
+  expect(now().graphics).toEqual({});
   expect(name()).toBe('極致');
   // nothing to lose: no question
   preset('低').click();
   expect(now().quality).toBe('low');
   menus.destroy();
+});
+
+test('a preset leaves what belongs to the other renderer: it is not shown, not counted and not lost', async () => {
+  state = { webgpu: false };
+  const { press, preset, now, name } = await open({ graphics: { scale: '75%', rain: 'low' } });
+  preset('極高').click();
+  expect(page.querySelector('.nvm-confirm')!.textContent).toContain('1 項（解析度比例）');
+  press('right', 'confirm');
+  expect(now().quality).toBe('ultra');
+  expect(now().graphics).toEqual({ rain: 'low' });
+  expect(name()).toBe('極高');
 });
 
 test('the pad walks along the presets', async () => {

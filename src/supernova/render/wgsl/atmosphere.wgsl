@@ -31,7 +31,7 @@ fn stars(ray: vec3f) -> vec3f {
   let off = length(p - normalize(place) * 170);
   let magnitude = pow(hash(cell.zy + 11.3), 7) + .06;
   return mix(vec3f(1, .82, .62), vec3f(.7, .83, 1), hash(cell.xz + 5)) * magnitude * smoothstep(.16, .03, off) * 2.6 * a.lunar
-    * saturate(1.15 - 14 * a.glow.r); // city light drowns them
+    * saturate(1.15 - 46 * a.glow.r); // city light drowns them
 }
 
 fn behindAll(ray: vec3f, beyond: vec3f) -> vec3f {
@@ -43,8 +43,11 @@ fn behindAll(ray: vec3f, beyond: vec3f) -> vec3f {
 }
 @fragment fn firmament(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let ray = viewRay(pos.xy);
-  var beyond = sunDisc(ray);
-  if (a.lunar > 0) { beyond += (moonDisc(ray) + stars(ray)) * lightThrough(EYE, ray.y); }
+  var beyond = vec3f(0);
+  if (a.overcast < 1) {
+    beyond = sunDisc(ray);
+    if (a.lunar > 0) { beyond += (moonDisc(ray) + stars(ray)) * lightThrough(EYE, ray.y); }
+  }
   return vec4f(behindAll(ray, beyond), 1);
 }
 
@@ -60,12 +63,13 @@ fn floodlit(ray: vec3f, distance: f32) -> vec3f {
     let off = inverseSqrt(off2);
     // Haze and drops throw light on in the direction it travels, so lamps in front of the eye glow most: cosine^24.
     let c2 = select(0, along * along / square, along > 0);
-    let c8 = c2 * c2 * c2 * c2;
+    let c4 = c2 * c2;
+    let c8 = c4 * c4;
     // The angle the stretch of ray fills, seen from the lamp, by its cosine.
     let rest = distance - along;
-    let cosine = (off2 - along * rest) * inverseSqrt((off2 + along * along) * (off2 + rest * rest));
+    let cosine = (off2 - along * rest) * inverseSqrt(max(square, .16) * (off2 + rest * rest));
     let half = (1.5707963 - .156583 * abs(cosine)) * sqrt(max(0, 1 - abs(cosine)));
-    sum += f.lamps[i].w * (.35 + 1.9 * c8 * c2 * c2 * c2 * c2) * select(half, PI - half, cosine < 0) * off;
+    sum += f.lamps[i].w * (.35 + 1.9 * c8 * c4) * select(half, PI - half, cosine < 0) * off;
   }
   let droplets = mediumAt(0).droplets / 1000;
   return sum * 485 / (4 * PI) * droplets * vec3f(1, .97, .9);
@@ -86,10 +90,16 @@ fn floodlit(ray: vec3f, distance: f32) -> vec3f {
   if (farthest <= nearest * 1.05) {
     if (nearest < 1e8) { veil = airTo(ray, nearest / 1000); }
   } else {
+    // Two distances stand for all samples of an edge.
+    var away = nearest;
+    for (var i = 0; i < SAMPLES; i++) { if (d[i] < 1e8) { away = max(away, d[i]); } }
+    let front = airTo(ray, nearest / 1000);
+    var behind = front;
+    if (away > nearest * 1.05) { behind = airTo(ray, away / 1000); }
     veil = vec4f(0);
     var open = 0.;
     for (var i = 0; i < SAMPLES; i++) {
-      if (d[i] < 1e8) { veil += airTo(ray, d[i] / 1000); } else { open += 1; }
+      if (d[i] < 1e8) { veil += select(behind, front, d[i] * d[i] < nearest * away); } else { open += 1; }
     }
     let covered = f32(SAMPLES) - open;
     veil = vec4f(veil.rgb / f32(SAMPLES), veil.a / covered);

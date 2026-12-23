@@ -5,6 +5,7 @@ The WebGPU renderer runs in Node on Dawn, Chrome's WebGPU implementation, on the
 ```sh
 bun run tools/bench/render/run.ts race /tmp/shots spa:day:heavyRain:chase monaco     # the real race view
 bun run tools/bench/render/run.ts compare /tmp/before /tmp/after /tmp/diff           # two result directories
+bun run tools/bench/render/run.ts look /tmp/after                                    # its tones against those of photographs
 bun run tools/bench/render/run.ts check /tmp/check                                   # assertions on the car showroom
 ```
 
@@ -19,7 +20,7 @@ A job is `circuit[:time[:weather[:camera[:moment]]]]`.
 | circuit | any layout id | |
 | time | `day`, `dusk`, `night`, or a local clock time such as `20h45`, which moves the sun there | the circuit's own |
 | weather | `clear`, `overcast`, `lightRain`, `heavyRain` | `clear` |
-| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (eye level at the barrier), `close` (3 m from the left front of the car), `aerial` (130 m up), `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car), and a place to stand and one to look at: `s1200_8_2_to1230_-4_1_40` is 1200 m into the lap, 8 m right of the middle, 2 m up, towards 1230 m, 4 m left, 1 m up, with a 40 degree lens; heights may be negative | `chase` |
+| camera | the game's `chase`, `chaseFar`, `tcam`, `cockpit`, `nose`, `tv`; the harness's `trackside` (a photographer at eye level at the barrier, who stands where the car is 16 m away in the picture and turns with it), `close` (3 m from the left front of the car), `aerial` (130 m up), `sky<bearing>` (`sky270` looks west and a little up from 40 m above the car), and a place to stand and one to look at: `s1200_8_2_to1230_-4_1_40` is 1200 m into the lap, 8 m right of the middle, 2 m up, towards 1230 m, 4 m left, 1 m up, with a 40 degree lens; heights may be negative | `chase` |
 | moment | seconds into the race (`28s`), the followed car's distance into the lap (`1200m`), `lights` (on the grid, three start lights lit), `pit` (the followed car in the middle of its stop), or a wreck so many seconds old: `wall0.5` (the followed car, over 216 km/h, was turned into the barrier), `flip0.6` (its front wheel climbed another). After a time or a distance, a mistake of the followed car that the AI does not make, by the real physics: `28s+lock` (all wheels locked), `+slide` (full throttle and steering), `+off` (off the road to the right); the picture is 1.7 s into it. `28s+crash@0.4` drives into a barrier and takes the picture 0.4 s after the hit. Race control is on for it, and the AI has the car back after 2 s, so `60s+crash@31` shows the recovery; a picture that late is reached with a jump, as in a replay | `28s` |
 
 The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at night, yas-marina at dusk, suzuka and zandvoort, each clear and in heavy rain, from `chase`, `trackside` and `aerial`: 48 jobs.
@@ -38,6 +39,8 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
+| `--strip` | also writes so many frames in a row from the picture on, as `<job>.00.png`, `<job>.01.png`...: flicker and motion | `0` |
+| `--linear` | also writes what the last pass turns into the picture: `<job>.scene.raw` (rgba16float), `.bloom.raw` (its first level, a quarter of the size), `.depth.raw` (r32float, half size, near / distance), `.openness.raw` (r8unorm, half size), and `<job>.json` with their sizes, the exposure, the Frame uniform and the place of the car. 40 MB a picture at 2560x1440. `look` needs it | |
 
 Dynamic resolution is off, so every frame is drawn at full size.
 
@@ -74,6 +77,10 @@ It takes two PNGs, or two output directories. For each picture it prints the sha
 ```sh
 BENCH_ROOT=../before bun run tools/bench/render/run.ts race /tmp/before spa:day:clear:aerial
 ```
+
+## look: the tones of photographs
+
+It prints for each picture of one or more output directories what was measured on photographs of cars of 2022 to 2025, always on the finished sRGB picture, and marks with `!` what lies outside. From the PNG: the darkest and brightest per cent, the median and what is clipped. With the files of `--linear` it finds the road by its plane, the shadow of the body on it by the sun, and the sky, so: the luminance and the tint of the lit road, how much darker and bluer the shadow is (under an overcast sky and at night: the road under the edge of the floor), and the wet or dry road against the sky low over the land. The ranges are in `look.ts`. No photograph was found for a sun lower than 20 degrees or for a wet track at night, so those rows have none. The photographs were taken beside the track with the car filling much of the frame: `trackside`, `close` and `tv` compare best, and what the frame holds moves its median.
 
 ## check: the car showroom
 

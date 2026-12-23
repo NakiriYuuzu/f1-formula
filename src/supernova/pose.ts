@@ -18,6 +18,7 @@ import { Floodlights } from './lamps';
 import { JOINTS } from './mesh';
 import { FRAME, FRAME_FLOATS, LIGHTS, setFrame } from './render/frame';
 import { crossing, RoadMap } from './render/roadMap';
+import { SHARP, type Exposure } from './shutter';
 
 export const FLEET = FILM_GRID.teams.length * 2;
 export const RACE_CAPACITY = 24 + 2; // grid, ghost, safety car
@@ -37,8 +38,8 @@ export interface RaceView {
   camera: PerspectiveCamera;
   /** the camera goes along with the car, it does not stand beside the track */
   rides: boolean;
-  /** the picture comes from the bar on the roll hoop of the target */
-  hoop?: boolean;
+  /** where on the target the picture comes from: the bar on its roll hoop, or its driver's eyes. That part is not in the picture */
+  from?: 'camera' | 'head';
   rect: { x: number; y: number; w: number; h: number }; // place on the canvas
   scale?: number; // share of its width and height the scene is drawn at, 1 by default
   slot?: number; // which view of a split screen, 0 by default
@@ -50,6 +51,8 @@ export interface RaceView {
   rain: number;
   wet: number;
   sky: Sky;
+  /** what moves in the picture while the shutter is open, and what the lens has in focus: by default everything stands and is sharp */
+  exposure?: Exposure;
   time: number;
   dt: number;
   control?: RenderFrame['raceControl'];
@@ -145,8 +148,8 @@ export class SceneData {
       const car = cars[i];
       const start = (1 + i * JOINTS) * POSE_FLOATS;
       const state = 'damage' in car ? car : undefined;
-      const harm = state && harmOf(state), films = 'target' in view && view.hoop && view.target.carId === state?.carId;
-      const gone = (state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0) | (films ? 1 << PIECE.camera : 0);
+      const harm = state && harmOf(state), films = 'target' in view && view.target.carId === state?.carId ? view.from : undefined;
+      const gone = (state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0) | (films ? 1 << PIECE[films] : 0);
       const corner = harm?.corner ?? 0, side = corner % 2 ? -1 : 1, lost = gone >> (PIECE.wheel + corner) & 1;
       // Off its wheels: its attitude is all of it, and they go with the body.
       const wreck = state?.lift === undefined ? undefined : state;
@@ -272,6 +275,7 @@ export class SceneData {
       roadPlane: [...this.ground.normal.toArray(), this.ground.constant],
       startLights: race?.lit ?? 0, rain: race?.rain ?? 0,
       probe: [car.x, car.y + .84, car.z],
+      ...race?.exposure ?? SHARP,
     });
     frame.fill(0, FRAME.lamps, FRAME.lamps + LIGHTS * 4);
     if (sky.night > LAMPS_ON) this.floodlights.glowing(eye.x, eye.z).forEach(({ x, y, z, strength }, i) => frame.set([x, y, z, strength], FRAME.lamps + 4 * i));

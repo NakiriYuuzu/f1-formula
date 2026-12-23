@@ -121,7 +121,7 @@ export function readGraphics(record: Record<string, unknown>): Settings['graphic
 
 /** Every item that a renderer may have, in the order of the panel. */
 export const GRAPHICS_ITEMS: readonly GraphicsItemId[] = [
-  'resolution', 'scale', 'frameRate', 'antialias', 'bloom', 'sharpen', 'motionBlur', 'lens',
+  'resolution', 'scale', 'frameRate', 'antialias', 'bloom', 'sharpen', 'motionBlur', 'blur', 'lens',
   'sunShadows', 'lampShadows', 'occlusion', 'reflections', 'sky',
   'materials', 'land', 'trees', 'grass',
   'smoke', 'rain', 'marks', 'debris',

@@ -21,6 +21,9 @@ export interface RenderTier {
   glow: number;
   /** contrast-adaptive sharpening 0..1 */
   sharpen: number;
+  /** strength of the blur of what moves while the shutter is open, .5 as long as on television, and how often it and the blur of a long lens look at the scene along their path over a pixel. 0: none */
+  motionBlur: number;
+  blurTaps: number;
   /** drops on the lens or the visor, and the shimmer of hot air behind exhausts */
   lensDrops: boolean;
   heatHaze: boolean;
@@ -101,6 +104,16 @@ export const WEBGPU_GRAPHICS = {
     group: 'image', label: '銳化', note: '加強柏油與車身的細部對比', cost: 'light',
     presets: ['off', 'medium', 'high', 'high', 'high'],
     levels: { off: { sharpen: 0 }, low: { sharpen: .2 }, medium: { sharpen: .4 }, high: { sharpen: .5 }, ultra: { sharpen: .8 } },
+  },
+  motionBlur: {
+    group: 'image', label: '動態模糊', note: '速度越快，近處路面與追拍的背景越模糊；50% 接近電視轉播',
+    presets: ['50%', '50%', '50%', '50%', '50%'],
+    levels: percentLevels(0, 5, motionBlur => ({ motionBlur })),
+  },
+  blur: {
+    group: 'image', label: '模糊的細緻度', note: '動態模糊與電視長鏡頭的景深有多平滑；關閉時兩者都沒有',
+    presets: ['off', 'medium', 'high', 'ultra', 'extreme'],
+    levels: { off: { blurTaps: 0 }, medium: { blurTaps: 6 }, high: { blurTaps: 8 }, ultra: { blurTaps: 14 }, extreme: { blurTaps: 20 } },
   },
   lens: {
     group: 'image', label: '鏡頭效果', note: '鏡頭與面罩上的水珠、排氣管後的熱浪', cost: 'light',
@@ -217,7 +230,7 @@ export const WEBGPU_GRAPHICS = {
 } satisfies GraphicsTable<RenderTier>;
 
 /** Knobs that are read in every frame. A change of any other one builds a new renderer. */
-export const LIVE: ReadonlySet<string> = new Set<keyof RenderTier>(['maxPixels', 'pixelRatio', 'minScale', 'scale', 'frameRate', 'glow', 'sharpen', 'lensDrops', 'heatHaze',
+export const LIVE: ReadonlySet<string> = new Set<keyof RenderTier>(['maxPixels', 'pixelRatio', 'minScale', 'scale', 'frameRate', 'glow', 'sharpen', 'motionBlur', 'lensDrops', 'heatHaze',
   'puffReach', 'rainDrops', 'markReach', 'debrisReach']);
 
 export const renderTier = (settings: Pick<Settings, 'quality' | 'graphics'>): RenderTier =>
