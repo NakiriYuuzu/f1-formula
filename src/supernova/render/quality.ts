@@ -177,12 +177,12 @@ export const WEBGPU_GRAPHICS = {
     },
   },
   land: {
-    group: 'scene', label: '地形與建築', note: '山坡的起伏，以及遠處建築保留多少細部',
+    group: 'scene', label: '地形與建築', note: '山坡的起伏，以及遠處建築保留多少細部', cost: 'medium',
     presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
     levels: { low: { landDetail: 4 }, medium: { landDetail: 6 }, high: { landDetail: 8 }, ultra: { landDetail: 10 }, extreme: { landDetail: 13 } },
   },
   trees: {
-    group: 'scene', label: '樹木', note: '多遠以內畫出整棵樹，更遠的以圖片代替',
+    group: 'scene', label: '樹木', note: '多遠以內畫出整棵樹，更遠的以圖片代替', cost: 'medium',
     presets: ['low', 'medium', 'high', 'ultra', 'extreme'],
     levels: {
       low: { treeDetail: [18, 55, 1300], treePicture: 64 },
@@ -193,7 +193,7 @@ export const WEBGPU_GRAPHICS = {
     },
   },
   grass: {
-    group: 'scene', label: '草葉', note: '賽道旁一根一根的草',
+    group: 'scene', label: '草葉', note: '賽道旁一根一根的草', cost: 'medium',
     presets: ['off', 'off', 'high', 'ultra', 'extreme'],
     levels: { off: { grassBlades: 0 }, high: { grassBlades: 700 }, ultra: { grassBlades: 1100 }, extreme: { grassBlades: 1600 } },
   },
