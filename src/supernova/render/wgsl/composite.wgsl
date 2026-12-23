@@ -41,7 +41,20 @@ fn film(c: vec3f) -> vec3f {
   let depth = textureLoad(sceneDepth, vec2i(uv * f.size), 0);
   var keep = 1 - f.glow;
   // Alpha is the share of the light that comes from all around, see lit().
-  if (OCCLUSION) { keep *= 1 - around(here.a) * (1 - opennessAt(uv * f.size, depth)); }
+  if (OCCLUSION) {
+    let at = uv * f.size;
+    var share = around(here.a);
+    var place = depth;
+    // On the outline of a car its alpha, below -.5, has run into that of the road behind: a quarter of road would count for nothing, and
+    // the slots of a wing would be lined with bright dashes. The road is mostly the brighter part.
+    let other = textureLoad(sceneDepth, vec2i(at), SAMPLES - 1);
+    if (here.a > -.499 && (here.a < 0 || abs(other - depth) > .02 * depth)) {
+      share = sqrt((here.a + .5) / 1.5);
+      let near = textureGather(0, halfDepth, nearest, (floor(at * .5 - .25) + 1) / vec2f(textureDimensions(halfDepth)));
+      place = min(min(near.x, near.y), min(near.z, near.w));
+    }
+    keep *= 1 - share * (1 - opennessAt(at, place));
+  }
   var light = here.rgb;
   var open = 0.;
   if (BLUR_TAPS > 0) {
