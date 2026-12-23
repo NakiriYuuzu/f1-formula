@@ -7,13 +7,16 @@
  */
 import type { CarSpec } from '../core/types';
 import { AIR_DENSITY } from '../core/math';
+import { SKIDS } from './spec';
 
 /**
  * How far (m) the skids of the plank stand under the height this file counts a floor's from. The rules hang them 10 mm under the
  * reference plane (3.5.9); 7 mm leaves a car set too low room to stall and bounce, and lets one at the standard height scrape at top
- * speed with a full tank (teams choose a ride height at which it "lightly scrapes" there): some 10 % of the time over 320 km/h at Spa.
+ * speed with a full tank (teams choose a ride height at which it "lightly scrapes" there): some 20 % of the time over 300 km/h at Spa.
  */
 export const PLANK_DEPTH = 0.007;
+/** What the plank gives where a skid meets the road (N/m): the rules let it give 2 mm under the car's weight (3.15.8). */
+export const PLANK_STIFFNESS = 1.2e6;
 
 /** Gain between a floor far off the road and one at its best height, and the height (m) over which most of it goes. */
 const GROUND_GAIN = 0.35;
@@ -58,7 +61,7 @@ export const floorLag = (spec: CarSpec, u: number): number => spec.wheelbase / M
 
 /**
  * Load (N) the springs of an axle settle at under its downforce (`push` at the nominal height) and `extra` weight
- * moved onto it: the floor comes down as far as they give, at most to the road, where the plank carries the rest.
+ * moved onto it: the floor comes down as far as they give.
  */
 function settled(spec: CarSpec, push: number, extra: number): number {
   const stiff = 2 * spec.springRate;
@@ -67,11 +70,24 @@ function settled(spec: CarSpec, push: number, extra: number): number {
     const h = spec.rideHeight - (load + extra) / stiff;
     load -= (load - push * floorGain(h)) / (1 + (push * floorSlope(h)) / stiff);
   }
-  return Math.min(load, Math.max(0, stiff * (spec.rideHeight - PLANK_DEPTH) - extra));
+  return load;
 }
 
-/** Downforce (N) on the front and rear tyres at a steady speed, straight on, with `transfer` (N) moved to the front axle. */
+/**
+ * Downforce (N) on the front and rear tyres at a steady speed, straight on, with `transfer` (N) moved to the front axle:
+ * less what the plank carries of it where a skid has come down to the road.
+ */
 export function settledDownforce(spec: CarSpec, speed: number, transfer = 0): { front: number; rear: number } {
   const push = 0.5 * AIR_DENSITY * spec.downforceArea * speed * speed;
-  return { front: settled(spec, push * spec.aeroBalance, transfer), rear: settled(spec, push * (1 - spec.aeroBalance), -transfer) };
+  let front = settled(spec, push * spec.aeroBalance, transfer), rear = settled(spec, push * (1 - spec.aeroBalance), -transfer);
+  const stiff = 2 * spec.springRate;
+  for (const skid of SKIDS) {
+    const ahead = (spec.cgToRear + skid) / spec.wheelbase, behind = 1 - ahead;
+    const deep = PLANK_DEPTH - spec.rideHeight + (ahead * (front + transfer) + behind * (rear - transfer)) / stiff;
+    if (deep <= 0) continue;
+    const held = deep / (1 / PLANK_STIFFNESS + (ahead * ahead + behind * behind) / stiff);
+    front -= held * ahead;
+    rear -= held * behind;
+  }
+  return { front, rear };
 }

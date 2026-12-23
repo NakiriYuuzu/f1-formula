@@ -7,7 +7,7 @@
 import type { CarPhysicsState, CarSpec } from '../core/types';
 import { G, clamp } from '../core/math';
 import type { Four, Wheel } from '../supernova/contract';
-import { PLANK_DEPTH } from './aero';
+import { PLANK_DEPTH, PLANK_STIFFNESS } from './aero';
 import { PITCH_INERTIA, ROLL_INERTIA } from './collision';
 import { ANTI_ROLL, SKIDS, downforceAt } from './spec';
 import type { Suspension, WheelRoad } from './types';
@@ -33,8 +33,8 @@ const AT_ONCE = REAL_TREAD / TREAD;
 /** Damper at each wheel (N·s/m): a car that runs too low bounces with it at 7 to 10 Hz, by less than a tenth of its load. */
 const DAMPER = 8000;
 const SOAK = DAMPER / REAL_TREAD;
-/** The plank under the floor where a skid meets the road (N/m, N·s/m): the rules let it give 2 mm under the car's weight (3.15.8). */
-const PLANK = { stiffness: 1.2e6, damping: 8e3 } as const;
+/** Damping (N·s/m) of the plank under the floor where a skid meets the road. */
+const PLANK_DAMPING = 8e3;
 /** Friction of the plank and its skids on the road. */
 export const PLANK_FRICTION = 0.3;
 
@@ -111,7 +111,7 @@ export function press(r: Ride, front: number, rear: number, h: number): void {
   }
   for (let i = 0; i < 2; i++) {
     const deep = (road.skids?.[i] ?? 0) - (r.clear + state.heave + SKIDS[i] * car.pitch);
-    r.plank[i] = deep > 0 ? Math.max(0, PLANK.stiffness * deep - PLANK.damping * (state.heaveRate + SKIDS[i] * state.pitchRate)) : 0;
+    r.plank[i] = deep > 0 ? Math.max(0, PLANK_STIFFNESS * deep - PLANK_DAMPING * (state.heaveRate + SKIDS[i] * state.pitchRate)) : 0;
     r.skid[i] += r.plank[i] * h;
   }
 }

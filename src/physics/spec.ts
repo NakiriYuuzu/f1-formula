@@ -143,7 +143,8 @@ export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir' | 'drag'
     rollingResistance: 0.011 * (1 - 0.03 * dPress),
     drivetrainEfficiency: 0.94 + 0.004 * g('gearbox'),
     peakSlipAngle: 0.1 / (1 + 0.02 * dSusp),
-    rideHeight: 0.027 + 0.003 * ride,
+    // (the skids of the standard car hang 32 mm over the road: F1 cars stand 30 to 35 mm high at the front, f1chronicle.com)
+    rideHeight: 0.02775 + 0.00225 * ride,
     springRate: 200_000 * (1 + 0.04 * dSusp),
     kerbGrip: clamp(clamp(0.92 - 0.012 * dSusp + 0.006 * dRide, 0.8, 0.98) + 0.01 * g('suspension'), 0.8, 0.98),
     tyrePressure: [23 + 0.4 * dPress, 21 + 0.4 * dPress],
