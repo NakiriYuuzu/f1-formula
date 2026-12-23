@@ -92,6 +92,17 @@ for (const id of ['mirage-sands', 'isola-verde']) test(`${id}: villages stand ar
   expect(homes.filter(([x, z]) => palms.some(i => Math.hypot(at[i] - x, at[i + 1] - z) < 40)).length / homes.length).toBeGreaterThan(.9);
 }, 30000);
 
+for (const id of ['istanbul', 'indianapolis']) test(`${id}: the main stand rises away from the start straight`, async () => {
+  const track = buildLayout(id), seats = floats(layTown(track, await landOf(track)).people), rows: [away: number, height: number][] = [];
+  for (let r = 0; r < seats.length; r += ROW_WORDS) {
+    const { s, lateral, halfWidth } = projectToTrack(track, (seats[r] + seats[r + 2]) / 2, (seats[r + 1] + seats[r + 3]) / 2), away = Math.abs(lateral) - halfWidth;
+    if (Math.min(s, track.length - s) < 80 && away < 70) rows.push([away, seats[r + 4]]);
+  }
+  expect(rows.length).toBeGreaterThan(50);
+  const heights = rows.map(([, height]) => height), low = Math.min(...heights), high = Math.max(...heights), mean = (some: typeof rows) => some.reduce((sum, [away]) => sum + away, 0) / some.length;
+  expect(mean(rows.filter(([, height]) => height > high - 2)) - mean(rows.filter(([, height]) => height < low + 2))).toBeGreaterThan(8);
+}, 30000);
+
 test('an outline splits into convex pieces of the same area, and a roof set back past its middle is refused', () => {
   const ring = reversed([0, 0, 20, 0, 20, 10, 10, 10, 10, 30, 0, 30]), slab = reversed([0, 0, 20, 0, 20, 10, 0, 10]);
   const pieces = convexPieces(ring)!;

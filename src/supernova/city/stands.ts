@@ -195,14 +195,16 @@ export function surveyedStand(ring: Ring, height: number, lapFrom: (x: number, z
     const [nx, nz, length] = outward(ring, 2 * k), j = (2 * k + 2) % ring.length, mx = (ring[2 * k] + ring[j]) / 2, mz = (ring[2 * k + 1] + ring[j + 1]) / 2, lap = lapFrom(mx, mz), d = Math.hypot(lap[0] - mx, lap[1] - mz) || 1;
     return { length, nx, nz, facing: (nx * (lap[0] - mx) + nz * (lap[1] - mz)) / d };
   });
-  // Rows do not go round a sharp corner. Between two sides that see the lap, a stand that bends looks to the inside of its bend.
-  const goesOn = (k: number) => { const a = faces[(k + n - 1) % n], b = faces[k % n]; return a.facing > .35 && b.facing > .35 && a.nx * b.nx + a.nz * b.nz > .5; };
+  // Rows do not go round a sharp corner. Between two sides that see the lap, a stand that bends looks to the inside of its bend, also with
+  // the wing that has another part of the lap at its back.
+  const turn = (k: number) => { const a = faces[(k + n - 1) % n], b = faces[k % n]; return a.nx * b.nx + a.nz * b.nz > .5 ? a.nx * b.nz - a.nz * b.nx : -1; };
+  const goesOn = (k: number) => turn(k) > -.05 || turn(k) > -1 && faces[(k + n - 1) % n].facing > .35 && faces[k % n].facing > .35;
   let best = [0, 0], most = 0, top = 0;
-  for (let k = 0; k < n; k++) if (faces[k].facing > .35 && !goesOn(k)) {
-    let c = 1, { length } = faces[k], bend = 0;
-    for (; c < n && goesOn(k + c); c++) { const a = faces[(k + c - 1) % n], b = faces[(k + c) % n]; length += b.length; bend += a.nx * b.nz - a.nz * b.nx; }
+  for (let k = 0; k < n; k++) if (!goesOn(k)) {
+    let c = 0, length = 0, sees = 0, bend = 0;
+    do { const face = faces[(k + c) % n]; length += face.length; sees += face.length * face.facing; if (c) bend += turn(k + c); c++; } while (c < n && goesOn(k + c));
     const score = length * (bend > .5 ? 2 : 1);
-    if (score > top) { top = score; most = length; best = [k, c]; }
+    if (sees > .35 * length && score > top) { top = score; most = length; best = [k, c]; }
   }
   if (most < 7) return [];
   const area = areaOf(ring), depth = Math.min(34, area / most);
