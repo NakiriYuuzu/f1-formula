@@ -40,7 +40,7 @@ struct Slant { px: vec3f, py: vec3f, lx: vec3f, ly: vec3f }
 // What a pipeline has to draw. It carries no more than that, because every register and instruction of a shader costs, used or not.
 const BODY = 1u;
 const WHEELS = 2u;
-const CLOSE = 4u; // near enough for shapes smaller than 12 mm. The others are beyond lodAt() in car/index.ts
+const CLOSE = 4u; // near enough for shapes smaller than 12 mm, see draw() in layers/cars.ts
 // What a place on the car is made of. `relief`: slope of its small shapes in the coordinates of the part, metres up for each
 // metre. On the body only water has one, and it leaves the paint under it as it is.
 struct Finish { s: Surface, film: Film, relief: vec3f }
@@ -162,6 +162,7 @@ fn joints(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
   let lid = length(max(q, vec2f(0))) + min(max(q.x, q.y), 0) - .02;
   let on = l.y > select(.4, .3, l.z > 1.5) && (pod || l.z > .85);
   if (on) { gap = min(gap, abs(lid)); }
+  if (gap > .021) { return; }
   let line = stroke(gap, .0013, footprint);
   let edge = stroke(gap - .0016, .0012, footprint);
   (*o).s.base = mix((*o).s.base, vec3f(.004), line * .9) + edge * .05;
@@ -311,9 +312,9 @@ fn rubber(o: ptr<function, Finish>, in: Fragment, footprint: f32, close: bool) {
     if (kind > .5) {
       // A groove shows by its shadow, not by its colour.
       var shadow = select(.05, .1, kind > 1.5);
-      if (close) {
+      let seen = still * (1 - smoothstep(.004, .012, footprint));
+      if (close && seen > 0) {
         let cut = groove(across, around * 2.262, half, kind > 1.5);
-        let seen = still * (1 - smoothstep(.004, .012, footprint));
         shadow = mix(shadow, .5 * cut.x, seen);
         (*o).relief += vec3f(cut.y, vec2f(l.z, -l.y) / radius * cut.z) * .9 * seen;
       }
@@ -371,7 +372,7 @@ fn soil(o: ptr<function, Finish>, in: Fragment, stint: f32, close: bool) {
     let plates = smoothstep(.93, .955, abs(l.x)) + .8 * smoothstep(-1.9, -2.1, l.z) * smoothstep(.42, .46, abs(l.x));
     // Long streaks that the air draws out.
     var streaks = .5;
-    if (close) { streaks = noise(vec2f(l.z * 1.7 + l.x * 2, l.y * 38 + l.x * 23)); }
+    if (close && low + behind + plates > 0) { streaks = noise(vec2f(l.z * 1.7 + l.x * 2, l.y * 38 + l.x * 23)); }
     settled = low * (.25 + .75 * streaks) + behind * .4 * streaks + plates * (.3 + .5 * streaks) + .06;
   } else {
     // Wheels: dark dust in every corner.

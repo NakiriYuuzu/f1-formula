@@ -15,7 +15,7 @@ const isGhost = (car: DrawCar) => 'ghost' in car && car.ghost;
 const isHidden = (car: DrawCar) => 'visible' in car && !car.visible;
 
 /** The same triangles, those of tyres and turning wheels last. `wheels`: the index they begin at. */
-function wheelsLast({ vertices, indices }: Mesh) {
+export function wheelsLast({ vertices, indices }: Mesh) {
   const finish = VERTEX_FLOATS - 3, joint = VERTEX_FLOATS - 2, sorted = new Uint32Array(indices.length);
   const turns = (i: number) => {
     const at = indices[i] * VERTEX_FLOATS;
@@ -24,8 +24,8 @@ function wheelsLast({ vertices, indices }: Mesh) {
   let wheels = 0;
   for (let i = 0; i < indices.length; i += 3) if (!turns(i)) wheels += 3;
   for (let i = 0, body = 0, rest = wheels; i < indices.length; i += 3) {
-    const triangle = indices.subarray(i, i + 3);
-    if (turns(i)) { sorted.set(triangle, rest); rest += 3; } else { sorted.set(triangle, body); body += 3; }
+    const to = turns(i) ? (rest += 3) - 3 : (body += 3) - 3;
+    for (let k = 0; k < 3; k++) sorted[to + k] = indices[i + k];
   }
   return { mesh: { vertices, indices: sorted }, wheels };
 }
@@ -79,9 +79,11 @@ export function createCars(device: GPUDevice, models: Models) {
         const entry = entries.get(car.carId);
         if (!entry || !sees(car, CAR_RADIUS)) return;
         const { position: eye, fov } = view.camera;
-        let lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z) / scale, fov);
+        const distance = Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z) / scale;
+        // The smallest details are gone before the shapes are: from 19 m at a 50 degree field of view a pixel is 12 mm wide.
+        if (part && (part === 'carFar') !== (lodAt(1.5 * distance, fov) !== 'full')) return;
+        let lod = lodAt(distance, fov);
         if (texel > .15) lod = 'far'; else if (texel > .02 && lod === 'full') lod = 'mid';
-        if (part && (part === 'carFar') !== (lod !== 'full')) return;
         entry[lod](pass, 1, i, part);
         if (decals && lod !== 'far' && part !== 'carWheel') entry.decals?.(pass, 1, i);
       });

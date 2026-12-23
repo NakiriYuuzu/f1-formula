@@ -3,6 +3,7 @@ import { bindings } from '../src/supernova/render/bindings';
 import { FRAME, FRAME_FLOATS, FRAME_WGSL, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
 import { LAYERS } from '../src/supernova/render/layers';
+import { wheelsLast } from '../src/supernova/render/layers/cars';
 import { atmosphere } from '../src/supernova/render/layers/atmosphere';
 import { DynamicResolution, renderTier } from '../src/supernova/render/quality';
 import { VERTEX_FLOATS, finishes } from '../src/supernova/mesh';
@@ -67,6 +68,18 @@ test('track batches keep every triangle once and never mix solid, road, ground a
     { group: 'crowd', kinds: [finishes.spectator] }, { group: 'solid', kinds: [finishes.barrier] }, { group: 'leaves', kinds: [finishes.leaves] },
     { group: 'ground', kinds: [finishes.grass] }, { group: 'road', kinds: [finishes.roadPaint] },
   ]);
+});
+
+test('a car close by is drawn in two parts: every triangle once, tyres and turning wheels in the second', () => {
+  // Finish and joint of each triangle: joints 2 to 5 turn, 6 to 9 only steer.
+  const kinds = [[finishes.carbon, 0], [finishes.rubber, 0], [finishes.carbon, 3], [finishes.carbon, 7], [0, 0], [finishes.brake, 5]];
+  const vertices = new Float32Array(kinds.length * 3 * VERTEX_FLOATS);
+  kinds.forEach((kind, i) => { for (let v = 3 * i; v < 3 * i + 3; v++) vertices.set(kind, (v + 1) * VERTEX_FLOATS - 3); });
+  const { mesh, wheels } = wheelsLast({ vertices, indices: Uint32Array.from({ length: kinds.length * 3 }, (_, i) => i) });
+  const order = [...mesh.indices].filter((_, i) => i % 3 === 0).map(i => i / 3);
+  expect(wheels).toBe(9);
+  expect(order).toEqual([0, 3, 4, 1, 2, 5]);
+  expect([...mesh.indices]).toEqual(order.flatMap(i => [3 * i, 3 * i + 1, 3 * i + 2]));
 });
 
 test('graphics settings choose the tier; shadows and antialiasing switch off on their own', () => {

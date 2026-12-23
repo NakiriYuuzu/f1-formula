@@ -93,11 +93,12 @@ fn falling(s: Surface, film: Film) -> Falling {
   if (FLOODLIT && night > LAMPS_ON) {
     light += floodlight(s, film, face, diffuse, f0) * (night - LAMPS_ON) / (1 - LAMPS_ON);
   }
-  let sun = throughFilm(s, film, f.sun, diffuse, f0) * skylight.sun.rgb;
-  // Where the floodlights are ten times as bright nobody sees the shadows of the moon.
+  // Where the floodlights are ten times as bright nobody sees the shadows of the moon, nor the moon in a mirror.
+  let sun = skylight.sun.rgb * (.31831 * saturate(dot(s.n, f.sun)));
   var seen = 1.;
-  if (FLOODLIT) { seen = smoothstep(.1, .2, dot(sun, LUMA) / max(dot(light + around, LUMA), .0001)); }
-  if (seen > 0) { light += sun * mix(1, visibility(s.p + f.sun * s.lift, face), seen); } else { light += sun; }
+  if (FLOODLIT) { seen = smoothstep(.1, .2, dot(s.base * sun, LUMA) / max(dot(light + around, LUMA), .0001)); }
+  if (seen > 0) { light += throughFilm(s, film, f.sun, diffuse, f0) * skylight.sun.rgb * (visibility(s.p + f.sun * s.lift, face) * seen); }
+  if (FLOODLIT) { light += diffuse * sun * (1 - seen); }
   return Falling(around, light, share);
 }
 // What leaves for the eye. Alpha: the share of it that comes from all around, which ambient occlusion may take away. A mirror
