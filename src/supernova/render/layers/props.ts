@@ -32,17 +32,16 @@ const STARTER: Kit = { suit: new Color(.03, .035, .05), second: new Color(.03, .
 /** The soft blocks stand in groups of two colours. */
 const BLOCKS: readonly Colour[] = [[.42, .035, .03], [.56, .57, .56]];
 
-/** The pieces of the cars as meshes of their own, made when the first of them breaks off. */
+const apart = new WeakMap<Mesh, Map<number, Loose>>();
+/** The pieces of the cars as meshes of their own. Those of every team are taken out here: the frame of a crash has no time for it. */
 export function loosePieces(models: Models) {
-  const known = new Map<Mesh, Map<number, Loose | undefined>>();
-  return (id: number, piece: number) => {
-    const entry = models.race?.cars.get(id), mesh = entry?.mid ?? entry?.car;
-    if (!mesh) return;
-    const pieces = known.get(mesh) ?? new Map<number, Loose | undefined>();
-    known.set(mesh, pieces);
-    if (!pieces.has(piece)) pieces.set(piece, loosen(mesh, piece));
-    return pieces.get(piece);
-  };
+  const pieces = new Map([...models.race?.cars ?? []].flatMap(([id, { mid }]) => {
+    if (!mid) return [];
+    const known = apart.get(mid) ?? loosen(mid);
+    apart.set(mid, known);
+    return [[id, known] as const];
+  }));
+  return Object.assign((id: number, piece: number) => pieces.get(id)?.get(piece), { all: () => [...new Set(pieces.values())].flatMap(car => [...car.values()]) });
 }
 
 /** A place on the ground with a turn about the vertical. */
@@ -71,6 +70,7 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
     return draw;
   };
   const shapes = new Map([...propMeshes()].map(([name, mesh]) => [name, upload(mesh)] as const));
+  for (const { mesh } of loose.all()) upload(mesh);
 
   // The blocks stand first in the buffer and are written again only when one moves.
   const rows: { first: number; count: number; x: number; y: number; z: number; radius: number }[] = [];

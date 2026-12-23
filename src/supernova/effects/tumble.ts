@@ -1,6 +1,6 @@
 /**
  * The way of something thrown: a rigid box or wheel that flies, strikes the ground and the barriers, slides and comes to rest.
- * It is worked out once, when it is thrown, and then read at any time: a pause, slow motion and a replay all show the same.
+ * It follows from the throw alone and can be read at any time: a pause, slow motion and a replay all show the same.
  */
 export type Vec3 = [x: number, y: number, z: number];
 export type Quat = [x: number, y: number, z: number, w: number];
@@ -37,10 +37,26 @@ const GIVE = .6, SLICK = .2;
 /** What is this close to a barrier stays on its side of it, however that bends (m), and nothing is ever stopped by one this far behind it. */
 const NEAR = .6, PAST = 1;
 
-export interface Way {
-  readonly samples: Float32Array;
-  /** seconds until it lies still */
-  readonly rest: number;
+/** It is worked out only as far as somebody has looked: the frame in which a car breaks has no time for the ways of all its pieces. */
+export class Way {
+  readonly samples: number[] = [];
+  private still?: number;
+
+  /** `steps`: sample after sample, and at last `rest`. */
+  constructor(private readonly steps: Generator<readonly number[], number>) {}
+  /** Goes on with it until both samples around `age` are there, or it lies still. */
+  reach(age: number): this {
+    const last = (Math.floor(Math.max(0, age) * RATE) + 1) * FLOATS;
+    while (this.still === undefined && this.samples.length <= last) {
+      const { done, value } = this.steps.next();
+      if (done) this.still = value; else this.samples.push(...value);
+    }
+    return this;
+  }
+  /** Does it lie still by then? */
+  lies(age: number) { return age > (this.reach(age).still ?? Infinity); }
+  /** Seconds until it lies still. */
+  get rest(): number { return this.reach(LONGEST).still!; }
 }
 
 /** Share of its width at which a tyre has its full height. */
@@ -78,7 +94,8 @@ const between = (walls: readonly Barrier[], across: number, ahead = 0): [left?: 
   [walls.findLast(wall => wall.across + wall.slope * ahead < across), walls.find(wall => wall.across + wall.slope * ahead >= across)];
 
 /** `from` is a place on the side of the barriers it is thrown from: the nose of a car that has hit one may be in it. */
-export function tumble(start: Thrown, shape: Shape, groundAt: GroundAt, from = start.at): Way {
+export const tumble = (start: Thrown, shape: Shape, groundAt: GroundAt, from = start.at) => new Way(travel(start, shape, groundAt, from));
+function* travel(start: Thrown, shape: Shape, groundAt: GroundAt, from: Vec3): Generator<readonly number[], number> {
   const { half: [a, b, c], round } = shape, size = Math.hypot(a, b, c);
   const at = [...start.at] as Vec3, v = [...start.velocity] as Vec3, w = [...start.spin] as Vec3, q = [...start.turn] as Quat;
   // Inertia of a box over its mass. That of a wheel is close to a box as wide as it.
@@ -117,8 +134,8 @@ export function tumble(start: Thrown, shape: Shape, groundAt: GroundAt, from = s
     at[2] += rz * out;
     across += out;
   }
-  const samples: number[] = [...at, ...q];
-  let still = 0, rest = LONGEST;
+  yield [...at, ...q];
+  let still = 0;
   for (let step = 1; step <= LONGEST * RATE * SUB; step++) {
     const speed = Math.hypot(...v);
     // Beside a barrier it looks more often: that may bend.
@@ -175,15 +192,15 @@ export function tumble(start: Thrown, shape: Shape, groundAt: GroundAt, from = s
     // Rolling and rubbing take the last of it.
     if (touching) for (let i = 0; i < 3; i++) w[i] *= 1 - (round ? .4 : 2.2) * H;
     still = touching && Math.hypot(...v) < .12 && Math.hypot(...w) < .5 ? still + H : 0;
-    if (step % SUB === 0) samples.push(...at, ...q);
-    if (still > .25) { rest = step * H; break; }
+    if (step % SUB === 0) yield [...at, ...q];
+    if (still > .25) return step * H;
   }
-  return { samples: new Float32Array(samples), rest };
+  return LONGEST;
 }
 
 /** Place and turn `age` seconds after the throw. */
-export function along({ samples }: Way, age: number): { at: Vec3; turn: Quat } {
-  const last = samples.length / FLOATS - 1, u = Math.min(last, Math.max(0, age * RATE)), i = Math.min(last - 1, Math.floor(u)), t = u - i;
+export function along(way: Way, age: number): { at: Vec3; turn: Quat } {
+  const { samples } = way.reach(age), last = samples.length / FLOATS - 1, u = Math.min(last, Math.max(0, age * RATE)), i = Math.min(last - 1, Math.floor(u)), t = u - i;
   if (last < 1) return { at: [samples[0], samples[1], samples[2]], turn: [samples[3], samples[4], samples[5], samples[6]] };
   const a = i * FLOATS, b = a + FLOATS;
   const at = [0, 1, 2].map(k => samples[a + k] + (samples[b + k] - samples[a + k]) * t) as Vec3;

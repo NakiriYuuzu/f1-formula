@@ -34,11 +34,11 @@ export interface Scrap {
   /** thrown again, or cleared away */
   until: number;
   way: Way;
-  /** where it comes to lie */
-  end: Vec3;
+  /** where it comes to lie, and in which sector. Whoever asks has its whole way worked out */
+  readonly end: Vec3;
+  readonly sector: number;
   shape: Shape;
   seed: number;
-  sector: number;
 }
 interface Shove { block: number; born: number; until: number; at: Vec3; yaw: number; tilt: number }
 export interface Smash { board: number; born: number; until: number }
@@ -82,7 +82,7 @@ export class Wreckage {
       const now = caution(control, sector), over = this.under[sector] && !now;
       this.under[sector] = now;
       if (!over) continue;
-      for (const scrap of this.scraps) if (scrap.sector === sector) scrap.until = Math.min(scrap.until, born);
+      for (const scrap of this.scraps) if (scrap.until > born && scrap.sector === sector) scrap.until = born;
       const of = (thing: { s: number }) => this.track.sectorStarts.findLastIndex(start => thing.s >= start) === sector;
       for (const shove of this.shoves) if (of(this.furniture!.blocks[shove.block])) shove.until = Math.min(shove.until, born);
       for (const smash of this.smashed) if (of(this.furniture!.boards[smash.board])) smash.until = Math.min(smash.until, born);
@@ -118,9 +118,15 @@ export class Wreckage {
       const first = this.scraps.find(scrap => scrap.until > born);
       if (first) first.until = born;
     }
-    const way = tumble(thrown, shape, this.ground(hint), from), end = along(way, way.rest).at;
-    const { s } = projectToTrack(this.track, end[0], end[2], hint, end[1]);
-    this.scraps.push({ owner, piece, born, until: Infinity, way, end, shape, seed, sector: this.track.sectorStarts.findLastIndex(start => s >= start) });
+    const { track } = this, way = tumble(thrown, shape, this.ground(hint), from);
+    let end: Vec3 | undefined, sector: number | undefined;
+    this.scraps.push({ owner, piece, born, until: Infinity, way, shape, seed,
+      get end() { return end ??= along(way, way.rest).at; },
+      get sector() {
+        if (sector !== undefined) return sector;
+        const [x, y, z] = this.end, { s } = projectToTrack(track, x, z, hint, y);
+        return sector = track.sectorStarts.findLastIndex(start => s >= start);
+      } });
   }
 
   /** A piece of a car comes off. `before`: its velocity ahead of the hit, which the piece keeps for the most part. */
@@ -147,7 +153,11 @@ export class Wreckage {
   near(a: Moment, b: Moment, time: number) {
     for (const { x, z } of [a, b]) { const key = this.cell(x, z); if (this.boards.has(key) || this.blocks.has(key)) return true; }
     // What still flies may come from far.
-    return this.scraps.some(({ born, until, way, end }) => until > time && Math.abs(end[0] - b.x) + Math.abs(end[2] - b.z) < (time > born + way.rest ? 30 : 250));
+    return this.scraps.some(scrap => {
+      if (scrap.until <= time) return false;
+      const age = time - scrap.born, lies = scrap.way.lies(age), [x, , z] = lies ? scrap.end : along(scrap.way, age).at;
+      return Math.abs(x - b.x) + Math.abs(z - b.z) < (lies ? 30 : 250);
+    });
   }
 
   /** What the car runs into at this tick: things on the road, markers and soft blocks. */
@@ -157,8 +167,8 @@ export class Wreckage {
     const local = (x: number, z: number) => [(x - m.x) * cos - (z - m.z) * sin, (x - m.x) * sin + (z - m.z) * cos];
     for (let i = this.scraps.length - 1; i >= 0; i--) {
       const scrap = this.scraps[i], age = born - scrap.born;
-      if (age > scrap.way.rest && Math.abs(scrap.end[0] - m.x) + Math.abs(scrap.end[2] - m.z) > 6) continue;
       if (scrap.until <= born || age > STAY || age < (scrap.owner === id ? 1.2 : .35) || speed < 5) continue;
+      if (scrap.way.lies(age) && Math.abs(scrap.end[0] - m.x) + Math.abs(scrap.end[2] - m.z) > 6) continue;
       const { at, turn } = along(scrap.way, age), [left, ahead] = local(at[0], at[2]), size = Math.min(.5, Math.max(...scrap.shape.half));
       if (Math.abs(left) > FLANK + size * .5 || Math.abs(ahead) > NOSE || at[1] > m.y + .8) continue;
       scrap.until = born;

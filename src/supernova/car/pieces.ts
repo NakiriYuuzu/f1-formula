@@ -154,29 +154,31 @@ export interface Loose {
   centre: [number, number, number];
   half: [number, number, number];
 }
-/** Takes one piece out of the packed mesh of a car, about its own middle. A wheel comes without the ends of its arms. */
-export function loosen({ vertices, indices }: Mesh, piece: number): Loose | undefined {
-  const at = new Map<number, number>(), out: number[] = [], index: number[] = [];
-  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+/** Takes everything that can break off out of the packed mesh of a car, by piece and each about its own middle. A wheel comes without the ends of its arms. */
+export function loosen({ vertices, indices }: Mesh): Map<number, Loose> {
+  // Every vertex belongs to one piece: where it stands in the mesh of that, and which one stands there.
+  const place = new Int32Array(vertices.length / VERTEX_FLOATS).fill(-1), found = new Map(PIECES.map(piece => [piece, { from: [] as number[], index: [] as number[] }]));
   for (let i = 0; i < indices.length; i += 3) {
-    const o = indices[i] * VERTEX_FLOATS;
-    if (Math.floor(vertices[o + 13]) !== piece || (isWheel(piece) && vertices[o + 12] === 1)) continue;
+    const o = indices[i] * VERTEX_FLOATS, piece = Math.floor(vertices[o + 13]), part = found.get(piece);
+    if (!part || (isWheel(piece) && vertices[o + 12] === 1)) continue;
     for (let j = i; j < i + 3; j++) {
       const v = indices[j];
-      let k = at.get(v);
-      if (k === undefined) {
-        k = at.size;
-        at.set(v, k);
-        for (let c = 0; c < VERTEX_FLOATS; c++) out.push(vertices[v * VERTEX_FLOATS + c]);
-        for (let c = 0; c < 3; c++) { low[c] = Math.min(low[c], out[k * VERTEX_FLOATS + c]); high[c] = Math.max(high[c], out[k * VERTEX_FLOATS + c]); }
-      }
-      index.push(k);
+      if (place[v] < 0) place[v] = part.from.push(v) - 1;
+      part.index.push(place[v]);
     }
   }
-  if (!index.length) return;
-  // A wheel turns about its hub.
-  const centre = isWheel(piece) ? [0, 0, 0] : low.map((v, c) => (v + high[c]) / 2);
-  const mesh = { vertices: new Float32Array(out), indices: new Uint32Array(index) };
-  for (let o = 0; o < mesh.vertices.length; o += VERTEX_FLOATS) for (let c = 0; c < 3; c++) mesh.vertices[o + c] -= centre[c];
-  return { mesh, centre: centre as Loose['centre'], half: low.map((v, c) => Math.max(.004, (high[c] - v) / 2)) as Loose['half'] };
+  const out = new Map<number, Loose>();
+  for (const [piece, { from, index }] of found) {
+    if (!index.length) continue;
+    const own = new Float32Array(from.length * VERTEX_FLOATS), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    from.forEach((v, k) => {
+      own.set(vertices.subarray(v * VERTEX_FLOATS, (v + 1) * VERTEX_FLOATS), k * VERTEX_FLOATS);
+      for (let c = 0; c < 3; c++) { const x = own[k * VERTEX_FLOATS + c]; low[c] = Math.min(low[c], x); high[c] = Math.max(high[c], x); }
+    });
+    // A wheel turns about its hub.
+    const centre = isWheel(piece) ? [0, 0, 0] : low.map((v, c) => (v + high[c]) / 2);
+    for (let o = 0; o < own.length; o += VERTEX_FLOATS) for (let c = 0; c < 3; c++) own[o + c] -= centre[c];
+    out.set(piece, { mesh: { vertices: own, indices: new Uint32Array(index) }, centre: centre as Loose['centre'], half: low.map((v, c) => Math.max(.004, (high[c] - v) / 2)) as Loose['half'] });
+  }
+  return out;
 }

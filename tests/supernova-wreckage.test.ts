@@ -84,9 +84,9 @@ test('cutting a car at its tears loses none of it, and every piece can come off'
     expect(parts.filter(({ name }) => name === 'bulkhead').length).toBe(2);
     expect(area(parts.filter(({ name }) => name !== 'bulkhead')) / area(whole)).toBeCloseTo(1, 3);
     if (lod !== 'mid') continue;
-    const mesh = pack(parts);
+    const pieces = loosen(pack(parts));
     for (const piece of PIECES) {
-      const loose = loosen(mesh, piece)!;
+      const loose = pieces.get(piece)!;
       expect(loose.mesh.indices.length).toBeGreaterThan(30);
       expect(Math.max(...loose.half)).toBeWithin(.05, 1.2);
     }
@@ -114,6 +114,14 @@ test('what is thrown comes to rest on the ground, on this side of the barrier, a
   }
 });
 
+test('a way is worked out only as far as somebody looks, and looks the same from whichever side of time', () => {
+  const looks = [0, 1 / 60, .5, 2.013], way = tumble(thrown, wing, x => flat(x)), whole = tumble(thrown, wing, x => flat(x)), { rest } = whole;
+  const seen = looks.map(t => along(way, t));
+  expect(way.samples.length).toBeLessThan(whole.samples.length / 1.5);
+  expect(looks.map(t => along(whole, t))).toEqual(seen);
+  expect([rest - .01, rest + .01].map(t => tumble(thrown, wing, x => flat(x)).lies(t))).toEqual([false, true]);
+});
+
 test('what flies over the barrier stays behind it, and what comes back at it from there stops at its other face', () => {
   const wheel: Shape = { half: [.18, .36, .36], round: .36, heavy: 80, bounce: .55, grip: .8 };
   for (const shape of [wing, wheel]) {
@@ -137,7 +145,7 @@ test('a wheel that spins fast does not kick itself off the ground', () => {
 });
 
 test('no piece of a car that hits a barrier passes through it, wherever it bends', () => {
-  const mesh = pack(breakable(buildCar(FILM_GRID.teams[0], false, 'far'))), loose = new Map(PIECES.map(piece => [piece, loosen(mesh, piece)] as const));
+  const loose = loosen(pack(breakable(buildCar(FILM_GRID.teams[0], false, 'far'))));
   for (let s = 100; s < track.length; s += 380) for (const side of [1, -1]) {
     const limits = barrierLimits(track, s, side), at = poseAt(track, s, side > 0 ? limits.max - 2 : limits.min + 2), yaw = at.yaw - side * .4, wreck = new Wreckage(track, undefined, (_, piece) => loose.get(piece));
     const heading = (angle: number, speed: number): [number, number, number] => [Math.sin(angle) * speed, 0, Math.cos(angle) * speed];
