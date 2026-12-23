@@ -124,5 +124,5 @@ export const GRAPHICS_ITEMS: readonly GraphicsItemId[] = [
   'resolution', 'scale', 'frameRate', 'antialias', 'bloom', 'sharpen', 'motionBlur', 'blur', 'lens',
   'sunShadows', 'lampShadows', 'occlusion', 'reflections', 'sky',
   'materials', 'land', 'trees', 'grass',
-  'smoke', 'rain', 'marks', 'debris',
+  'smoke', 'puffMirror', 'rain', 'marks', 'debris',
 ];

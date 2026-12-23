@@ -57,6 +57,8 @@ export interface RenderTier {
   /** smoke, dust and spray: metres up to which every puff is drawn, and the size of their picture relative to the view */
   puffReach: number;
   puffScale: number;
+  /** share of the spray that the wet road mirrors, each puff the denser. 0: none */
+  puffMirror: number;
   /** drops in the air round the eye in the heaviest rain */
   rainDrops: number;
   /** stretches of tyre mark that a race keeps, and the distance they are drawn at (m) */
@@ -205,6 +207,11 @@ export const WEBGPU_GRAPHICS = {
       ultra: { puffReach: 70, puffScale: .5 },
       extreme: { puffReach: 110, puffScale: .6 },
     },
+  },
+  puffMirror: {
+    group: 'effects', label: '水霧的倒影', note: '濕路面的倒影裡看得到多少水霧',
+    presets: ['off', 'low', 'medium', 'high', 'ultra'],
+    levels: { off: { puffMirror: 0 }, low: { puffMirror: .2 }, medium: { puffMirror: .25 }, high: { puffMirror: .4 }, ultra: { puffMirror: .6 } },
   },
   rain: {
     group: 'effects', label: '雨', note: '空中雨滴的數量', cost: 'light',

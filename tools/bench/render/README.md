@@ -39,12 +39,12 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
-| `--strip` | also writes so many frames in a row from the picture on, as `<job>.00.png`, `<job>.01.png`...: flicker and motion | `0` |
+| `--strip` | writes so many consecutive frames as `<job>.f00.png`, `.f01.png`..., the first of them the picture itself: to look for flicker. Not together with a timing | `0` |
 | `--linear` | also writes what the last pass turns into the picture: `<job>.scene.raw` (rgba16float), `.bloom.raw` (its first level, a quarter of the size), `.depth.raw` (r32float, half size, near / distance), `.openness.raw` (r8unorm, half size), and `<job>.json` with their sizes, the exposure, the Frame uniform and the place of the car. 40 MB a picture at 2560x1440. `look` needs it | |
 
 Dynamic resolution is off, so every frame is drawn at full size.
 
-The picture is the 60th frame, so `--runs` and `--frames` do not change it. The same sources give the same bytes: the harness compares every later run with the first. It exits 1 on a validation error, a picture that differs between runs (the other one is saved as `<job>.run2.png`), or GPU memory still held after `dispose()`.
+The picture is the 60th frame, so `--runs` and `--frames` do not change it. The scene also knows the five seconds before the first frame, as after a jump in a replay: spray and tyre tracks have their full length. Pictures of wet races from before 23 December 2026 have only one second of them, which costs less and ends in straight edges. The same sources give the same bytes: the harness compares every later run with the first. It exits 1 on a validation error, a picture that differs between runs (the other one is saved as `<job>.run2.png`), or GPU memory still held after `dispose()`.
 
 `result.json`, per job:
 

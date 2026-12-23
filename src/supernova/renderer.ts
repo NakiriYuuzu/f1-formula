@@ -119,7 +119,11 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     shadows.finish(encoder, casting);
     if (view.wet && tier.mirrorScale || level !== undefined) {
       pass(none, ({ x, y, z }, radius) => sees({ x, y: 2 * (level ?? data.road.mirrorHeight(x, z, focus, data.frame[FRAME.bridge] > 0)) - y, z }, radius), ['mirror'],
-        { label: 'mirror', colorAttachments: [{ view: targets.wet.target, ...black }], depthStencilAttachment: cleared(targets.wet.depth) }, mirror.drawSky);
+        { label: 'mirror', colorAttachments: [{ view: targets.wet.target, ...black }], depthStencilAttachment: cleared(targets.wet.depth) }, pass => {
+          mirror.drawSky(pass);
+          pass.setBindGroup(1, none);
+          for (const layer of layers) layer.draw.mirrorOver?.(pass, current, sees);
+        });
       mirror.finish(encoder, targets.wet);
     }
     pass(targets.lighting, sees, ['opaque', 'cutout', 'sky', 'transparent'], { label: 'scene',

@@ -15,6 +15,7 @@
  *                         Turn things over with mirrorHeight() (roadMap.wgsl), which follows the hills or is the level of that
  *                         water, and put 1 / distance into alpha: mirror.ts then adds the sky and blurred levels, and wet.wgsl
  *                         takes the more blur the farther a thing is from the road
+ *   draw.mirrorOver       blended over that picture and its sky, depth tested but not written: spray. It leaves alpha alone
  *   draw.opaque           main pass, MSAA. No discard: this is what makes hidden surfaces free
  *   draw.cutout           main pass, alpha to coverage: leaves, crowds, plants. With tier.samples 1 alpha does nothing: discard
  *   draw.sky              main pass, only where nothing was drawn
@@ -96,7 +97,7 @@ import type { Bindings } from './bindings';
 import type { RenderTier } from './quality';
 import type { RoadInputs } from './roadInputs';
 
-export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
+export type Stage = 'probe' | 'shadow' | 'mirror' | 'mirrorOver' | 'opaque' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
 export type Sees = (center: { x: number; y: number; z: number }, radius: number) => boolean;
 

@@ -42,7 +42,9 @@ const STUNT = .7;
 const BEFORE = 20, HIT = 2500;
 /** The AI takes a crashed car back after so many seconds, and race control follows. */
 const GIVEN_BACK = 2;
-/** More frames than this before the picture are not drawn: the view jumps to the last `WARM` like a replay, which knows the rest. */
+/** Frames that the view knows of when it draws its first one, as after a jump in a replay. Spray hangs in the air for seconds: without them it would begin at a straight wall. */
+const PAST = 300;
+/** More frames than this after a crash are not drawn: the view jumps to the last `WARM`. */
 const PLAYED = 700;
 /** Grid slot of the followed car, from 0: cars ahead of it and behind it. */
 const FOLLOWED = 9;
@@ -73,13 +75,14 @@ const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositi
   strip: { type: 'string', default: '0' }, linear: { type: 'boolean', default: false },
 } });
 const [width, height] = flags.size.split('x').map(Number);
-const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), strip = Number(flags.strip), frames = Math.max(strip - 1, Number(flags.frames));
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames), strip = Number(flags.strip);
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
 assert(racers.some(d => d.id === flags.follow), `--follow is one of ${racers.map(d => d.id)}`);
 assert([1, 2, 4].includes(views) && cars >= views, '--views is 1, 2 or 4, with at least as many cars');
 assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
+assert(strip >= 0 && strip <= frames + 1, '--strip is at most one more than --frames');
 
 const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
   const [id, time, weather = 'clear', camera = 'chase', moment = '28s'] = name.split(':');
@@ -252,8 +255,24 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
   const track = getLayout(id);
   const world = createWorld(session(id, timeOfDay, weather, cars, stunt === 'crash' ? 'normal' : 'off'), track);
   const input = { throttle: 0, brake: 0, steer: 0, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false, ...STUNTS[stunt] };
-  const step = () => { stepWorld(world, track, [input], SIM_DT); world.events.length = 0; };
   const target = world.cars[Math.min(FOLLOWED, cars - 1)].id;
+  const shot = () => {
+    const frame = structuredClone(buildRenderFrame(world, track));
+    if (flags.guests) invite(frame, track, target);
+    // The rain has stopped, and this much of the water is left.
+    if (flags.wetness) Object.assign(frame.weather, { kind: 'overcast', rain: 0, wetness: Number(flags.wetness) });
+    if (flags.control !== '{}') frame.raceControl = { ...frame.raceControl!, ...JSON.parse(flags.control) };
+    if (flags.damage !== '{}') Object.assign(frame.cars.find(c => c.carId === target)!.damage, JSON.parse(flags.damage));
+    return frame;
+  };
+  const recorded: RenderFrame[] = [];
+  let steps = 0, most = 2 * PAST;
+  const step = () => {
+    stepWorld(world, track, [input], SIM_DT);
+    world.events.length = 0;
+    if (++steps % 2 === 0) recorded.push(shot());
+    if (recorded.length > most) recorded.splice(0, PAST);
+  };
   const value = parseFloat(moment), thrown = THROWN.exec(moment);
   let wrecked = false;
   const wreck = () => {
@@ -294,38 +313,32 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     car.assists = { ...car.assists, steering: false, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
     if (!crash) for (let i = Math.round(STUNT / SIM_DT); i > 0; i--) step();
   }
-  const recorded: RenderFrame[] = [];
-  const film = () => {
-    if (thrown && !wrecked && WARM - recorded.length <= 60 * Number(thrown[2])) wreck();
-    step();
-    step();
-    const frame = structuredClone(buildRenderFrame(world, track));
-    if (flags.guests) invite(frame, track, target);
-    // The rain has stopped, and this much of the water is left.
-    if (flags.wetness) Object.assign(frame.weather, { kind: 'overcast', rain: 0, wetness: Number(flags.wetness) });
-    if (flags.control !== '{}') frame.raceControl = { ...frame.raceControl!, ...JSON.parse(flags.control) };
-    if (flags.damage !== '{}') Object.assign(frame.cars.find(c => c.carId === target)!.damage, JSON.parse(flags.damage));
-    return frame;
-  };
+  const begun = steps;
   if (crash) {
-    const hit = (frame: RenderFrame) => frame.cars.find(c => c.carId === target)!.impact > HIT;
-    while (!recorded.length || !hit(recorded.at(-1)!)) {
-      assert(recorded.length < 1200, 'The car did not hit anything in 20 s');
-      recorded.push(film());
-    }
-    recorded.splice(0, recorded.length - BEFORE);
+    const hit = () => recorded.at(-1)!.cars.find(c => c.carId === target)!.impact > HIT;
+    do {
+      assert(steps < begun + 20 / SIM_DT, 'The car did not hit anything in 20 s');
+      step();
+      step();
+    } while (!hit());
     Object.assign(input, { throttle: 0, steer: 0, brake: .3 });
   }
-  const warm = crash ? BEFORE + Math.round(Number(after) * 60) : WARM;
+  most = Infinity;
+  const before = crash ? BEFORE : 0;
+  recorded.splice(0, recorded.length - PAST - before);
+  const known = recorded.length - before, warm = known + (crash ? before + Math.round(Number(after) * 60) : WARM);
+  const from = warm - known > PLAYED ? warm - WARM : known;
   while (recorded.length < warm + frames) {
-    if (crash && recorded.length === BEFORE + GIVEN_BACK * 60) world.cars.find(c => c.id === target)!.playerIndex = -1;
-    recorded.push(film());
+    if (thrown && !wrecked && warm - recorded.length <= 60 * Number(thrown[2])) wreck();
+    if (crash && recorded.length === known + before + GIVEN_BACK * 60) world.cars.find(c => c.id === target)!.playerIndex = -1;
+    step();
+    step();
   }
   const shown = recorded[warm - 1].cars.find(c => c.carId === target)!, spot = projectToTrack(track, shown.x, shown.z, undefined, shown.y);
   if (crash) console.log(`${id} ${when}: the car is ${Math.round(spot.s)} m into the lap, ${spot.lateral.toFixed(1)} m right of the middle, ${shown.visible ? '' : 'out of the race, '}race control ${world.session.control.mode}`);
   const others = world.cars.filter(c => c.id !== target).map(c => c.id);
   const options = { ...sceneOptionsFor(world), ...(flags.guests && { ghost: true }) };
-  return { track, options, followed: [target, ...others].slice(0, views), recorded, warm };
+  return { track, options, followed: [target, ...others].slice(0, views), recorded, warm, from };
 }
 const recordings = new Map<string, ReturnType<typeof record>>();
 
@@ -346,7 +359,7 @@ async function measure(job: typeof jobs[number], first: boolean) {
   const { cpu, samples, image } = await play(scene, race, list, display, async (shown, frame) => {
     if (!first) return;
     if (flags.linear && shown === 0) await writeLinear(join(dir, job.name.replaceAll(':', '-')), frame.cars.find(c => c.carId === race.followed[0])!, job.weather);
-    if (shown < strip) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.${String(shown).padStart(2, '0')}.png`), PNG.sync.write(await display.read()));
+    if (shown < strip) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.f${String(shown).padStart(2, '0')}.png`), PNG.sync.write(await display.read()));
   });
   const memory = gpu.memory();
   scene.dispose();
@@ -372,8 +385,8 @@ async function play(scene: Awaited<ReturnType<typeof createRaceScene>>, race: Re
   drawn?: (shown: number, frame: RenderFrame) => Promise<void>) {
   const cpu: number[] = [], samples: PassSample[][] = [];
   let image!: PNG;
-  const from = race.warm > PLAYED ? race.warm - WARM : 0, began = race.recorded[0].time;
-  if (from) scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
+  const { from } = race, began = race.recorded[0].time;
+  scene.remember(time => time < began ? null : race.recorded[Math.min(race.recorded.length - 1, Math.round((time - began) * 60))]);
   for (const [n, frame] of race.recorded.entries()) {
     if (n < from) continue;
     gpu.begin();
@@ -399,7 +412,7 @@ async function sweep(job: typeof jobs[number], items: GraphicsItemId[]) {
   async function time(item: string, level: string, preset: boolean) {
     const began = performance.now();
     own.graphics = item ? { ...settings.graphics, [item]: level } : settings.graphics;
-    scene.render(race.recorded[0], list, 0);
+    scene.render(race.recorded[race.from], list, 0);
     while (scene.stats().building) await new Promise(resolve => setTimeout(resolve, 5));
     const buildMs = Math.round(performance.now() - began), passes = perPass((await play(scene, race, list, display)).samples);
     rows.push({ item, level, preset, buildMs, median: round(median(passes.get('frame')!)), gpuMs: Object.fromEntries(Array.from(passes, ([label, ms]) => [label, round(Math.min(...ms))])) });
