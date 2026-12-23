@@ -100,8 +100,8 @@ export function startHour(site: Site, time: TimeOfDay): number {
  * By the height of the sun, in degrees: daylight on open ground under a clear sky (kilolux), and how much of that a camera
  * reckons with. A low sun shines into the lens and on every wall, while the road gets little of it.
  */
-const DAYLIGHT = [[-18, 6e-7, 1], [-12, 8e-6, 1], [-6, 3.4e-3, 1], [-4, .025, 1.3], [-2, .13, 2.6], [0, .6, 4], [2, 2.5, 4.2], [5, 6, 4.2],
-  [10, 14, 3.3], [20, 34, 2], [40, 74, 1.1], [60, 104, 1], [90, 122, 1]];
+const DAYLIGHT = [[-18, 6e-7, 1], [-12, 8e-6, 1], [-6, 3.4e-3, 1], [-4, .025, 1.25], [-2, .13, 2.2], [0, .6, 3.2], [2, 2.5, 3.3], [5, 6, 3.3],
+  [10, 14, 2.7], [20, 34, 1.75], [40, 74, 1.1], [60, 104, 1], [90, 122, 1]];
 function daylight(degrees: number) {
   const high = DAYLIGHT.findIndex(([e]) => e >= degrees), i = high < 0 ? DAYLIGHT.length - 1 : Math.max(1, high);
   const [e0, l0, m0] = DAYLIGHT[i - 1], [e1, l1, m1] = DAYLIGHT[i], t = clamp((degrees - e0) / (e1 - e0));
@@ -137,6 +137,9 @@ export interface Sky {
   altitude: number; haze: number; mist: number;
   /** mean brightness of a well exposed picture: what the chase camera sees at this hour, so that it needs no correction */
   key: number;
+  /** what the operator multiplies red, green and blue with: set on white in the afternoon sun and left there, so that evenings turn golden;
+   * nothing under a grey sky and under floodlights, which are made for the cameras */
+  balance: Vec3;
 }
 
 /** `hour` is the local clock. */
@@ -149,20 +152,23 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
   const overcast = smooth(.6, .9, cover);
   const { ground: clear, metered } = daylight(height), below = clear * (1 - overcast * (.8 + .12 * rain));
   const day = below / (below + FLOODLIGHT);
-  const seen = BRIGHT / metered ** (1 - overcast) * day ** .75 * (1 - .22 * overcast - .18 * rain);
+  const seen = BRIGHT / metered ** (1 - overcast) * day ** .75 * (1 - .4 * rain);
   const dark = smooth(.45, .03, day);
-  const lit = city * (1 + .7 * overcast);
+  const lit = city * (1 + .7 * overcast), sunny = (1 - dark) * (1 - overcast);
+  // Faint beside a track under floodlights: photographs of wet streets, exposed far longer than a race, have the sky at sRGB 13 to 29.
+  const haze = dark * (.3 + .2 * overcast);
   // The moon takes over when the sun has left even the clouds, and shines up from nothing: at the change neither lights anything.
   const light = height > MOONRISE ? sun : moon, moonlight = smooth(MOONRISE, -5, height);
   return {
     sun, moon, light: light[1] > LOWEST ? light : normalized([light[0], LOWEST, light[2]]),
     night: clamp((.94 - day) / .94),
     solar: seen * SOLAR / clear, lunar: .34 * dark * moonlight * (1 - .75 * overcast),
-    glow: [dark * (.007 + .062 * lit), dark * (.0075 + .048 * lit), dark * (.011 + .036 * lit)],
+    glow: [haze * (.007 + .062 * lit), haze * (.0075 + .048 * lit), haze * (.011 + .036 * lit)],
     cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark),
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,
     mist: 2.5 * rain ** 1.7 + .05 * wet,
-    key: (.145 + (.055 - .145) * dark) * (1 - .15 * overcast - .2 * rain),
+    key: (.145 + (.1 - .145) * dark) * (1 + .15 * overcast - .5 * rain),
+    balance: [1 - .055 * sunny, 1, 1 + .07 * sunny],
   };
 }
 function normalized([x, y, z]: Vec3): Vec3 {

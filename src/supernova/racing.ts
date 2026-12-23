@@ -15,8 +15,8 @@ import { TrackFrame } from '../render/track/trackFrame';
 import { PitCrew } from '../render/track/pitCrew';
 import { crewInstances } from './crew';
 import { COVER, siteOf, skyAt, startHour } from './daylight';
-import { computeTvSpots } from '../render/track/trackside';
 import { poseAt } from '../track/project';
+import { Director, onboard } from './broadcast';
 import { buildCar, type Lod } from './car';
 import { rearNumber } from './car/aero';
 import { cameraBar, noseNumber } from './car/body';
@@ -31,6 +31,7 @@ import { loadCity, type City } from './circuit/city';
 import { buildWorld } from './circuit/world';
 import { CameraMotion } from './cameraMotion';
 import type { Part } from './contract';
+import { Shutter } from './shutter';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
@@ -131,18 +132,8 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, city?: City) {
   const full = line('full'), corners = line('corners');
   ctx.disposer.dispose();
   if (!full) throw Error('無法建立賽車線。');
-  const tvSpots = computeTvSpots(ctx, (x, z) => track.py[frame.nearest(x, z).index], Math.ceil(track.length / 90));
-  // The WebGL tower sites can sit inside Supernova's grandstands. Mount over the track edge instead.
-  for (const { index, s, position } of tvSpots) {
-    const side = (position.x - track.px[index]) * track.rx[index] + (position.z - track.pz[index]) * track.rz[index];
-    const edge = poseAt(track, s, Math.sign(side) * track.halfWidth[index]);
-    position.set(edge.x, edge.y + 10, edge.z);
-  }
-  // Supernova's helmet ends at +0.25 m, ahead of the original model's camera mount.
-  const axles = axleGeometry();
-  const offset = (axles.cgToFront - axles.cgToRear) / 2;
-  const dims = { ...carDims(), eyeY: .735, eyeZ: offset + .29 * axles.wheelbase / 3.6, frontAxleZ: axles.cgToFront };
-  const rig: RigContext = { track, frame, time: 0, tvSpots, tunnels, settings: opts.settings, dims, steady: true };
+  const axles = axleGeometry(), dims = { ...carDims(), frontAxleZ: axles.cgToFront };
+  const rig: RigContext = { track, frame, time: 0, tvSpots: [], tunnels, settings: opts.settings, dims, steady: true, mounts: onboard(axles) };
   const lamps: number[] = [];
   const models: Models = {
     layout: track, track: trackMesh(track, lamps, city, opts.teamColors), lamps: new Float32Array(lamps), teams: [], circuits: [],
@@ -184,7 +175,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   let resolution = new DynamicResolution(tier.minScale);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
   catch (error) { draw.dispose(); disposer.dispose(); throw error; }
-  const rigs: CameraRig[] = [], motions: CameraMotion[] = [];
+  const rigs: CameraRig[] = [], motions: CameraMotion[] = [], shutters: Shutter[] = [], directors: Director[] = [];
   const lines: RacingLineMode[] = [];
   let defaultLine = opts.racingLine;
   let disposed = false;
@@ -277,12 +268,16 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       const trucks = recovery.trucks(frame.time);
       list.forEach(({ view, index, rect }, i) => {
         const car = frame.cars.find(c => c.carId === view.carId) ?? fallback;
-        const camera = rigs[index] ??= new CameraRig();
+        const camera = rigs[index] ??= new CameraRig(), shutter = shutters[index] ??= new Shutter();
+        const director = directors[index] ??= new Director(track, rig.frame!, rig.tunnels, models.furniture!.bays, models.furniture!.blocks);
+        rig.shoot = (car, snap, dt) => director.shoot(car, snap, dt, rain < .4);
         if (camera.camera.coordinateSystem !== WebGPUCoordinateSystem) {
           camera.camera.coordinateSystem = WebGPUCoordinateSystem;
           camera.camera.updateProjectionMatrix();
         }
         camera.update(view.camera, view.lookBack, car.carId, { ...car, y: car.y + (car.heave ?? 0) }, rect.w / rect.h, dt, rig);
+        // Before it is shaken: the shake is there to be felt, not to blur the picture.
+        shutter.follow(camera.camera, frame.time, seek);
         if (car.pitService !== undefined && !view.lookBack && (view.camera === 'chase' || view.camera === 'chaseFar')) {
           const cam = camera.camera, side = track.pit.side;
           const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
@@ -293,8 +288,11 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           cam.updateProjectionMatrix();
           cam.updateMatrixWorld();
         } else if (opts.settings.cameraShake && !opts.settings.reduceMotion) (motions[index] ??= new CameraMotion()).apply(camera.camera, car, view.camera, frame.time);
+        const onCar = view.lookBack ? undefined : view.camera, from = onCar === 'tcam' ? 'camera' : onCar === 'cockpit' ? 'head' : undefined, mounted = !!from || onCar === 'nose';
         draw(target, cars, {
-          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', hoop: view.camera === 'tcam' && !view.lookBack, rect, slot: index, first: i === 0,
+          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', from, rect,
+          exposure: shutter.expose(camera.camera, sky, car, { mounted, long: view.camera === 'tv', strength: opts.settings.reduceMotion ? 0 : 2 * opts.settings.speedBlur }),
+          slot: index, first: i === 0,
           scale: opts.settings.resolutionScale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
           sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, history, recall,

@@ -445,8 +445,8 @@ export interface Settings {
   cameraShake: boolean;
   /** no shaking, leaning or widening view; until the player chooses, what the system asks for */
   reduceMotion: boolean;
-  /** strength 0..1 (0 = off) of the radial screen blur that grows with the followed car's speed
-   * (post chain only: quality medium+, single view) */
+  /** strength 0..1 (0 = off) of the blur that grows with speed: with WebGPU of what moves while the shutter is open, .5 as long as
+   * on television (supernova/shutter.ts); with WebGL a radial one (post chain only: quality medium+, single view) */
   speedBlur: number;
   /** 0.5..1.5 */
   steeringSensitivity: number;

@@ -251,7 +251,7 @@ export class SettingsScreen extends Screen {
           value: s.speedBlur,
           format: (v) => (v > 0 ? pct(v) : '關閉'),
           onChange: (v) => this.patch({ speedBlur: v }),
-          description: '速度越快，畫面周圍越模糊；0% 為關閉（需「中」以上畫質；分割畫面不套用）',
+          description: '速度越快，近處路面與追拍的背景越模糊；50% 接近電視轉播，0% 為關閉（需「中」以上畫質）',
         }).el,
       ),
     );

@@ -161,7 +161,8 @@ export function cockpit(p: Paints, q: Detail): Part[] {
   if (!q.full) return parts;
   parts.push(
     ...pair('halo-vane', foil([
-      { le: [0.02, 0.91, 0.708], te: [0.02, 0.919, 0.658], t: 0.004 }, { le: [0.12, 0.903, 0.67], te: [0.12, 0.913, 0.61], t: 0.004 }, { le: [0.2, 0.888, 0.6], te: [0.195, 0.895, 0.55], t: 0.004 },
+      // flat on the front of the halo, where the driver does not see them
+      { le: [0.02, 0.905, 0.72], te: [0.02, 0.911, 0.676], t: 0.004 }, { le: [0.12, 0.897, 0.692], te: [0.12, 0.903, 0.645], t: 0.004 }, { le: [0.2, 0.882, 0.636], te: [0.195, 0.887, 0.59], t: 0.004 },
     ], { steps: 2, chord: 4 }), carbon),
     part('fire-switch', rod([0.13, 0.67, 0.8], [0.13, 0.694, 0.8], 0.008, 0.008, 8), { color: 0xd8261c, roughness: 0.5 }),
   );
