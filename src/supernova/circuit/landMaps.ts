@@ -277,9 +277,18 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
     const around = blurred(values, SIZE, SIZE, r);
     return (k: number) => Math.round(255 * (1 - Math.min(.6, Math.max(0, 1.1 * (around[k] - values[k]) / (r * step)))));
   };
-  const shoreward = ({ shore }: { shore: Float32Array }, n: number) => (k: number) => Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, shore[k] / SHORE_REACH[n])));
-  const reliefs = [relief(nearDrawn, SIZE, SIZE, near.step, shoreward(shores.near, 0), opening(nearDrawn, 5, near.step), RING, RING),
-    relief(farDrawn, SIZE, SIZE, far.step, shoreward(shores.far, 1), opening(farDrawn, 5, far.step), RING, RING)];
+  // The rings do not know the streams. Their banks are damp all the same.
+  const damp = Float32Array.from(shores.near.shore);
+  for (const { line, width } of ground.streams) for (const [x, , z] of line) {
+    const i = Math.round((x - near.x0) / near.step), j = Math.round((z - near.z0) / near.step);
+    for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) {
+      const k = b * SIZE + a;
+      damp[k] = Math.min(damp[k], Math.hypot(near.x0 + a * near.step - x, near.z0 + b * near.step - z) - width / 2);
+    }
+  }
+  const shoreward = (shore: Float32Array, n: number) => (k: number) => Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, shore[k] / SHORE_REACH[n])));
+  const reliefs = [relief(nearDrawn, SIZE, SIZE, near.step, shoreward(damp, 0), opening(nearDrawn, 5, near.step), RING, RING),
+    relief(farDrawn, SIZE, SIZE, far.step, shoreward(shores.far.shore, 1), opening(farDrawn, 5, far.step), RING, RING)];
 
   // Kinds of land. Steep ground shows its rock.
   const kinds: Partial<Record<number, Land>> = { [COVER.forest]: 'forest', [COVER.crop]: 'crop', [COVER.built]: 'built', [COVER.bare]: 'bare', [COVER.water]: 'water', [COVER.snow]: 'snow' };

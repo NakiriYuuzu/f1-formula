@@ -15,14 +15,14 @@ export interface Tone { loss: Colour; deep: Colour; fall: number; deepest: numbe
 const blue: Tone = { loss: [.55, .2, .17], deep: [.005, .022, .032], fall: .9, deepest: 28 };
 const reef: Tone = { loss: [.4, .075, .055], deep: [.004, .036, .055], fall: .055, deepest: 12 };
 const shelf: Tone = { loss: [.85, .6, .75], deep: [.036, .046, .036], fall: .02, deepest: 9 };
-const estuary: Tone = { loss: [.8, .45, .6], deep: [.015, .029, .023], fall: .28, deepest: 9 };
-const lake: Tone = { loss: [1.1, .7, 1], deep: [.014, .023, .014], fall: .22, deepest: 4 };
-const stream: Tone = { loss: [1, .55, .7], deep: [.011, .023, .019], fall: .3, deepest: 6 };
+const estuary: Tone = { loss: [.75, .48, .6], deep: [.015, .029, .023], fall: .28, deepest: 9 };
+const lake: Tone = { loss: [1, .76, .95], deep: [.015, .021, .015], fall: .22, deepest: 4 };
+const stream: Tone = { loss: [.9, .6, .7], deep: [.012, .022, .019], fall: .3, deepest: 6 };
 const silty: Tone = { loss: [1.3, 1.1, 1.5], deep: [.042, .044, .026], fall: .2, deepest: 3 };
 /** Of the sea and of the water inland. */
 const TONES: Record<Biome, [Tone, Tone]> = { temperate: [shelf, lake], autumn: [shelf, lake], tropical: [reef, silty], coastal: [blue, lake], desert: [reef, stream], city: [blue, stream] };
 const LOCAL: Record<string, [Tone, Tone]> = {
-  zandvoort: [shelf, lake], singapore: [estuary, estuary], baku: [estuary, lake], 'yas-marina': [reef, lake], jeddah: [reef, stream], miami: [reef, estuary],
+  zandvoort: [shelf, lake], singapore: [estuary, estuary], baku: [estuary, lake], 'yas-marina': [reef, lake], jeddah: [{ ...reef, fall: .14, deepest: 28 }, stream], miami: [reef, estuary],
   montreal: [estuary, stream], melbourne: [shelf, silty], sochi: [blue, lake], estoril: [blue, lake],
 };
 export const tonesOf = (id: string, biome: Biome) => LOCAL[id] ?? TONES[biome];
@@ -37,7 +37,7 @@ const BERTH = 4.5;
 export const FASTEST = 2.5;
 
 export interface WaterMaps {
-  /** Beside the lap: distance from the shore, depth, fetch, share of salt water (1 the sea, .5 inland, 0 a swimming pool). */
+  /** Beside the lap: distance from the shore, depth, fetch, kind of water (thirds: 0 a swimming pool, 1 a stream, 2 inland, 3 the sea). */
   beside: Picture;
   /** The same for the near and the far ring, then the current: east and south in red and green. */
   rings: Picture[];
@@ -118,7 +118,7 @@ function sheet({ corridor, near, far, shores }: GroundData) {
 }
 
 /** Direction of the current on the near ring: down the slope that ran out of the steps of the reaches. */
-function currents({ level, body, shore }: Shores, step: number) {
+function currents({ shores: { near: { level, body, shore } }, near: { step, x0, z0 }, streams }: GroundData) {
   const out = new Uint8Array(4 * SIZE * SIZE).fill(128), river = (k: number) => body[k] === BODIES.river && shore[k] < step;
   for (let j = 3; j < SIZE - 3; j++) for (let i = 3; i < SIZE - 3; i++) {
     const k = j * SIZE + i;
@@ -134,6 +134,14 @@ function currents({ level, body, shore }: Shores, step: number) {
     out[4 * k] = Math.round(127.5 + 127.5 * speed / FASTEST * x / steep);
     out[4 * k + 1] = Math.round(127.5 + 127.5 * speed / FASTEST * z / steep);
   }
+  for (const { line } of streams) for (let n = 1; n < line.length; n++) {
+    const [ax, ay, az] = line[n - 1], [bx, by, bz] = line[n], length = Math.hypot(bx - ax, bz - az) || 1, speed = .7 + 1.3 * smoothstep(0, .06, (ay - by) / length);
+    for (const i of [0, 1]) for (const j of [0, 1]) {
+      const k = 4 * ((Math.floor((az - z0) / step) + j) * SIZE + Math.floor((ax - x0) / step) + i);
+      out[k] = Math.round(127.5 + 127.5 * speed / FASTEST * (bx - ax) / length);
+      out[k + 1] = Math.round(127.5 + 127.5 * speed / FASTEST * (bz - az) / length);
+    }
+  }
   return out;
 }
 
@@ -146,7 +154,7 @@ export function mapWater(ground: GroundData, tones: readonly [Tone, Tone]): Wate
   const encode = ({ shore, body }: Shores, reach: number, fetch: (k: number) => number, into: Uint8Array, walled?: Uint8Array) => {
     for (let k = 0; k < shore.length; k++) {
       const d = Math.max(0, -shore[k]), kind = body[k], salt = kind === BODIES.sea, { fall, deepest } = tones[salt ? 0 : 1];
-      const beach = kind === BODIES.pool ? 1.6 * smoothstep(0, .6, d) : deepest * (1 - Math.exp(-d * fall / deepest));
+      const beach = kind === BODIES.pool ? 1.6 * smoothstep(0, .6, d) : kind === BODIES.stream ? .3 + .2 * d : deepest * (1 - Math.exp(-d * fall / deepest));
       // Boats lie at a quay.
       const berth = walled && kind !== BODIES.pool ? BERTH * (1 - smoothstep(6, 160, walled[k])) * smoothstep(.3, 1, (Math.abs(shore[k]) + 3) / (walled[k] + 3)) : 0;
       const depth = Math.min(DEEPEST, beach + berth);
@@ -154,7 +162,7 @@ export function mapWater(ground: GroundData, tones: readonly [Tone, Tone]): Wate
       into[4 * k + 1] = Math.round(255 * Math.sqrt(Math.min(1, depth / DEEPEST)));
       // Gusts come from everywhere, and boats leave their wakes.
       into[4 * k + 2] = Math.round(255 * Math.min(1, Math.log2(1 + Math.max(salt ? 220 : 90, fetch(k))) / FETCHES));
-      into[4 * k + 3] = kind === BODIES.pool ? 0 : salt ? 255 : 128;
+      into[4 * k + 3] = kind === BODIES.pool ? 0 : kind === BODIES.stream ? 85 : salt ? 255 : 170;
     }
     return into;
   };
@@ -167,7 +175,7 @@ export function mapWater(ground: GroundData, tones: readonly [Tone, Tone]): Wate
   }, new Uint8Array(4 * width * depth), ground.walled) as Uint8Array<ArrayBuffer>;
   return {
     beside: picture(padded(beside, width, depth, width + 3, depth + 3, 4), width + 3, depth + 3, mipsOf(Math.min(width, depth))),
-    rings: [ring(shores.near, SHORE_REACH[0], close), ring(shores.far, SHORE_REACH[1], distant), square(currents(shores.near, near.step))],
+    rings: [ring(shores.near, SHORE_REACH[0], close), ring(shores.far, SHORE_REACH[1], distant), square(currents(ground))],
     ...sheet(ground),
   };
 }

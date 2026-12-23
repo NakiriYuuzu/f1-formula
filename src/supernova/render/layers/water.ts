@@ -1,6 +1,6 @@
 import { DEEPEST, FASTEST, FETCHES, tonesOf, WIND } from '../../circuit/waterMaps';
 import { RING } from '../../circuit/landMaps';
-import { SHORE_REACH } from '../../circuit/water';
+import { BODIES, SHORE_REACH } from '../../circuit/water';
 import { bindings } from '../bindings';
 import type { FrameView, LayerFactory, Sees } from '../layer';
 import { LIGHTING } from '../shaders';
@@ -12,9 +12,11 @@ const SEA = uniformStruct('Sea', {
   beside: 'vec4f', rings: 'array<vec4f, 2>', steps: 'vec4f', // first texel of the maps beside the lap, near and far, texels to coordinates; metres per texel
   bands: 'array<vec4f, 5>', // of the tiles of waves, see wavesAt(): how far they are turned (cosine, sine), 1 / their edge
   steep: `array<vec4f, ${ROWS}>`, // mean squared slope of each band, and of the ripples, for every second doubling of the fetch
-  loss: 'array<vec4f, 3>', deep: 'array<vec4f, 3>', // per metre, and what deep water throws back: the sea, inland, pools
+  loss: 'array<vec4f, 4>', deep: 'array<vec4f, 4>', // per metre, and what deep water throws back: pools, streams, inland, the sea
   wind: 'vec4f', flows: 'f32', // direction; 1 where rivers run
 });
+/** A stream hides its bed sooner than a lake of the same depth: the ground map is too coarse to colour it. */
+const BROOK = { loss: [4.2, 3.4, 4.4], deep: [.03, .031, .019] };
 /** Wind over the water on a fair day, and what overcast and rain add to it (m/s). */
 const BREEZE = 4.6, WEATHER = [1.2, 3.2] as const;
 
@@ -49,8 +51,8 @@ export const water: LayerFactory = async (gpu, { models }) => {
   const values = new Float32Array(SEA.floats), [salt, fresh] = tonesOf(def.id, def.biome), place = (x0: number, z0: number, step: number, w: number, h = w) => [x0 - step / 2, z0 - step / 2, 1 / (w * step), 1 / (h * step)];
   SEA.set(values, {
     beside: place(corridor.x0, corridor.z0, corridor.step, maps.beside.width, maps.beside.height), rings: [near, far].flatMap(({ x0, z0, step }) => place(x0, z0, step, RING)), steps: [corridor.step, near.step, far.step, 0],
-    bands: [...BANDS, { tile: BANDS[2].tile * 1.37, turn: BANDS[2].turn - 1.3 }, { tile: 1.7, turn: -.2 }].flatMap(({ tile, turn }) => [Math.cos(turn), Math.sin(turn), 1 / tile, 0]), wind: [...WIND, 0, 0], flows: +models.land.data.shores.near.body.includes(3),
-    loss: [...salt.loss, 0, ...fresh.loss, 0, .35, .06, .035, 0], deep: [...salt.deep, 0, ...fresh.deep, 0, .02, .11, .15, 0],
+    bands: [...BANDS, { tile: BANDS[2].tile * 1.37, turn: BANDS[2].turn - 1.3 }, { tile: 1.7, turn: -.2 }].flatMap(({ tile, turn }) => [Math.cos(turn), Math.sin(turn), 1 / tile, 0]), wind: [...WIND, 0, 0], flows: +(models.land.data.shores.near.body.includes(BODIES.river) || models.land.data.streams.length > 0),
+    loss: [.35, .06, .035, 0, ...BROOK.loss, 0, ...fresh.loss, 0, ...salt.loss, 0], deep: [.02, .11, .15, 0, ...BROOK.deep, 0, ...fresh.deep, 0, ...salt.deep, 0],
   });
   const uniform = buffer('water', values, GPUBufferUsage.UNIFORM);
   const group = own.bind({ sea: { buffer: uniform }, besideShore: beside.createView({ dimension: '2d' }), rings: rings.createView({ dimension: '2d-array' }), waves: waves.view,

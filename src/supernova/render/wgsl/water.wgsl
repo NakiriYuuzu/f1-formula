@@ -3,12 +3,15 @@
 struct SheetPoint { @builtin(position) clip: vec4f, @location(0) p: vec3f }
 @vertex fn sheet(@location(0) p: vec3f) -> SheetPoint { return SheetPoint(projectWorld(p), p); }
 
+const POOL = 0u;
+const SEA = 3u;
 struct Place {
   off: f32, // metres from the shore
   depth: f32,
   fetch: f32, // doublings of a metre of open water upwind
-  salt: f32, // 1 the sea, .5 inland, 0 a swimming pool
+  kind: u32, // POOL to SEA
   current: vec2f, // m/s
+  under: f32, // metres that the sheet goes on under the ground
 }
 fn placeAt(at: vec2f, footprint: f32) -> Place {
   let inner = (at - sea.beside.xy) * sea.beside.zw;
@@ -16,7 +19,8 @@ fn placeAt(at: vec2f, footprint: f32) -> Place {
   var read: vec4f;
   var current = vec2f(0);
   var reach = SHORE_REACH.x;
-  if (all(inner > vec2f(.003)) && all(inner < vec2f(.992))) { read = textureSampleLevel(besideShore, mapSampler, inner, log2(max(1, footprint / sea.steps.x))); }
+  var under = 2.5;
+  if (all(inner > vec2f(.003)) && all(inner < vec2f(.992))) { read = textureSampleLevel(besideShore, mapSampler, inner, log2(max(1, footprint / sea.steps.x))); under = .6; }
   else if (all(near > vec2f(.002)) && all(near < vec2f(.994))) { read = textureSampleLevel(rings, mapSampler, near, 0, log2(max(1, footprint / sea.steps.y))); }
   else {
     reach = SHORE_REACH.y;
@@ -26,7 +30,7 @@ fn placeAt(at: vec2f, footprint: f32) -> Place {
     let flow = textureSampleLevel(rings, mapSampler, near, 2, 0).rg * 2 - 1.004;
     current = flow * FASTEST * step(.02, length(flow));
   }
-  return Place((1 - 2 * read.r) * reach, read.g * read.g * DEEPEST, read.b * FETCHES, read.a, current);
+  return Place((1 - 2 * read.r) * reach, read.g * read.g * DEEPEST, read.b * FETCHES, u32(read.a * 3 + .5), current, under);
 }
 
 // Slopes of the resolved waves, their height over the usual, and the mean square of the slopes too small to see here.
@@ -77,7 +81,7 @@ fn foamAt(at: vec2f, place: Place, steep: vec4f, crest: f32, footprint: f32) -> 
   let seen = 1 - smoothstep(.15, 1.5, footprint);
   let grain = mix(.5, froth(at + place.current * f.time), seen);
   // Sets of waves run up the beach: the front is sharp, the foam behind it trails.
-  let coast = smoothstep(.03, .1, rough) * smoothstep(.75, 1., place.salt);
+  let coast = smoothstep(.03, .1, rough) * select(0., 1., place.kind == SEA);
   let bent = off + 5 * noise(at / 23) + 1.5 * noise(at / 6);
   let run = fract(bent / 9 + f.time * .13);
   let surf = coast * (1 - smoothstep(4, 26, off)) * pow(run, 3) * smoothstep(1, .93, run) * smoothstep(.75, .35, grain) * (1 - smoothstep(1.2, 3.2, place.depth));
@@ -119,9 +123,9 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   let v = view / away;
   let footprint = max(length(dx), length(dy));
   let place = placeAt(at, min(length(dx), length(dy)));
-  let pool = place.salt < .25;
+  let pool = place.kind == POOL;
   // The sheet goes on a little way under the ground, which may fall away again behind the shore.
-  if (place.off < select(-2.5, -.2, pool)) { discard; }
+  if (place.off < select(-place.under, -.2, pool)) { discard; }
 
   // How steep the waves are here. Gusts darken patches of the surface.
   let row = clamp((place.fetch - 4) / 2, 0, f32(ROWS) - 1.001);
@@ -156,8 +160,7 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   var n = n0;
   if (facing < .02) { n = normalize(n0 + v * (.02 - facing)); }
 
-  let tone = select(select(1u, 0u, place.salt > .75), 2u, pool);
-  let loss = sea.loss[tone].rgb;
+  let loss = sea.loss[place.kind].rgb;
   // Light goes down to the bed and comes back on a slant.
   let bent = sqrt(1 - .5653 * (1 - v.y * v.y));
   let depth = max(0, place.depth);
@@ -172,8 +175,8 @@ fn around(p: vec3f, v: vec3f, n: vec3f, spread: f32, rough: f32, jitter: f32) ->
   s.dielectric = .02;
   s.rough = clamp(pow(2 * waves.rest, .25), .08, .75);
   // What the drawn bed keeps of its light is the least of the three colours. The rest of it is added here.
-  let bed = select(vec3f(.3, .27, .2), vec3f(.5, .62, .64), pool);
-  s.base = sea.deep[tone].rgb * (1 - through) + bed * (through - least);
+  let bed = select(select(vec3f(.15, .135, .095), vec3f(.27, .24, .18), place.kind == SEA), vec3f(.5, .62, .64), pool);
+  s.base = sea.deep[place.kind].rgb * (1 - through) + bed * (through - least);
   let foam = foamAt(at, place, steep, waves.crest, footprint);
   s.base = mix(s.base, vec3f(.78, .8, .8), foam);
   s.rough = mix(s.rough, .9, foam);

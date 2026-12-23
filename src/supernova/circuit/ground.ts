@@ -14,7 +14,7 @@ import { applyEdits } from '../../render/track/terrain';
 import { TrackFrame } from '../../render/track/trackFrame';
 import { inRangeS } from '../../track/loop';
 import { layQuays, type Quay } from './quays';
-import { BODIES, fillPools, surveyWater, type Shores } from './water';
+import { BODIES, fillPools, layStreams, surveyWater, type Brook, type Shores } from './water';
 
 /** Node spacing of the ground beside the lap, of the surveyed land around it and of the horizon (survey metres). */
 export const STEPS = [2.5, 10, 80] as const;
@@ -33,7 +33,7 @@ const BANK = 3.2, STREET_BANK = 1.5, BANK_LIMITS = [10, 150] as const;
 /** Under a bridge the ground stays clear of the deck by this much (m). */
 const DECK_CLEARANCE = 2;
 /** The distance from the barriers is known this far out (m), beyond the widest quay. */
-const WALLS = 25;
+const WALLS = 45;
 /** Tunnel walls stand .9 m beyond the barriers, as in render/track/landmarks.ts. The ground dips under the road up to here, so that none of it slants into the tube (m). */
 const TUBE = 4.5;
 /** Depth of the drawn ground there, which also marks it (m). */
@@ -73,6 +73,8 @@ export interface GroundData {
   water: Water;
   /** Shores and levels of the water at the nodes of the three fields. */
   shores: { corridor: Shores; near: Shores; far: Shores };
+  /** Those beside the lap that are too narrow for the other two. */
+  streams: Brook[];
   /** The built shores beside the lap, and the distance of its nodes from them (m, at most 255). */
   quays: Quay[];
   walled: Uint8Array<ArrayBuffer>;
@@ -83,7 +85,7 @@ export interface Ground {
   heightAt(x: number, z: number): number;
   /** A COVER value. */
   coverAt(x: number, z: number): number;
-  /** Metres. */
+  /** Metres. None stands in water or right at its edge. */
   canopyAt(x: number, z: number): number;
 }
 
@@ -106,7 +108,7 @@ export function groundOf(data: GroundData): Ground {
       return bilinear(field, field.heights, x, z);
     },
     coverAt: (x, z) => within(near, x, z) ? cover[0][node(near, x, z)] : cover[1][node(far, x, z)],
-    canopyAt: (x, z) => within(near, x, z) ? bilinear(near, canopy, x, z) : 0,
+    canopyAt: (x, z) => !within(near, x, z) || within(corridor, x, z) && bilinear(corridor, data.shores.corridor.shore, x, z) < 1.5 ? 0 : bilinear(near, canopy, x, z),
   };
 }
 
@@ -318,9 +320,10 @@ export function layGround(track: BuiltTrack, geo: Geo, scale: number, { tunnels,
   if (frame.hasDeck) for (let i = 0; i < count; i++) if (frame.deck[i]) {
     cover(i, () => 1, (k, _side, _lateral, height) => { heights[k] = Math.min(heights[k], height - DECK_CLEARANCE); });
   }
+  const streams = layStreams(geo.water, scale, { x0, z0, step, width, depth, heights }, beside, lap);
   fillPools(heights, beside, width, depth);
   const data: Omit<GroundData, 'quays' | 'walled'> = { scale, sea: seaLevel - offset, corridor: { x0, z0, step, width, depth, heights }, sunk, aside, near, far,
-    shores: { corridor: { shore: beside.shore, level: beside.level, body: beside.body }, near: survey.near, far: survey.far },
+    shores: { corridor: { shore: beside.shore, level: beside.level, body: beside.body }, near: survey.near, far: survey.far }, streams,
     cover: [geo.near.cover, geo.far.cover], canopy: geo.canopy, buildings: geo.buildings, roads: geo.roads, water: geo.water };
   return { ...data, ...layQuays(data, lap, !!track.def.street) };
 }

@@ -5,7 +5,7 @@
 import { SIZE, COVER, type Geo } from '../../geo';
 import { distances, type Field } from './ground';
 
-export const BODIES = { sea: 1, lake: 2, river: 3, pool: 4 } as const;
+export const BODIES = { sea: 1, lake: 2, river: 3, pool: 4, stream: 5 } as const;
 
 /** Of the nodes of a field. */
 export interface Shores {
@@ -228,6 +228,67 @@ export function surveyWater(geo: Geo, near: Field, far: Field, scale: number): W
       return { ...out, pools: [...pools.values()] };
     },
   };
+}
+
+/** A stream too narrow to be an area of water: x, height and z of points every few metres downstream, race coordinates. */
+export interface Brook { line: [x: number, y: number, z: number][]; width: number }
+/** How far the water of a stream lies under the ground beside it (m), at least and where it cuts through a rise. */
+const CUTTING = [.4, 2.6] as const;
+/** Streams are drawn at least this wide (m): the ground has a node every 5 m or so, and a thinner line of water frays. */
+const NARROWEST = 4.2;
+
+/** A line with its corners cut. */
+function eased(line: number[]) {
+  const out = line.slice(0, 2);
+  for (let i = 0; i + 3 < line.length; i += 2) for (const t of [.25, .75]) out.push(line[i] * (1 - t) + line[i + 2] * t, line[i + 1] * (1 - t) + line[i + 3] * t);
+  return [...out, ...line.slice(-2)];
+}
+/**
+ * Lets the streams into the finished ground. The survey knows their height, but beside the lap the ground has been raised
+ * and lowered: they take theirs from it and never flow uphill.
+ */
+export function layStreams({ rivers }: Geo['water'], scale: number, { x0, z0, step, width, depth, heights }: Field, { shore, level, body }: Shores, lap: Float32Array): Brook[] {
+  const brooks: Brook[] = [], inside = (x: number, z: number) => x > x0 + step && z > z0 + step && x < x0 + (width - 2) * step && z < z0 + (depth - 2) * step;
+  const heightAt = (x: number, z: number) => {
+    const u = (x - x0) / step, v = (z - z0) / step, i = Math.floor(u), j = Math.floor(v), k = j * width + i, p = u - i, q = v - j;
+    return (heights[k] * (1 - p) + heights[k + 1] * p) * (1 - q) + (heights[k + width] * (1 - p) + heights[k + width + 1] * p) * q;
+  };
+  for (const { kind, line, width: across } of rivers) {
+    if (kind === 'ditch' || kind === 'drain') continue;
+    const half = Math.max(NARROWEST, across) / 2, course = eased(line);
+    let run: Brook['line'] = [];
+    const end = () => { if (run.length > 3) brooks.push({ line: run, width: 2 * half }); run = []; };
+    for (let i = 2; i < course.length; i += 2) {
+      const [ax, az, bx, bz] = [course[i - 2], course[i - 1], course[i], course[i + 1]].map(v => v / scale), pieces = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / (1.5 * step)));
+      for (let p = i > 2 ? 1 : 0; p <= pieces; p++) {
+        const x = ax + (bx - ax) * p / pieces, z = az + (bz - az) * p / pieces;
+        if (inside(x, z)) run.push([x, 0, z]); else end();
+      }
+    }
+    end();
+  }
+  for (const { line } of brooks) {
+    const ground = line.map(([x, , z]) => heightAt(x, z));
+    let last = Infinity;
+    for (const [i, point] of line.entries()) {
+      const around = ground.slice(Math.max(0, i - 3), i + 4), smooth = around.reduce((a, b) => a + b) / around.length;
+      point[1] = last = Math.max(Math.min(last, Math.min(smooth, ground[i]) - CUTTING[0]), ground[i] - CUTTING[1]);
+    }
+  }
+  for (const { line, width: across } of brooks) for (let n = 1; n < line.length; n++) {
+    const [ax, ay, az] = line[n - 1], [bx, by, bz] = line[n], dx = bx - ax, dz = bz - az, square = dx * dx + dz * dz || 1, reach = across / 2 + (INLAND + 1) * step;
+    const first = (a: number, b: number, origin: number) => Math.max(0, Math.ceil((Math.min(a, b) - reach - origin) / step)), end = (a: number, b: number, origin: number, size: number) => Math.min(size - 1, Math.floor((Math.max(a, b) + reach - origin) / step));
+    for (let j = first(az, bz, z0); j <= end(az, bz, z0, depth); j++) for (let i = first(ax, bx, x0); i <= end(ax, bx, x0, width); i++) {
+      const k = j * width + i, x = x0 + i * step - ax, z = z0 + j * step - az, t = Math.max(0, Math.min(1, (x * dx + z * dz) / square));
+      const s = Math.max(Math.hypot(x - t * dx, z - t * dz) - across / 2, LEDGE - lap[k]);
+      if (s >= shore[k] || s > (INLAND + 1) * step) continue;
+      shore[k] = s;
+      level[k] = ay + (by - ay) * t;
+      body[k] = BODIES.stream;
+    }
+  }
+  for (let k = 0; k < shore.length; k++) if (body[k] === BODIES.stream && shore[k] < 0) heights[k] = level[k];
+  return brooks;
 }
 
 /** Lets the pools into the finished ground. */

@@ -250,7 +250,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     // Waves keep the shore wet a little way up. The bed is sand and silt, whatever grows beside it.
     let up = lie.shore + 1.4 * (noise(at / 2.3) - .5);
     let bed = (1 - closed) * smoothstep(.2, -1.2, up);
-    colour = mix(colour * mix(.55, 1, smoothstep(.2, 1.7, up)), vec3f(.27, .24, .175) * (.7 + .6 * noise(at / 1.9)), bed);
+    colour = mix(colour * mix(.55, 1, smoothstep(.2, 1.7, up)), land.colours[4].rgb * mix(.5, .35, smoothstep(0, -3, up)) * (.7 + .6 * noise(at / 1.9)), bed);
     rough = mix(rough, .5, (1 - closed) * smoothstep(1.2, .1, up));
     n = normalize(mix(n, lie.n, .7 * bed));
   }

@@ -16,7 +16,7 @@ export interface Shore {
   body: number;
   /** metres of land before the next water, up to 12 */
   land: number;
-  /** metres behind the barrier of the lap, up to 25 */
+  /** metres behind the barrier of the lap, up to 45 */
   lap: number;
 }
 export interface Coast { places: Shore[]; closed: boolean }
@@ -86,17 +86,18 @@ const STRIP = 4.6, RIM = .55, FOOT = 1.4;
 function quayTops({ places, closed }: Coast, { heightAt, coverAt }: Ground, street: boolean): Float32Array {
   const count = places.length, at = (i: number) => closed ? (i + count) % count : Math.max(0, Math.min(count - 1, i));
   const raw = places.map(({ x, z, inland: [a, b], land, level, lap, body }) => {
+    if (body === BODIES.stream) return NaN;
     if (lap < 3) return heightAt(x + a * (lap + .4), z + b * (lap + .4)) - level;
     let high = 0;
     for (let d = 2.5; d <= Math.min(7.5, Math.max(2.5, .8 * land)); d += 2.5) high = Math.max(high, heightAt(x + a * d, z + b * d) - level);
-    const cover = coverAt(x + a * 9, z + b * 9), built = cover === COVER.built || cover === COVER.other || land < 9 || street && lap < 24;
+    const cover = coverAt(x + a * 9, z + b * 9), built = cover === COVER.built || cover === COVER.other || land < 9 || street && lap < 44;
     return (built || body === BODIES.pool) && high < HIGHEST ? Math.max(high, LOWEST[body === BODIES.sea ? 0 : 1]) : NaN;
   });
   // Thirty metres of something else are no reason to end a wall, nor to begin one.
   const wall = raw.map((_, i) => {
     let sum = 0;
     for (let d = -8; d <= 8; d++) sum += +!Number.isNaN(raw[at(i + d)]);
-    return sum > 8 || places[i].lap < 3 || places[i].body === BODIES.pool;
+    return places[i].body !== BODIES.stream && (sum > 8 || places[i].lap < 3 || places[i].body === BODIES.pool);
   });
   // In open country a short wall looks lost.
   if (!street) for (let i = 0, from = 0; i <= count; i++) if (i === count || !wall[i]) { if (i - from < 30 && i - from < count) wall.fill(false, from, i); from = i + 1; }
@@ -110,7 +111,7 @@ function quayTops({ places, closed }: Coast, { heightAt, coverAt }: Ground, stre
 
 /**
  * The quays of a laid ground, and how far every node beside the lap is from them (m, at most 255). `lap`: metres outside the
- * barriers, at most 25.
+ * barriers, at most 45.
  */
 export function layQuays(data: Survey, lap: Float32Array, street: boolean): Pick<GroundData, 'quays' | 'walled'> {
   const ground = groundOf(data as GroundData), { x0, z0, step, width, depth } = data.corridor, marked = new Uint8Array(width * depth);
@@ -166,6 +167,8 @@ export function buildQuays(ground: Ground): Part[] {
       strip(rim, -.07, e => e.top - .24, -.07, e => e.top + .02);
       strip(rim, -.07, e => e.top + .02, RIM, e => e.top + .02);
       paving.quad(p.at(RIM, p.top + .01), q.at(RIM, q.top + .01), q.end, p.end);
+      // Between two corners the ground may sag away from the edge.
+      paving.quad(p.end, q.end, [q.end[0], q.end[1] - 1, q.end[2]], [p.end[0], p.end[1] - 1, p.end[2]]);
       since += Math.hypot(b.x - a.x, b.z - a.z);
       if (since > 11 && a.body === BODIES.sea && a.lap > 5) {
         since = 0;
