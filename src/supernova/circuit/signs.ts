@@ -20,6 +20,7 @@ const SIGNS: Record<string, Signage> = {
   'madrid': { words: ['MADRID', 'ESPANA'], colours: [RED, YELLOW, WHITE] }, 'spielberg': { words: ['SPIELBERG', 'STEIERMARK'], colours: [NAVY, RED, WHITE] },
   'imola': { words: ['IMOLA', 'EMILIA-ROMAGNA'], colours: [RED, WHITE, GREEN] }, 'melbourne': { words: ['MELBOURNE', 'ALBERT PARK'], colours: [BLUE, GREEN, WHITE] },
   'montreal': { words: ['MONTREAL', 'QUEBEC'], colours: [BLUE, RED, WHITE] }, 'jeddah': { words: ['JEDDAH', 'RED SEA'], colours: [GREEN, WHITE, TEAL] },
+  'shanghai': { words: ['SHANGHAI', 'JIADING'], colours: [RED, YELLOW, WHITE] }, 'sepang': { words: ['SEPANG', 'SELANGOR'], colours: [BLUE, YELLOW, RED] },
   'nurburgring': { words: ['NURBURGRING', 'EIFEL'], colours: [BLACK, RED, WHITE] }, 'paul-ricard': { words: ['LE CASTELLET', 'PROVENCE'], colours: [BLUE, WHITE, RED] },
 };
 
@@ -33,7 +34,7 @@ const TEXEL = HOARDING.high / TALL;
 export interface SignSheet { width: number; height: number; /** two bytes a texel: 128 at the edge of a stroke and more inside it, then the share of it that ink covers */ data: Uint8Array<ArrayBuffer> }
 /** A word where it stands on the sheet, for `metres` of hoarding: u from its left edge to its right one, v from its upper edge to its lower. */
 interface Word { u: readonly [number, number]; v: readonly [number, number]; metres: number; left: number; row: number; wide: number; text: string }
-export interface Signs { words: Word[]; height: number; colours: readonly number[]; rails: readonly number[] }
+export interface Signs { name: string; words: Word[]; height: number; colours: readonly number[]; rails: readonly number[] }
 
 /** The boards of a circuit. `step`: metres between two samples of its lap, words end at one. */
 export function signsOf(id: string, step: number): Signs {
@@ -49,7 +50,7 @@ export function signsOf(id: string, step: number): Signs {
     return { text, metres, wide, left, row };
   });
   const height = 2 ** Math.ceil(Math.log2(rows.length * TALL));
-  return { colours, rails, height, words: laid.map(word => ({ ...word,
+  return { name: laid[0].text, colours, rails, height, words: laid.map(word => ({ ...word,
     u: [word.left / WIDE, (word.left + word.wide) / WIDE] as const, v: [word.row * TALL / height, (word.row + 1) * TALL / height] as const })) };
 }
 

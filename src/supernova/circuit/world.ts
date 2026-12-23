@@ -16,7 +16,7 @@ import { climateOf, TILES } from './landMaps';
 import { buildQuays } from './quays';
 import { PAINT, raceDetails, type Crew } from './racing';
 import { kerbRise } from './route';
-import { HOARDING, hoardings, signsOf } from './signs';
+import { HOARDING, hoardings, inscribe, signsOf } from './signs';
 import { siteOf } from './site';
 import { APRON, tyreWalls, tyreWork } from './trackside';
 import { tunnelShell } from './tunnel';
@@ -219,10 +219,10 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
 }
 
 function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], racing: boolean, floodlit: boolean): Part[] {
-  const { track: t, frame: f, biome } = ctx, height = ground.heightAt;
+  const { track: t, frame: f } = ctx, height = ground.heightAt;
   const metal = new Batch('Steel', 0x35404c, .43, undefined, .48);
   const glass = new Batch('Glazing', 0x335c79, .19, 'glass', .38);
-  const fascia = new Batch('Fascia', biome === 'desert' ? 0xa92744 : 0x036776);
+  const { colours: [colour], name } = signsOf(t.def.id, t.spacing), fascia = new Batch('Fascia', colour);
   const white = new Batch('White', 0xeeeae2);
   const light = new Batch('Floodlights', 0xfff3d3, .2, 'lamp');
   // Of a floodlight. Dark while it is off: wgsl/mesh.wgsl lights it at night.
@@ -250,6 +250,8 @@ function surroundings(ctx: SceneryContext, ground: Ground, lamps: number[], raci
   for (let k = 0; k <= bays; k++) for (const y of [under, over]) metal.beam(p(bay(k), y, -.5), p(bay(k), y, .5), .07);
   fascia.box(...p(centre, home.y + 6.78, 0), span + support - .6, .74, 1.16, home.yaw);
   white.box(...p(centre, home.y + 6.38, 0), span + support - .6, .06, 1.18, home.yaw);
+  // The name of the circuit over the line, for those who come and those who have passed.
+  for (const way of [-1, 1]) inscribe(white, name, .46, (right, up) => p(way * right, home.y + 6.55 + up, way * .587), 2 * span - 1);
   for (let i = -2; i <= 2; i++) {
     metal.box(...p(i * .8, home.y + 5.6, 0), .72, .94, .46, home.yaw);
     light.box(...p(i * .8, home.y + 5.6, -.25), .4, .34, .08, home.yaw);

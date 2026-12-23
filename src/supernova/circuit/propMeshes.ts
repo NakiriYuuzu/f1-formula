@@ -86,7 +86,7 @@ export const PANEL = { width: 1.3, height: .92 } as const;
 
 /** A telescopic handler with its boom beside the cab. Forward is +Z, the cab on the left. */
 function vehicle(): { truck: Part[]; boom: Part[] } {
-  const orange: Finish = { color: 0xe8830a, roughness: .38, finish: 'paint' }, black: Finish = { color: 0x1c1f23, roughness: .7 };
+  const orange: Finish = { color: 0xd47a16, roughness: .5, finish: 'paint' }, black: Finish = { color: 0x1c1f23, roughness: .7 };
   const dark = new Batch('Frame', 0x23272c, .6), glass = new Batch('Glass', 0x0d1418, .1, 'glass', .85), light = new Batch('Beacon', 0xff7d05, .3, 'lamp'), steel = new Batch('Steel', 0x9aa2a8, .4, undefined, .6), stripe = new Batch('Stripes', 0xf2c011, .5), red = new Batch('Tail lights', 0x8c0d0a, .3);
   /** A box along z with rounded edges: left, right, bottom and top at each station. */
   const hull = (name: string, finish: Finish, r: number, ...stations: [z: number, x0: number, x1: number, y0: number, y1: number][]) =>
@@ -125,7 +125,7 @@ function vehicle(): { truck: Part[]; boom: Part[] } {
   for (const x of [-.86, .86]) for (const z of [-1.45, 1.45]) {
     const out = Math.sign(x), wheel = (profile: [number, number][], steps: number) => turn(profile, steps).scale(out, 1, 1).translate(x, .56, z);
     parts.push(part('tyre', wheel([[.14, .28], [.2, .33], [.215, .44], [.19, .53], [.13, .56], [-.13, .56], [-.19, .53], [-.215, .44], [-.2, .33], [-.14, .28]], 30), { color: 0x151618, roughness: .93 }),
-      part('rim', wheel([[.12, .02], [.125, .1], [.075, .13], [.05, .21], [.15, .28], [.17, .31]], 24), { color: 0xd8d2bf, roughness: .45 }));
+      part('rim', wheel([[.12, .02], [.125, .1], [.075, .13], [.05, .21], [.15, .28], [.17, .31]], 24), { color: 0x9c968a, roughness: .6 }));
     // lugs of the tread
     for (let k = 0; k < 22; k++) {
       const a = k * Math.PI / 11, y = .56 + .565 * Math.cos(a), at = z + .565 * Math.sin(a);
