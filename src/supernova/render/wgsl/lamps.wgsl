@@ -152,7 +152,9 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
   for (var map = 0u; map < LAMP_MAPS; map++) {
     let light = shaded[map];
     var shadow = 0.;
-    if (light > .02 * whole) { shadow = 1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face); }
+    // By degrees: a pixel that jumped into the shadow of a lamp with a fiftieth of its light would flicker.
+    let counts = smoothstep(.02, .04, light / max(whole, 1e-6));
+    if (counts > 0) { shadow = counts * (1 - lampVisibility(map, floodlights.lamps[u32(f.lampShadows[map])], p, face)); }
     lost += light / max(whole, 1e-6) * shadow;
     open = max(open, 1 - shadow * f.lampStrength[map]);
   }

@@ -68,4 +68,5 @@ export interface Part {
   group?: 'body' | 'wheel' | 'hub'; // wheel rotates, hub only steers/compresses
   corner?: 0 | 1 | 2 | 3;
   piece?: number; // what of the car it breaks off with, see car/pieces.ts
+  painted?: (x: number, y: number, z: number) => number; // of a wing: metres inside its painted field, below zero on the bare carbon round it
 }

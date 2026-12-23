@@ -145,7 +145,7 @@ export function cockpit(p: Paints, q: Detail): Part[] {
     [0.205, 0.862, 0.585], [0.11, 0.88, 0.655], [0, 0.885, 0.68]];
   const parts = [
     ...driver(p, q), ...(q.far ? [] : steeringWheel(p, q)),
-    part('halo', tube([...hoop, ...hoop.slice(0, -1).reverse().map(([x, y, z]): Point => [-x, y, z])], [0.03, 0.0235], { steps: q.n(5, 2, 1), sides: q.n(12, 6, 4) }), p.halo),
+    part('halo', tube([...hoop, ...hoop.slice(0, -1).reverse().map(([x, y, z]): Point => [-x, y, z])], [0.03, 0.0235], { steps: q.n(5, 2, 1), sides: q.n(20, 6, 4) }), p.halo),
     part('halo-pillar', foil([
       { le: [0, 0.903, 0.7], te: [0, 0.876, 0.655], t: 0.03 }, { le: [0, 0.868, 0.8], te: [0, 0.842, 0.725], t: 0.026 },
       { le: [0, 0.79, 0.895], te: [0, 0.765, 0.79], t: 0.026 }, { le: [0, 0.715, 0.985], te: [0, 0.69, 0.835], t: 0.03 }, { le: [0, 0.63, 1.07], te: [0, 0.63, 0.86], t: 0.04 },
@@ -161,15 +161,15 @@ export function cockpit(p: Paints, q: Detail): Part[] {
   if (q.far) return parts;
   parts.push(
     ...pair('mirror-glass', box([0.573, 0.74, 0.649], [0.2, 0.05, 0.003]), mirrorGlass),
-    ...pair('mirror-stalk', arm([0.27, 0.605, 0.66], [0.48, 0.708, 0.695], 0.05, 0.009, q.n(4, 2, 2), 0.046), carbon),
-    ...pair('mirror-brace', arm([0.585, 0.62, 0.52], [0.63, 0.71, 0.68], 0.046, 0.008, q.n(4, 2, 2), 0.042), carbon),
+    ...pair('mirror-stalk', arm([0.27, 0.605, 0.66], [0.48, 0.708, 0.695], 0.05, 0.009, q.n(4, 2, 2), 0.046), matte),
+    ...pair('mirror-brace', arm([0.585, 0.62, 0.52], [0.63, 0.71, 0.68], 0.046, 0.008, q.n(4, 2, 2), 0.042), matte),
   );
   if (!q.full) return parts;
   parts.push(
     ...pair('halo-vane', foil([
       // flat on the front of the halo, where the driver does not see them
       { le: [0.02, 0.905, 0.72], te: [0.02, 0.911, 0.676], t: 0.004 }, { le: [0.12, 0.897, 0.692], te: [0.12, 0.903, 0.645], t: 0.004 }, { le: [0.2, 0.882, 0.636], te: [0.195, 0.887, 0.59], t: 0.004 },
-    ], { steps: 2, chord: 4 }), carbon),
+    ], { steps: 2, chord: 4 }), matte),
     part('fire-switch', rod([0.13, 0.67, 0.8], [0.13, 0.694, 0.8], 0.008, 0.008, 8), { color: 0xd8261c, roughness: 0.5 }),
   );
   return parts;

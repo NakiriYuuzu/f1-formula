@@ -35,10 +35,11 @@ fn microfacets(nl: f32, nv: f32, nh: f32, a: f32) -> f32 {
   return .5 * a * a / max(1e-7, 3.14159 * denom * denom * mix(2 * nl * nv, nl + nv, a));
 }
 // The same for cloth of carbon fibre: every thread shines in a streak across itself. Where one pixel holds threads that run both ways
-// two streaks cross, wider for the waves of the threads. Widths from a measured tape (Meister, Kolbe, Groves 2022).
+// two streaks cross, wider for the waves of the threads. Widths from a measured tape (Meister, Kolbe, Groves 2022), and .024 more, squares
+// added, for the satin lacquer that the light passes twice.
 fn woven(n: vec3f, v: vec3f, l: vec3f, h: vec3f, fibre: vec3f, lay: f32) -> f32 {
   let across = cross(n, fibre);
-  let long = mix(.066, .024, abs(2 * lay - 1));
+  let long = mix(.07, .034, abs(2 * lay - 1));
   const WIDE = .27;
   let q = vec2f(squared(dot(h, fibre)), squared(dot(h, across)));
   let up = squared(dot(n, h));

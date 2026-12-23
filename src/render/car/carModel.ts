@@ -32,6 +32,7 @@ import { tyreHalf } from '../../physics/hull';
 import { footings } from '../../track/road';
 import { hangingWheel, wheelTravel } from './wreckPose';
 import { applyLodFade, lodFadeUniform, CarSharedResources } from './carMaterials';
+import { rearLight } from './rearLight';
 import {
   carLodDistances,
   carSurfaceDetail,
@@ -88,6 +89,8 @@ export interface CarApplyContext {
   wetness?: number;
   /** the lap it drives on: each wheel stands on the ground under it. Without it on the plane of groundPitch and groundRoll */
   track?: BuiltTrack;
+  /** less motion, as set in the menu: the rain light does not flash */
+  calm?: boolean;
 }
 
 export interface CarNodes {
@@ -714,9 +717,9 @@ export function createCarModel(opts: CarModelOptions): CarModel {
         }
       }
 
-      // rain / limiter light: 4 Hz blink
+      // rain / limiter light: flashes, or burns without a break for less motion
       const lit = state.rainLight || state.limiter || rain > 0.1;
-      rainLight.visible = !ghost && lit && Math.floor(localTime * 8) % 2 === 0;
+      rainLight.visible = !ghost && lit && (ctx?.calm === true || rearLight(fin(state.carId), localTime));
 
       steeringGroup.visible = detail;
     },

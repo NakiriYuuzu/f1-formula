@@ -158,7 +158,7 @@ fn glowOf(index: u32, at: vec2f) -> Billow {
   var out: Billow;
   out.clip = HIDDEN;
   let car = index / 3u;
-  let on = poses[6u + 9u * car].data.x * flash();
+  let on = lampMean(poses[6u + 9u * car].data.x);
   if (on == 0) { return out; }
   let model = poses[1u + 9u * car].model;
   let c = (model * vec4f(RAIN_LIGHTS[index % 3u], 1)).xyz;

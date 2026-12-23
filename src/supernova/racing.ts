@@ -324,7 +324,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
         } else if (opts.settings.cameraShake && !opts.settings.reduceMotion) (motions[index] ??= new CameraMotion()).apply(camera.camera, car, view.camera, frame.time);
         const onCar = view.lookBack ? undefined : view.camera, from = onCar === 'tcam' ? 'camera' : onCar === 'cockpit' ? 'head' : undefined, mounted = !!from || onCar === 'nose';
         draw(target, cars, {
-          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', from, glass: view.lookBack ? 'lens' : GLASS[view.camera], rect,
+          target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', from, glass: view.lookBack ? 'lens' : GLASS[view.camera], rect, calm: opts.settings.reduceMotion,
           exposure: shutter.expose(camera.camera, sky, car, { mounted, long: view.camera === 'tv', strength: opts.settings.reduceMotion ? 0 : 2 * tier.motionBlur }),
           slot: index, first: i === 0,
           scale: tier.scale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,

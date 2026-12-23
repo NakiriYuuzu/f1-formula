@@ -160,7 +160,7 @@ export function loosen({ vertices, indices }: Mesh, piece: number): Loose | unde
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < indices.length; i += 3) {
     const o = indices[i] * VERTEX_FLOATS;
-    if (vertices[o + 13] !== piece || (isWheel(piece) && vertices[o + 12] === 1)) continue;
+    if (Math.floor(vertices[o + 13]) !== piece || (isWheel(piece) && vertices[o + 12] === 1)) continue;
     for (let j = i; j < i + 3; j++) {
       const v = indices[j];
       let k = at.get(v);

@@ -2,6 +2,7 @@ import { Color, Matrix4, Plane, Vector3, WebGPUCoordinateSystem, type Perspectiv
 import { COMPOUND_INFO } from '../core/defaults';
 import type { BuiltTrack, CarRenderState, RacingLineMode, RenderFrame, SafetyCarRenderState } from '../core/types';
 import { SC_AXLE_Z, SC_WHEEL_RADIUS, SC_WHEEL_X } from '../render/car/safetyCarGeometry';
+import { rearLight } from '../render/car/rearLight';
 import { lightBarPhase } from '../render/car/safetyCarMath';
 import { hangingWheel, shadeOf, wheelTravel } from '../render/car/wreckPose';
 import { projectToTrack } from '../track/project';
@@ -62,6 +63,8 @@ export interface RaceView {
   rain: number;
   wet: number;
   sky: Sky;
+  /** less motion, as set in the menu: no light flashes */
+  calm?: boolean;
   /** what moves in the picture while the shutter is open, and what the lens has in focus: by default everything stands and is sharp */
   exposure?: Exposure;
   time: number;
@@ -241,7 +244,9 @@ export class SceneData {
       poses[start + 19] = car.speed;
       // Upright matrices use only the first 16 floats; their spare vec4s carry per-car shader inputs.
       const lights = start + 5 * POSE_FLOATS + 16;
-      poses[lights] = state ? Number(state.rainLight || state.limiter) : +view.wet;
+      // Its rear light: 0 off, 1 on but dark between two flashes, 2 lit. Whoever asks for a calm picture sees it burn without a break.
+      const lamp = state ? state.rainLight || state.limiter : view.wet && !safety;
+      poses[lights] = !lamp ? 0 : 'calm' in view && view.calm || rearLight(state?.carId ?? i, view.time) ? 2 : 1;
       // 1: the ghost, -1: the safety car.
       poses[lights + 1] = safety ? -1 : Number(state?.ghost ?? false);
       poses[lights + 2] = safety ? 1 + (lightBarPhase(view.time, car.lightsOn) ?? -1) : 0;

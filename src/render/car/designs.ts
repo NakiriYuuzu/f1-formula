@@ -11,6 +11,8 @@ import { carDims, type CarDims } from './dims';
 export type NoseTip = 'main' | 'middle';
 export type PodInlet = 'oval' | 'letterbox' | 'overbite' | 'tall';
 export type FrontEndplate = 'diveplane' | 'winglet' | 'squared' | 'plain';
+/** Where the flaps of the front wing stand highest: beside the nose, all along, or before the tyre. */
+export type FrontFlaps = 'inboard' | 'level' | 'outboard';
 export type RearEndplate = 'round' | 'swage';
 export type SpringRod = 'push' | 'pull';
 
@@ -53,6 +55,7 @@ export interface CarDesign {
   /** airbox intake size multiplier */
   airbox: number;
   frontEndplate: FrontEndplate;
+  frontFlaps: FrontFlaps;
   rearEndplate: RearEndplate;
   suspension: { front: SpringRod; rear: SpringRod };
 }
@@ -66,6 +69,7 @@ export const BASE_DESIGN: CarDesign = {
   louvres: 0,
   airbox: 1,
   frontEndplate: 'diveplane',
+  frontFlaps: 'level',
   rearEndplate: 'round',
   suspension: { front: 'push', rear: 'pull' },
 };
@@ -118,29 +122,29 @@ export function designDims(design: CarDesign): CarDims {
  */
 export const REAL_TEAM_DESIGNS: Readonly<Record<string, CarDesign>> = {
   // short nose, a full ramp behind low letterbox mouths over the deepest undercut, cooler hips
-  'red-bull': design('red-bull', { nose: { tip: 'middle' }, pod: { inlet: 'letterbox', inletTop: 0.62, inletShift: 0.05, downwash: 1, gully: 0.015, undercut: 1.3 }, cover: { saddle: 0.03, fin: 0.85 }, frontEndplate: 'plain', suspension: PULL_PUSH }),
+  'red-bull': design('red-bull', { nose: { tip: 'middle' }, pod: { inlet: 'letterbox', inletTop: 0.62, inletShift: 0.05, downwash: 1, gully: 0.015, undercut: 1.3 }, cover: { saddle: 0.03, fin: 0.85 }, frontEndplate: 'plain', frontFlaps: 'inboard', suspension: PULL_PUSH }),
   // slim pods behind tall narrow mouths, big fin
-  mercedes: design('mercedes', { nose: { tip: 'middle', width: 1.04, lift: 0.01 }, pod: { inlet: 'tall', inletTop: 0.62, inletShift: -0.02, downwash: 0.6, undercut: 1.15, width: 0.88 }, cover: { saddle: 0.04, fin: 1 }, louvres: 1, airbox: 1.06, frontEndplate: 'squared' }),
+  mercedes: design('mercedes', { nose: { tip: 'middle', width: 1.04, lift: 0.01 }, pod: { inlet: 'tall', inletTop: 0.62, inletShift: -0.02, downwash: 0.6, undercut: 1.15, width: 0.88 }, cover: { saddle: 0.04, fin: 1 }, louvres: 1, airbox: 1.06, frontEndplate: 'squared', frontFlaps: 'outboard' }),
   // level in-wash pods with a scooped top, letterbox mouths set high, gilled spine
   ferrari: design('ferrari', { nose: { width: 0.92 }, pod: { inlet: 'letterbox', inletTop: 0.655, downwash: 0.12, gully: 0.045, undercut: 0.85, width: 1.04 }, cover: { serrated: true, fin: 0.75 }, louvres: 2, airbox: 0.9, frontEndplate: 'winglet' }),
   // narrow nose; a ramp with a gully over a deep undercut
-  mclaren: design('mclaren', { nose: { width: 0.88 }, pod: { inlet: 'oval', inletTop: 0.635, inletShift: 0.02, downwash: 0.88, gully: 0.03, undercut: 1.25, width: 1.01 }, cover: { fin: 0.7 }, frontEndplate: 'winglet', suspension: PULL_PUSH }),
+  mclaren: design('mclaren', { nose: { width: 0.88 }, pod: { inlet: 'oval', inletTop: 0.635, inletShift: 0.02, downwash: 0.88, gully: 0.03, undercut: 1.25, width: 1.01 }, cover: { fin: 0.7 }, frontEndplate: 'winglet', frontFlaps: 'inboard', suspension: PULL_PUSH }),
   // wide mouths into a deep water slide, slatted top
-  'aston-martin': design('aston-martin', { nose: { width: 1.1 }, pod: { inlet: 'letterbox', inletTop: 0.645, inletShift: 0.03, downwash: 0.9, gully: 0.06, undercut: 1.25, width: 1.02 }, cover: { saddle: 0.02, fin: 0.6 }, louvres: 2, airbox: 1.08, rearEndplate: 'swage' }),
+  'aston-martin': design('aston-martin', { nose: { width: 1.1 }, pod: { inlet: 'letterbox', inletTop: 0.645, inletShift: 0.03, downwash: 0.9, gully: 0.06, undercut: 1.25, width: 1.02 }, cover: { saddle: 0.02, fin: 0.6 }, louvres: 2, airbox: 1.08, frontFlaps: 'outboard', rearEndplate: 'swage' }),
   // ramp with a gully, tall fin
-  alpine: design('alpine', { nose: { width: 0.97, lift: 0.01 }, pod: { inlet: 'overbite', inletTop: 0.64, downwash: 0.8, gully: 0.035, undercut: 1.15 }, cover: { fin: 0.95 }, louvres: 1, suspension: { front: 'push', rear: 'push' } }),
+  alpine: design('alpine', { nose: { width: 0.97, lift: 0.01 }, pod: { inlet: 'overbite', inletTop: 0.64, downwash: 0.8, gully: 0.035, undercut: 1.15 }, cover: { fin: 0.95 }, louvres: 1, frontFlaps: 'inboard', suspension: { front: 'push', rear: 'push' } }),
   // short, narrow pods with a plain ramp and a small undercut
   williams: design('williams', { nose: { width: 0.95 }, pod: { inlet: 'oval', inletTop: 0.625, inletShift: -0.03, downwash: 0.7, undercut: 0.95, width: 0.93 }, cover: { saddle: 0.015, fin: 0.65 }, rearEndplate: 'swage' }),
   // letterbox mouths under a rounded shoulder, half ramp
-  alphatauri: design('alphatauri', { nose: { tip: 'middle', width: 0.94 }, pod: { inlet: 'letterbox', inletTop: 0.63, inletShift: 0.02, downwash: 0.72, gully: 0.012, undercut: 1.1, width: 0.97 }, cover: { fin: 0.9 }, frontEndplate: 'squared', suspension: { front: 'push', rear: 'push' } }),
+  alphatauri: design('alphatauri', { nose: { tip: 'middle', width: 0.94 }, pod: { inlet: 'letterbox', inletTop: 0.63, inletShift: 0.02, downwash: 0.72, gully: 0.012, undercut: 1.1, width: 0.97 }, cover: { fin: 0.9 }, frontEndplate: 'squared', frontFlaps: 'inboard', suspension: { front: 'push', rear: 'push' } }),
   // forward upper lip, strong ramp, cooler hips with gills
   'alfa-romeo': design('alfa-romeo', { nose: { width: 0.86, lift: 0.015 }, pod: { inlet: 'overbite', inletTop: 0.635, inletShift: 0.03, downwash: 0.84, undercut: 1.22, width: 0.98 }, cover: { saddle: 0.03, serrated: true, fin: 0.55 }, airbox: 1.08, frontEndplate: 'plain', suspension: { front: 'push', rear: 'push' } }),
   // in-wash pods with a slatted, lightly scooped top
-  haas: design('haas', { nose: { width: 1.02 }, pod: { inlet: 'oval', inletTop: 0.65, downwash: 0.35, gully: 0.03, undercut: 0.9 }, cover: { fin: 0.7 }, louvres: 3, airbox: 1.04 }),
+  haas: design('haas', { nose: { width: 1.02 }, pod: { inlet: 'oval', inletTop: 0.65, downwash: 0.35, gully: 0.03, undercut: 0.9 }, cover: { fin: 0.7 }, louvres: 3, airbox: 1.04, frontFlaps: 'inboard' }),
   // the film's car: long slim nose, plain downwash pods with louvres on top, wide open tunnels, tall fin
-  apxgp: design('apxgp', { nose: { width: 0.94, lift: 0.005 }, pod: { inlet: 'oval', inletTop: 0.64, inletShift: 0.01, downwash: 0.78, undercut: 1.18, width: 0.99 }, cover: { saddle: 0.018, fin: 1 }, louvres: 2, frontEndplate: 'winglet' }),
+  apxgp: design('apxgp', { nose: { width: 0.94, lift: 0.005 }, pod: { inlet: 'oval', inletTop: 0.64, inletShift: 0.01, downwash: 0.78, undercut: 1.18, width: 0.99 }, cover: { saddle: 0.018, fin: 1 }, louvres: 2, frontEndplate: 'winglet', frontFlaps: 'outboard' }),
 
-  'racing-bulls': design('racing-bulls', { pod: { inletTop: 0.635, downwash: 0.8, gully: 0.02, undercut: 1.1, width: 0.98 }, cover: { fin: 0.88 }, airbox: 1.05, frontEndplate: 'squared', suspension: PULL_PUSH }),
+  'racing-bulls': design('racing-bulls', { pod: { inletTop: 0.635, downwash: 0.8, gully: 0.02, undercut: 1.1, width: 0.98 }, cover: { fin: 0.88 }, airbox: 1.05, frontEndplate: 'squared', frontFlaps: 'inboard', suspension: PULL_PUSH }),
   audi: design('audi', { nose: { width: 1.05, lift: -0.01 }, pod: { inlet: 'tall', inletTop: 0.64, inletShift: 0.05, downwash: 0.8, undercut: 1.1, width: 0.95 }, rearEndplate: 'swage' }),
   cadillac: design('cadillac', { nose: { lift: 0.01 }, pod: { inlet: 'letterbox', inletTop: 0.65, downwash: 0.5, undercut: 0.9, width: 1.03 }, cover: { fin: 0.6 } }),
   sauber: design('sauber', { nose: { width: 0.92, lift: 0.01 }, pod: { inlet: 'letterbox', inletTop: 0.645, inletShift: 0.03, downwash: 0.85, gully: 0.02, undercut: 1.2 }, cover: { saddle: 0.02, fin: 0.9 }, louvres: 2, airbox: 1.08, frontEndplate: 'plain' }),

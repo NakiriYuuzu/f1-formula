@@ -19,7 +19,7 @@ struct Fragment {
   @location(7) @interpolate(flat) vehicle: u32,
   // Of a car: height of the road below it, disc temperature at this wheel (1000 degrees C), kind of tread (0 slick, 1 inter, 2 wet),
   // speed. Of a tyre the second is its state, see tyreState() in pose.ts. Of the display they are thousands of turns a minute and the gear.
-  // Of a wheel, the speed of its tread instead: that of a locked one is 0.
+  // Of a wheel, the speed of its tread instead: that of a locked one is 0. Of bodywork they are the way ahead in the world, x and z.
   @location(8) @interpolate(flat) car: vec4f,
 }
 fn poseIndex(v: Vertex) -> u32 {
@@ -109,6 +109,7 @@ fn transform(v: Vertex) -> Fragment {
     switch (u32(v.material.z)) {
       case RUBBER: { signals = tyres; car.y = floor(tyres.w / 4); }
       case DISPLAY: { car.y = poses[9u + first].data.z; car.z = poses[8u + first].data.w; }
+      case PAINT, CARBON, FLAP, FRONT_WING, REAR_WING: { let ahead = normalize(model[2].xz); car.y = ahead.x; car.z = ahead.y; }
       default: {}
     }
   }
@@ -118,7 +119,7 @@ fn transform(v: Vertex) -> Fragment {
     normal.z /= dot(model[2].xyz, model[2].xyz);
   }
   return Fragment(projectWorld(p), p,
-    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, select(v.waterMM, 0, v.material.w > 0)), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew), car);
+    (model * vec4f(normal, 0)).xyz, color, vec4f(v.material.xyz, select(v.waterMM, fract(v.waterMM), v.material.w > 0)), signals, u32(v.material.z), v.p, select(u32(v.material.w), 0u, crew), car);
 }
 @vertex fn scene(v: Vertex) -> Fragment { return transform(v); }
 
@@ -131,7 +132,7 @@ fn emission(in: Fragment) -> vec3f {
   switch (in.kind) {
     case LAMP: { return LENS_GLOW * mix(.025, 1., f.night); }
     case BRAKE: { return glowing(in.car.y); }
-    case RAIN_LIGHT: { return RAIN_LIGHT_COLOUR * (RAIN_LIGHT_LUMINANCE * f.candela * in.signals.x * flash()); }
+    case RAIN_LIGHT: { return RAIN_LIGHT_COLOUR * (RAIN_LIGHT_LUMINANCE * f.candela * lampNow(in.signals.x)); }
     case LINE: { return in.color * 1.5; }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
     case POD_LEFT, POD_RIGHT: { return vec3f(8, 2.1, .01) * select(0., 1., u32(in.signals.z) == in.kind - 11u); }

@@ -86,7 +86,9 @@ export function pack(parts: Part[], road = false): Mesh {
       }
       vertices[offset++] = finish;
       vertices[offset++] = part.finish === 'crew' ? mask?.getX(i) ?? 1 : bone;
-      vertices[offset++] = part.startLight ? -part.startLight : part.piece ?? 0;
+      // Of the wings the fraction tells how far inside its painted field a place lies, 100 mm either way: wgsl/car.wgsl.
+      const field = part.painted ? Math.min(.999, Math.max(.001, .5 + 5 * part.painted(pos.getX(i), pos.getY(i), pos.getZ(i)))) : 0;
+      vertices[offset++] = part.startLight ? -part.startLight : (part.piece ?? 0) + field;
     }
     const index = geometry.index;
     for (let i = 0; i < (index?.count ?? pos.count); i++) indices[element++] = base + (index ? index.getX(i) : i);
