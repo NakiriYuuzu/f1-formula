@@ -161,7 +161,7 @@ test('dirty air: the lateral limit planned with is the one the wheels reach', ()
     for (let i = 0; i < 8 / SIM_DT; i++) {
       const err = v - car.speed;
       trim = Math.max(-1, Math.min(1, trim + err * 0.02));
-      stepCarPhysics(car, spec, input({ throttle: Math.max(0, Math.min(1, err * 0.8 + trim)), steer: Math.min(1, 0.05 + (i * SIM_DT) / 7.2) }), env(wake), SIM_DT);
+      stepCarPhysics(car, spec, input({ throttle: Math.max(0, Math.min(1, err * 0.8 + trim)), wheel: 0.005 + 0.015 * i * SIM_DT }), env(wake), SIM_DT);
       warmTyres(car.tire, 92);
       mean += (Math.abs(car.gLat) - mean) * (1 - Math.exp(-SIM_DT / 0.1));
       if (i > 60 && Math.abs(err) < 1.5) best = Math.max(best, mean);

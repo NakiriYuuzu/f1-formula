@@ -24,7 +24,7 @@ import {
 import { driverStyle } from './personality';
 
 export type { AIMode, AIPaceMode, AIMistake, AIAttackPhase, AIPitCall } from './types';
-export { neutralInput, lookaheadDistance, steerToward, pursuitAngle, carCondition, carGripScale } from './controller';
+export { neutralInput, lookaheadDistance, steerTo, steerToward, pursuitAngle, carCondition, carGripScale } from './controller';
 export {
   paceParams,
   wetPaceFactor,

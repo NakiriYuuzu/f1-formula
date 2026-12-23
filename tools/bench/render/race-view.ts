@@ -313,7 +313,7 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
   if (stunt) {
     const car = world.cars.find(c => c.id === target)!;
     car.playerIndex = 0;
-    car.assists = { ...car.assists, steering: false, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
+    car.assists = { ...car.assists, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
     if (!crash) for (let i = Math.round(STUNT / SIM_DT); i > 0; i--) step();
   }
   const begun = steps;

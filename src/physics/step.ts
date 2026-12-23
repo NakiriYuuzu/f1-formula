@@ -4,9 +4,9 @@
  * (g-forces, rpm, wheel spin, slip, pitch/roll, tyres, fuel, battery). Never leaves NaN/Infinity behind.
  */
 import type { CarPhysicsState, CarSpec, ControlInput, PhysicsEnv } from '../core/types';
-import { G, clamp, clamp01, damp, forwardX, forwardZ, lerp, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
+import { G, clamp, clamp01, damp, forwardX, forwardZ, rightX, rightZ, wrapAngle } from '../core/math';
 import { PIT_SPEED } from '../core/defaults';
-import { initialSuspension, raceContacts } from '../supernova/dynamics/race';
+import { gripUnder, initialSuspension, raceContacts } from '../supernova/dynamics/race';
 import { type BodyState, type ChassisParams, chassisSubstep, createChassisOut } from './chassis';
 import {
   applyErsEnergy,
@@ -18,7 +18,8 @@ import {
   updateGearbox,
   FUEL_PER_JOULE,
 } from './powertrain';
-import { FRONT_SLIP_CAP_SPEED, FRONT_SLIP_STEER_CAP, NOMINAL_FUEL_KG, STEER_RATE, steerAngleForInput } from './spec';
+import { NOMINAL_FUEL_KG } from './spec';
+import { steer } from './steering';
 import { stepHeat, type Surroundings } from './heat';
 import { updateTyre, wearGrip } from './tyres';
 
@@ -26,17 +27,6 @@ import { updateTyre, wearGrip } from './tyres';
 export const SUBSTEPS = 2;
 
 const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
-
-/**
- * Slide help (rad): the rear slip angle it starts at (short of the peak), where it is in full, and the front slip angle
- * against the slide it then steers. Keys give all of the lock or none of it, and too late: a slide got away from them.
- */
-const SLIDE_HELP = { from: 0.08, full: 0.16, counter: 0.06 };
-
-/** Time constant (s) of a player's hands on the wheel. */
-const HANDS = 0.04;
-/** Steering (rad) against the rate (rad/s) at which the body turns into a slip angle: damps a slide, nothing in a steady corner. */
-const SLIP_DAMPING = 0.15;
 
 /** Grip lost with a bent suspension (share of μ at 0.99). */
 const SUSPENSION_GRIP_LOSS = 0.08;
@@ -49,14 +39,12 @@ export const isBroken = (car: CarPhysicsState): boolean => num(car.damage.suspen
 interface SafeInput {
   throttle: number;
   brake: number;
-  steer: number;
 }
 
 function sanitizeInput(input: ControlInput): SafeInput {
   return {
     throttle: clamp01(num(input.throttle)),
     brake: clamp01(num(input.brake)),
-    steer: clamp(num(input.steer), -1, 1),
   };
 }
 
@@ -86,29 +74,7 @@ function updateErsMode(car: CarPhysicsState, input: ControlInput, env: PhysicsEn
   else if (input.ersCycle) car.ers.mode = nextErsMode(car.ers.mode);
 }
 
-function steerTarget(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, steer: number, speed: number, body: BodyState): number {
-  const assist = env.assists.steering;
-  let target = steerAngleForInput(spec, speed, steer, assist);
-  if (assist) {
-    // counter-steer against a sliding rear (rear slip angle sign = slide direction)
-    const ar = num(car.slipAngleRear);
-    const excess = Math.max(0, Math.abs(ar) - 0.05);
-    target += clamp(0.6 * Math.sign(ar) * excess, -0.12, 0.12);
-  }
-  if (body.u > FRONT_SLIP_CAP_SPEED) {
-    if (env.slideHelp) target += clamp(SLIP_DAMPING * (num(car.internal.accelLat) / body.u - body.w), -0.06, 0.06);
-    // lock beyond the front tyres' peak slip only scrubs speed: cap it around the zero-slip direction
-    const zeroSlip = Math.atan2(body.v + body.w * spec.cgToFront, body.u);
-    const cap = FRONT_SLIP_STEER_CAP;
-    // the slide help lets the front pull the nose further into a slide of the rear less and less, down to opposite lock
-    const slide = num(car.slipAngleRear);
-    const into = env.slideHelp ? lerp(cap, -SLIDE_HELP.counter, clamp01((Math.abs(slide) - SLIDE_HELP.from) / (SLIDE_HELP.full - SLIDE_HELP.from))) : cap;
-    target = clamp(target, zeroSlip - (slide > 0 ? into : cap), zeroSlip + (slide < 0 ? into : cap));
-  }
-  return clamp(target, -spec.maxSteer, spec.maxSteer);
-}
-
-function holdStep(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, inp: SafeInput, dt: number): void {
+function holdStep(car: CarPhysicsState, spec: CarSpec, input: ControlInput, env: PhysicsEnv, inp: SafeInput, dt: number): void {
   car.vx = 0;
   car.vz = 0;
   car.yawRate = 0;
@@ -125,7 +91,7 @@ function holdStep(car: CarPhysicsState, spec: CarSpec, env: PhysicsEnv, inp: Saf
   car.brake = inp.brake;
   car.drs.open = false;
   car.ers.overtakeActive = false;
-  car.steerAngle = moveToward(num(car.steerAngle), steerAngleForInput(spec, 0, inp.steer), STEER_RATE * dt);
+  steer(car, spec, input, 1, dt);
   car.rpm = computeDrive(car, spec, inp.throttle, 0, false, 1, spec.mass, dt).rpm;
   car.pitch = damp(num(car.pitch), 0, 6, dt);
   car.roll = damp(num(car.roll), 0, 6, dt);
@@ -160,7 +126,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   if (input.limiterToggle) car.limiter = !car.limiter;
   updateErsMode(car, input, env);
   if (car.internal.held) {
-    holdStep(car, spec, env, inp, h);
+    holdStep(car, spec, input, env, inp, h);
     return;
   }
 
@@ -189,10 +155,6 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     auto: env.assists.gearbox === 'auto',
     dt: h,
   });
-
-  const speed0 = Math.hypot(body.u, body.v);
-  const wanted = steerTarget(car, spec, env, inp.steer, speed0, body);
-  car.steerAngle = moveToward(car.steerAngle, env.hands ? damp(car.steerAngle, wanted, 1 / HANDS, h) : wanted, STEER_RATE * h);
 
   const mass = spec.mass + car.fuelKg;
   const perf = clamp(num(env.performanceScale, 1), 0.5, 1.5);
@@ -227,13 +189,13 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
 
   // grip
   const contacts = raceContacts(car, spec, env.wheelRoad, body.u);
-  const mu =
-    spec.baseMu *
-    spec.tyreGripScale *
+  const shape =
     wearGrip(car.tire.wear) *
     (1 + 0.03 * clamp01(num(env.rubber))) *
     (1 + (perf - 1) * 0.6) *
     (1 - SUSPENSION_GRIP_LOSS * clamp01(num(dmg.suspension)));
+  const mu = spec.baseMu * spec.tyreGripScale * shape;
+  steer(car, spec, input, shape * gripUnder(contacts), h);
 
   const params: ChassisParams = {
     contacts,

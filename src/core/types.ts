@@ -357,7 +357,6 @@ export interface TrackProjection {
 
 // ───────────────────────────── settings / setup ─────────────────────────────
 export interface Assists {
-  steering: boolean;
   braking: BrakingAssist;
   abs: boolean;
   traction: TractionControl;
@@ -475,8 +474,10 @@ export interface ControlInput {
   throttle: number;
   /** 0..1 */
   brake: number;
-  /** -1..1, + = right */
+  /** how hard to turn: -1..1 of what the car can do at this speed (physics/steering.ts), + = right */
   steer: number;
+  /** angle of the front wheels (rad, + = right) an AI car asks for in place of `steer` */
+  wheel?: number;
   /** ONE-SHOT flags: true for exactly one simulation step, then cleared by the producer */
   shiftUp: boolean;
   shiftDown: boolean;
@@ -614,10 +615,6 @@ export interface PhysicsEnv {
   /** air temperature °C; absent = ten degrees below the track's */
   airTemp?: number;
   assists: Assists;
-  /** a player's car with traction control: the front wheels also damp a slide as it begins and catch a rear that lets go */
-  slideHelp?: boolean;
-  /** a player's hands turn the wheel: smoothly, never in one jump */
-  hands?: boolean;
   /** braking-assist target speed (m/s) for the upcoming corner, null = no limit */
   assistTargetSpeed: number | null;
   /** 0 disables tyre wear, 1 normal */

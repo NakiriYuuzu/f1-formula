@@ -155,7 +155,6 @@ export const GEARBOX_LABEL: Record<GearboxMode, string> = { auto: '自動', manu
 export const RACING_LINE_LABEL: Record<RacingLineMode, string> = { off: '關閉', corners: '僅彎道', full: '完整' };
 
 export const ASSIST_LABEL: Record<keyof Assists, string> = {
-  steering: '轉向輔助',
   braking: '煞車輔助',
   abs: 'ABS 防鎖死',
   traction: '循跡控制',

@@ -21,17 +21,12 @@ export {
   rpmForSpeed,
   totalRatio,
   powerCurve,
-  steerInputForAngle,
-  steerAngleForInput,
-  steerSpeedScale,
   downforceAt,
-  STEER_RATE,
-  STEER_SPEED_REF,
-  STEER_SPEED_REF_ASSIST,
   NOMINAL_FUEL_KG,
   FUEL_KG_PER_KM_REF,
 } from './spec';
 export { maxLateralAccel, maxBrakeDecel, maxCornerSpeed, MAX_CORNER_SPEED } from './limits';
+export { demandFor, turnLimit } from './steering';
 export { circuitTrim } from './trim';
 export { tyreGrip, wetGrip, dampGrip, temperatureGrip, wearGrip, rubberGrip, COMPOUND_PARAMS, SURFACE_GRIP, SURFACE_DRAG_DECEL } from './tyres';
 export { MID_STOP, brakeBite, seenWork, stepHeat, tyrePressure } from './heat';

@@ -46,6 +46,13 @@ export function raceContacts(car: CarPhysicsState, spec: CarSpec, road: WheelRoa
 
 export type RaceContacts = ReturnType<typeof raceContacts>;
 
+/** What the road, the water and the rubber leave of the car's dry grip, over its four wheels. */
+export function gripUnder(c: RaceContacts): number {
+  let sum = 0;
+  for (let i = 0; i < 4; i++) sum += c.grip[i] * contactShare(c.state.wheels[i].load, c.lift[i]);
+  return sum / 4;
+}
+
 /** The plank under the floor where it meets the road, near each axle (N/m, N·s/m). */
 const PLANK = { stiffness: 3e6, damping: 2e4 } as const;
 

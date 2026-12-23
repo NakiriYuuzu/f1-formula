@@ -19,8 +19,7 @@ import {
   setCarHeld,
   speedForRpm,
   stepCarPhysics,
-  steerAngleForInput,
-  steerInputForAngle,
+  demandFor,
   tyreGrip,
   warmTyres,
 } from '../src/physics/index';
@@ -154,24 +153,15 @@ describe('car spec', () => {
     expect(Object.values(garbage).every((v) => typeof v !== 'number' || Number.isFinite(v))).toBe(true);
   });
 
-  test('helpers: fuel, rpm, steering inverse, capability estimates', () => {
+  test('helpers: fuel, rpm, capability estimates', () => {
     const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     expect(fuelPerKm(spec)).toBeGreaterThan(0.3);
     expect(fuelPerKm(spec)).toBeLessThan(0.36);
     expect(speedForRpm(spec, 8, spec.maxRpm)).toBeGreaterThan(95);
     expect(speedForRpm(spec, 0, 10_000)).toBe(0);
-    for (const v of [0, 10, 40, 80]) {
-      const angle = steerAngleForInput(spec, v, 0.37);
-      expect(steerInputForAngle(spec, v, angle)).toBeCloseTo(0.37, 6);
-    }
-    expect(steerInputForAngle(spec, 80, 1)).toBe(1);
-    expect(steerInputForAngle(spec, 80, -1)).toBe(-1);
     expect(maxLateralAccel(spec, 60)).toBeGreaterThan(maxLateralAccel(spec, 20));
     expect(maxLateralAccel(spec, 60, 0.5)).toBeLessThan(maxLateralAccel(spec, 60, 1));
     expect(maxBrakeDecel(spec, 83)).toBeGreaterThan(4 * 9.81);
-    const assisted = steerAngleForInput(spec, 50, 0.5, true);
-    expect(assisted).toBeLessThan(steerAngleForInput(spec, 50, 0.5));
-    expect(steerInputForAngle(spec, 50, assisted, true)).toBeCloseTo(0.5, 6);
     const v100 = maxCornerSpeed(spec, 1 / 100);
     expect(v100).toBeGreaterThan(52);
     expect(v100).toBeLessThan(66);
@@ -432,7 +422,7 @@ describe('handling', () => {
       const wheelAngle = Math.atan((2 * spec.wheelbase * Math.sin(alpha)) / lookahead);
       vTarget += 0.4 * SIM_DT;
       const throttle = Math.min(1, Math.max(0, (vTarget - car.speed) * 0.5));
-      stepCarPhysics(car, spec, makeInput({ throttle, steer: steerInputForAngle(spec, car.speed, wheelAngle) }), env, SIM_DT);
+      stepCarPhysics(car, spec, makeInput({ throttle, wheel: wheelAngle }), env, SIM_DT);
       if (i * SIM_DT < 5) continue;
       if (Math.abs(r - R) < 3) {
         sum += (car.speed * car.speed) / r;
@@ -485,7 +475,7 @@ describe('handling', () => {
       // constant wheel angle; measure the resulting yaw rate after settling at constant speed
       for (let i = 0; i < 4 / SIM_DT; i++) {
         const throttle = Math.min(1, Math.max(0, (70 - car.speed) * 0.5));
-        stepCarPhysics(car, spec, makeInput({ throttle, steer: steerInputForAngle(spec, car.speed, 0.06) }), env, SIM_DT);
+        stepCarPhysics(car, spec, makeInput({ throttle, wheel: 0.06 }), env, SIM_DT);
       }
       return Math.abs(car.yawRate);
     };
@@ -512,7 +502,7 @@ describe('stability', () => {
     const surfaces: SurfaceKind[] = ['asphalt', 'kerb', 'grass', 'gravel', 'runoff', 'pitlane'];
     const spec = createCarSpec(TOP_TEAM, DEFAULT_SETUP);
     const car = createCarPhysics({ x: 0, y: 0, z: 0, yaw: 0.3 }, 'soft', 80, spec, 'grid');
-    const env = makeEnv({ gearbox: 'manual', abs: false, traction: 'off', steering: true, braking: 'high' });
+    const env = makeEnv({ gearbox: 'manual', abs: false, traction: 'off', braking: 'high' });
     let input = makeInput();
     for (let i = 0; i < 60 / SIM_DT; i++) {
       if (i % 30 === 0) {
@@ -616,7 +606,7 @@ describe('tyres', () => {
     const env = makeEnv();
     for (let i = 0; i < 30 / SIM_DT; i++) {
       const throttle = Math.min(1, Math.max(0, (60 - car.speed) * 0.5));
-      stepCarPhysics(car, spec, makeInput({ throttle, steer: Math.sin(i * SIM_DT) * 0.3 }), env, SIM_DT);
+      stepCarPhysics(car, spec, makeInput({ throttle, wheel: Math.sin(i * SIM_DT) * 0.03 }), env, SIM_DT);
     }
     const tread = (): number => car.tire.tread.reduce((a, t) => a + t / 4, 0);
     const hot = tread();
