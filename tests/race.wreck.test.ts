@@ -275,6 +275,7 @@ describe('the hand-over between driving and wrecked cannot be felt', () => {
     const now = () => ({ x: p.x, z: p.z, yaw: p.yaw, vx: p.vx, vz: p.vz, w: p.yawRate, up: p.internal.wreck?.vy ?? p.internal.suspension!.heaveRate, wreck: p.internal.wreck !== null });
     let a = now(), steps = 0;
     step(world, seconds, () => {
+      if (me.status === 'retired') return true; // (it broke in a barrier later on: nobody drives it any more)
       const b = now();
       if (which(b.wreck, a.wreck)) {
         steps++;
