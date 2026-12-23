@@ -437,15 +437,18 @@ fn beads(o: ptr<function, Finish>, in: Fragment, footprint: f32) {
     let large = vec2f(.0184, .0192);
     let single = hash(floor(q / large) + 9.1) < mix(.5, .2, fast);
     let size = select(large / vec2f(4, 3), large, single);
-    drop = standing(q / size, size, wet * select(.85, 1., single)) * select(1 - smoothstep(.0005, .0013, footprint), seen, single);
+    let clear = select(1 - smoothstep(.0005, .0013, footprint), seen, single);
+    if (clear > 0) { drop = standing(q / size, size, wet * select(.85, 1., single)) * clear; }
     // What runs: one rivulet to 34 mm, winding, broken into runs that creep back along the car.
     let lane = q.x / .034 + .25 * sin(q.y * 7 + 3 * sin(q.x * 11 + q.y * 3));
     let own = hash(vec2f(floor(lane), 5.));
-    let past = q.y * 5 + f.time * (.6 + .75 * own) + own * 40;
-    let run = smoothstep(.15, .45, sin(past) * sin(past * .43 + 1)) * fast * wet;
     let beside = (fract(lane) - .5) * .034;
     let wide = .0011 + .0012 * own;
-    if (abs(beside) < wide) { drop = vec3f(-beside / wide * 1.1, 0, 1) * run * seen; }
+    if (abs(beside) < wide) {
+      let past = q.y * 5 + f.time * (.6 + .75 * own) + own * 40;
+      let run = smoothstep(.15, .45, sin(past) * sin(past * .43 + 1)) * fast * wet;
+      drop = vec3f(-beside / wide * 1.1, 0, 1) * run * seen;
+    }
   }
   (*o).relief = vec3f(1, .73, 0) * drop.x + vec3f(0, .41, 1) * drop.y;
   // A drop is a lens: the paint in it is dark on one side and lit on the other, and the lacquer under it is smooth.
@@ -623,16 +626,20 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
   // them from the mean light of that side.
   let coated = film.share > 0;
   let ray = reflect(-s.v, s.n);
-  var env = ambient(ray) * mix(.3, 1, smoothstep(-.6, .5, ray.y)) * select(1, open, tyre);
-  var over = vec3f(0);
-  if (coated || s.rough * (1 - s.metal) < .36) {
-    let seen = about(s.p, select(ray, reflect(-s.v, film.n), coated), select(s.rough, film.rough, coated), road);
-    if (coated) { over = seen; } else { env = seen; }
-  }
+  // A front wing mirrors much of its own car.
+  var own = 0.;
   if ((parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING) {
     let ahead = in.car.yz;
     let to = reflect(-s.v, film.n);
-    let own = ownCar(in.local, vec3f(to.x * ahead.y - to.z * ahead.x, to.y, dot(to.xz, ahead)), .03 + film.rough * film.rough);
+    own = ownCar(in.local, vec3f(to.x * ahead.y - to.z * ahead.x, to.y, dot(to.xz, ahead)), .03 + film.rough * film.rough);
+  }
+  var env = ambient(ray) * mix(.3, 1, smoothstep(-.6, .5, ray.y)) * select(1, open, tyre);
+  var over = vec3f(0);
+  if (own < 1 && (coated || s.rough * (1 - s.metal) < .36)) {
+    let seen = about(s.p, select(ray, reflect(-s.v, film.n), coated), select(s.rough, film.rough, coated), road);
+    if (coated) { over = seen; } else { env = seen; }
+  }
+  if (own > 0) {
     // Most of it is black, in the shade or not.
     let dark = .035 * (ambient(vec3f(0, 1, 0)) + skylight.sun.rgb * (.16 * max(f.sun.y, 0)));
     over = mix(over, dark, own);
@@ -651,9 +658,11 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
     if (FINE && in.kind == DISPLAY && footprint < .004) { glow = display(in, footprint) * f.candela * mix(1.2, .1, f.night); }
   }
   let all = (fall.around + under) * (1 - clear) + fall.light + over + glow;
-  // Half the picture's pixels are too few to see how dark a slot of the front wing is. ownCar() knows, so none of it is taken away again.
-  if ((parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING && s.dielectric > .02) { return vec4f(all, 0); }
-  return leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
+  var leaves = leaving(all, fall.around, under * dullness(s.rough) + over * dullness(film.rough));
+  // Half the picture's pixels are too few to see how dark a slot of the front wing is. ownCar() knows, so none of it is taken away again
+  // from bare carbon. By degrees: dust wears down what it mirrors, and with a limit pixels would jump as the race goes on.
+  if ((parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING) { leaves.a *= 1 - smoothstep(.008, .02, s.dielectric); }
+  return leaves;
 }
 // Alpha is the share of its light that comes from all around, and below zero, by half more: cars stay sharp where the picture is
 // blurred, see composite.wgsl.

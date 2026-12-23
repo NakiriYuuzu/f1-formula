@@ -136,7 +136,9 @@ fn floodlight(s: Surface, film: Film, face: vec3f, diffuse: vec3f, f0: vec3f) ->
     let owner = select(f.lampShadows.xy, f.lampShadows.zw, map > 0);
     let light = select(first, second, map > 0);
     var shadow = 0.;
-    if (light * owner.y > .02 * whole) { shadow = owner.y * (1 - lampVisibility(map, floodlights.lamps[u32(owner.x)], p, face)); }
+    // By degrees: a pixel that jumped into the shadow of a lamp with a fiftieth of its light would flicker.
+    let counts = smoothstep(.02, .04, light * owner.y / max(whole, 1e-6));
+    if (counts > 0) { shadow = counts * owner.y * (1 - lampVisibility(map, floodlights.lamps[u32(owner.x)], p, face)); }
     lost += light / max(whole, 1e-6) * shadow;
     open = max(open, 1 - shadow);
   }
