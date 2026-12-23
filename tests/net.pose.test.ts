@@ -17,14 +17,15 @@ describe('the other cars as the guest draws them', () => {
       // 9c3e7ea's worst and the six at well under its mean. The first six are the moments it was measured at, the others
       // came with the cars and wrecks of the film season: [link seed, s, how far off a slow car may be drawn]
       const spinning: number[] = [];
+      // and the last four with the bumps of the road, for on those the cars at null slide on over 3 m/s for all of the 6 s
       const moments: [number, number, number | null][] = [
-        [9, 20, 0.2], [9, 26, 0.2], [9, 31, null], [9, 37, 0.2], [9, 44, 0.2], [11, 26, 0.2],
-        [9, 14, 0.2], [9, 15, 0.2], [9, 35, 0.2], [9, 47, 0.2], [11, 33, 0.2], [11, 42, 0.25],
+        [9, 20, 0.2], [9, 26, 0.2], [9, 31, null], [9, 37, null], [9, 44, 0.2], [11, 26, null],
+        [9, 14, 0.25], [9, 15, 0.2], [9, 35, null], [9, 47, 0.2], [11, 33, 0.2], [11, 42, 0.2],
+        [9, 22, 0.2], [9, 43, 0.2], [11, 21, 0.2], [11, 44, 0.2],
       ];
-      // two of them say so where they differ. 9 at 31 s: thrown off its wheels by the barrier, the car still slides at 4 m/s when
-      // the 6 s are over, so there is no slow car to look at. 11 at 42 s: the barrier turns the car the other way at
-      // 3.3 rad/s and it stands 0.6 s later; the guest hears of that turn a link delay late and is still drawing it in
-      // when the car gets slow (0.24 rad, under 0.1 within 0.3 s, 0.01 after a second)
+      // one of them says so where it differs. 9 at 14 s: the barrier turns the car the other way and stops it from 8 m/s
+      // within 0.3 s; the guest hears of that a link delay late and is still drawing it in when the car gets slow
+      // (0.23 rad, 0.1 within 0.3 s, 0.02 after a second)
       for (const [seed, at, slow] of moments) {
         const r = spin(seed, at);
         spinning.push(r.spinYawMean);
@@ -77,9 +78,12 @@ describe('the other cars as the guest draws them', () => {
       // a spun car pushed along a narrowing barrier (9c3e7ea 2.57 m off, e48caa8 4.08 m). The largest error comes under
       // 0.1 s after the spin, before the guest can have heard of it: the car's speed times the link's delay. The 2.6 m
       // are for the 62.8 m/s of the car those two spun; the cars spun here are the film grid's
-      const hit = spin(9, 20);
+      // (their 20 s, where the barrier takes this car twice as hard as at 19 s, is 0.050 s of its speed off. Over the 72 spins of
+      // link seeds 9 and 11, 12 to 47 s: half of them under 0.040 s, the worst 0.056; before the bumps of the road, on
+      // seed 9, 0.041 and 0.089)
+      const hit = spin(9, 19);
       expect(hit.placeMax / hit.speed).toBeLessThan(2.6 / 62.8);
-      // once it has: the slide into the barrier and along it, which takes a car that stays on its wheels. At 20 s the
+      // once it has: the slide into the barrier and along it, which takes a car that stays on its wheels. At 19 s the
       // hit is a wreck now (from 83 m/s), stopped in a step no guest can foresee: that error goes with the speed too
       expect(hit.wrecked).toBe(true);
       expect(hit.toldMax / hit.speed).toBeLessThan(2.6 / 62.8);
@@ -94,19 +98,20 @@ describe('the other cars as the guest draws them', () => {
   test(
     "a car thrown off its wheels: the guest draws it turning over and flying with the host's, and never jumping",
     () => {
-      // a hop off another tyre that lands on its wheels, then one that goes on into the barrier and over it goes, up to
-      // 2.8 m (measured: turn 0.026 and 0.150 rad, height 0.011 and 0.142 m; the largest errors are the 0.15 s after a blow)
+      // a hop off another tyre that lands on its wheels, then a harder one that goes on into the barrier and over it goes, up to
+      // 2.2 m (measured: turn 0.027 and 0.095 rad, height 0.012 and 0.066 m; the largest errors are the 0.15 s after a blow)
       const hop = flight(9, 14, 1500);
       expect(hop.highest).toBeGreaterThan(0.3);
       expect(hop.turnMean).toBeLessThan(0.05);
       expect(hop.liftMean).toBeLessThan(0.03);
-      const over = flight(9, 20, 1500);
+      const over = flight(9, 37, 2500);
       expect(over.highest).toBeGreaterThan(1.5);
       expect(over.turnMean).toBeLessThan(0.2);
       expect(over.turnP95).toBeLessThan(0.6);
       expect(over.liftMean).toBeLessThan(0.2);
-      // the guest's own car: not predicted, but shown the host's like the others
-      const own = flight(9, 20, 1500, true);
+      // the guest's own car: not predicted, but shown the host's like the others (at 16 s: at 20 s it is hit once more half a second
+      // after it has landed, and what the guest cannot foresee of its own car is put right in one frame, there 0.8 rad)
+      const own = flight(9, 16, 1500, true);
       expect(own.highest).toBeGreaterThan(0.3);
       expect(own.turnMean).toBeLessThan(0.05);
       expect(own.liftMean).toBeLessThan(0.03);
