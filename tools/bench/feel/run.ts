@@ -14,6 +14,7 @@ import { SPEEDS, UPSETS, laneChange, release, sine, step, straighten, swing, tap
 import { compare, print, type Report, type Row } from './report';
 import { LEARN_AT, learn } from './skill';
 import { CONDITIONS, DEG, G, PRESETS, loadTree, type Condition, type Preset, type Tree } from './tree';
+import { views } from './view';
 
 const args = Bun.argv.slice(2);
 const flag = (name: string): string | null => { const i = args.indexOf(`--${name}`); return i < 0 ? null : (args[i + 1] ?? ''); };
@@ -105,6 +106,17 @@ async function moves(tree: Tree): Promise<Row[]> {
     row(`lane.${kmh}.turns`, `${name}: turning back and forth (2 needed)`, '', 1, [...DEVICES], avg((x) => x.wobbles), 'low');
     row(`lane.${kmh}.jerk`, `${name}: yaw jerk p99`, 'rad/s3', 0, [...DEVICES], avg((x) => x.yawJerk), 'low');
     row(`lane.${kmh}.spins`, `${name}: spins`, '%', 0, [...DEVICES], avg((x) => (x.spin ? 100 : 0)), 'low');
+  }
+  const film = await views(tree), seen = SPEEDS.map((v) => film(preset, skill, v));
+  row('view.lag', 'Chase camera, weave at 1 Hz: the picture turns behind the car by', 'ms', 0, fast, seen.map((x) => x.follow[1].ms), 'low');
+  row('view.gain', 'Chase camera, weave at 1 Hz: the picture turns, of what the car turns', '', 2, fast, seen.map((x) => x.follow[1].gain));
+  row('view.roll', 'Chase camera, weave at 1 Hz: its lean behind the car by', 'ms', 0, fast, seen.map((x) => x.follow[1].rollMs), 'low');
+  row('view.against', 'Chase camera, keys L/R: turns against the car', '% of the time', 0, fast, seen.map((x) => 100 * x.against), 'low');
+  row('view.rest', 'Chase camera, full lock let go: turns on after the car is straight', 's', 2, fast, seen.map((x) => x.rest.view - x.rest.car), 'low');
+  row('view.lean', 'Chase camera, full lock let go: leans on after the car is straight', 's', 2, fast, seen.map((x) => x.rest.roll - x.rest.car), 'low');
+  for (const [i, fps] of [60, 120].entries()) {
+    row(`view.${fps}.judder`, `Chase camera, keys L/R at ${fps} uneven fps: jolt a picture, p99`, 'px of 1440', 1, fast, seen.map((x) => x.judder[i]), 'low');
+    row(`view.${fps}.shiver`, `Chase camera, straight on at ${fps} uneven fps: jolt a picture, p99`, 'px of 1440', 1, fast, seen.map((x) => x.shiver[i].p99), 'low');
   }
   return rows;
 }
