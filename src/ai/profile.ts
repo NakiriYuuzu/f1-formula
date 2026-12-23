@@ -378,23 +378,26 @@ export function targetSpeedAt(
     Number.isFinite(offset) && (lane || (off !== 0 && Number.isFinite(hold))) ? plannedOffsets(track, i0, frac, steps, lane ? offset : off, Math.max(0, hold), lane, v0) : null;
 
   let kNext = pathCurvature(track, base, kerb, ku, off, (i0 + steps) % n, offs, steps, steps, steered);
-  let v = cornerSpeed(cap, kNext) * k;
+  const { bend } = track;
+  let bNext = bend[(i0 + steps) % n];
+  let v = cornerSpeed(cap, kNext, bNext) * k;
   if (probe && at >= steps) probe.speed = v;
   for (let step = steps - 1; step >= 1; step--) {
     const i = (i0 + step) % n;
     const ki = pathCurvature(track, base, kerb, ku, off, i, offs, step, steps, steered);
     const dsi = kerb ? ds[i] + ku * (kerb.ds[i] - ds[i]) : ds[i];
-    const reach = Math.sqrt(v * v + 2 * brakingDecel(cap, v, kNext) * dsi);
-    const lim = cornerSpeed(cap, ki) * k;
+    const reach = Math.sqrt(v * v + 2 * brakingDecel(cap, v, kNext, bNext) * dsi);
+    const lim = cornerSpeed(cap, ki, bend[i]) * k;
     v = reach < lim ? reach : lim;
     kNext = ki;
+    bNext = bend[i];
     if (step === at && probe) probe.speed = v;
   }
   // current position: between i0 and i0 + 1
   const k0 = pathCurvature(track, base, kerb, ku, off, i0, offs, 0, steps, steered);
   const remain = (1 - frac) * (kerb ? ds[i0] + ku * (kerb.ds[i0] - ds[i0]) : ds[i0]);
-  const reach = Math.sqrt(v * v + 2 * brakingDecel(cap, v, kNext) * remain);
-  const lim = cornerSpeed(cap, k0 + (kNext - k0) * frac) * k;
+  const reach = Math.sqrt(v * v + 2 * brakingDecel(cap, v, kNext, bNext) * remain);
+  const lim = cornerSpeed(cap, k0 + (kNext - k0) * frac, bend[i0] + (bNext - bend[i0]) * frac) * k;
   const out = reach < lim ? reach : lim;
   const res = Number.isFinite(out) ? out : SPEED_CAP;
   if (probe && at === 0) probe.speed = res;

@@ -624,7 +624,8 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   // for, and the slip the front tyres need to hold it at this speed
   const aim = poseAt(track, sAhead, lateral);
   const arc = pursuitCurvature(car, aim.x, aim.z) - ARC_LEAD * (lineCurvatureAt(track, sAhead, kerbUse) - lineCurvatureAt(track, p.s, kerbUse));
-  const use = (v * v * Math.abs(arc) * latF) / lateralLimit(cap, v);
+  const bend = sampleAt(track, track.bend, p.s);
+  const use = (v * v * Math.abs(arc) * latF) / lateralLimit(cap, v, bend);
   // off its line it may need a tighter arc than the plan knew of: slow down to what that arc allows
   if (use > ARC_SPARE) target = Math.min(target, v * Math.sqrt(ARC_SPARE / use));
   let angle = Math.atan(arc * spec.wheelbase) + Math.sign(arc) * understeer(air, p.fuelKg, v, use, dragUse(cap, v), p.drs.open ? spec.drsRearDownforceScale : 1);
@@ -646,7 +647,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   if (err < -0.25) {
     const mass = spec.mass + Math.max(0, fin(p.fuelKg));
     const drag = (0.5 * AIR_DENSITY * spec.dragArea * v * v) / mass;
-    const decel = brakingDecel(cap, v, lineCurvatureAt(track, p.s, kerbUse));
+    const decel = brakingDecel(cap, v, lineCurvatureAt(track, p.s, kerbUse), bend);
     const ff = clamp(((decel - drag) * mass) / Math.max(1, spec.maxBrakeForce * brakeBite(p.discs, spec.brakeBias)), 0, 1);
     // never brake much harder than the friction circle allows on this (curved) sample: a hard stab mid-corner
     // unloads the rear and spins the car
@@ -659,7 +660,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
     const raw = 0.42 + err * 0.55 + ai.integral;
     if (raw > 0 && raw < 1) ai.integral = clamp(ai.integral + err * 0.9 * h, -0.4, 0.4);
     // traction: feed the throttle in while the rear is loaded laterally, back off when it starts to slide
-    const latMax = lateralLimit(cap, v) / Math.max(0.5, latF);
+    const latMax = lateralLimit(cap, v, bend) / Math.max(0.5, latF);
     const latUse = Math.abs(fin(p.gLat)) * 9.81 / Math.max(1, latMax);
     // above ~35 m/s a full lift would add lift-off oversteer; at low speed cut the drive almost completely
     const slideCap = clamp(1 - (Math.abs(slideR) - 0.055) * 10, v > 35 ? 0.3 : 0.05, 1);

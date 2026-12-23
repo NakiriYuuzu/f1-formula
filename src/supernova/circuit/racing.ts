@@ -8,6 +8,9 @@ import type { Part } from '../contract';
 import { Batch, type Point } from './geometry';
 import { markerBoards } from './markers';
 
+/** How high paint lies on the tarmac (m): the tyres stand on that, and must not sink into it. */
+export const PAINT = .004;
+
 export function raceDetails(ctx: SceneryContext): Part[] {
   const { track: t, frame: f } = ctx;
   const { side, wallOffset, laneOffset, box } = t.pit;
@@ -29,7 +32,7 @@ export function raceDetails(ctx: SceneryContext): Part[] {
     return [p.x, p.y + h, p.z];
   }
   // Paint follows the grade at both ends, including strips that straddle the lap seam.
-  function paint(m: Batch, s0: number, s1: number, lat: number, width: number, endLat = lat, h = .015) {
+  function paint(m: Batch, s0: number, s1: number, lat: number, width: number, endLat = lat, h = PAINT) {
     const w = width / 2;
     worn.get(m)!.quad(point(s0, lat - w, h), point(s0, lat + w, h), point(s1, endLat + w, h), point(s1, endLat - w, h));
   }
@@ -80,7 +83,7 @@ export function raceDetails(ctx: SceneryContext): Part[] {
   }
   finish('Pit-lane');
   for (const [name, s] of Object.entries(limits)) {
-    paint(yellow, s - .2, s + .2, laneOffset, 2 * PIT_LANE_HALF - .5, laneOffset, .021);
+    paint(yellow, s - .2, s + .2, laneOffset, 2 * PIT_LANE_HALF - .5, laneOffset, 2 * PAINT);
     finish(`Pit-limit-${name}`);
   }
 
@@ -94,7 +97,7 @@ export function raceDetails(ctx: SceneryContext): Part[] {
       paint(white, line - .1, line + .1, lat, 2.7);
       paint(white, s - 2.75, s + 2.75, lat + sign * 1.26, .16);
     }
-    paint(yellow, s + 1.65, s + 1.8, lat, 2.3, lat, .021);
+    paint(yellow, s + 1.65, s + 1.8, lat, 2.3, lat, 2 * PAINT);
     finish(`Pit-box-${i + 1}`);
 
     // Leave each opening clear. The garage shoulders follow the outer wall, not a fixed road width.

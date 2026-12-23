@@ -4,6 +4,7 @@ import type { CarRenderState, RenderFrame } from '../core/types';
 import type { Vehicle } from './contract';
 
 type Car = Vehicle | CarRenderState;
+const gapOf = (wheel: NonNullable<Car['wheels']>[number]) => 'gap' in wheel ? wheel.gap ?? 0 : 0;
 
 // Only write into a presentation buffer, never into a car owned by the solver.
 export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
@@ -19,6 +20,8 @@ export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
   out.speed = lerp(a.speed, b.speed, t);
   out.steerAngle = lerp(a.steerAngle, b.steerAngle, t);
   if ('heave' in out && 'heave' in a && 'heave' in b) out.heave = lerp(a.heave ?? 0, b.heave ?? 0, t);
+  if ('groundPitch' in a && 'groundPitch' in b) (out as CarRenderState).groundPitch = lerp(a.groundPitch ?? 0, b.groundPitch ?? 0, t);
+  if ('groundRoll' in a && 'groundRoll' in b) (out as CarRenderState).groundRoll = lerp(a.groundRoll ?? 0, b.groundRoll ?? 0, t);
   if ('lift' in out && 'lift' in a && 'lift' in b) out.lift = lerp(a.lift ?? 0, b.lift ?? 0, t);
   if ('wheelSpin' in out && 'wheelSpin' in a && 'wheelSpin' in b) {
     out.wheelSpin = a.wheelSpin + angleDiff(a.wheelSpin, b.wheelSpin) * t;
@@ -32,6 +35,7 @@ export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
     wheel.spray = to.spray;
     wheel.slip = to.slip;
     wheel.water = to.water;
+    if ('gap' in wheel) wheel.gap = lerp(gapOf(from), gapOf(to), t);
   }
 }
 

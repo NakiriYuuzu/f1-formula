@@ -1,22 +1,23 @@
 /**
  * What the tyres and the floor of a car do to the ground at one moment, for smoke, dust, spray, sparks and marks.
  *
- * The physics says how far each tyre slides, its load, the water under it, the heat of treads and discs, and which wheels of a car
- * off them touch the ground. The way a tyre slides follows from the path of the car. Still estimated, with what should take the place of it:
- *
- *   sliding, no wheels    slip and lockup of the car (online rivals)    -> slip of each wheel
- *   height of the plank   STATIC_HEIGHT, heave, pitch and hashed bumps  -> ride height front and rear, force on the plank
- *   water, no wheels      wetness of the track and speed                -> water depth under each wheel
- *   surface under a wheel side of the car's projection on the lap       -> surface kind of each wheel
+ * The physics says how far each tyre slides, its load, the water under it, the heat of treads and discs, which wheels of a car off
+ * them touch the ground, and what presses the plank and a wrecked body onto it. The way a tyre slides follows from the path of the car.
+ * A car that comes without its wheels, as the safety car and those of old replays, slides as slipTold() makes of its slip and lockup, and
+ * stands in as much water as the whole track.
  *
  * All of it is display only: nothing here goes back into the simulation or over the network.
  */
-import type { BuiltTrack, SurfaceKind } from '../../core/types';
+import type { BuiltTrack, Rub, SurfaceKind } from '../../core/types';
 import { angleDiff, clamp, clamp01, lerp, smoothstep } from '../../core/math';
+import { PLANK_FRICTION } from '../../physics/chassis';
+import { SKIDS } from '../../physics/spec';
 import { PEAK_SLIP_RATIO } from '../../physics/tyreForce';
 import { projectToTrack } from '../../track/project';
+import { footings } from '../../track/road';
 import { brokenOff, harmOf, type Harm } from '../car/pieces';
 import { CORNERS, TYRES, WATER, type Wheel } from '../contract';
+import { slipTold } from '../dynamics/race';
 import { SAFETY_CAR, type DrawCar } from '../pose';
 
 type Contact = Pick<Wheel, 'slip' | 'load' | 'spray' | 'compression' | 'water'> & { /** combined slip over its peak, where the physics says it */ slide?: number };
@@ -25,7 +26,7 @@ export interface Moment {
   x: number; y: number; z: number; yaw: number;
   /** height of the road under it, and whether it is off its wheels */
   ground: number; off: boolean;
-  /** nose up against the road, and the road itself (rad) */
+  /** nose up against the road, and the road itself (rad); right side down against the road */
   pitch: number; grade: number;
   roll: number; heave: number; steer: number; throttle: number; brake: number;
   slip: number; lockup: number; impact: number;
@@ -33,6 +34,8 @@ export interface Moment {
   harm?: Harm; gone: number;
   surface?: SurfaceKind;
   wheels?: Contact[];
+  /** force on the plank's front and rear skids (N), and where a wreck's body scrapes */
+  skid?: readonly number[]; rubs?: readonly Rub[];
   /** degrees C, FL, FR, RL, RR */
   tread?: readonly number[]; discs?: readonly number[];
 }
@@ -48,8 +51,8 @@ export function momentOf(car: DrawCar, coarse = false): Moment | undefined {
   const wheels = 'wheels' in car && !coarse ? car.wheels : undefined, harm = state && harmOf(state);
   return {
     harm, gone: state && harm ? state.gone ?? brokenOff(harm, state.carId) : 0,
-    ground: car.y - (state?.lift ?? 0), off: state?.lift !== undefined, tread: state?.tread, discs: state?.discs,
-    x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch - grade, grade, roll: car.roll, heave: state?.heave ?? 0, steer: car.steerAngle,
+    ground: car.y - (state?.lift ?? 0), off: state?.lift !== undefined, skid: state?.skid, rubs: state?.rubs, tread: state?.tread, discs: state?.discs,
+    x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch - grade, grade, roll: car.roll - (state?.groundRoll ?? 0), heave: state?.heave ?? 0, steer: car.steerAngle,
     throttle: state?.throttle ?? 0, brake: state?.brake ?? 0, slip: state?.slip ?? 0, lockup: state?.lockup ?? 0, impact: state?.impact ?? 0,
     surface: state?.surface,
     wheels: wheels?.map(({ slip, load, spray, compression, water, slide }: Contact) => ({ slip, load, spray, compression, water, slide })),
@@ -58,6 +61,7 @@ export function momentOf(car: DrawCar, coarse = false): Moment | undefined {
 export function blend(a: Moment, b: Moment, t: number): Moment {
   const out = { ...b, yaw: a.yaw + angleDiff(a.yaw, b.yaw) * t };
   for (const key of BLENDED) out[key] = lerp(a[key], b[key], t);
+  if (a.skid || b.skid) out.skid = SKIDS.map((_, i) => lerp(a.skid?.[i] ?? 0, b.skid?.[i] ?? 0, t));
   if (a.wheels && b.wheels) {
     out.wheels = b.wheels.map((to, i) => {
       const wheel = { ...to };
@@ -104,6 +108,10 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
   const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
   const ahead = vx * sin + vz * cos, right = vz * sin - vx * cos;
   const hit = track && projectToTrack(track, m.x, m.z, hint, m.ground);
+  const under = track && !m.off ? footings(track, { x: m.x, y: m.ground, z: m.z, yaw: m.yaw }, CORNERS.map((corner, i) => {
+    const { half, middle } = TREAD[+(i > 1)];
+    return { left: corner.x * axles.width / 2 + Math.sign(corner.x) * middle, ahead: i < 2 ? axles.cgToFront : -axles.cgToRear, half };
+  }), hit?.index) : undefined;
   const wheels = CORNERS.map((corner, i): WheelWork => {
     const front = i < 2;
     const { half, middle } = TREAD[+!front], left = corner.x * axles.width / 2 + Math.sign(corner.x) * middle, z = front ? axles.cgToFront : -axles.cgToRear;
@@ -113,9 +121,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
     const forward = ahead - left * turn, side = right - z * turn;
     const rolling = forward * c + side * s;
     let across = side * c - forward * s;
-    // A locked front or a spinning rear axle, for cars that come without their wheels.
-    const loose = front ? -(m.lockup > .02 ? .1 + .9 * m.lockup : 0) : m.throttle > .5 && m.slip > m.lockup ? m.slip / 3 : 0;
-    const along = (contact?.slip ?? loose) * Math.max(3, Math.abs(rolling));
+    const along = (contact?.slip ?? slipTold(front, m)) * Math.max(3, Math.abs(rolling));
     let kind = m.surface ?? 'asphalt';
     // Off the road each wheel may stand on something else.
     if (track && hit) {
@@ -128,7 +134,7 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
     const sliding = Math.hypot(along, across), film = contact ? clamp01(contact.water / WATER.asphalt) : wet;
     return {
       down: !m.off || load > 0, wet: film,
-      x, z: depth, y: m.ground + m.grade * z + (contact && !m.off ? m.heave + m.pitch * z + m.roll * left + contact.compression : 0), half, kind,
+      x, z: depth, y: m.ground + (under ? under[i].height : m.grade * z), half, kind,
       dx: sin * c - cos * s, dz: cos * c + sin * s, along, across,
       power: load * GRIP[kind] * (1 - .45 * film) * sliding / 1000, gross: smoothstep(.12, .5, sliding / Math.max(6, Math.abs(rolling))) * +(load > 0),
       spray: contact?.spray ?? wet / (wet + .625) * clamp01((Math.abs(ahead) - 1) / 25),
@@ -137,30 +143,12 @@ export function wheelWork(m: Moment, id: number, vx: number, vz: number, turn: n
   return { wheels, ahead, right, hit };
 }
 
-/** The plank hangs this far over the road at rest, as car/floor.ts builds it (m). It touches ahead of the front of its skids and at its tail. */
-const STATIC_HEIGHT = .04, SKIDS = [1.1, -1.35];
-/** The lap has no bumps of its own: some places, the same for every car, rise by up to BUMP metres. */
-const CELL = 13, BUMP = .036, BUMPY = .1;
-
 export function hash(a: number, b: number, c: number) {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 1, 0x27d4eb2f);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
 }
-function bump(x: number, z: number) {
-  const u = x / CELL, v = z / CELL, i = Math.floor(u), j = Math.floor(v);
-  const height = hash(i, j, 77);
-  if (height > BUMPY) return 0;
-  return BUMP * (.45 + .55 * height / BUMPY) * Math.sin(Math.PI * (u - i)) * Math.sin(Math.PI * (v - j));
-}
-/** How deep the skids press into the road (m) and where: metres ahead of the car's origin. */
-export function strike(m: Moment, kerb: boolean) {
-  const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
-  let depth = 0, at = SKIDS[1];
-  for (const z of SKIDS) {
-    const clearance = STATIC_HEIGHT + m.heave + m.pitch * z - bump(m.x + z * sin, m.z + z * cos) - (kerb ? .016 : 0);
-    if (-clearance > depth) { depth = -clearance; at = z; }
-  }
-  return { depth, at };
-}
+
+/** What each skid of the plank turns into heat on the road (W): the work of its friction. And where it is, metres ahead of the car's middle. */
+export const skidWork = (m: Moment, speed: number) => SKIDS.map((ahead, i) => ({ ahead, power: PLANK_FRICTION * (m.skid?.[i] ?? 0) * speed }));

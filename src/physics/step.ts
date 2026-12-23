@@ -6,8 +6,8 @@
 import type { CarPhysicsState, CarSpec, ControlInput, PhysicsEnv } from '../core/types';
 import { G, clamp, clamp01, damp, forwardX, forwardZ, lerp, moveToward, rightX, rightZ, wrapAngle } from '../core/math';
 import { PIT_SPEED } from '../core/defaults';
-import { initialSuspension, raceContacts } from '../supernova/dynamics/race';
-import { type BodyState, type ChassisParams, chassisSubstep, createChassisOut } from './chassis';
+import { initialSuspension, raceContacts, sprayOf } from '../supernova/dynamics/race';
+import { type BodyState, type ChassisParams, chassisSubstep, createChassisOut, rideSubstep } from './chassis';
 import {
   applyErsEnergy,
   assistedErsMode,
@@ -203,30 +203,14 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
 
   // aero (DRS, damage, the wake of a car ahead)
   const dmg = car.damage;
-  const floorLoss = 1 - 0.3 * clamp01(dmg.floor);
   const open = car.drs.open;
   const wake = env.wake;
   const wakeDrag = wake ? clamp(num(wake.drag, 1), 0.5, 1) : 1;
-  const wakeFront = wake ? clamp(num(wake.frontDownforce, 1), 0.5, 1) : 1;
-  const wakeRear = wake ? clamp(num(wake.rearDownforce, 1), 0.5, 1) : 1;
   const dragArea =
     spec.dragArea * (open ? spec.drsDragScale : 1) * (1 + 0.08 * clamp01(dmg.frontWing) + 0.05 * clamp01(dmg.floor)) * wakeDrag;
-  const clFront =
-    spec.downforceArea *
-    spec.aeroBalance *
-    (1 - 0.6 * clamp01(dmg.frontWing)) *
-    floorLoss *
-    wakeFront;
-  const clRear =
-    spec.downforceArea *
-    (1 - spec.aeroBalance) *
-    (open ? spec.drsRearDownforceScale : 1) *
-    (1 - 0.55 * clamp01(dmg.rearWing)) *
-    floorLoss *
-    wakeRear;
 
   // grip
-  const contacts = raceContacts(car, spec, env.wheelRoad, body.u);
+  const contacts = raceContacts(car, spec, env.wheelRoad, body.u, h);
   const mu =
     spec.baseMu *
     spec.tyreGripScale *
@@ -246,8 +230,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
     harvest: brakeForce > 0 ? harvest.watts : 0,
     extraResist: mass * (broken ? BROKEN_DRAG_DECEL : 0) + harvest.coastDrag,
     dragArea,
-    clFront,
-    clRear,
+    ...axleAreas(car, spec, wake),
     mu,
     abs: env.assists.abs,
     tc: env.assists.traction,
@@ -292,6 +275,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   car.slipRatio = out.slipRatio * (Math.abs(body.u) > 1 ? 1 : 0);
   car.lockup = damp(car.lockup, Math.max(out.lockFront, out.lockRear), 15, h);
   const { wheels } = contacts.state;
+  contacts.state.skid = [contacts.skid[0] / h, contacts.skid[1] / h];
   const [fl, fr] = wheels;
   car.wheelSpin = (fl.spin + fr.spin) / 2;
   car.impact = decayImpact(car.impact, h);
@@ -308,6 +292,35 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   applyErsEnergy(car, spec, drive.ersW, harvest.watts, h);
 
   if (!isStateFinite(car)) restoreSafe(car, saved);
+}
+
+/** Downforce areas (m²) of the axles with the flap, the damage and the wake the car has now, at the floor's nominal height. */
+function axleAreas({ damage, drs }: CarPhysicsState, spec: CarSpec, wake: PhysicsEnv['wake']): { clFront: number; clRear: number } {
+  const whole = spec.downforceArea * (1 - 0.3 * clamp01(damage.floor));
+  const kept = (share = 1): number => clamp(num(share, 1), 0.5, 1);
+  return {
+    clFront: whole * spec.aeroBalance * (1 - 0.6 * clamp01(damage.frontWing)) * kept(wake?.frontDownforce),
+    clRear: whole * (1 - spec.aeroBalance) * (drs.open ? spec.drsRearDownforceScale : 1) * (1 - 0.55 * clamp01(damage.rearWing)) * kept(wake?.rearDownforce),
+  };
+}
+
+/**
+ * The up and down alone of a car that somebody else drives (online: every other one), from its place, speed and motion: how its
+ * body, wheels and plank meet the road here. `accel` (m/s²) along its way, `turn` (rad/s) of its course to the left.
+ */
+export function rideAlong(car: CarPhysicsState, spec: CarSpec, { wheelRoad, wake }: Pick<PhysicsEnv, 'wheelRoad' | 'wake'>, accel: number, turn: number, dt: number): void {
+  const { speed, internal } = car;
+  internal.accelLat = -speed * turn;
+  const contacts = raceContacts(car, spec, wheelRoad, speed, dt);
+  const params = { contacts, mass: spec.mass + car.fuelKg, accelLong: accel, ...axleAreas(car, spec, wake) };
+  for (let i = 0; i < SUBSTEPS; i++) rideSubstep(spec, params, speed, 0, dt / SUBSTEPS);
+  const { state, skid } = contacts;
+  state.skid = [skid[0] / dt, skid[1] / dt];
+  for (const wheel of state.wheels) {
+    wheel.omega = speed / spec.wheelRadius;
+    wheel.spin += wheel.omega * dt;
+    wheel.spray = sprayOf(wheel, speed);
+  }
 }
 
 /** Replace non-finite scalar state with safe values before integrating. */

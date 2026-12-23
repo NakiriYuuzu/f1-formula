@@ -22,6 +22,8 @@ const DEFAULT_SPACING = 2;
 /** Elevation smoothing (box radius m, passes): original circuits are flattened, real profiles keep their grades. */
 const HEIGHT_SMOOTH_ORIGINAL = { radius: 12, passes: 3 };
 const HEIGHT_SMOOTH_REAL = { radius: 6, passes: 2 };
+/** The surveyed heights change their grade within a sample or two, a road is rounded there: over so many metres to each side, twice. */
+const CREST_ROUNDING = 20;
 
 export interface BuildOptions {
   /** drive the circuit in the opposite direction (s = 0 stays at points[0]) */
@@ -76,7 +78,9 @@ export function buildTrack(def: TrackDef, opts?: BuildOptions): BuiltTrack {
   // ── racing line & reference speed
   const racingLine = computeRacingLine(px, pz, rx, rz, halfWidth);
   const path = linePath(px, pz, rx, rz, racingLine);
-  const speedProfile = computeSpeedProfile(referenceCar(def.id), path.curvature, path.ds);
+  const rawBend = Float64Array.from({ length: n }, (_, i) => (py[(i + 1) % n] - 2 * py[i] + py[(i + n - 1) % n]) / spacing ** 2);
+  const bend = smoothClosed(rawBend, Math.round(CREST_ROUNDING / spacing), 2);
+  const speedProfile = computeSpeedProfile(referenceCar(def.id), path.curvature, path.ds, bend);
   const referenceLapTime = lapTime(speedProfile, path.ds);
 
   // ── corners & lap metadata
@@ -147,6 +151,7 @@ export function buildTrack(def: TrackDef, opts?: BuildOptions): BuiltTrack {
     rz,
     s,
     curvature,
+    bend,
     halfWidth,
     kerbLeft: roadside.kerbLeft,
     kerbRight: roadside.kerbRight,

@@ -20,7 +20,7 @@ const across = (v: Vec, n: Vec): Vec => {
 };
 
 /** Travel (m) of a hanging and of a pressed-in wheel. */
-const DROOP = 0.05;
+const DROOP = 0.01;
 const BUMP = 0.07;
 /** Length (m) of the wheel tethers, and where they are tied to the car: share of the way out to the wheel, height. */
 const TETHER = 0.75;

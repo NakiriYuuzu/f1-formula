@@ -38,6 +38,7 @@ export interface Wheel {
   water: number;
   height: number;
   spray: number; // normalised emission 0..1
+  rate?: number; // speed of the hub upwards (m/s), against the road under the car; absent: at rest there
 }
 export interface Vehicle {
   x: number; y: number; z: number; // model origin at road level at rest

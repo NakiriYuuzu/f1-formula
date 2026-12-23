@@ -295,11 +295,12 @@ describe('polish round (r3 screenshots)', () => {
       surface: 'asphalt', boost: false, visible: true, ghost: false, ...over,
     }) as CarRenderState;
 
-  test('skid sparks (pale dots over the road) only exist at dusk / night', () => {
+  test('sparks come from the force on the skids or a scraping wreck, and only show at dusk / night', () => {
     installFakeDom();
-    const count = (time: 'day' | 'dusk' | 'night'): number => {
+    const count = (time: 'day' | 'dusk' | 'night', over: Partial<CarRenderState> = { skid: [900, 600] }): number => {
       const fx = new CarEffects(768, 192, 'temperate', carDims(), time);
-      for (let i = 0; i < 90; i++) fx.update([state({ z: i * 1.3 })], [], 0, 1 / 60);
+      // a camera behind the car
+      for (let i = 0; i < 20; i++) fx.update([state({ z: i * 1.3, ...over })], [new THREE.Vector3(0, 2, -8)], 0, 1 / 60);
       const n = fx.sparks.activeCount;
       fx.dispose();
       return n;
@@ -307,6 +308,10 @@ describe('polish round (r3 screenshots)', () => {
     expect(count('day')).toBe(0);
     expect(count('dusk')).toBeGreaterThan(0);
     expect(count('night')).toBeGreaterThan(0);
+    for (const surface of ['asphalt', 'kerb'] as const) expect(count('night', { surface })).toBe(0);
+    const rub = { x: 0, z: 1, power: 40_000 };
+    expect(count('night', { lift: 0, rubs: [{ ...rub, metal: 1 }] })).toBeGreaterThan(0);
+    expect(count('night', { lift: 0, rubs: [{ ...rub, metal: 0 }] })).toBe(0);
   });
 
   test('spark particles are streaks (velocity attribute + streak shader), smoke stays round', () => {

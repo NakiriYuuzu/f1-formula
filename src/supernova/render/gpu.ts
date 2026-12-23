@@ -81,8 +81,8 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, horizon, tiles, tileRelief, lens: {},
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};\nconst BLUR_TAPS = ${tier.blurTaps}u;`, shared.wgsl, COMMON, ...sources].join('\n') }),
-    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid }: PipelineOptions) {
-      const { inputs, targets, multisample, depthStencil: depth } = stages[stage], depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
+    pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid, blend }: PipelineOptions) {
+      const { inputs, targets: own, multisample, depthStencil: depth } = stages[stage], targets = blend ? own.map(target => ({ ...target, blend })) : own, depthStencil = solid && depth ? { ...depth, depthWriteEnabled: true } : depth;
       return device.createRenderPipelineAsync({ label, primitive, multisample, depthStencil, layout: layout(label, inputs, ...groups),
         vertex: { module, entryPoint: vertex, buffers }, fragment: fragment ? { module, entryPoint: fragment, targets, constants } : undefined });
     },

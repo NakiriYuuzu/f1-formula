@@ -22,7 +22,7 @@ The link is a host and one guest on `LoopbackNetwork` with a manual clock, so re
 - `remote pos err vs host @shown time` is how far a drawn car is from where the host had it.
 
 ```sh
-bun run tools/bench/net/pose.ts            # spin, height, wall, flight, outage, sc
+bun run tools/bench/net/pose.ts            # spin, height, wall, flight, outage, skids, sc
 bun run tools/bench/net/pose.ts spin,wall  # some of them
 ```
 
@@ -33,6 +33,7 @@ The pose probe scores where the guest draws the other cars against where the hos
 - `wall`: a car turned square into the barrier. `pastBarrier` counts frames whose drawn body reaches past it, `offRoad` frames drawn more than 1 m further off the road than the host has the car.
 - `flight`: a car whose tyre climbs another one flies, tumbles and comes to rest. How far its drawn attitude (rad) and height over the road are off the host's, and the largest turn between two frames.
 - `outage`: the link stalls for 1.0, 1.6 and 1.9 s. `carsPut` is cars that took one frame over 0.5 m to get back, `carsSlid` cars that took more.
+- `skids`: what the planks of the other cars turn into heat on the road (MJ), by the host's physics and by the guest's own springs under the drawn poses, and the share of the host's strikes that the guest has within a second. `tests/skid.test.ts` gates it.
 - `sc`: the safety car's drawn place once it is out.
 
 ## AI: do faster cars get through
@@ -68,6 +69,14 @@ bun run tools/bench/season/objective.ts [difficulties=50,80,95,110] [seeds=1,2,3
 ```
 
 Whole championships with a strong AI driver (level 95, `DRIVER` changes it; at 110 the AI runs off the road by itself, at Yas Marina's turn 5 into the barrier) in Hayes' car, on the default setup (`SETUP=guide`: the guide's all-round one), and the field at the given difficulty: qualifying is simulated, the races are run on that share of the distance with the car, weather and sanctions of each round. One line per season (grid>finish by round) and one per difficulty: seasons that met the objective, wins by round, mean finish. `OUT=file.jsonl` keeps a line per race with its safety cars and who caused them, `STOCK=1` leaves the season's upgrades off, `FIRST=1` ends a season at its first win. One race at a quarter of the distance takes about 45 s.
+
+## Ground: do the drawn tyres stand on the drawn road
+
+```sh
+bun run tools/bench/ground/gaps.ts [layouts|season|all] [seconds] [race,grid,jacks,replay,guest]
+```
+
+The lowest point of every drawn tyre, pressed flat as the shader does it, over the pavement mesh under it. One line per circuit, mode and ground, in mm. `race` is drawn between two steps, `replay` between two recorded frames, `guest` is what an online guest sees on a link of 100 ms. Wheels without load are counted apart (`no load`): only they may be in the air. The aim is the 1st to 99th percentile within 5 mm. Five circuits of 75 s take two and a half minutes.
 
 ## Pit: loss, handover, lane traffic
 

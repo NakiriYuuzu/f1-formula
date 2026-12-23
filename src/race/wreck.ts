@@ -8,7 +8,9 @@ import type { BuiltTrack, CarEntry, SurfaceKind, TrackProjection, WorldState } f
 import { G, clamp, forwardX, forwardZ, rightX, rightZ } from '../core/math';
 import { applyImpactDamage, isBroken, liftWheel } from '../physics/index';
 import { REST, endWreck, heft, kick, standing, startWreck, stepWreck, takeBlow, type Place, type Wall, type WreckCause } from '../physics/wreck';
-import { wheelX, wheelZ } from '../physics/hull';
+import { tyreHalf, wheelX, wheelZ } from '../physics/hull';
+import { kerbUnder, roadUnder } from '../track/road';
+import { bumpAt } from '../track/roughness';
 import { barrierLimits, projectToTrack, sampleAt } from '../track/track';
 import { damageMultiplier, reportContact } from './contact';
 import { applyProjection } from './events';
@@ -107,7 +109,12 @@ function surroundings(world: WorldState, track: BuiltTrack, car: CarEntry, proj:
     return { nx, nz, d: nx * p.x + nz * p.z + Math.abs(k) * side * (limit - proj.lateral) };
   };
   const walls = [wall(1, lim.max, before.max, after.max), wall(-1, lim.min, before.min, after.min)];
-  return { tyre: tyre * wet, hull, ax: -G * slope * forwardX(proj.heading), az: -G * slope * forwardZ(proj.heading), walls };
+  const along = p.vx * forwardX(proj.heading) + p.vz * forwardZ(proj.heading);
+  const { hits } = roadUnder(track, car.spec, p.x, p.z, p.yaw, proj.index, proj.height);
+  return {
+    tyre: tyre * wet, hull, ax: -G * slope * forwardX(proj.heading), az: -G * slope * forwardZ(proj.heading), walls,
+    bend: sampleAt(track, track.bend, proj.s) * along * along, under: hits.map((hit, i) => kerbUnder(track, hit, p.yaw, tyreHalf(i)).rise + bumpAt(track, hit.s, hit.lateral)),
+  };
 }
 
 /** One step of a car off its wheels. */
@@ -129,7 +136,7 @@ export function stepWrecked(world: WorldState, track: BuiltTrack, car: CarEntry,
     reportContact(world, car, null, blow.earlier + blow.impulse);
   }
   if (isBroken(p)) return;
-  if (standing(p)) endWreck(p);
+  if (standing(p)) endWreck(p, car.spec);
   else if (w.over || w.still >= REST) {
     // on its roof, or left leaning on something: nobody drives on from there
     p.damage.suspension = 1;
