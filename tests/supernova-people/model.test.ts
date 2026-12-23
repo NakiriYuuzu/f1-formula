@@ -164,3 +164,22 @@ test('a fist lies on a bar of 35 mm: nothing goes far into it, and palm, thumb a
     if (/hand$|thumb$|index$|middle$|ring$|little$/.test(key)) expect(gap, key).toBeLessThan(.008);
   }
 });
+
+test('a boot is whole: hidden by the trousers when they stand, and not torn or squashed when the heel is up', () => {
+  const all = range('overalls', 0), of = (name: 'boot' | 'suit') => [...new Set(all)].map(i => vertices[i]).filter(vertex => vertex.material === MATERIALS.indexOf(name)), cloth = of('suit').filter(vertex => vertex.p[1] < .3);
+  for (const vertex of of('boot')) if (vertex.p[1] > .13) {
+    const near = cloth.reduce((a, b) => apart(a.p, vertex.p) < apart(b.p, vertex.p) ? a : b);
+    expect(near.n.reduce((s, x, k) => s + x * (vertex.p[k] - near.p[k]), 0)).toBeLessThan(.001);
+  }
+  // The right heel is up when they kneel; behind the ball of the foot nothing bends.
+  const palette = paletteOf(pose('kneel')), stretch: number[] = [];
+  for (let t = 0; t < all.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+    const [p, q] = [vertices[all[t + a]], vertices[all[t + b]]], long = apart(p.p, q.p);
+    if (p.material !== MATERIALS.indexOf('boot') || p.p[0] > 0 || Math.max(p.p[2], q.p[2]) > .07 || Math.max(p.p[1], q.p[1]) > .09 || long < .004) continue;
+    stretch.push(apart(skinned(p, palette, rest).p, skinned(q, palette, rest).p) / long);
+  }
+  if (process.env.MEASURE) console.log('boot edges when kneeling', stretch.length, Math.min(...stretch).toFixed(2), Math.max(...stretch).toFixed(2));
+  expect(stretch.length).toBeGreaterThan(200);
+  expect(Math.min(...stretch)).toBeGreaterThan(.8);
+  expect(Math.max(...stretch)).toBeLessThan(1.25);
+});

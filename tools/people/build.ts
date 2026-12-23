@@ -216,14 +216,20 @@ const loose = (p: V3) => .9 * Math.max(1 - smooth(.09, .21, Math.hypot(Math.abs(
 export function assemble(root: string): Record<PartName, Piece> {
   const male = person(root, [['caucasian-male-young', .5], ['asian-male-young', .25], ['african-male-young', .25], ['universal-male-young-maxmuscle-averageweight', .25]], [['universal-male-young-averagemuscle-maxweight', .85]]);
   const female = person(root, [['caucasian-female-young', .8]], [['universal-female-young-averagemuscle-maxweight', .75]]);
-  const shoes = (model: Model, mat: 'boot' | 'shoe') => ground(garment(model, root, 'shoes04', 'shoe', p => p[1] < (mat === 'boot' ? .115 : .1) ? mat : undefined));
+  /** Ankle boots, their shaft under the trousers; the sole bends over the whole ball of the foot. */
+  const shoes = (model: Model, mat: 'boot' | 'shoe', cloth: Piece) => {
+    const both = ground(garment(model, root, 'shoes04', 'shoe', () => mat));
+    both.w = both.w.map((w, v) => {
+      const side = both.p[3 * v] > 0 ? 'L' : 'R', foot = bone(`foot${side}`), toe = bone(`toe${side}`), all = w.reduce((s, [b, share]) => s + (b === foot || b === toe ? share : 0), 0), ahead = all * smooth(.075, .175, both.p[3 * v + 2]);
+      return [...w.filter(([b]) => b !== foot && b !== toe), [foot, all - ahead] as [number, number], [toe, ahead] as [number, number]].filter(([, share]) => share > 0);
+    });
+    return tuck(both, cloth, .006);
+  };
   // The shirt's own collar goes, and the end of the sleeve that would show through the glove.
   const lapel = (p: V3) => p[1] > 1.425 - .1 * smooth(.03, .1, p[2]) * smooth(.075, .02, Math.abs(p[0])) && Math.hypot(p[0], p[2] + .02) < .147;
   const gloves = skin(male, undefined, p => down(p) > .505 && isArm(p) ? 'glove' : undefined, p => .0022 + .016 * smooth(.562, .54, down(p)));
   const suit = tuck(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) && down(p) > .543) ? undefined : 'suit', p => add(p, [0, 0, .009 * knee(p)])), loose), gloves, .003);
-  // What shows between the trousers and the shoe when the foot is bent.
-  const ankles = (model: Model, mat: 'boot' | 'gasket') => skin(model, undefined, p => p[1] > .05 && p[1] < .26 && p[2] < .08 && !isArm(p) ? mat : undefined, () => .003);
-  const overalls = join(suit, collar(male, suit), shoes(male, 'boot'), ankles(male, 'boot'), belt(male, suit));
+  const overalls = join(suit, collar(male, suit), shoes(male, 'boot', suit), belt(male, suit));
   const { yoke, belts } = restraint(male, suit);
   const racer = join(tuck(relax(garment(male, root, 'male_casualsuit01', 'overalls', p => lapel(p) || (isArm(p) ? down(p) > .543 : p[1] < 1.02) ? undefined : 'suit'), loose), gloves, .003), collar(male, suit), belts);
   // Thinner where the sleeve lies over it.
@@ -250,8 +256,8 @@ export function assemble(root: string): Record<PartName, Piece> {
   const { cap, headset } = headgear(male);
   return {
     overalls, gloves, helmet: join(helmet(male), hood(male), radio(male, suit)), racer, yoke: join(yoke, hood(male)),
-    head: tuck(face(male), tee, .009), hands: bare(male, .5), tee: join(tee, bare(male, .135), ankles(male, 'gasket'), shoes(male, 'shoe')), jacket: join(coat, bare(male, .5), ankles(male, 'gasket'), shoes(male, 'shoe')),
-    ladyHead: tuck(face(female), lady, .009), lady: join(lady, bare(female, .125), ankles(female, 'gasket'), shoes(female, 'shoe')),
+    head: tuck(face(male), tee, .009), hands: bare(male, .5), tee: join(tee, bare(male, .135), shoes(male, 'shoe', tee)), jacket: join(coat, bare(male, .5), shoes(male, 'shoe', coat)),
+    ladyHead: tuck(face(female), lady, .009), lady: join(lady, bare(female, .125), shoes(female, 'shoe', lady)),
     hairShort: hair('short02', male), hairCrop: hair('short04', male), hairBob: hair('bob01', female), hairTail: hair('ponytail01', female),
     cap, headset, poncho: poncho(male), umbrella: umbrella(male), bag: bag(male),
   };
