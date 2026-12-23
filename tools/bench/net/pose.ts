@@ -122,8 +122,9 @@ export interface Played {
   /** it has been on its roof; the highest it was over the road (m) */
   over: boolean;
   highest: number;
-  /** back on its wheels at the end, or upside down */
+  /** driving on its wheels at the end, right way up (if only as a wreck), or upside down */
   standing: boolean;
+  upright: boolean;
   upturned: boolean;
   /** how long its nose turned (over 1 rad/s), and how long it was slow and barely turned */
   spinning: number;
@@ -132,7 +133,7 @@ export interface Played {
 
 /** Slow and barely turning. */
 const still = (speed: number, yawRate: number): boolean => speed < 3 && Math.abs(yawRate) < 0.2;
-const nothing = (): Played => ({ blows: [], cars: [], wrecked: false, over: false, highest: 0, standing: true, upturned: false, spinning: 0, slow: 0 });
+const nothing = (): Played => ({ blows: [], cars: [], wrecked: false, over: false, highest: 0, standing: true, upright: true, upturned: false, spinning: 0, slow: 0 });
 
 function note(p: Played, w: any, id: number, t: number): void {
   for (const e of w.events) {
@@ -144,6 +145,7 @@ function note(p: Played, w: any, id: number, t: number): void {
   p.over ||= !!wreck?.over;
   p.highest = Math.max(p.highest, wreck?.lift ?? 0);
   p.standing = !wreck;
+  p.upright = A.uprightness(c) > 0.97;
   p.upturned = !!wreck && A.uprightness(c) < 0;
   if (Math.abs(c.yawRate) > 1) p.spinning += SIM_DT;
   if (still(c.speed, c.yawRate)) p.slow += SIM_DT;
@@ -230,6 +232,8 @@ export const INTO_BARRIER: Wish = { not: (p) => !alone(p), want: (p) => p.blows.
 export const HOP: Wish = { not: (p) => !alone(p) || p.blows.length > 0 || p.over, want: (p) => p.highest > 0.3 && p.standing };
 /** Over in the air and down onto its roof, on which it comes to rest: no more than one blow after the landing. */
 export const OVER: Wish = { not: (p) => !alone(p) || p.blows.length > 2, want: (p) => p.highest > 1.5 && p.upturned };
+/** Once round in the air and down onto its wheels again. */
+export const ROUND: Wish = { not: (p) => !alone(p) || p.blows.length > 2, want: (p) => p.over && p.upright };
 
 /** A random crash (race/control.ts startSpin, replicated): the nose snaps round, the path veers to the nearer edge. */
 export const spinAct: Act = (_w, c) => {

@@ -5,7 +5,7 @@
  * looked for by what has to happen in it (OPEN_ROAD, HOP, ...), not by its second in the race: that moves with the physics.
  */
 import { describe, expect, test } from 'bun:test';
-import { ALONG_BARRIER, HOP, INTO_BARRIER, OPEN_ROAD, OVER, WRECKED, climbAct, flights, height, outage, rollAct, spins, walls } from '../tools/bench/net/pose';
+import { ALONG_BARRIER, HOP, INTO_BARRIER, OPEN_ROAD, OVER, ROUND, WRECKED, climbAct, flights, height, outage, rollAct, spins, walls } from '../tools/bench/net/pose';
 
 const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
 
@@ -97,7 +97,9 @@ describe('the other cars as the guest draws them', () => {
       const hop = flights({ netSeed: 9, count: 2, act: climbAct(1500), ...HOP });
       const over = flights({ netSeed: 9, count: 2, act: rollAct(6, 3), ...OVER });
       const own = flights({ netSeed: 9, count: 2, act: climbAct(1500), own: true, ...HOP });
-      expect([hop, over, own].map((list) => list.length)).toEqual([2, 2, 2]);
+      // … and one that rolls once round and lands on its wheels (0.74–0.98 rad in one frame while it was put upright there)
+      const round = flights({ netSeed: 9, count: 2, act: rollAct(6, 7), ...ROUND });
+      expect([hop, over, own, round].map((list) => list.length)).toEqual([2, 2, 2, 2]);
       for (const r of [...hop, ...own]) {
         expect(r.turnMean).toBeLessThan(0.05);
         expect(r.liftMean).toBeLessThan(0.03);
@@ -106,13 +108,13 @@ describe('the other cars as the guest draws them', () => {
         expect(r.floatMax).toBeLessThan(0.01);
       }
       for (const r of own) expect(r.placeMean).toBeLessThan(0.15);
-      for (const r of over) {
+      for (const r of [...over, ...round]) {
         expect(r.turnMean).toBeLessThan(0.2);
         expect(r.turnP95).toBeLessThan(0.6);
         expect(r.liftMean).toBeLessThan(0.2);
       }
       // (11 rad/s is the fastest a wreck turns; a frame may catch up at 20 rad/s, and its heading turn back as well)
-      for (const r of [...hop, ...over, ...own]) expect(r.frameTurnMax).toBeLessThan(0.5);
+      for (const r of [...hop, ...over, ...own, ...round]) expect(r.frameTurnMax).toBeLessThan(0.5);
     },
     60_000,
   );
