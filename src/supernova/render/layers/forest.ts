@@ -1,4 +1,5 @@
 import { Frustum, Matrix4, WebGPUCoordinateSystem } from 'three';
+import { STREET_LIGHT } from '../../city/streets';
 import { HEIGHT_STEP } from '../../flora/planting';
 import { PLANT_VERTEX, UV_REACH } from '../../flora/shapes';
 import { seasonOf, speciesOf, SPRAY_COUNT, SPRAYS, type Colour } from '../../flora/species';
@@ -17,7 +18,7 @@ import plantSource from '../wgsl/plants.wgsl?raw';
 const VIEWS = 8;
 /** Pictures of plants are drawn at this many times their size and then reduced. */
 const FINE = 2;
-/** Metres: as far as trunks darken the ground, trees throw shadows beyond the shadow map, a wet road shows them, and car paint mirrors them. */
+/** Metres: as far as trunks darken the ground, trees throw shadows beyond the shadow map, a wet road shows them (water twice as far), and car paint mirrors them. */
 const ROOTED = 90, CASTS = 900, MIRRORED = 700, AROUND = 100;
 /** Most plants a view draws whole, simplified and into the shadows, of each kind, and in the lists for all kinds. */
 const MOST = { near: 500, middle: 3000, casters: 1500, pictures: 60000, small: 200000, roots: 6000, around: 3000, images: 20000, shades: 20000 };
@@ -121,7 +122,8 @@ const CASTS = ${CASTS}.;
 const MIRRORED = ${MIRRORED}.;
 const VIEWS = ${VIEWS}.;
 const PICTURE = ${tier.treePicture}.;
-const UV_REACH = ${UV_REACH}.;`;
+const UV_REACH = ${UV_REACH}.;
+const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
   const sorting = bindings(device, 2, 'forest', { cull: 'uniform Cull', jobs: 'read array<u32>', trees: 'read array<vec4u>', lists: 'read array<vec2u>', tally: 'read_write array<u32>', counts: 'read_write array<u32>', drawn: 'read_write array<vec4u>' });
 
   const foliage = imageTexture(device, 512, 8, 512, 'rgba8unorm-srgb', SPRAY_COUNT), relief = imageTexture(device, 256, 7, 256, 'rgba8unorm', SPRAY_COUNT);

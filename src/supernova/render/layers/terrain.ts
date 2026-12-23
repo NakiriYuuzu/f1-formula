@@ -1,6 +1,7 @@
 import { CANOPY_FROM } from '../../circuit/ground';
-import { CLIMATES, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
+import { climateOf, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
 import { SHORE_REACH } from '../../circuit/water';
+import { STREET_LIGHT } from '../../city/streets';
 import { bindings } from '../bindings';
 import { uploadImage } from '../images';
 import { setFrame } from '../frame';
@@ -20,6 +21,7 @@ const LAND = uniformStruct('Land', {
   roads: 'vec4f', // coordinates of the near ring to those of the map of roads
   colours: 'array<vec4f, 9>', // of the kinds of land in the order of LAND, then of the verge
   tiles: 'vec4f', // of the climate, then 1 where grass covers embankments between buildings
+  streets: 'vec4f', // direction of most of them
 });
 const SWEEP = uniformStruct('Sweep', { sun: 'vec2f', row: 'f32', size: 'f32' });
 /** The shade of the hills is renewed when the sun has moved this far around (radians), over this many frames. */
@@ -55,7 +57,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
     cover: 'texture_2d_array<f32>', tint: 'texture_2d_array<f32>', roads: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', mapSampler: 'sampler',
   });
   const module = gpu.module('terrain', gpu.lighting.wgsl, LAND.wgsl, materials.wgsl,
-    `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};\nconst SHORE_REACH = vec2f(${SHORE_REACH});\nconst TREES_END = ${tier.treeDetail[2]}.;`, LIGHTING, GROUND_TILES, heightsSource, terrainSource);
+    `const LEVELS = ${LEVELS}u;\nconst CANOPY_FROM = ${CANOPY_FROM[0]}.;\nconst CANOPY_TO = ${CANOPY_FROM[1]}.;\nconst TINT = ${TINT};\nconst SHORE_REACH = vec2f(${SHORE_REACH});\nconst TREES_END = ${tier.treeDetail[2]}.;\nconst STREET_LIGHT = vec3f(${STREET_LIGHT});`, LIGHTING, GROUND_TILES, heightsSource, terrainSource);
   const pipeline = (stage: Stage, vertex: string, fragment: string, cullMode: GPUCullMode) => gpu.pipeline(stage, { label: fragment, module, vertex, fragment, groups: [materials.layout],
     primitive: { cullMode }, buffers: [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] });
   const [solid, mirrored] = await Promise.all([pipeline('opaque', 'ground', 'terrain', 'back'), pipeline('mirror', 'mirroredGround', 'reflectedGround', 'front'), photographs]);
@@ -74,7 +76,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
       across: Math.round((field.width - 1) * field.step / step / PATCH), down: Math.round((field.depth - 1) * field.step / step / PATCH),
       range: tier.landDetail * PATCH * step };
   });
-  const slide = Math.min(.92, .5 + 1.6 / tier.landDetail), climate = CLIMATES[models.layout.def.biome];
+  const slide = Math.min(.92, .5 + 1.6 / tier.landDetail), climate = climateOf(models.layout.def);
   const uniform = device.createBuffer({ label: 'land', size: LAND.floats * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const values = new Float32Array(LAND.floats), texel = (x0: number, z0: number, step: number, w: number, h = w) => [x0 - step / 2, z0 - step / 2, 1 / (w * step), 1 / (h * step)];
   const road = (near.width - 1) * near.step / ROADS;
@@ -84,7 +86,7 @@ export const terrain: LayerFactory = async (gpu, { models, data }) => {
     beside: texel(corridor.x0, corridor.z0, corridor.step, maps.beside.width, maps.beside.height),
     rings: [near, far].flatMap(({ x0, z0, step }) => texel(x0, z0, step, RING)),
     roads: [RING * near.step / (ROADS * road), -near.step / 2 / (ROADS * road)],
-    colours: [...maps.colours, climate.verge].flatMap(colour => [...colour, 0]), tiles: [...climate.tiles, +(climate.green[1] > 0)],
+    colours: [...maps.colours, climate.verge].flatMap(colour => [...colour, 0]), tiles: [...climate.tiles, +(climate.green[1] > 0)], streets: [...maps.streets, 0, 0],
   });
   device.queue.writeBuffer(uniform, 0, values);
   const group = materials.bind({ land: { buffer: uniform }, besideHeights: besideHeights.createView({ dimension: '2d' }), ringHeights: ringHeights.createView(array), beside: beside.createView({ dimension: '2d' }),

@@ -12,8 +12,8 @@ import seenSource from '../wgsl/town-seen.wgsl?raw';
 import townSource from '../wgsl/town.wgsl?raw';
 import wallsSource from '../wgsl/walls.wgsl?raw';
 
-/** Reflections in the paint of the cars and in the wet road reach this far (m). */
-const PROBE_REACH = 100, MIRROR_REACH = 700;
+/** Reflections in the paint of the cars, in the wet road and in open water reach this far (m). */
+const PROBE_REACH = 100, MIRROR_REACH = 700, WATER_REACH = 3500;
 
 const constants = (names: readonly string[], value = (i: number) => i) => names.map((name, i) => `const ${name.toUpperCase()} = ${value(i)}u;`).join('\n');
 const flags = Object.entries(FLAGS), styles = Object.values(STYLES);
@@ -102,7 +102,7 @@ export const town: LayerFactory = async (gpu, { models }) => {
         draw(pass, view, (cell, radius) => Math.hypot(cell.x - x, cell.z - z) < radius + PROBE_REACH, wallProbe, roofProbe, Infinity, 0);
       },
       shadow: (pass, view, sees) => draw(pass, view, sees, wallShade, roofShade, Infinity, detail / 2),
-      mirror: (pass, view, sees) => draw(pass, view, sees, wallMirror, roofMirror, MIRROR_REACH, 0),
+      mirror: (pass, view, sees) => draw(pass, view, sees, wallMirror, roofMirror, view.view.wet ? MIRROR_REACH : WATER_REACH, 0),
       opaque(pass, view, sees) {
         draw(pass, view, sees, facades, roofs, Infinity, detail);
         if (!lamps.near.length) return;

@@ -7,7 +7,7 @@
 struct Plant { green: vec4f, wood: vec4f, fall: array<vec4f, 2>, crown: vec4f, frame: vec4f }
 struct Forest { ground: vec4f, plants: array<Plant, PLANTS> } // ground: height of 0 and of a step
 
-struct Standing { foot: vec3f, scale: vec3f, turn: vec2f, height: f32, plant: u32, closed: f32, giving: f32, dice: f32 }
+struct Standing { foot: vec3f, scale: vec3f, turn: vec2f, height: f32, plant: u32, closed: f32, giving: f32, dice: f32, street: f32 } // street: light of street lamps, 0..1
 fn standing(tree: vec4u) -> Standing {
   let plant = (tree.w >> 19) & 31;
   let height = f32(tree.w & 255) * HEIGHT_STEP;
@@ -17,7 +17,7 @@ fn standing(tree: vec4u) -> Standing {
   let giving = f32((tree.z >> 16) & 127) / 127;
   return Standing(vec3f(bitcast<f32>(tree.x), forest.ground.x + forest.ground.y * f32(tree.z & 0xFFFF) - .12, bitcast<f32>(tree.y)),
     vec3f(wide, k, wide), vec2f(cos(angle), sin(angle)), height, plant, f32((tree.z >> 26) & 7) / 7,
-    select(giving, -1 - giving, ((tree.z >> 23) & 1) == 1), f32(tree.w >> 24) / 256);
+    select(giving, -1 - giving, ((tree.z >> 23) & 1) == 1), f32(tree.w >> 24) / 256, f32(tree.z >> 29) / 7);
 }
 // Rise of the ground for each metre east and south.
 fn slopeUnder(tree: vec4u) -> vec2f { return (vec2f(f32((tree.z >> 21) & 31), f32((tree.z >> 16) & 31)) - 16) / 15; }
@@ -64,7 +64,7 @@ fn lightIn(tree: Standing, plant: Plant, q: vec3f, y: f32, open: f32) -> Fall {
   let sky = open * mix(1, .4 + .6 * smoothstep(.15, 1, y / tree.height), tree.closed * .85);
   return Fall(sun, sky, out);
 }
-fn lampsOn(p: vec3f, n: vec3f) -> vec3f {
+fn lampsOn(p: vec3f, n: vec3f, street: f32) -> vec3f {
   var light = vec3f(0);
   if (f.night > .12) {
     for (var i = 0u; i < LIGHTS; i++) {
@@ -73,7 +73,7 @@ fn lampsOn(p: vec3f, n: vec3f) -> vec3f {
     }
     light *= (f.night - .12) / .88 * .31831;
   }
-  return light;
+  return light + STREET_LIGHT * (.55 * street * f.night);
 }
 // Sunlight on leaves, and through them towards an eye that looks into the light.
 fn leafLight(base: vec3f, thin: f32, n: vec3f, v: vec3f, toSun: vec3f, sun: vec3f) -> vec3f {
@@ -137,7 +137,7 @@ fn placed(v: PlantVertex, tree: Standing) -> vec3f {
   let leaf = v.looks.w > .3;
   var base = leafColour(plant, tree.dice, tree.foot.xz);
   if (leaf && v.looks.w < .8) { base = vec3f(.15, .105, .06); }
-  return Leaf(projectWorld(p), p, n, v.uv * UV_REACH, vec4f(ambient(n) * fall.sky + lampsOn(p, n) * (.4 + .6 * fall.sky), sun),
+  return Leaf(projectWorld(p), p, n, v.uv * UV_REACH, vec4f(ambient(n) * fall.sky + lampsOn(p, n, tree.street) * (.4 + .6 * fall.sky), sun),
     vec4f(base, plant.green.a), vec4f(plant.wood.rgb, tree.giving), vec2u(u32(round(v.looks.x * 255)), u32(leaf)));
 }
 struct Shown { @location(0) colour: vec4f, @builtin(sample_mask) mask: u32 }
@@ -232,7 +232,7 @@ fn picture(tree: vec4u, corner: u32, eye: vec3f) -> Picture {
   }
   let p = middle + turnedBy(q * t.scale, t.turn);
   let giving = select(.502 - .498 * (1 + t.giving), .498 * t.giving, t.giving >= 0);
-  let beside = ambient(normalize(vec3f(v.x, .15, v.z))) + lampsOn(t.foot + vec3f(0, t.height * .6, 0), v);
+  let beside = ambient(normalize(vec3f(v.x, .15, v.z))) + lampsOn(t.foot + vec3f(0, t.height * .6, 0), v, t.street);
   let above = ambient(vec3f(0, 1, 0));
   return Picture(vec4f(0), p + sway(t.foot, t.height, p.y - t.foot.y), vec4f(uv[0], uv[1]), vec4f(uv[2], plant.frame.x + q.y, at.x * plant.frame.z),
     vec4u(u32(first.x) | (u32(first.y) << 4) | (u32(third.x) << 8) | (t.plant << 16),

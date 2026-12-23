@@ -82,6 +82,7 @@ fn shade(s: Surface) -> vec3f {
     for (var i = 0u; i < LIGHTS; i++) {
       let delta = f.lamps[i].xyz - s.p;
       let power = f.lamps[i].w * lamps * 485 / (6 + dot(delta, delta));
+      if (power < .004) { continue; } // most of the land lies out of reach of the lamps
       let l = normalize(delta);
       light += direct(n, v, l, diffuse, f0, s.rough) * vec3f(.98, .97, .92) * power * smoothstep(.1, .66, l.y);
     }

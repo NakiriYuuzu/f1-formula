@@ -49,7 +49,9 @@
       let u = at.x / pitch;
       let seen = 1 - smoothstep(.12, .45, length(vec2f(dot(dx.xz, vec2f(-down.y, down.x)), dot(dy.xz, vec2f(-down.y, down.x)))) / pitch);
       let seam = smoothstep(.42, .48, abs(fract(u) - .5));
-      s.base *= (.82 + .36 * coarse) * (1 - .22 * seam * seen);
+      // Laid in lanes that have not all weathered alike.
+      let lane = floor(vec2f(at.x / 1.04, at.y / 9.5));
+      s.base *= (.76 + .34 * coarse) * (.86 + .2 * hash(lane)) * (1 - .22 * seam * seen);
       s.base = mix(s.base, vec3f(.13, .07, .035), .3 * smoothstep(.7, .95, noise(vec2f(at.x * .8, at.y * .12))));
       lean.x = select(.6 * sin(u * 6.283), 1.1 * seam * sign(fract(u) - .5), in.kind == SHEET) * seen;
       s.rough = .5;

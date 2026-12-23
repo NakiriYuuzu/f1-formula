@@ -11,6 +11,8 @@ const LAMPS: Partial<Record<string, readonly [spacing: number, height: number]>>
   motorway: [42, 11], trunk: [38, 11], primary: [34, 10], secondary: [33, 9], tertiary: [33, 8], residential: [36, 6.5], unclassified: [40, 7], living_street: [30, 5], pedestrian: [26, 4.5], service: [52, 6] };
 /** Posts stand up to this far from the lap. Beyond, only their light is drawn (m). */
 export const POSTS = 420;
+/** What the ground and the trees under full street light get of it. Its colour lies between sodium and white lamps. */
+export const STREET_LIGHT = [2.5, 1.95, 1.35] as const;
 /** Lights of the country beyond the near survey, at most. */
 const DISTANT = 60000;
 

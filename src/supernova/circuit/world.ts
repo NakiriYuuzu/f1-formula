@@ -9,7 +9,7 @@ import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
 import { Batch, frame, type Point } from './geometry';
 import type { Ground } from './ground';
-import { CLIMATES, TILES } from './landMaps';
+import { climateOf, TILES } from './landMaps';
 import { buildQuays } from './quays';
 import { raceDetails } from './racing';
 import { kerbRise } from './route';
@@ -42,7 +42,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
   const roadUV: number[] = [];
   const edge = new Batch('Edge paint', 0xf2f1e6, .65);
   const stripes = [new Batch('Red kerbs', 0xdd2436, .65, 'kerb'), new Batch('White kerbs', 0xf7f5ed, .65, 'kerb')];
-  const { verge: soil, tiles: [ground] } = CLIMATES[t.def.biome];
+  const { verge: soil, tiles: [ground] } = climateOf(t.def);
   const verge = new Batch('Verges', new Color(...soil).getHex(), .97, ground === TILES.sand ? 'sand' : 'grass');
   const gravel = new Batch('Gravel traps', 0x8e877a, .96, 'gravel');
   const besideUV = new Map([[verge, [] as number[]], [gravel, []]]); // metres from the tarmac, metres along the lap

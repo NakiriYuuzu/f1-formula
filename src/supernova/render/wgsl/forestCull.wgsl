@@ -16,7 +16,7 @@ fn put(list: u32, tree: vec4u) {
 }
 // How far a plant has given way, 0 to 1, in 7 bits. `later`: it is the one that takes over.
 fn giving(tree: vec4u, t: f32, later: bool) -> vec4u {
-  return vec4u(tree.xy, (tree.z & 0x1C00FFFF) | (u32(round(saturate(t) * 127)) << 16) | select(0u, 1u << 23, later), tree.w);
+  return vec4u(tree.xy, (tree.z & 0xFC00FFFF) | (u32(round(saturate(t) * 127)) << 16) | select(0u, 1u << 23, later), tree.w);
 }
 fn seen(centre: vec3f, radius: f32) -> bool {
   for (var i = 0; i < 4; i++) { if (dot(cull.planes[i], vec4f(centre, 1)) < -radius) { return false; } }
@@ -68,7 +68,7 @@ fn sort(tree: vec4u) {
   }
   if (cull.focus.w > 0 && distance(foot.xz, cull.focus.xz) < cull.focus.w && height > 3) { put(AROUND, giving(tree, 0, false)); }
   if (CASTING && (!bush || away < 60) && shades(centre, bound) && shadowSeen(centre, height, bound)) { put(CASTERS + plant, tree); }
-  if (f.wet > 0 && away < MIRRORED) {
+  if (away < select(select(0., 2 * MIRRORED, f.mirrorLevel > -1e5), MIRRORED, f.wet > 0)) {
     let image = centre - f.roadPlane.xyz * (2 * dot(f.roadPlane, vec4f(centre, 1)));
     if (seen(image, bound) && dot(f.roadPlane, vec4f(foot, 1)) > -4) { put(IMAGES, giving(tree, 0, false)); }
   }

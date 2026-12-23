@@ -28,7 +28,7 @@ export interface Climate {
   green: [number, number];
 }
 const { turf, meadow, dirt, sand } = TILES;
-const common = { built: [.128, .125, .119], water: [.012, .03, .034], rock: [.2, .185, .16], snow: [.78, .81, .85] } satisfies Partial<Climate['land']>;
+const common = { built: [.105, .102, .096], water: [.012, .03, .034], rock: [.2, .185, .16], snow: [.78, .81, .85] } satisfies Partial<Climate['land']>;
 export const CLIMATES: Record<Biome, Climate> = {
   temperate: { land: { ...common, forest: [.03, .047, .017], grass: [.076, .108, .034], crop: [.13, .125, .05], bare: [.18, .145, .1] },
     verge: [.062, .09, .03], tiles: [turf, turf, dirt], crag: .8, green: [.85, .45] },
@@ -43,6 +43,9 @@ export const CLIMATES: Record<Biome, Climate> = {
   city: { land: { ...common, forest: [.04, .055, .022], grass: [.105, .115, .045], crop: [.14, .13, .06], bare: [.32, .255, .18], rock: [.255, .215, .17] },
     verge: [.068, .1, .03], tiles: [turf, meadow, dirt], crag: .55, green: [.5, 0] },
 };
+/** Singapore is a city, but one in a garden: between its houses lies turf. */
+export const climateOf = ({ id, biome }: { id: string; biome: Biome }): Climate =>
+  id === 'singapore' ? { ...CLIMATES.tropical, green: [.7, .25] } : CLIMATES[biome];
 
 /** Levels of detail: the node spacing doubles from each to the next, from STEPS[0]. The first two exist only beside the lap. */
 export const LEVELS = 8;
@@ -81,6 +84,8 @@ export interface LandMaps {
   /** How the colour of a place differs from the mean of its kind of land, over TINT, near and far. Alpha: light of street lamps, see ../city/streets.ts. */
   tint: Picture[];
   roads: Picture;
+  /** Direction of most streets, east and south: yards lie as they do. */
+  streets: [number, number];
 }
 
 /** A slope component: fine near level ground, where the light shows it. The shader squares it. */
@@ -160,6 +165,18 @@ function roadMap(roads: GroundData['roads'], x0: number, z0: number, step: numbe
     }
   }
   return Uint8Array.from(reach, d => Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, d / ROAD_REACH))));
+}
+
+/** The way that the most metres of streets run, or lie across. */
+function streetsOf(roads: GroundData['roads']): [number, number] {
+  let x = 0, z = 0;
+  for (const { line } of roads) for (let i = 0; i + 3 < line.length; i += 2) {
+    const dx = line[i + 2] - line[i], dz = line[i + 3] - line[i + 1], turn = 4 * Math.atan2(dz, dx), length = Math.hypot(dx, dz);
+    x += length * Math.cos(turn);
+    z += length * Math.sin(turn);
+  }
+  const turn = Math.atan2(z, x) / 4;
+  return [Math.cos(turn), Math.sin(turn)];
 }
 
 /** `photo`: public/geo/<id>/ground.webp, 768 x 768 RGBA. */
@@ -318,7 +335,7 @@ export function mapLand(ground: GroundData, climate: Climate, photo?: ArrayLike<
   for (const [ring, data] of tints.entries()) for (let k = 0; k < count; k++) if (ground.cover[ring][k] === COVER.water) data.fill(Math.round(255 / TINT), 4 * k, 4 * k + 3);
   const tint = tints.map(data => picture(padded(data, SIZE, SIZE, RING, RING, 4), RING, RING, mipsOf(RING)));
   const roads = picture(roadMap(ground.roads, near.x0 * scale, near.z0 * scale, (SIZE - 1) * STEPS[1] / ROADS, ROADS, ROADS, .5), ROADS, ROADS, 6, 1);
-  return { heights, base: [nearBase, farBase], step: [nearStep, farStep], beside, relief: reliefs, colours: colour, cover, tint, roads };
+  return { heights, base: [nearBase, farBase], step: [nearStep, farStep], beside, relief: reliefs, colours: colour, cover, tint, roads, streets: streetsOf(ground.roads) };
 }
 
 /** What grows on a shore goes on under the water for a few nodes. Beyond them the bed is bare. */
@@ -338,7 +355,7 @@ function ashore(classes: Uint8Array) {
 const PHOTO: Record<Land, number> = { forest: .75, grass: .85, crop: 1, built: .5, bare: .8, water: .3, rock: .6, snow: .3 };
 
 /** How far it decides the colour of a kind of land as a whole, and the light that haze adds to it. */
-const TRUST: Record<Land, number> = { forest: .25, grass: .4, crop: .4, built: .45, bare: .4, water: 0, rock: 0, snow: 0 };
+const TRUST: Record<Land, number> = { forest: .25, grass: .4, crop: .4, built: .2, bare: .4, water: 0, rock: 0, snow: 0 };
 const HAZE = [.018, .02, .028];
 /** Reflectance of a white pixel. The values between are proportional: Sentinel-2's true-colour pictures have no gamma. */
 const WHITE = .3558;

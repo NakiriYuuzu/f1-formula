@@ -82,6 +82,49 @@ fn cropRows(at: vec2f, footprint: f32) -> Rows {
     select(vec2f(cos(turn), sin(turn)), vec2f(-sin(turn), cos(turn)), seed > .5) * cos(v * 8.4) * .22 * fine);
 }
 
+// Two noises for little more than one.
+fn noises(p: vec2f) -> vec2f {
+  let i = floor(p);
+  let s = fract(p) * fract(p) * (3 - 2 * fract(p));
+  return mix(mix(pair(i), pair(i + vec2f(1, 0)), s.x), mix(pair(i + vec2f(0, 1)), pair(i + 1), s.x), s.y);
+}
+fn pair(p: vec2f) -> vec2f {
+  let h = hash(p);
+  return vec2f(h, fract(h * 97.31));
+}
+// The share of a pixel in stripes this wide that repeat every `period`.
+fn stripe(x: f32, half: f32, px: f32, period: f32) -> f32 {
+  let off = abs(fract(x / period + .5) - .5) * period;
+  return mix(saturate((half - off) / max(px, .001) + .5), 2 * half / period, smoothstep(.4, 1.1, px / period));
+}
+// What people have laid between their houses, over its mean: yards of old and new tarmac, some with parking bays, and of slabs, in
+// plots along the streets, with pavements beside the roads. `road`: metres from the next one.
+const PLOT = vec2f(47, 31);
+fn yardAt(at: vec2f, road: f32, footprint: f32) -> f32 {
+  let q = vec2f(dot(at, land.streets.xy), dot(at, vec2f(-land.streets.y, land.streets.x)));
+  let p = q / PLOT;
+  let shift = vec2f(p.x + .41 * f32(i32(floor(p.y)) % 5), p.y);
+  let plot = floor(shift);
+  let place = (shift - plot) * PLOT;
+  let kind = hash(plot + 4.7);
+  var shade = .5 + .55 * hash(plot + 9.1);
+  let slabs = (stripe(q.x, .012, footprint, 1.2) + stripe(q.y, .012, footprint, .8)) * .5;
+  if (kind > .74) { shade = 1.45 * (1 - slabs) * (.93 + .14 * hash(floor(q / vec2f(1.2, .8)))); }
+  else if (kind < .45) {
+    // Two double rows of bays with lanes between them.
+    let deep = abs(fract(place.y / 15.5) - .5) * 15.5;
+    shade += 2.4 * stripe(place.x, .06, footprint, 2.6) * smoothstep(2.6, 2.9, deep);
+  }
+  // Kerbs around the plots, and patches where the ground was opened.
+  let edge = min(min(place.x, PLOT.x - place.x), min(place.y, PLOT.y - place.y));
+  shade = mix(shade, 1.35, saturate((.35 - edge) / max(footprint, .02) + .5) * saturate(.7 / max(footprint, .7)));
+  if (footprint < 1.5) { shade *= 1 - .22 * step(.8, hash(floor(q / vec2f(5.3, 3.1)) + 31)) * step(kind, .74); }
+  shade = mix(shade, .95, smoothstep(6, 26, footprint));
+  let pavement = smoothstep(2.6, 2.4 - footprint, road);
+  let kerb = saturate((.16 - abs(road - .1)) / max(footprint, .02) + .5) * saturate(.32 / max(footprint, .32));
+  return mix(shade, mix(1.5 * (1 - slabs), 2.1, kerb), pavement);
+}
+
 // The crown the eye meets when it looks at a wood from the side: place, and how much light gets down to it.
 const CROWNS = 64.;
 const CROWN_DEPTH = 9.;
@@ -113,7 +156,9 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   let v = view / away;
 
   // Borders between kinds of land run ragged: the maps have one node every 10 or 80 m.
-  let ragged = (vec2f(noise(at / 21), noise(at / 21 + 37)) - .5) * 15 + (vec2f(noise(at / 5.7), noise(at / 5.7 + 71)) - .5) * 6;
+  let wide = noises(at / 21);
+  let fine = noises(at / 5.7);
+  let ragged = (wide - .5) * 15 + (fine - .5) * 6;
   let near = (at - land.rings[0].xy) * land.rings[0].z - .498;
   let inner = 1 - smoothstep(.43, .49, max(abs(near.x), abs(near.y)));
   var lie: Lie;
@@ -166,7 +211,8 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   let detail = nearTile(footprint) * (1 - closed) * (1 - smoothstep(.4, .8, water));
   // Each kind keeps to patches of its own close by, and from far they blend.
   let share = kinds[second] / max(kinds[first] + kinds[second], .001);
-  let width = mix(.1, .5, smoothstep(.6, 6, footprint));
+  // Grass wears off at the edge of a yard, slowly.
+  let width = mix(select(.1, .4, first == 3 || second == 3), .5, smoothstep(.6, 6, footprint));
   var patchy = share - .5;
   if (share > .03) { patchy += (.5 * noise(at / 19) + .8 * noise(at / 6.3) + .5 * noise(at / 1.7) - .9) * 2 * share; }
   var lean = vec2f(0);
@@ -192,16 +238,18 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     tint = mix(vec3f(1), tile.tint, detail * .85);
     lean = tile.lean * detail;
   }
-  var total = vec3f(0);
+  var laid = land.colours[3].rgb;
+  if (kinds[3] > .05) { laid *= yardAt(at, road, footprint); }
+  var total = kinds[3] * (laid - land.colours[3].rgb);
   var sum = 0.;
   for (var i = 0u; i < 9; i++) { total += kinds[i] * land.colours[i].rgb; sum += kinds[i]; }
   let blurred = max(smoothstep(2, 9, footprint), closed);
   if (mown > 0) { lie.tint = mix(lie.tint, vec3f(.9 + .2 * noise(at / 14)), mown); }
-  var colour = mix(mix(land.colours[first].rgb, land.colours[second].rgb, mixed), total / max(sum, .01), blurred) * lie.tint * tint;
+  var colour = mix(mix(select(land.colours[first].rgb, laid, first == 3), select(land.colours[second].rgb, laid, second == 3), mixed), total / max(sum, .01), blurred) * lie.tint * tint;
   // Meadows are lush in one place and dry in the next.
   let meadow = (lie.low.y + .4 * lie.low.z) * (1 - mown);
   if (meadow > .05 && footprint < 30) {
-    var lush = .15 + .4 * mix(noise(at / 43), .5, smoothstep(9, 30, footprint)) + .3 * mix(noise(at / 9.7 + 11), .5, smoothstep(2, 7, footprint));
+    var lush = .15 + .4 * mix(wide.x, .5, smoothstep(6, 20, footprint)) + .3 * mix(fine.y, .5, smoothstep(1.5, 5, footprint));
     if (footprint < 2) { lush += .3 * (noise(at / 2.6 + 5) - .5) * (1 - smoothstep(.5, 2, footprint)); }
     colour *= mix(vec3f(1), mix(vec3f(1.22, 1.1, .92), vec3f(.76, .87, .84), smoothstep(.3, .7, lush)), meadow);
   }
@@ -219,8 +267,12 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   // Mowers go round the track.
   colour *= 1 + .1 * mown * sin(aside * 1.7) * (1 - smoothstep(.4, 2, footprint));
   // Little light comes down between trunks, most of it in flecks.
-  let flecks = mix(smoothstep(.45, .8, .6 * noise(at / 2.1) + .4 * noise(at / .7)), .3, smoothstep(.3, 1.5, footprint));
-  colour *= mix(1, .22 + .5 * flecks, lie.low.x * (1 - mown) * (1 - crowned));
+  let shaded = lie.low.x * (1 - mown) * (1 - crowned);
+  if (shaded > .02) {
+    var flecks = .3;
+    if (footprint < 1.5) { flecks = mix(smoothstep(.45, .8, .6 * noise(at / 2.1) + .4 * noise(at / .7)), .3, smoothstep(.3, 1.5, footprint)); }
+    colour *= mix(1, .22 + .5 * flecks, shaded);
+  }
   if (closed * crowned > .02) {
     let k = closed * crowned * (1 - smoothstep(6, 24, footprint));
     let crown = crownAt(p, v, lie.n, min(length(dx), length(dy)));
@@ -281,6 +333,6 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   s.dielectric = mix(.022, .04, max(max(paved, water), f.wet));
   s.water = water * .6;
   // Streets are dark by day and still the brightest thing at night: the lamps stand along them.
-  s.glow = mix(colour, vec3f(.15, .14, .125), .65) * vec3f(1, .7, .42) * (lie.lamps * f.night * 2.2);
+  s.glow = mix(colour, vec3f(.1), .25) * STREET_LIGHT * (lie.lamps * f.night);
   return vec4f(shade(s), 1);
 }

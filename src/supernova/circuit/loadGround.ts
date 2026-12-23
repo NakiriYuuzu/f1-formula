@@ -6,7 +6,7 @@ import { plantWoods, type Woods } from '../flora/planting';
 import { buildPlant, type Plant } from '../flora/shapes';
 import earth from './earth.json';
 import { layGround, type GroundData } from './ground';
-import { CLIMATES, mapLand, type LandMaps } from './landMaps';
+import { climateOf, mapLand, type LandMaps } from './landMaps';
 import { siteOf, standAt } from './site';
 import { mapWater, tonesOf, type WaterMaps } from './waterMaps';
 
@@ -36,7 +36,7 @@ export async function makeLand(track: BuiltTrack, base: string): Promise<Land> {
   // A piece of a stand is six samples long.
   const data = layGround(track, geo, scale, { ...ctx, stands: (i, side) => [i - 3, i, i + 3].some(k => standAt(ctx, (k + track.count) % track.count, side)) });
   const woods = plantWoods(data, id, biome, ctx);
-  return { data, maps: mapLand(data, CLIMATES[biome], photo), water: mapWater(data, tonesOf(id, biome)), woods, plants: woods.plants.map(({ name, seed }) => buildPlant(name, seed)) };
+  return { data, maps: mapLand(data, climateOf(track.def), photo), water: mapWater(data, tonesOf(id, biome)), woods, plants: woods.plants.map(({ name, seed }) => buildPlant(name, seed)) };
 }
 
 /** The ground with its buildings. */

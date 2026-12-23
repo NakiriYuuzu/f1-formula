@@ -10,6 +10,7 @@ import { inRangeS } from '../../track/loop';
 import { distances, groundOf } from '../circuit/ground';
 import type { Land } from '../circuit/loadGround';
 import { siteOf } from '../circuit/site';
+import { lightWoods } from '../flora/planting';
 import { areaOf, centreOf, cut, inset, inside, outward, reversed, simplified, type Ring } from './outline';
 import { regionOf, STYLES, styleNames, type Region, type Style } from './regions';
 import { LANDMARKS, type Site } from './landmarks';
@@ -48,7 +49,7 @@ const pick = (list: string, r: number) => { const all = words(list); return all[
 const float = new Float32Array(1), bits = new Uint32Array(float.buffer);
 const asBits = (v: number) => { float[0] = v; return bits[0]; };
 
-export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
+export function layTown(track: BuiltTrack, { data, maps, woods }: Land): Town {
   const { scale, buildings, near } = data, ground = groundOf(data), { ctx } = siteOf(track), { frame, tunnels } = ctx, { id, street } = track.def;
   const region = regionOf(id, track.def.biome), solid = new Solid(), { gone = [], looks = [], draw: model } = LANDMARKS[id] ?? {};
 
@@ -70,6 +71,7 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
   };
   const decks = decksOf(data, ground, track, frame), { lamps, light, farLight } = lampsOf(data, ground, frame, distance, street ? 450 : 0, decks);
   lightGround(maps, [light, farLight]);
+  lightWoods(woods, data, light);
   const lightAt = (x: number, z: number) => {
     const i = Math.round((x - near.x0) / near.step), j = Math.round((z - near.z0) / near.step);
     return i < 0 || j < 0 || i >= SIZE || j >= SIZE ? 0 : Math.min(1, light[j * SIZE + i]);
@@ -192,7 +194,23 @@ export function layTown(track: BuiltTrack, { data, maps }: Land): Town {
     house.top = low + 1.1 * Math.sqrt(area) + 3;
   });
 
-  const order = houses.map((_, n) => n).sort((a, b) => houses[a].cell - houses[b].cell);
+  // Parts of a building may hang with nothing drawn below or beside them: the survey lacks it, or the lap took it. The tall go down
+  // to the ground, the rest go.
+  const held = houses.map(({ b }) => b.kind === 'roof' || !b.base), rests = (x: number, z: number, bottom: number) =>
+    blocks.get(block(x, z))?.some(n => held[n] && houses[n].bottom < bottom && houses[n].top > bottom - 4 && inside(houses[n].ring, x, z));
+  for (const n of houses.map((_, n) => n).filter(n => !held[n]).sort((a, b) => houses[a].bottom - houses[b].bottom)) {
+    const { b, ring, x, z, low, bottom, top } = houses[n];
+    held[n] = !!rests(x, z, bottom);
+    for (let i = 0; i < ring.length && !held[n]; i += 2) {
+      const j = (i + 2) % ring.length, [nx, nz] = outward(ring, i), mx = (ring[i] + ring[j]) / 2, mz = (ring[i + 1] + ring[j + 1]) / 2;
+      held[n] = [-1.5, .7].some(d => rests(mx + nx * d, mz + nz * d, bottom));
+    }
+    if (held[n] || top - bottom < b.base) continue;
+    held[n] = true;
+    Object.assign(houses[n], { b: { ...b, base: 0 }, bottom: low - 1 });
+  }
+
+  const order = houses.map((_, n) => n).filter(n => held[n]).sort((a, b) => houses[a].cell - houses[b].cell);
   const walls: number[] = [], people: number[] = [], indices: number[] = [], cells: Cell[] = [];
   let roofs: number[] = [], details: number[] = [];
 

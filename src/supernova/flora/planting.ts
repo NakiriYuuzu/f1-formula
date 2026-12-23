@@ -29,6 +29,7 @@ export interface Woods {
   /**
    * Four words a plant, chunk by chunk: x and z as floats, then
    * height of the ground in 16 bits (base + step * n), its slope in x and z in 5 bits each, how closed the wood around it is in 3,
+   * how much light of street lamps falls on it in 3 (lightWoods),
    * and height of the plant in 8 bits, turn in 7, width in 4, index in `plants` in 5, a random number in 8.
    */
   trees: Uint32Array<ArrayBuffer>;
@@ -44,10 +45,10 @@ function dice(i: number, j: number, salt: number) {
   return next;
 }
 
-/** Marks what roads, buildings and water cover, with the space they need around them. */
+/** Marks what roads and water (1) and buildings (2) cover, with the space they need around them. */
 function occupied({ near, scale, roads, buildings, water }: GroundData) {
   const taken = new Uint8Array(CELLS * CELLS), x0 = near.x0 * scale, z0 = near.z0 * scale;
-  function stroke(line: ArrayLike<number>, reach: number, closed: boolean) {
+  function stroke(line: ArrayLike<number>, reach: number, closed: boolean, mark: number) {
     const n = line.length / 2, r = (reach + HALF_CELL) / CELL;
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       const j = (i + 1) % n, ax = (line[2 * i] - x0) / CELL - .5, az = (line[2 * i + 1] - z0) / CELL - .5, bx = (line[2 * j] - x0) / CELL - .5, bz = (line[2 * j + 1] - z0) / CELL - .5;
@@ -55,11 +56,11 @@ function occupied({ near, scale, roads, buildings, water }: GroundData) {
       const right = Math.min(CELLS - 1, Math.max(ax, bx) + r), low = Math.min(CELLS - 1, Math.max(az, bz) + r);
       for (let q = Math.max(0, Math.ceil(Math.min(az, bz) - r)); q <= low; q++) for (let p = Math.max(0, Math.ceil(Math.min(ax, bx) - r)); p <= right; p++) {
         const t = clamp01(((p - ax) * dx + (q - az) * dz) / length);
-        if ((p - ax - t * dx) ** 2 + (q - az - t * dz) ** 2 < r * r) taken[q * CELLS + p] = 1;
+        if ((p - ax - t * dx) ** 2 + (q - az - t * dz) ** 2 < r * r) taken[q * CELLS + p] = mark;
       }
     }
   }
-  function fill(rings: ArrayLike<number>[]) {
+  function fill(rings: ArrayLike<number>[], mark: number) {
     let top = Infinity, bottom = -Infinity;
     for (let i = 1; i < rings[0].length; i += 2) { top = Math.min(top, rings[0][i]); bottom = Math.max(bottom, rings[0][i]); }
     for (let q = Math.max(0, Math.ceil((top - z0) / CELL - .5)); q <= Math.min(CELLS - 1, (bottom - z0) / CELL - .5); q++) {
@@ -71,20 +72,26 @@ function occupied({ near, scale, roads, buildings, water }: GroundData) {
       crossings.sort((a, b) => a - b);
       for (let i = 0; i + 1 < crossings.length; i += 2) {
         const from = Math.max(0, Math.ceil((crossings[i] - x0) / CELL - .5)), to = Math.min(CELLS - 1, Math.floor((crossings[i + 1] - x0) / CELL - .5));
-        if (to >= from) taken.fill(1, q * CELLS + from, q * CELLS + to + 1);
+        if (to >= from) taken.fill(mark, q * CELLS + from, q * CELLS + to + 1);
       }
     }
   }
-  for (const { line, width, tunnel } of roads) if (!tunnel) stroke(line, width / 2 + KERBSIDE, false);
-  for (const [areas, reach] of [[buildings, WALLSIDE], [water.polygons, SHORE]] as const) for (const { ring, holes } of areas) {
-    fill([ring, ...holes]);
-    for (const edge of [ring, ...holes]) stroke(edge, reach, true);
+  for (const { line, width, tunnel } of roads) if (!tunnel) stroke(line, width / 2 + KERBSIDE, false, 1);
+  for (const { line, width } of water.rivers) stroke(line, width / 2 + SHORE, false, 1);
+  for (const [areas, reach, mark] of [[water.polygons, SHORE, 1], [buildings, WALLSIDE, 2]] as const) for (const { ring, holes } of areas) {
+    fill([ring, ...holes], mark);
+    for (const edge of [ring, ...holes]) stroke(edge, reach, true, mark);
   }
-  for (const { line, width } of water.rivers) stroke(line, width / 2 + SHORE, false);
   return (x: number, z: number) => {
     const p = Math.floor((x * scale - x0) / CELL), q = Math.floor((z * scale - z0) / CELL);
-    return p < 0 || q < 0 || p >= CELLS || q >= CELLS || taken[q * CELLS + p] > 0;
+    return p < 0 || q < 0 || p >= CELLS || q >= CELLS ? 1 : taken[q * CELLS + p];
   };
+}
+
+/** Street lamps shine into the trees beside them. `light`: at the near nodes, up to 1. */
+export function lightWoods({ trees }: Woods, { near }: GroundData, light: ArrayLike<number>) {
+  const at = new Float32Array(trees.buffer), node = (v: number, from: number) => Math.max(0, Math.min(SIZE - 1, Math.round((v - from) / near.step)));
+  for (let k = 0; k < trees.length; k += 4) trees[k + 2] = (trees[k + 2] & 0x1FFFFFFF | Math.round(7 * Math.min(1, light[node(at[k + 1], near.z0) * SIZE + node(at[k], near.x0)])) << 29) >>> 0;
 }
 
 /** Radius of the crown of a species for each metre of its height. */
@@ -106,7 +113,9 @@ export function plantWoods(data: GroundData, circuit: string, biome: Biome, { ex
   // Two builds of what is seen most, so that no two neighbours look alike from every side.
   const plants = names.flatMap(name => Array.from({ length: flora.wood.some(([wood, share]) => wood === name && share >= .3) ? 2 : 1 }, (_, seed) => ({ name, seed })));
   const builds = new Map(names.map(name => [name, plants.map((p, i) => p.name === name ? i : -1).filter(i => i >= 0)]));
-  const isTaken = occupied(data);
+  const takenBy = occupied(data);
+  /** Is there no building within so many metres? Asked around and halfway, as walls stand at least that wide. */
+  const airy = (x: number, z: number, reach: number) => reach < 0 || [[1, 0], [.7, .7], [0, 1], [-.7, .7], [-1, 0], [-.7, -.7], [0, -1], [.7, -.7]].every(([a, b]) => takenBy(x + a * reach, z + b * reach) < 2 && takenBy(x + a * reach / 2, z + b * reach / 2) < 2);
   let low = Infinity, high = -Infinity;
   for (const h of near.heights) { if (h < low) low = h; if (h > high) high = h; }
   for (const h of corridor.heights) { if (h < low) low = h; if (h > high) high = h; }
@@ -122,10 +131,10 @@ export function plantWoods(data: GroundData, circuit: string, biome: Biome, { ex
   /** Plants one where it is allowed. `tall` in metres. */
   function plant(name: SpeciesName, x: number, z: number, tall: number, closed: number, random: () => number) {
     const free = beside(x, z), bush = speciesOf(name).form.kind === 'bush', wide = .8 + .4 * random();
-    if (free <= (bush ? TRUNK_FREE - .5 : TRUNK_FREE) || isTaken(x, z)) return false;
+    if (free <= (bush ? TRUNK_FREE - .5 : TRUNK_FREE) || takenBy(x, z)) return false;
     const crown = spreadOf(name) * tall * wide;
-    // Beside the lap a crown is as wide as the barrier leaves it.
-    const fits = free > crown + 12 ? 1 : [1, .85, .7, .55].find(share => frame.isClear(x, z, crown * share + .5));
+    // Beside the lap a crown is as wide as the barrier leaves it, and beside a house or a stand as the wall does. Twigs may touch it.
+    const fits = [1, .85, .7, .55].find(share => (free > crown + 12 || free > crown * share * .85 && frame.isClear(x, z, crown * share + .5)) && airy(x, z, crown * share * .8 - WALLSIDE));
     if (!fits) return false;
     const height = Math.min(speciesOf(name).tallest, tall * Math.sqrt(fits)), width = wide * Math.sqrt(fits);
     for (const e of exclusions) if ((x - e.x) ** 2 + (z - e.z) ** 2 < (e.r + crown * fits * .7) ** 2) return false;

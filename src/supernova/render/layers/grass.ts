@@ -1,5 +1,5 @@
 import { TrackFrame } from '../../../render/track/trackFrame';
-import { CLIMATES, TILES } from '../../circuit/landMaps';
+import { climateOf, TILES } from '../../circuit/landMaps';
 import { besideTrack } from '../../circuit/verge';
 import { bindings } from '../bindings';
 import type { FrameView, LayerFactory, Sees } from '../layer';
@@ -15,7 +15,7 @@ const GROUPS = [[11, 1], [18, .55], [28, .28], [REACH + 4, .16]] as const;
 
 /** Real grass beside the track, on the verges the followed car passes. */
 export const grass: LayerFactory = async (gpu, { models }) => {
-  const { device, tier } = gpu, { layout: track, race } = models, climate = track && CLIMATES[track.def.biome];
+  const { device, tier } = gpu, { layout: track, race } = models, climate = track && climateOf(track.def);
   const none = { draw: {}, dispose() {} };
   if (!track || !models.land || !tier.grassBlades || climate?.tiles[0] !== TILES.turf) return none;
   const frame = new TrackFrame(track), values: number[] = [], centres: { x: number; y: number; z: number; radius: number; width: number }[] = [];

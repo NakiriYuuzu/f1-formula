@@ -138,9 +138,15 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
   let level = min(ceil(dense), 2);
   let group = floor(cell / exp2(level)) + 7.3 * level;
   var lit0 = hash(group + seed);
-  let bright = hash(group * 1.7 + seed + 5);
-  // Offices go dark by the room and by the floor.
-  if (kind == GLASS || kind == RIBBON) { let mean = .45 * hash(vec2f(floor(group.x / 5) + seed, group.y * 1.7)) + .55 * lit0; lit0 = 2 * mean * mean; }
+  var bright = hash(group * 1.7 + seed + 5);
+  var lampHue = hash(cell * 2.7 + seed);
+  // Offices are lit by the floor, in long runs of panes, and few rooms on their own.
+  if (kind == GLASS || kind == RIBBON) {
+    let run = vec2f(floor(cell.x / 13 + 7 * hash(vec2f(group.y, seed))), group.y);
+    lit0 = select(hash(run + seed + 1.9), lit0, bright > .82);
+    bright = .3 + .45 * hash(run * 1.7 + seed) + .12 * bright;
+    lampHue = hash(run * 2.3 + seed);
+  }
 
   if (!blank && at.y > 0 && style.size.x > 0) {
     let shop = (state & SHOPS) > 0 && cell.y == 0;
@@ -172,7 +178,7 @@ fn courses(at: vec2f, size: vec2f, joint: f32, px: vec2f, seed: f32) -> Brickwor
       edge *= cut;
     }
 
-    let lights = lampColour(style.warm, hash(cell * 2.7 + seed));
+    let lights = lampColour(style.warm, lampHue);
     let lit = mix(style.lit * .7, step(lit0, style.lit), clamp(1.1 - .3 * dense, .12, 1)) * (.25 + 2.1 * bright * bright);
     if (kind == GLASS) {
       // Floors hide behind darker panes. No pane lies quite flat, and every one mirrors its own piece of sky.
