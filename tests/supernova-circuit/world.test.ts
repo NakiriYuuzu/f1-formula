@@ -7,6 +7,9 @@ import { poseAt, projectToTrack } from '../../src/track/project';
 import { buildLayout, circuits } from '../../src/supernova/circuit/catalog';
 import { contact } from '../../src/supernova/circuit/route';
 import { buildWorld } from '../../src/supernova/circuit/world';
+import { WALL_WORDS } from '../../src/supernova/city';
+import { ROW_WORDS } from '../../src/supernova/city/stands';
+import type { Models } from '../../src/supernova/mesh';
 import { groundFor } from './land';
 import { Simulation } from '../../src/supernova/simulation';
 import { SceneData } from '../../src/supernova/pose';
@@ -36,6 +39,24 @@ test('practice scenery keeps both Madrid footbridges, and leaves lakes, towers a
   expect(madrid.filter(n => n.endsWith('-footbridge'))).toHaveLength(2);
   for (const name of [...madrid, ...suzuka]) expect(name).not.toMatch(/water|skyline|ferris-wheel/);
 }, 30000);
+
+test('the practice page gets houses, stands with people, street lamps and the Suzuka wheel', async () => {
+  const worker = new Worker(new URL('../../src/supernova/assets.worker.ts', import.meta.url).href);
+  const { track, layout, land } = await new Promise<Models>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<Models | { error: string }>) => 'error' in data ? reject(Error(data.error)) : resolve(data);
+    worker.onerror = event => reject(Error(event.message));
+    worker.postMessage({ id: 'suzuka', includeCars: false, base: new URL('../../public/', import.meta.url).href });
+  }).finally(() => worker.terminate());
+  expect(track.indices.length).toBeGreaterThan(0);
+  const { walls, people, lamps, vertices } = land!.town!;
+  expect(walls.length / WALL_WORDS).toBeGreaterThan(5000);
+  expect(people.length / ROW_WORDS).toBeGreaterThan(500);
+  expect(lamps.near.length / 4).toBeGreaterThan(50);
+  // The wheel stands by the final corner, higher than all else there.
+  const at = new Float32Array(vertices.buffer), i = Math.round(.942 * layout!.count), x = layout!.px[i] - 89 * layout!.rx[i], z = layout!.pz[i] - 89 * layout!.rz[i];
+  const near = Array.from({ length: at.length / 5 }, (_, v) => 5 * v).filter(v => Math.hypot(at[v] - x, at[v + 2] - z) < 30).map(v => at[v + 1]);
+  expect(Math.max(...near) - Math.min(...near)).toBeGreaterThan(45);
+}, 60000);
 
 for (const { id } of circuits) {
   test(`${id}: closed course, elevation and an unassisted dry and wet lap`, () => {

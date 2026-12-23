@@ -64,7 +64,7 @@ bun run tools/supernova/export.ts /tmp/supernova-models          # 11 個車隊 
 bun run tools/supernova/export.ts /tmp/supernova-ferrari ferrari --track=monaco # 單隊與指定賽道
 ```
 
-在 Blender 以 glTF 2.0 匯入。車隊檔預設使用第一位車手的車號；`wheel_FR_pivot` 控制右前輪旋轉，`hub_FR_pivot` 為不隨車輪自轉的輪座。賽道中的燈架、看台、車庫等保留獨立群組。離屏 GPU 檢查見[驗證說明](tools/bench/perf/README.md#supernova-native-webgpu)。
+在 Blender 以 glTF 2.0 匯入。車隊檔預設使用第一位車手的車號；`wheel_FR_pivot` 控制右前輪旋轉，`hub_FR_pivot` 為不隨車輪自轉的輪座。賽道中的燈架、計時架、車庫等保留獨立群組；指定賽道的檔案含路面、護欄、圍網、燈架、維修區與地標，不含遊戲載入時才產生的地形、建築、看台與樹木。離屏 GPU 檢查見[驗證說明](tools/bench/perf/README.md#supernova-native-webgpu)。
 
 維護資料時才需要執行 `bun run tools/supernova/import-routes.ts /tmp/supernova-route-cache`。工具會核對固定版本的 GeoJSON，透過 [OpenTopoData](https://www.opentopodata.org/datasets/srtm/) 取得高程，並重建 `src/supernova/circuit/routes.json`。已有的下載會從快取讀取。
 
