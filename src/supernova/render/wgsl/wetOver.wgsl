@@ -35,10 +35,5 @@ fn wetMirror(place: vec3f, pixel: vec2f, slope: vec2f, rough: f32) -> vec3f {
   let wet = textureLoad(water, vec2i(pos.xy), 0);
   if (wet.w < .002) { discard; }
   let place = fromEye(pos.xy, max(textureLoad(sceneDepth, vec2i(pos.xy), 0), 1e-7));
-  let light = wetMirror(place, pos.xy, wet.xy / wet.w, wet.z / wet.w) * wet.w;
-  // Occlusion takes a share of the picture (alpha), for which the road could only guess at this light: road.wgsl. Under a car there is
-  // little of it. Set right by about what the road gives by itself.
-  let guess = dot(skylight.horizon.rgb, LUMA);
-  let own = .07 * guess + .03 * f.night;
-  return vec4f(light, 1 - (own + guess * wet.w) / (own + dot(light, LUMA)));
+  return vec4f(wetMirror(place, pos.xy, wet.xy / wet.w, wet.z / wet.w) * wet.w, 0);
 }

@@ -593,10 +593,8 @@ fn byNight(s: Surface) -> vec4f {
 }
 @fragment fn people(in: Shape, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let s = dressed(in, front);
-  var light: vec4f;
-  if (FLOODLIT && f.night > BLACK && s.rough > .35 && s.metal == 0) { light = byNight(s); } else { light = lit(s); }
-  // A driver goes along with his car: a negative alpha keeps him out of the blur of the shutter, as in car.wgsl.
-  return vec4f(light.rgb, select(light.a, -.5 - light.a, bodies[in.ids.x].colours[4].w == 1));
+  if (FLOODLIT && f.night > BLACK && s.rough > .35 && s.metal == 0) { return byNight(s); }
+  return lit(s);
 }
 @fragment fn mirroredPeople(in: Shape) -> @location(0) vec4f {
   if (in.above < .01) { discard; }

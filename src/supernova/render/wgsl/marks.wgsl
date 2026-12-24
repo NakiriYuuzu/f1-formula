@@ -115,15 +115,26 @@ struct Worn { @location(0) light: vec4f, @location(1) water: vec4f }
       s.base = mix(vec3f(.03, .029, .028), vec3f(.36, .35, .33), smoothstep(.6, .7, noise(vec2f(height * 13, in.at.y * .6 + 9))) * (1 - .7 * smear));
       s.rough = .9;
     }
-    default: {
-      // Pressed out of the water: damp and dark, without its mirror. The stones are those of the road that shine through.
-      let edge = 1 - smoothstep(.4, 1, abs(x) + .3 * (streaks - .5));
-      cover = edge * in.strength * .5;
-      s.base = drenched(vec3f(roadMap.tar));
-      s.dielectric = .02;
-    }
+    default: {}
   }
   if (cover < .004) { discard; }
   // Rubber lies under the water.
   return Worn(vec4f(shade(s) * cover, cover), vec4f(0, 0, 0, select(cover, 0, in.kind == RUBBER)));
+}
+// A track in the wet: the damp road without its mirror. The stones are those that shine through. Behind a field of cars a dozen lie over one
+// another, so it has the quick light of a matt surface on level ground.
+@fragment fn pressed(in: Trail) -> Worn {
+  let streaks = mix(noise(vec2f(in.at.x * 9, in.at.y * 1.3)), .5, smoothstep(18, 70, length(in.p - f.eye)) * .7);
+  let cover = (1 - smoothstep(.4, 1, abs(in.at.x) + .3 * (streaks - .5))) * in.strength * .5;
+  if (cover < .004) { discard; }
+  const UP = vec3f(0, 1, 0);
+  const ROUGH = .85;
+  let v = normalize(f.eye - in.p);
+  let share = mirrored(vec3f(.02), ROUGH, saturate(v.y));
+  let base = drenched(vec3f(roadMap.tar)) * (1 - share);
+  var light = ambient(UP);
+  if (FLOODLIT && f.night > LAMPS_ON) { light += floodlitGround(in.p) * (f.night - LAMPS_ON) / (1 - LAMPS_ON); }
+  let sun = skylight.sun.rgb * (.31831 * max(f.sun.y, 0));
+  if (dot(sun, LUMA) > .02 * dot(light, LUMA)) { light += sun * visibility(in.p, UP); }
+  return Worn(vec4f((base * light + sky(reflect(-v, UP) + UP * (.7 * ROUGH * ROUGH), ROUGH) * share) * cover, cover), vec4f(0, 0, 0, cover));
 }

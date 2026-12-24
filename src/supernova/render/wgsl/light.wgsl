@@ -106,10 +106,11 @@ fn falling(s: Surface, film: Film) -> Falling {
   if (FLOODLIT) { light += diffuse * sun * (1 - seen); }
   return Falling(around, light, share);
 }
-// What leaves for the eye. Alpha: the share of it that comes from all around, which ambient occlusion may take away. A mirror
-// shows what hides the sky, a matt surface only loses its light: `dull` is what matt surfaces reflect.
+// What leaves for the eye. Alpha: how much of it comes from all around, which ambient occlusion may take away. It is an amount of light
+// like the colour and not a share of it, so it stays true where samples of two surfaces are averaged and where one is laid over the other.
+// A mirror shows what hides the sky, a matt surface only loses its light: `dull` is what matt surfaces reflect.
 fn leaving(all: vec3f, around: vec3f, dull: vec3f) -> vec4f {
-  return vec4f(all, saturate(dot(around + dull, LUMA) / max(dot(all, LUMA), .0001)));
+  return vec4f(all, min(dot(around + dull, LUMA), dot(all, LUMA)));
 }
 fn dullness(rough: f32) -> f32 { return smoothstep(.2, .7, rough); }
 // Light from a surface that mirrors nothing but the sky.

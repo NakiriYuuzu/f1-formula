@@ -160,7 +160,8 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     }
     pass(targets.lighting, sees, ['opaque', 'road', 'cutout', 'sky', 'transparent'], { label: 'scene',
       colorAttachments: [{ ...black, ...targets.color }, { ...black, ...(view.wet ? targets.puddles : targets.noPuddles) }], depthStencilAttachment: cleared(targets.depth, 'store') });
-    occlusion.encode(encoder, targets.open, !!view.wet, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
+    const open = tier.blurTaps > 0 && ([FRAME.travel, FRAME.turn].some(at => data.frame.subarray(at, at + 3).some(v => Math.abs(v) > 1e-6)) || data.frame[FRAME.aperture] > 0);
+    occlusion.encode(encoder, targets.open, !!view.wet || open, pass => { for (const layer of layers) layer.draw.occlusion?.(pass, current, sees); });
     gpu.mist.view = undefined;
     for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
     if (view.wet) reflections.find(encoder, targets.wet);
@@ -168,7 +169,6 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       view.wet ? pass => reflections.lay(pass, targets.wet) : undefined);
 
     const last = race?.last ?? true;
-    const open = [FRAME.travel, FRAME.turn].some(at => data.frame.subarray(at, at + 3).some(v => Math.abs(v) > 1e-6)) || data.frame[FRAME.aperture] > 0;
     post.encode(encoder, targets.glow, output.createView(), current, open, rect, last ? timer?.stop : undefined);
     if (last && timer) timer.submit(encoder);
     else device.queue.submit([encoder.finish()]);

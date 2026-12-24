@@ -33,7 +33,7 @@ export async function createReflections(gpu: SceneGpu, lap: RoadInputs, { width,
   const [soften, over, firstRange, nextRange, search] = await Promise.all([
     createSoften(gpu),
     gpu.screen({ label: 'wet over', module: gpu.module('wet over', gpu.air.wgsl, own.wgsl, wetOver), vertex: 'fullscreen', fragment: 'wetOver', input: gpu.air.layout, groups: [own.layout] },
-      { format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' } } }),
+      { format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }),
     gpu.compute({ label: 'ranges', module: ranging, entry: 'firstRange', groups: [shrink.layout] }),
     gpu.compute({ label: 'ranges', module: ranging, entry: 'nextRange', groups: [shrink.layout] }),
     gpu.compute({ label: 'search', module: gpu.module('search', `const LOOKS = ${tier.searchScale ? LOOKS : 0};`, input.wgsl, lap.wgsl, reflect, searchSource), entry: 'search', groups: [input.layout, lap.layout] }),

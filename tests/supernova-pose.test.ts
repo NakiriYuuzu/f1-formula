@@ -199,7 +199,7 @@ test('only the lamp itself flashes, not the spray and the wet road it lights', a
     expect(await wgsl(name)).not.toContain('lampNow(');
   }
   // The road finds the lamp in the picture by its alpha, lit or dark, and takes the same light from it.
-  expect(await wgsl('car')).toContain('if ((parts & OTHER) > 0 && in.kind == RAIN_LIGHT && in.signals.x > 0) { leaves.a = -.5 - LAMP_ALPHA; }');
+  expect(await wgsl('car')).toContain('if ((parts & OTHER) > 0 && in.kind == RAIN_LIGHT && in.signals.x > 0) { leaves.a = LAMP_ALPHA; }');
   expect(await wgsl('search')).toContain('let lamp = rearLamp(here.a);');
 });
 

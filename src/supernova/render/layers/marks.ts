@@ -12,11 +12,11 @@ import type { EffectsUniform } from './effects';
 export async function createMarks(gpu: SceneGpu, recorder: EffectsRecorder, fx: EffectsUniform, lap: RoadInputs) {
   const { device } = gpu;
   const seen = bindings(device, 2, 'marks', { fx: 'uniform Fx', marks: 'read array<Mark>' });
-  const pipelines = await gpu.litPipelines('transparent', { label: 'marks', module: gpu.module('marks', `const WET_LIFE = ${WET_LIFE}.;`, fx.wgsl, gpu.lighting.wgsl, seen.wgsl, lap.wgsl, LIGHTING, stones, markSource),
-    vertex: 'trail', fragment: 'worn', groups: [seen.layout, lap.layout], primitive: { topology: 'triangle-strip' }, water: true });
-  const parts = [{ ring: recorder.tracks, age: WET_LIFE }, { ring: recorder.marks, age: Infinity }].map(({ ring, age }) => {
+  const shared = { module: gpu.module('marks', `const WET_LIFE = ${WET_LIFE}.;`, fx.wgsl, gpu.lighting.wgsl, seen.wgsl, lap.wgsl, LIGHTING, stones, markSource), vertex: 'trail', groups: [seen.layout, lap.layout], primitive: { topology: 'triangle-strip' } as GPUPrimitiveState, water: true };
+  const [worn, pressed] = await Promise.all([gpu.litPipelines('transparent', { ...shared, label: 'marks', fragment: 'worn' }), gpu.litPipelines('transparent', { ...shared, label: 'tracks in the wet', fragment: 'pressed' })]);
+  const parts = [{ ring: recorder.tracks, age: WET_LIFE, pipelines: pressed }, { ring: recorder.marks, age: Infinity, pipelines: worn }].map(({ ring, age, pipelines }) => {
     const buffer = device.createBuffer({ label: 'marks', size: ring.data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    return { ring, age, buffer, group: seen.bind({ fx: fx.resource, marks: { buffer } }) };
+    return { ring, age, pipelines, buffer, group: seen.bind({ fx: fx.resource, marks: { buffer } }) };
   });
   /** A ring is drawn in two pieces when it has gone round. */
   function draw(pass: GPURenderPassEncoder, { capacity, head }: Ring, first: number) {
@@ -27,7 +27,7 @@ export async function createMarks(gpu: SceneGpu, recorder: EffectsRecorder, fx: 
   return {
     upload() { for (const { ring, buffer } of parts) ring.upload(device.queue, buffer); },
     transparent(pass: GPURenderPassEncoder, { floodlit, view: { time } }: FrameView) {
-      for (const { ring, age, group } of parts) {
+      for (const { ring, age, pipelines, group } of parts) {
         const first = ring.since(time, age);
         if (first === ring.head) continue;
         pass.setPipeline(pipelines[+floodlit]);

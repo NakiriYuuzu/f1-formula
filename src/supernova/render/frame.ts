@@ -31,9 +31,9 @@ const FIELDS = {
   startLights: 'f32', rain: 'f32', // lit start lights 0..5; 0..1
   rect: 'vec4f', // the view's place on the canvas: first pixel, size
   balance: 'vec3f', glow: 'f32', sharpen: 'f32', // white balance of the camera; see composite.wgsl
-  // While the shutter is open, see shutter.ts: how far the eye moves along the axes of the view (x right, y up, z back) and turns
+  // While the shutter is open, see shutter.ts: for how long (s), how far the eye moves along the axes of the view (x right, y up, z back) and turns
   // about them; distance of what is in focus and width of the lens (m); tangents of half the angle of view; the followed car in the view.
-  travel: 'vec3f', focus: 'f32', turn: 'vec3f', aperture: 'f32', subject: 'vec3f', halfView: 'vec2f',
+  exposed: 'f32', travel: 'vec3f', focus: 'f32', turn: 'vec3f', aperture: 'f32', subject: 'vec3f', halfView: 'vec2f',
   key: 'f32', // mean brightness of a well exposed picture, see exposure.wgsl
   candela: 'f32', // light of the scene for each 1000 cd/m2, or 1000 lux on a surface: for lamps of a known strength
   probe: 'vec3f', // where the car reflection probe stands

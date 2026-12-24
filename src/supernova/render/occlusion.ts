@@ -36,9 +36,9 @@ export async function createOcclusion(gpu: SceneGpu) {
     };
   }
 
-  /** Also makes the depth of half size, for reflections.ts when it is `wet`. `more` draws the occlusion stage of the layers. */
-  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, wet: boolean, more: (pass: GPURenderPassEncoder) => void) {
-    if (!on && !wet) return;
+  /** Also makes the depth of half size, for reflections.ts and blur.ts when they `ask`. `more` draws the occlusion stage of the layers. */
+  function encode(encoder: GPUCommandEncoder, view: ReturnType<typeof targets>, ask: boolean, more: (pass: GPURenderPassEncoder) => void) {
+    if (!on && !ask) return;
     const fill = (target: GPUTextureView, pipeline: GPURenderPipeline, group: GPUBindGroup, then?: (pass: GPURenderPassEncoder) => void) => {
       const pass = gpu.screenPass(encoder, { label: 'occlusion', colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);

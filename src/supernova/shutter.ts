@@ -1,4 +1,4 @@
-/** What a camera does to its picture while the shutter is open, for the blur in render/wgsl/shutter.wgsl. */
+/** What a camera does to its picture while the shutter is open, for the blur in render/blur.ts. */
 import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import type { Sky } from './daylight';
 
@@ -13,8 +13,8 @@ const CUT = { speed: 160, turn: 9 };
 /** Aperture of a long lens on the 36 mm x 24 mm of a photograph, and the widest front lens (m): 54 to 70 mm at 280 to 560 mm in the pictures from 2023 on. */
 const F_NUMBER = 6.3, WIDEST = .07;
 
-export interface Exposure { travel: number[]; turn: number[]; focus: number; aperture: number; halfView: number[]; subject: number[] }
-export const SHARP: Exposure = { travel: [0, 0, 0], turn: [0, 0, 0], focus: 0, aperture: 0, halfView: [1, 1], subject: [0, 0, 1e6] };
+export interface Exposure { exposed: number; travel: number[]; turn: number[]; focus: number; aperture: number; halfView: number[]; subject: number[] }
+export const SHARP: Exposure = { exposed: 0, travel: [0, 0, 0], turn: [0, 0, 0], focus: 0, aperture: 0, halfView: [1, 1], subject: [0, 0, 1e6] };
 
 const change = new Matrix4(), step = new Vector3(), turned = new Quaternion(), size = new Vector3();
 
@@ -44,9 +44,9 @@ export class Shutter {
     const open = strength * openFor(mounted, sky);
     const at = step.set(car.x, car.y + .5, car.z).applyMatrix4(camera.matrixWorldInverse).toArray(), tan = Math.tan(camera.fov * Math.PI / 360);
     return {
-      travel: this.speed.clone().multiplyScalar(open).toArray(), turn: this.spin.clone().multiplyScalar(open).toArray(),
+      exposed: open, travel: this.speed.clone().multiplyScalar(open).toArray(), turn: this.spin.clone().multiplyScalar(open).toArray(),
       focus: long ? -at[2] : 0, aperture: long ? Math.min(WIDEST, .012 / tan / F_NUMBER) : 0,
-      halfView: [tan * camera.aspect, tan], subject: mounted ? SHARP.subject : at,
+      halfView: [tan * camera.aspect, tan], subject: at,
     };
   }
 }

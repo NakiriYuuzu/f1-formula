@@ -31,22 +31,54 @@ export function uploadMesh(device: GPUDevice, mesh: Mesh) {
     pass.setIndexBuffer(indices, 'uint32');
   };
   draw.destroy = () => { vertices.destroy(); indices.destroy(); };
-  /** Some of its triangles, by the first float of their first vertex. Draws from the vertices of the whole, which has to stay. `starts`: places in the indices, in order. The result has the same in its own. */
-  draw.part = (keep: (vertex: number) => boolean, starts: readonly number[] = []) => {
-    const some: number[] = [], own: number[] = [];
-    for (let i = 0; i <= count; i += 3) {
-      while (starts[own.length] <= i) own.push(some.length);
-      if (i < count && keep(mesh.indices[i] * VERTEX_FLOATS)) some.push(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]);
-    }
-    const index = device.createBuffer({ size: some.length * 4, usage: GPUBufferUsage.INDEX, mappedAtCreation: true });
-    new Uint32Array(index.getMappedRange()).set(some);
-    index.unmap();
-    return Object.assign((pass: GPURenderPassEncoder, instances: number, first: number, from = 0, to = some.length) => {
-      if (to <= from) return;
-      pass.setVertexBuffer(0, vertices);
-      pass.setIndexBuffer(index, 'uint32');
-      pass.drawIndexed(to - from, instances, from, 0, first);
-    }, { starts: own, destroy: () => index.destroy() });
-  };
   return draw;
 }
+
+/** Many meshes in one pair of buffers: after bind() each draw is a single command. Add them all, then finish(). */
+export function meshPool(device: GPUDevice) {
+  const vertices: Float32Array[] = [], indices: ArrayLike<number>[] = [];
+  let floats = 0, count = 0, buffers: { vertex: GPUBuffer; index: GPUBuffer } | undefined;
+  /** Triangles of the mesh whose vertices begin at `base`. `from`, `to`: the part of these indices to draw. */
+  function triangles(base: number, own: ArrayLike<number>) {
+    const start = count, end = own.length;
+    indices.push(own);
+    count += end;
+    return (pass: GPURenderPassEncoder, instances: number, first = 0, from = 0, to = end) => { if (to > from) pass.drawIndexed(to - from, instances, start + from, base, first); };
+  }
+  return {
+    add(mesh: Mesh) {
+      const base = floats / VERTEX_FLOATS;
+      vertices.push(mesh.vertices);
+      floats += mesh.vertices.length;
+      /** Some of its triangles, by the first float of their first vertex. `starts`: places in the indices, in order. The result has the same in its own. */
+      const part = (keep: (vertex: number) => boolean, starts: readonly number[]) => {
+        const some: number[] = [], own: number[] = [];
+        for (let i = 0; i <= mesh.indices.length; i += 3) {
+          while (starts[own.length] <= i) own.push(some.length);
+          if (i < mesh.indices.length && keep(mesh.indices[i] * VERTEX_FLOATS)) some.push(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]);
+        }
+        return Object.assign(triangles(base, some), { starts: own });
+      };
+      return Object.assign(triangles(base, mesh.indices), { part });
+    },
+    finish() {
+      const buffer = (label: string, size: number, usage: number) => device.createBuffer({ label, size: Math.max(4, 4 * size), usage, mappedAtCreation: true });
+      const vertex = buffer('meshes', floats, GPUBufferUsage.VERTEX), index = buffer('meshes', count, GPUBufferUsage.INDEX);
+      const places = new Float32Array(vertex.getMappedRange()), order = new Uint32Array(index.getMappedRange());
+      let at = 0;
+      for (const own of vertices) { places.set(own, at); at += own.length; }
+      at = 0;
+      for (const own of indices) { order.set(own, at); at += own.length; }
+      vertex.unmap();
+      index.unmap();
+      vertices.length = indices.length = 0;
+      buffers = { vertex, index };
+    },
+    bind(pass: GPURenderPassEncoder) {
+      pass.setVertexBuffer(0, buffers!.vertex);
+      pass.setIndexBuffer(buffers!.index, 'uint32');
+    },
+    destroy() { buffers?.vertex.destroy(); buffers?.index.destroy(); },
+  };
+}
+export type MeshPool = ReturnType<typeof meshPool>;

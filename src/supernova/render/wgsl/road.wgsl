@@ -223,9 +223,9 @@ fn soak(s: ptr<function, Surface>, g: Ground, bed: Bed, roof: f32) -> Film {
   let fall = falling(s, film);
   let matt = sky(mirrorRay(s), s.rough) * mirrored(vec3f(s.dielectric), s.rough, saturate(dot(s.n, s.v)));
   let water = waterOf(film, s.face, share);
-  // The light in the water comes later (wetOver.wgsl), and no occlusion may take it away: about how much will it be?
-  let lit = (fall.around + matt) * (1 - water.w) + fall.light;
-  return Drawn(vec4f(lit, leaving(lit + skylight.horizon.rgb * water.w, fall.around, matt).a), water);
+  // The light in the water comes later (wetOver.wgsl), and no occlusion takes it away.
+  let around = (fall.around + matt) * (1 - water.w);
+  return Drawn(leaving(around + fall.light, around, vec3f(0)), water);
 }
 // The land is drawn after the road, which hides a good part of it. Where it hides the road it hides the water too.
 @fragment fn grounded(in: Fragment) -> Drawn { return Drawn(solid(in), LAND); }

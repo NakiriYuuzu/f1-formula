@@ -116,9 +116,9 @@ export const WEBGPU_GRAPHICS = {
     levels: percentLevels(0, 5, motionBlur => ({ motionBlur })),
   },
   blur: {
-    group: 'image', label: '模糊的細緻度', note: '動態模糊與電視長鏡頭的景深有多平滑；關閉時兩者都沒有', cost: 'light',
+    group: 'image', label: '模糊的細緻度', note: '動態模糊與電視長鏡頭的景深有多平滑；關閉時兩者都沒有', cost: 'medium',
     presets: ['off', 'medium', 'high', 'ultra', 'extreme'],
-    levels: { off: { blurTaps: 0 }, medium: { blurTaps: 6 }, high: { blurTaps: 8 }, ultra: { blurTaps: 14 }, extreme: { blurTaps: 20 } },
+    levels: { off: { blurTaps: 0 }, medium: { blurTaps: 8 }, high: { blurTaps: 13 }, ultra: { blurTaps: 18 }, extreme: { blurTaps: 24 } },
   },
   lens: {
     group: 'image', label: '鏡頭效果', note: '鏡頭與面罩上的水珠、排氣管後的熱浪', cost: 'light',
