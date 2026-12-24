@@ -576,7 +576,6 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
 
   // pit request: line up on the pit side before the entry
   let desired = traffic.lateral;
-  if (neutral.yieldSide !== 0) desired = neutral.yieldSide * edgeAhead * 0.85;
   if (car.pit.requested && car.pit.phase === 'none' && world.config.kind !== 'timeTrial') {
     const toEntry = forwardDistance(track, p.s, track.pit.entry);
     if (toEntry < PIT_LINE_UP) desired = track.pit.side * edgeAhead;

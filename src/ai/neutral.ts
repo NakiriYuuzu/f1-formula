@@ -26,8 +26,6 @@ export interface NeutralPlan {
   scale: number;
   /** no attacking / defending moves */
   noOvertake: boolean;
-  /** move toward this side (-1 left, +1 right) to let a faster car through; 0 = no */
-  yieldSide: number;
 }
 
 /** Queue gap (m) behind the car / safety car ahead: safety car, formation lap. */
@@ -53,10 +51,8 @@ const VSC_DELTA_GAIN = 0.35;
  */
 const VSC_FOLLOW_RANGE = 60;
 const YELLOW_SCALE = RULEBOOK.flags.yellow.value.slower;
-/** Blue flag: a lift; after a post passed with the lapping car still behind, slower than that car by this share a post. */
+/** Blue flag: no racing pace while the lapping car is behind (traffic.ts lettingBy lets it past on the straights). */
 const BLUE_SCALE = 0.95;
-const BLUE_LIFT = 0.07;
-const BLUE_MIN_SPEED = 15;
 const GIVE_BACK_SCALE = 0.85;
 
 /** A car in trouble (pulling over, spinning, stopped off the road or where the flags warn of it) is passed, not queued behind. */
@@ -117,7 +113,7 @@ function queuePlan(world: WorldState, track: BuiltTrack, car: CarEntry, formatio
   } else if (formation) cap = c.red?.rolling && (!sc.onTrack || scInPits) && forwardDistance(track, s, 0) < RESTART_RUN ? Infinity : pace;
   else if ((sc.onTrack && !scInPits) || world.race.scHeld) cap = catchUp;
   else cap = forwardDistance(track, s, 0) < RESTART_RUN ? Infinity : pace;
-  return giveBackPlan(car, { cap, scale: 1, noOvertake: true, yieldSide: 0 });
+  return giveBackPlan(car, { cap, scale: 1, noOvertake: true });
 }
 
 /**
@@ -137,13 +133,8 @@ export function safetyCarCap(world: WorldState, track: BuiltTrack, car: CarEntry
   return mode === 'sc' || mode === 'scEnding' ? queuePlan(world, track, car, false).cap : Infinity;
 }
 
-/** Side away from the racing line (the lapping car takes the line). */
-function yieldSide(track: BuiltTrack, car: CarEntry): number {
-  return sampleAt(track, track.racingLine, car.phys.s) >= 0 ? -1 : 1;
-}
-
 export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry): NeutralPlan {
-  const plan: NeutralPlan = { cap: Infinity, scale: 1, noOvertake: false, yieldSide: 0 };
+  const plan: NeutralPlan = { cap: Infinity, scale: 1, noOvertake: false };
   if (world.config.kind !== 'race') return plan;
   const s = world.session;
   const mode = s.control.mode;
@@ -156,7 +147,7 @@ export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry)
     const f = delta === null || car.flags.giveBack ? 1 : clamp(1 + VSC_DELTA_GAIN * (delta - VSC_DELTA_TARGET), 0.65, 1.15);
     const ahead = carAhead(world, track, car, VSC_FOLLOW_RANGE, false);
     const follow = ahead ? Math.max(0, ahead.speed + FOLLOW_GAIN * (ahead.gap - SC_QUEUE_GAP)) : Infinity;
-    return giveBackPlan(car, { cap: Math.min(ref * f, follow), scale: 1, noOvertake: true, yieldSide: 0 });
+    return giveBackPlan(car, { cap: Math.min(ref * f, follow), scale: 1, noOvertake: true });
   }
   if ((s.control.sectorFlags[sectorOf(track, car.phys.s)] ?? 0) > 0) {
     plan.scale = YELLOW_SCALE;
@@ -164,11 +155,7 @@ export function neutralPlan(world: WorldState, track: BuiltTrack, car: CarEntry)
   }
   if (car.flags.shown === 'blue') {
     plan.scale = Math.min(plan.scale, BLUE_SCALE);
-    const posts = car.flags.bluePosts ?? 0;
-    const lapper = world.cars[car.race.blueFor];
-    if (posts > 0 && lapper) plan.cap = Math.max(BLUE_MIN_SPEED, lapper.phys.speed * (1 - BLUE_LIFT * posts));
     plan.noOvertake = true;
-    plan.yieldSide = yieldSide(track, car);
   }
   if (car.flags.giveBack) {
     plan.scale = Math.min(plan.scale, GIVE_BACK_SCALE);

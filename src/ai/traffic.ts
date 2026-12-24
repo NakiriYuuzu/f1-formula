@@ -1,7 +1,7 @@
 /**
  * AI racecraft: reads the cars around an AI driver and turns them into a speed limit (following / avoidance /
  * yielding when alongside), an allowed lateral band (space keeping), a desired lateral position (overtake side,
- * covering the inside of the next corner, yielding to a lapping car) and the overtake-button request.
+ * covering the inside of the next corner, letting a lapping car by) and the overtake-button request.
  * Attacks start with a real pace advantage (smoothed time-gap closing rate, a much slower / stopped car ahead) or
  * after being held up, never while braking for a tight corner unless already alongside or lunging from right behind,
  * and more cautiously on the opening lap. An attack runs through phases (stalk in the tow → feint → commit
@@ -151,15 +151,19 @@ const EXIT_ROOM = 0.5;
 const BRAKE_ZONE_MARGIN = 2;
 const DEFEND_BRAKE = 0.05;
 /**
- * Letting a team-mate by (team order): on a straight (nothing tighter than R 250 m within YIELD_LOOK m, not braking),
- * with it right behind in the classification and within YIELD_RANGE m, ease off (target YIELD_EASE m/s under our speed:
- * part throttle, no braking) down to YIELD_FLOOR of the reference speed; within YIELD_ASIDE m move off its line.
+ * Letting a car by, one that laps us (blue flag) or a team-mate (team order, right behind in the classification and within
+ * YIELD_RANGE m): on a straight (nothing tighter than R 250 m within `look` m, not braking) ease off (target `ease` m/s
+ * under our speed) down to `floor` of the reference speed; within YIELD_ASIDE m move off its line. The floor is a share of
+ * the reference speed, never of the other car's: that one follows us, and both would slow to a crawl.
  */
 const YIELD_RANGE = 150;
-const YIELD_LOOK = 150;
-const YIELD_FLOOR = 0.8;
-const YIELD_EASE = 0.2;
 const YIELD_ASIDE = 40;
+const YIELD = {
+  /** part throttle, no braking: cars we race are behind as well */
+  order: { look: 150, floor: 0.8, ease: 0.2 },
+  /** a clear lift, on a shorter straight as well */
+  lapped: { look: 90, floor: 0.7, ease: 3 },
+};
 
 export interface TrafficContext {
   /** lateral (m) the car is currently steering toward at the look-ahead point */
@@ -328,7 +332,6 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   // overtaking banned: the nearest car ahead in any lane (no drawing alongside it either)
   let held: CarEntry | null = null;
   let heldGap = Infinity;
-  let lapper: CarEntry | null = null;
   let owedTo: CarEntry | null = null;
   let threat: CarEntry | null = null;
   let threatDs = -Infinity;
@@ -425,9 +428,8 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
       }
       const lapping = o.timing.progress > car.timing.progress + track.length * 0.5;
       if (neutralised && car.flags.giveBack?.carId === o.id && ds > -GIVE_BACK_RANGE) owedTo = o;
-      else if (lapping && ds > -40) lapper = o;
-      // a team-mate we let by / hold position with (team orders): no defending against it
-      else if (o.id === ai.yieldFor || o.id === ai.holdFor) continue;
+      // a car lapping us, a team-mate we let by / hold position with (team orders): no defending against it
+      else if (lapping || o.id === ai.yieldFor || o.id === ai.holdFor) continue;
       else if (ds > threatDs && alongSpeed(track, o) > vMe - 1) {
         threat = o;
         threatDs = ds;
@@ -500,9 +502,9 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const heldUp = !ctx.openingLap && ((ai.followTimer > 1 && mine > 0 && theirs > mine) || ai.followTimer > 6 - 2 * ai.aggression - 2 * ai.craft);
     // a car that owes us a place (it passed illegally) is easing off for us: pass it back, even while overtaking is banned
     const owed = ahead.flags.giveBack?.carId === car.id;
-    // team orders (strategy.ts): a team-mate letting us by is passed like a car that owes us the place (not under a
-    // flag, though); one we hold position with is not attacked
-    const letBy = ahead.playerIndex === -1 && ahead.ai.yieldFor === car.id;
+    // a car letting us by, lapped or on team orders (strategy.ts), is passed like a car that owes us the place (not under a
+    // flag, though); a team-mate we hold position with is not attacked
+    const letBy = ahead.playerIndex === -1 && (ahead.ai.yieldFor === car.id || lapsUs(ahead, car));
     const hold = (ai.holdFor === ahead.id || ai.noRaceFor === ahead.id) && !letBy;
     const pass = owed || letBy;
     // a DRS train ahead and not clearly quicker than the car in it: no forced move (it has the DRS too) — follow
@@ -593,7 +595,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     ai.switchCorner = -1;
   }
 
-  const mate = yieldingTo(world, track, car, ctx, vMe);
+  const by = lettingBy(world, track, car, ctx, vMe);
   if (owedTo) {
     // giving a place back (neutral.ts lowers our speed): move off the line away from the car we owe, it passes on the other
     // side
@@ -603,20 +605,13 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const room = Math.max(0.5, edge - 1);
     plan.lateral = clamp(sampleAt(track, track.racingLine, me.s + lookahead) + side * width, -room, room);
     plan.rate = 3;
-  } else if (lapper && plan.lateral === null) {
-    // yield to a car lapping us: move off line and lift slightly
-    const side = lapper.phys.lateral >= me.lateral ? -1 : 1;
-    plan.lateral = side * edge * 0.7;
-    plan.rate = 2;
-    plan.speedLimit = Math.min(plan.speedLimit, ctx.trackSpeed * 0.97);
-  } else if (mate && plan.lateral === null) {
-    // team order: ease off (part throttle, no braking on the straight in front of the cars behind), down to a share of
-    // the reference speed — never toward the team-mate's, which follows us — so it closes in; once close, off its line
-    const ds = signedDeltaS(track, me.s, mate.phys.s);
-    const ease = Math.max(sampleAt(track, track.speedProfile, me.s) * YIELD_FLOOR, vMe - YIELD_EASE);
-    plan.speedLimit = Math.min(plan.speedLimit, ease);
+  } else if (by && plan.lateral === null) {
+    // ease off so it closes in; once close, off its line
+    const ds = signedDeltaS(track, me.s, by.phys.s);
+    const { floor, ease } = YIELD[lapsUs(car, by) ? 'lapped' : 'order'];
+    plan.speedLimit = Math.min(plan.speedLimit, Math.max(sampleAt(track, track.speedProfile, me.s) * floor, vMe - ease));
     if (ds > -YIELD_ASIDE) {
-      plan.lateral = (mate.phys.lateral >= me.lateral ? -1 : 1) * edge * 0.7;
+      plan.lateral = (by.phys.lateral >= me.lateral ? -1 : 1) * edge * 0.7;
       plan.rate = 2;
     }
   } else if (threat && plan.lateral === null && ai.mode !== 'recover' && !ctx.openingLap && !ctx.noOvertake) {
@@ -751,12 +746,19 @@ function laneTaken(world: WorldState, track: BuiltTrack, car: CarEntry, lateral:
   return false;
 }
 
+/** `car` is shown the blue flag for `other`. */
+const lapsUs = (car: CarEntry, other: CarEntry): boolean => car.flags.shown === 'blue' && car.race.blueFor === other.id;
+
 /**
- * Team order (strategy.ts): the team-mate `ai.yieldFor` to let by right now — on a straight, while it is the next car
- * behind and within YIELD_RANGE m. The order ends once it is by, or after its time-out.
+ * The car to let by right now, on a straight: the one that laps us, until it is by; else the team-mate `ai.yieldFor`
+ * (team order, strategy.ts) while it is the next car behind and within YIELD_RANGE m. The order ends once it is by, or
+ * after its time-out.
  */
-function yieldingTo(world: WorldState, track: BuiltTrack, car: CarEntry, ctx: TrafficContext, vMe: number): CarEntry | null {
+function lettingBy(world: WorldState, track: BuiltTrack, car: CarEntry, ctx: TrafficContext, vMe: number): CarEntry | null {
   const ai = car.ai;
+  const straight = (look: number): boolean => ctx.trackSpeed > vMe + BRAKE_ZONE_MARGIN && Math.abs(upcomingCurvature(track, car.phys.s, look)) < ATTACK_CORNER;
+  const lapper = world.cars.find((o) => lapsUs(car, o));
+  if (lapper) return straight(YIELD.lapped.look) && signedDeltaS(track, car.phys.s, lapper.phys.s) < (car.spec.length + lapper.spec.length) / 2 ? lapper : null;
   if (ai.yieldFor < 0) return null;
   ai.yieldTimer = Math.max(0, ai.yieldTimer - ctx.dt);
   const mate = world.cars[ai.yieldFor];
@@ -767,8 +769,7 @@ function yieldingTo(world: WorldState, track: BuiltTrack, car: CarEntry, ctx: Tr
     return null;
   }
   if (ds < -YIELD_RANGE || ctx.noOvertake || mate.timing.position !== car.timing.position + 1) return null;
-  const straight = Math.abs(upcomingCurvature(track, car.phys.s, YIELD_LOOK)) < ATTACK_CORNER && ctx.trackSpeed > vMe + BRAKE_ZONE_MARGIN;
-  return straight ? mate : null;
+  return straight(YIELD.order.look) ? mate : null;
 }
 
 /** Count a pass of the car a feint / switchback was made on, while its credit window lasts. */

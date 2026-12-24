@@ -75,6 +75,28 @@ function run(world: WorldState, track: BuiltTrack, maxSec: number, until?: (w: W
   }
 }
 
+/** Put the last car one lap down, `ahead` m in front of the leader on the racing line, at 90 % of the leader's speed. */
+function lapDown(world: WorldState, track: BuiltTrack, ahead: number): { leader: CarEntry; slow: CarEntry } {
+  const leader = world.cars[world.race.order[0]];
+  const slow = world.cars[world.race.order[world.race.order.length - 1]];
+  const s = wrapS(track, leader.phys.s + ahead);
+  const lat = sampleAt(track, track.racingLine, s);
+  const pose = poseAt(track, s, lat);
+  const p = slow.phys;
+  p.x = pose.x;
+  p.z = pose.z;
+  p.yaw = pose.yaw;
+  p.vx = Math.sin(pose.yaw) * leader.phys.speed * 0.9;
+  p.vz = Math.cos(pose.yaw) * leader.phys.speed * 0.9;
+  p.speed = leader.phys.speed * 0.9;
+  p.trackIndex = Math.round(s / track.spacing) % track.count;
+  slow.race.lastS = s;
+  slow.race.ctlS = s;
+  slow.timing.progress = leader.timing.progress - track.length + ahead;
+  slow.race.stuckProgress = slow.timing.progress;
+  return { leader, slow };
+}
+
 const finite = (w: WorldState): boolean => w.cars.every((c) => Number.isFinite(c.phys.x) && Number.isFinite(c.phys.z) && Number.isFinite(c.phys.speed));
 
 // written against the fictional field (data/teams.ts); the game's default is the real grid
@@ -391,23 +413,7 @@ describe('flags and give-backs', () => {
   test('a car about to be lapped sees the blue flag', () => {
     const { world, track } = race({ layout: 'porto-lumen', laps: 8 });
     run(world, track, 60);
-    // put the last car one lap down, 30 m ahead of the leader on the same line, at the leader's speed
-    const leader = world.cars[world.race.order[0]];
-    const slow = world.cars[world.race.order[world.race.order.length - 1]];
-    const s = wrapS(track, leader.phys.s + 30);
-    const lat = sampleAt(track, track.racingLine, s);
-    const pose = poseAt(track, s, lat);
-    const p = slow.phys;
-    p.x = pose.x;
-    p.z = pose.z;
-    p.yaw = pose.yaw;
-    p.vx = Math.sin(pose.yaw) * leader.phys.speed * 0.9;
-    p.vz = Math.cos(pose.yaw) * leader.phys.speed * 0.9;
-    p.speed = leader.phys.speed * 0.9;
-    p.trackIndex = Math.round(s / track.spacing) % track.count;
-    slow.race.lastS = s;
-    slow.race.ctlS = s;
-    slow.timing.progress = leader.timing.progress - track.length + 30;
+    const { leader, slow } = lapDown(world, track, 30);
     let blueEvent = false;
     for (let i = 0; i < Math.round(0.5 / SIM_DT); i++) {
       stepWorld(world, track, [computeAIInput(world, world.cars.find((c) => c.playerIndex === 0)!, track, SIM_DT), null], SIM_DT);
@@ -416,6 +422,22 @@ describe('flags and give-backs', () => {
     }
     expect(blueEvent).toBe(true);
     expect(slow.flags.shown).toBe('blue');
+  });
+
+  test.each(['silverstone', 'monaco'])('a car being lapped lets the leader by within a lap, and neither slows to a crawl: %s', (layout) => {
+    const { world, track } = race({ layout, laps: 8 });
+    run(world, track, 60);
+    const { leader, slow } = lapDown(world, track, 60);
+    slow.ai.latFactor *= 0.96;
+    slow.ai.brakeFactor *= 0.96;
+    const from = leader.timing.progress;
+    let share = 1;
+    run(world, track, 200, () => {
+      for (const c of [leader, slow]) share = Math.min(share, c.phys.speed / sampleAt(track, track.speedProfile, c.phys.s));
+      return signedDeltaS(track, slow.phys.s, leader.phys.s) > 10;
+    });
+    expect(leader.timing.progress - from).toBeLessThan(track.length);
+    expect(share).toBeGreaterThan(0.6);
   });
 });
 
