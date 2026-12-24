@@ -20,7 +20,7 @@ import { rubberGrip, wetGrip } from '../physics/index';
 import { DRS_GAP } from '../race/drs';
 import { hasIncident, inGarage } from '../race/events';
 import { forwardDistance, inRangeS, sampleAt, signedDeltaS } from '../track/track';
-import { PATH_EDGE_MARGIN, SPEED_CAP, lineCurvatureAt } from './profile';
+import { PATH_EDGE_MARGIN, PIT_LINE_UP, SPEED_CAP, lineCurvatureAt } from './profile';
 
 /** Minimum clearance (m) kept between car sides when running alongside. */
 const SIDE_CLEARANCE = 1.1;
@@ -44,19 +44,24 @@ const WRECK_RATE = 5;
 /** Closing speed (m/s) above which a car in the lane we steer into counts as in our path (see intoLane). */
 const SWEEP_CLOSING = 8;
 /**
- * A car in trouble ahead (slower than CROSS_TROUBLE of the reference speed where it is) moving across the track faster
- * than CROSS_SPEED (m/s) — back on from the run-off, sliding across — is in our path where it will be once we are
- * level with it (looked ahead at most CROSS_LOOK s), as wide as it lies across the road: read where it is, a car coming
- * back on at 5 m/s across the racing line was seen 9 m short of it and hit, and one sliding across at 14 m/s, 27° to
- * the track, was hit from 9 m at full throttle. (Not a car racing: one on the line sweeps across the road at several
- * m/s through every bend — with all cars, passes fell from 27 to 9 a race.) Where we will be by then too: as far on as
- * we travel until level (beyond the look-ahead, along the line's sweep). (Read at the gap to it, a car on the line
- * closing at 22 m/s on one 8 m inside it, slow from a cover and rejoining across, saw it in its path 4 m short —
- * Silverstone s 2985, 200 km/h into 150 — the line had swept it to the apex there 0.8 s before.)
+ * A car much slower than the place allows (under CROSS_TROUBLE of the reference speed where it is) — back on from the
+ * run-off or the pits, sliding across — is in our path where it will be once we are level with it (looked ahead at most
+ * CROSS_LOOK s), as wide as it lies across the road: read where it is, a car coming back on at 5 m/s across the racing
+ * line was seen 9 m short of it and hit, and one sliding across at 14 m/s, 27° to the track, was hit from 9 m at full
+ * throttle. (Not a car racing: one on the line sweeps across the road at several m/s through every bend — with all cars,
+ * passes fell from 27 to 9 a race.) Where we will be by then too: as far on as we travel until level (beyond the
+ * look-ahead, along the line's sweep). (Read at the gap to it, a car on the line closing at 22 m/s on one 8 m inside it,
+ * slow from a cover and rejoining across, saw it in its path 4 m short — Silverstone s 2985, 200 km/h into 150 — the line
+ * had swept it to the apex there 0.8 s before.) One on the brakes for the pits is in our path anywhere on the way there
+ * (every CROSS_STEP m): the line sweeps to that edge in front of Silverstone's pit entry and off it again, and cars ran
+ * into its back at 80 km/h more. (With all slow cars, one pass in seven fewer.) Not one that lets us lap it: it is slow for
+ * our sake, and moving aside.
  */
 const CROSS_TROUBLE = 0.8;
-const CROSS_SPEED = 1;
 const CROSS_LOOK = 2;
+const CROSS_STEP = 8;
+/** Squeezed with no room left beside a car: drop back from it this much slower (m/s). */
+const SQUEEZE_DROP = 2;
 /** Curvature (1/m) above which a section counts as a tight corner for the yield rules (R < 120 m). */
 const TIGHT_CORNER = 1 / 120;
 /** Lateral offset (m) from the racing line, so cars at different points of a curving line compare sensibly. */
@@ -369,11 +374,11 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
       const vLat = lateralSpeed(track, o);
       const closingO = vMe - alongSpeed(track, o);
       const tLevel = Math.min(CROSS_LOOK, ds / closingO);
-      const crossing =
-        Math.abs(vLat) > CROSS_SPEED &&
-        closingO > 1 &&
-        alongSpeed(track, o) < CROSS_TROUBLE * sampleAt(track, track.speedProfile, op.s) &&
-        Math.abs(op.lateral + vLat * tLevel - myLatAt(vMe * tLevel)) < myW / 2 + halfSpan(track, o) + 0.5;
+      const slow = closingO > 1 && !lapsUs(o, car) && alongSpeed(track, o) < CROSS_TROUBLE * sampleAt(track, track.speedProfile, op.s);
+      const span = myW / 2 + halfSpan(track, o) + 0.5;
+      let crossing = slow && Math.abs(op.lateral + vLat * tLevel - myLatAt(vMe * tLevel)) < span;
+      // on its way into the pits: anywhere from where it is now to there
+      for (let d = ds; slow && !crossing && pitBound(track, o) && d < vMe * tLevel; d += CROSS_STEP) crossing = Math.abs(op.lateral + (vLat * d) / vMe - myLatAt(d)) < span;
       if (!far && (overlapNow || intoLane || crossing || Math.abs(op.lateral - myLatThere) < widthSum + 0.5) && ds - half < aheadGap) {
         ahead = o;
         aheadGap = ds - half;
@@ -400,8 +405,8 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
           if (left) plan.hi = Math.min(plan.hi, op.lateral - need);
           else plan.lo = Math.max(plan.lo, op.lateral + need);
           sideBand = true;
-          // (squeezed by a car level or ahead that does not give way to us itself)
-          if (ds > -0.4 && !wreck && !givesWay(track, o, car, -ds, half)) squeezedBy = true;
+          // (squeezed by a car level or ahead that does not give way to us itself, and is not leaving us behind already)
+          if (ds > -0.4 && !wreck && alongSpeed(track, o) < vMe + SQUEEZE_DROP && !givesWay(track, o, car, -ds, half)) squeezedBy = true;
         } else if (dLat >= 0) {
           // … and the inside car runs out to the exit leaving the outside one its width to the edge
           plan.hi = Math.min(plan.hi, edge - widthSum - EXIT_ROOM);
@@ -456,7 +461,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const hold = clamp(me.lateral, -edge - kerbL, edge + kerbR);
     plan.lo = hold;
     plan.hi = hold;
-    if (yieldTo === null && sideBand && squeezedBy) plan.speedLimit = Math.max(0, vMe - 2);
+    if (yieldTo === null && sideBand && squeezedBy) plan.speedLimit = Math.max(0, vMe - SQUEEZE_DROP);
   }
   if (yieldTo) plan.speedLimit = Math.min(plan.speedLimit, Math.max(0, alongSpeed(track, yieldTo) - 1.5));
 
@@ -745,6 +750,9 @@ function laneTaken(world: WorldState, track: BuiltTrack, car: CarEntry, lateral:
   }
   return false;
 }
+
+/** `car` is lining up for the pit entry (controller.ts). */
+const pitBound = (track: BuiltTrack, car: CarEntry): boolean => car.pit.requested && forwardDistance(track, car.phys.s, track.pit.entry) < PIT_LINE_UP;
 
 /** `car` is shown the blue flag for `other`. */
 const lapsUs = (car: CarEntry, other: CarEntry): boolean => car.flags.shown === 'blue' && car.race.blueFor === other.id;

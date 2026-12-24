@@ -496,12 +496,13 @@ function scheduleRandomIncident(world: WorldState, track: BuiltTrack): void {
   }
 }
 
-/** Seconds each racing car has been (nearly) stationary on track. */
+/** Seconds each racing car has been (nearly) stationary on track: until it drives on, not when another car nudges it. */
 function updateStopTimes(world: WorldState, dt: number): void {
   for (const car of world.cars) {
     const r = car.race;
     const watch = car.status === 'running' && car.pit.phase === 'none' && !isCarHeld(car.phys) && !r.parking;
-    r.stopTime = watch && car.phys.speed < STOP_SPEED ? r.stopTime + dt : 0;
+    if (!watch || car.phys.speed >= MOVING_SPEED) r.stopTime = 0;
+    else if (car.phys.speed < STOP_SPEED) r.stopTime += dt;
   }
 }
 

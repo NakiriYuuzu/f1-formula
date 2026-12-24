@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { SPEED_CAP, createAIState } from '../src/ai/index';
 import { PATH_EDGE_MARGIN, capability, lineCurvatureAt, targetSpeedAt } from '../src/ai/profile';
 import { planTraffic, type TrafficContext } from '../src/ai/traffic';
-import { createWorld, isSessionOver, stepWorld } from '../src/race/index';
+import { createWorld, isSessionOver, requestPit, stepWorld } from '../src/race/index';
 import { forwardDistance, inRangeS, indexAtS, poseAt, sampleAt, wrapS } from '../src/track/track';
 import { forwardX, forwardZ } from '../src/core/math';
 import { DEFAULT_RULES, SIM_DT } from '../src/core/defaults';
@@ -388,6 +388,30 @@ describe('B3 side by side', () => {
     if (dir > 0) expect(lp.lo).toBeGreaterThanOrEqual(level.outside.phys.lateral + level.need - 1e-9);
     else expect(lp.hi).toBeLessThanOrEqual(level.outside.phys.lateral - level.need + 1e-9);
   });
+});
+
+describe('cars on their way into the pits', () => {
+  test('nobody runs into the back of one that brakes for the pit entry on the edge its line sweeps to (Silverstone)', () => {
+    const track = getLayout('silverstone');
+    const world = createWorld(raceConfig('silverstone', 3), track);
+    const hits: number[] = [];
+    const called = new Set<number>();
+    while (world.time < 600 && !isSessionOver(world)) {
+      stepWorld(world, track, [], SIM_DT);
+      // on laps 2 to 4 every third car stops, called in at the end of the back straight
+      for (const c of world.cars) {
+        const { lap, position } = c.timing;
+        if (lap >= 2 && lap <= 4 && position % 3 === lap - 2 && inRangeS(track, c.phys.s, track.pit.entry - 700, track.pit.entry - 600) && !called.has(c.id)) {
+          called.add(c.id);
+          requestPit(world, c.id, 'medium');
+        }
+      }
+      for (const e of world.events) if (e.type === 'collision' && e.impulse > 4000 && inRangeS(track, world.cars[e.carId].phys.s, track.pit.entry - 250, track.pit.entry + 50)) hits.push(Math.round(world.time));
+      world.events.length = 0;
+    }
+    expect(called.size).toBeGreaterThan(9);
+    expect(hits).toEqual([]);
+  }, 60000);
 });
 
 describe('rejoining the line', () => {
