@@ -739,6 +739,11 @@ describe('results', () => {
       const finished = result.rows.filter((r) => r.status === 'finished');
       expect(finished).toHaveLength(19);
       expect(finished[0]?.lapsCompleted).toBe(20);
+      // as far apart as cars of one race are, not as the start and its queue would have it over 20 laps; the stops made
+      for (const row of finished) {
+        expect(row.lapsCompleted).toBeGreaterThanOrEqual(19);
+        expect(row.pitStops).toBeGreaterThanOrEqual(1);
+      }
       for (const row of result.rows) {
         const fastest = row.fastestLap && row.position <= 10 ? 1 : 0;
         expect(row.points).toBe(row.status === 'finished' ? (POINTS_TABLE[row.position - 1] ?? 0) + fastest : 0);

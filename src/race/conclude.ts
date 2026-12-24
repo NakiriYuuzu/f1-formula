@@ -1,9 +1,11 @@
 /**
  * Fast-forward fallback for a race that cannot be simulated to the flag in time (e.g. the player retired early in
- * a long race): every car still racing is classified where its average pace so far takes it — the projected
- * leader completes the distance, the others finish on their next line crossing after that, and a car that still
- * owes the mandatory stop loses a typical stop. Cars without racing pace stay unclassified. An elimination race goes
- * out from the back of its running order instead (elimination.ts). Ends the session.
+ * a long race): every car still racing is classified where its pace takes it from where it is — the projected
+ * leader completes the distance, the others finish on their next line crossing after that — and makes the stops still in
+ * its plan, the mandatory one at least. The pace is the best average so far, slower by what the car and its driver are
+ * slower over a lap: their own average over a few laps is mostly the start and the queue behind it. Cars without racing
+ * pace stay unclassified. An elimination race goes out from the back of its running order instead (elimination.ts). Ends
+ * the session.
  */
 import type { BuiltTrack, WorldState } from '../core/types';
 import { updateClassification } from './classification';
@@ -12,9 +14,8 @@ import { isBroken } from '../physics/index';
 import { BROKEN_REASON } from './damageRules';
 import { chequer, finishCar, mandatoryStopOpen, requestEnd, retire } from './session';
 import { concludeElimination } from './elimination';
+import { estimatePitLoss } from './pitlane';
 
-/** Time (s) a projected car that still owes the mandatory stop loses to it. */
-const PROJECTED_STOP_LOSS = 24;
 /** Slowest average speed (m/s) that still counts as racing pace. */
 const MIN_PACE = 5;
 
@@ -36,10 +37,14 @@ export function concludeRace(world: WorldState, track: BuiltTrack): void {
     requestEnd(world);
     return;
   }
-  const runs = world.cars
-    .filter(isRacing)
-    .map((car) => ({ car, pace: car.timing.progress / elapsed, loss: mandatoryStopOpen(world, car) ? PROJECTED_STOP_LOSS : 0 }))
-    .filter((r) => Number.isFinite(r.pace) && r.pace >= MIN_PACE);
+  const racing = world.cars.filter((car) => isRacing(car) && car.timing.progress / elapsed >= MIN_PACE);
+  const best = Math.max(...racing.map((car) => car.timing.progress / elapsed));
+  const quickest = Math.min(...racing.map((car) => car.ai.paceTime || L / best));
+  const runs = racing.map((car) => {
+    const { plans, plan } = car.race;
+    const stops = Math.max(plans.find((p) => p.id === plan)?.stops.length ?? 0, mandatoryStopOpen(world, car) ? 1 : 0);
+    return { car, pace: car.ai.paceTime ? best * quickest / car.ai.paceTime : best, stops, loss: stops * estimatePitLoss(track) };
+  });
   type Run = (typeof runs)[number];
   const reachAt = (r: Run, distance: number): number => now + r.loss + Math.max(0, distance - r.car.timing.progress) / r.pace;
 
@@ -59,7 +64,8 @@ export function concludeRace(world: WorldState, track: BuiltTrack): void {
     for (const f of finishes) {
       const car = f.r.car;
       // the projected stop is already part of its time
-      if (f.r.loss > 0) car.race.mandatoryPenaltyApplied = true;
+      if (f.r.stops > 0) car.race.mandatoryPenaltyApplied = true;
+      car.pit.stops += f.r.stops;
       car.timing.lapsCompleted = f.laps;
       car.timing.lap = f.laps;
       car.timing.progress = Math.max(car.timing.progress, f.laps * L);
