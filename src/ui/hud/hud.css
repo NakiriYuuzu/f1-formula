@@ -1322,17 +1322,26 @@
   transform: skewX(var(--nv-skew));
 }
 
-.nvh-toasts {
+/* one column: the flag pills keep their height on the screen and give way when the notices above reach down to them */
+.nvh-feed {
   position: absolute;
-  top: 1.6em;
-  left: 50%;
-  translate: -50% 0;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  z-index: 3;
+}
+.nvh-toasts {
+  box-sizing: border-box;
+  flex: none;
+  min-height: 24%;
+  padding: 1.6em 0 0.45em;
   width: min(26em, 86%);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.45em;
-  z-index: 3;
 }
 .nvh-toast {
   position: relative;
@@ -2416,36 +2425,33 @@
 }
 /* toasts sit below the strip while it is up */
 .nvh-root[data-rc] .nvh-toasts {
-  top: 6em;
+  padding-top: 6em;
 }
 .nvh-root[data-split] .nvh-rc {
   top: 3.4em;
   max-width: 24em;
 }
 .nvh-root[data-split][data-rc] .nvh-toasts {
-  top: 9.6em;
+  padding-top: 9.6em;
 }
 
 .nvh-flags {
-  position: absolute;
-  top: 24%;
-  left: 50%;
-  translate: -50% 0;
+  flex: none;
   width: min(30em, 92%);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.35em;
-  z-index: 3;
 }
 .nvh-flagpill {
   --nvh-bg: var(--nv-scrim);
   position: relative;
   max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: center;
-  gap: 0.8em;
+  gap: 0 0.8em;
   padding: 0.35em 1.6em 0.4em;
   font-weight: 700;
   text-align: center;

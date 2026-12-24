@@ -156,8 +156,8 @@ function raceOrder(world: WorldState, track: BuiltTrack): void {
     const b = cars[passed];
     if (a.pit.phase !== 'none' || b.pit.phase !== 'none' || a.timing.lap < 1 || b.timing.lap < 1) continue;
     emit(world, { type: 'overtake', carId: a.id, passedCarId: b.id, position: a.timing.position });
-    radioOvertake(world, a, b);
     notePass(world, track, a, b);
+    if (a.flags.giveBack?.carId !== b.id) radioOvertake(world, a, b);
   }
 }
 

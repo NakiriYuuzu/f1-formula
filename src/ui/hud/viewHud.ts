@@ -104,8 +104,9 @@ export class ViewHud {
     this.timing = new TimingPanel(this.el);
     this.telemetry = new TelemetryPanel(this.el);
     this.teleShow = new ShowSlot(this.telemetry.el);
-    this.flags = new FlagStack(this.el);
-    this.toasts = new ToastStack(this.el);
+    const feed = el('div', 'nvh-feed', this.el);
+    this.toasts = new ToastStack(feed);
+    this.flags = new FlagStack(feed);
     const bottom = el('div', 'nvh-bc', this.el);
     this.radio = new RadioPanel(bottom);
     const carId = view.carId;
