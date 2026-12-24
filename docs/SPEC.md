@@ -311,7 +311,7 @@
   刹車碟發光、溼路面反光（降 roughness）。
 - 鏡頭：chase / chaseFar / tcam / cockpit / nose / tv（電視轉播：沿賽道固定機位自動切換），後視（lookBack），平滑跟隨、速度感 FOV、可選震動、強度可調的速度模糊（只有 WebGL：post chain 徑向模糊，隨跟隨車速增強，0% 關閉，電視鏡頭不套用）。
 - 分割畫面：每個 ViewSpec 各自相機與 viewport（scissor），CSS 座標左上原點。
-- `ShowroomScene`：轉台展示車 + 頒獎台模式。
+- `ShowroomScene`：轉台展示車 + 頒獎台模式，車輛網格與 WebGPU 賽事相同（`showCar.ts`）。
 - 品質：low/medium/high/ultra 影響陰影解析度、物件密度、特效數量；20 台車 high 畫質目標 60 fps（draw call < 500）。
   另含：軟陰影半徑（`shadowRadius`）、柏油貼圖解析度、表面細節貼圖（medium 起）、場景反射探針（medium 起，從賽道上方擷取場景做環境反射，
   失敗則退回天空）、環境光遮蔽（high/ultra，GTAO 乘在場景上，依時段/雲量調整，正交鏡頭不套用）；post 另有輕微色散與底片顆粒（座艙鏡頭不加色散）。
