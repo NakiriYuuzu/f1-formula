@@ -307,6 +307,29 @@ fn bareEdge(in: Fragment, footprint: f32) -> f32 {
   return select(0., saturate((.5 - in.material.w) * .2 / footprint + .5), in.material.w > 0);
 }
 // The stones that the cars ahead throw up: what faces them loses flakes of paint, down to the primer, with a lighter rim.
+// The front wing is bolted to its nose and its endplates: a joint beside each, and a row of countersunk screws along it. Rubber from the
+// cars ahead sticks to what faces up.
+fn wingJoints(o: ptr<function, Finish>, l: vec3f, footprint: f32) {
+  if ((*o).s.n.y < .3) { return; }
+  let side = abs(l.x);
+  let seam = max(stroke(side - .862, .0011, footprint), stroke(side - .2 - .35 * (3.1 - l.z) * f32(l.z > 2.94), .0011, footprint) * f32(l.z > 2.86));
+  let hole = vec2f(side - .85, (fract(l.z / .052) - .5) * .052);
+  let head = saturate((.0031 - length(hole)) / footprint + .5);
+  let dark = saturate((.0042 - length(hole)) / footprint + .5) - head;
+  (*o).s.base = mix((*o).s.base, vec3f(.22), head * .8) * (1 - .9 * max(seam, dark));
+  (*o).film.share *= 1 - max(max(seam, dark), .6 * head);
+  (*o).s.dielectric *= 1 - .8 * max(seam, dark);
+  let q = vec2f(l.x, l.z) / .021;
+  let cell = floor(q);
+  if (hash(cell + 5.1) < .12) {
+    let at = fract(q) - vec2f(.3 + .4 * hash(cell + 1.3), .3 + .4 * hash(cell + 8.9));
+    let long = vec2f(at.x, at.y * mix(.3, 1, hash(cell + 2.2)));
+    let stuck = saturate((.0004 + .0021 * hash(cell + 3.3) - length(long) * .021) / footprint + .5);
+    (*o).s.base = mix((*o).s.base, vec3f(.021, .02, .019), stuck);
+    (*o).film.share *= 1 - .95 * stuck;
+    (*o).s.rough = mix((*o).s.rough, .85, stuck);
+  }
+}
 fn chips(o: ptr<function, Finish>, l: vec3f, stint: f32, footprint: f32) {
   let front = smoothstep(1.5, 2.6, l.z) + f32(l.y > .84 && l.z > .3) + f32(abs(l.x) > .46 && l.z > .54 && l.z < .62);
   if (front <= 0) { return; }
@@ -766,6 +789,7 @@ fn finishOf(in: Fragment, slant: Slant, footprint: f32, parts: u32) -> Finish {
           }
         }
         if (bare > 0) { carbonFibre(&o, in, slant, footprint, bare); }
+        if (FINE && (parts & (WOVEN | EDGED)) > 0 && in.kind == FRONT_WING && in.material.y < .9 && footprint < .006) { wingJoints(&o, in.local, footprint); }
       }
     }
     case RUBBER: { if ((parts & TYRES) > 0) { rubber(&o, in, footprint); } }

@@ -633,12 +633,25 @@ const DIGITS: [number, number][][][] = [
   [[...bow(5, 11.2, 4.7, 4.8, -43, 223), ...bow(5, 4.65, 5, 4.65, 136, 404)], loop(5, 11.2, 1.8, 1.9), loop(5, 4.65, 2, 1.75)],
   SIX.map(shape => shape.map(([x, y]): [number, number] => [10 - x, 16 - y])),
 ];
-/** Painted digits, sliced into so many `bands` that they lie on a curved panel. */
-export function raceNumber(number: number, place: (u: number, v: number) => Point, bands = 5): BufferGeometry {
+/** The film team's own: cut from straight bars with the corners taken off, leaning further forward. */
+const CUT: [number, number][][][] = [
+  [[[2.6, 0], [7.4, 0], [10, 2.6], [10, 13.4], [7.4, 16], [2.6, 16], [0, 13.4], [0, 2.6]], [[3, 3.6], [3, 12.4], [3.9, 13.3], [6.1, 13.3], [7, 12.4], [7, 3.6], [6.1, 2.7], [3.9, 2.7]]],
+  [[[1.2, 13.3], [4.2, 13.3], [4.2, 0], [7.2, 0], [7.2, 16], [3.8, 16], [1.2, 14.4]]],
+  [[[0, 13.3], [6.1, 13.3], [7, 12.4], [7, 9.9], [6.3, 9.2], [2.5, 9.2], [0, 6.7], [0, 0], [10, 0], [10, 2.7], [3, 2.7], [3, 5.6], [3.9, 6.5], [7.5, 6.5], [10, 9], [10, 13.4], [7.4, 16], [0, 16]]],
+  [[[0, 13.3], [6.1, 13.3], [7, 12.4], [7, 10.2], [6.1, 9.3], [2.4, 9.3], [2.4, 6.7], [6.1, 6.7], [7, 5.8], [7, 3.6], [6.1, 2.7], [0, 2.7], [0, 0], [7.4, 0], [10, 2.6], [10, 6.4], [8.4, 8], [10, 9.6], [10, 13.4], [7.4, 16], [0, 16]]],
+  [[[0, 16], [0, 6.4], [2.2, 4.2], [6.6, 4.2], [6.6, 0], [9.6, 0], [9.6, 16], [6.6, 16], [6.6, 6.9], [3, 6.9], [3, 16]]],
+  [[[10, 16], [0, 16], [0, 6.7], [6.1, 6.7], [7, 5.8], [7, 3.6], [6.1, 2.7], [0, 2.7], [0, 0], [7.4, 0], [10, 2.6], [10, 6.8], [7.4, 9.4], [3, 9.4], [3, 13.3], [10, 13.3]]],
+  [[[9.4, 16], [2.6, 16], [0, 13.4], [0, 2.6], [2.6, 0], [7.4, 0], [10, 2.6], [10, 6.9], [7.4, 9.5], [3, 9.5], [3, 12.4], [3.9, 13.3], [9.4, 13.3]], [[3, 6.8], [6.2, 6.8], [7, 6], [7, 3.5], [6.2, 2.7], [3.8, 2.7], [3, 3.5]]],
+  [[[0, 16], [0, 11.4], [3, 11.4], [3, 13.3], [6.7, 13.3], [6.7, 11.9], [2.2, 0], [5.5, 0], [10, 11.6], [10, 16]]],
+  [[[2.6, 16], [0, 13.4], [0, 9.6], [1.6, 8], [0, 6.4], [0, 2.6], [2.6, 0], [7.4, 0], [10, 2.6], [10, 6.4], [8.4, 8], [10, 9.6], [10, 13.4], [7.4, 16]], [[3, 3.5], [3, 5.9], [3.8, 6.7], [6.2, 6.7], [7, 5.9], [7, 3.5], [6.2, 2.7], [3.8, 2.7]], [[3, 10.1], [3, 12.5], [3.8, 13.3], [6.2, 13.3], [7, 12.5], [7, 10.1], [6.2, 9.3], [3.8, 9.3]]],
+];
+CUT[9] = CUT[6].map(shape => shape.map(([x, y]): [number, number] => [10 - x, 16 - y]));
+/** Painted digits, sliced into so many `bands` that they lie on a curved panel. `straight`: in the film team's letter. */
+export function raceNumber(number: number, place: (u: number, v: number) => Point, straight = false, bands = 5): BufferGeometry {
   const digits = String(number), points: Point[] = [], indices: number[] = [];
   for (let i = 0; i < digits.length; i++) {
-    const [outline, ...holes] = DIGITS[Number(digits[i])].map(shape => shape.map(([x, y]) => new Vector2(
-      0.5 + (i - (digits.length - 1) / 2) * 0.539 + (x - 5) * 0.045 + (y - 8) * 0.007, y / 16,
+    const [outline, ...holes] = (straight ? CUT : DIGITS)[Number(digits[i])].map(shape => shape.map(([x, y]) => new Vector2(
+      0.5 + (i - (digits.length - 1) / 2) * 0.539 + (x - 5) * 0.045 + (y - 8) * (straight ? 0.011 : 0.007), y / 16,
     )));
     for (const face of ShapeUtils.triangulateShape(outline, holes)) indices.push(...face.map(j => points.length + j));
     points.push(...[outline, ...holes].flat().map((p): Point => [p.x, p.y, 0]));

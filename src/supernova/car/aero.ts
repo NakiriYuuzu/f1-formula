@@ -1,7 +1,8 @@
+import type { BufferGeometry } from 'three';
 import type { CarDesign } from '../../render/car/designs';
 import { FLAP_HINGE, type Part } from '../contract';
 import {
-  add, alloy, carbon, cut, foil, join, lamp, lerp, loft, mix, paint, pair, part, plate, raceNumber, rod, sheet, smooth, sub, track, unit,
+  add, alloy, carbon, cut, dark, foil, join, lamp, lerp, loft, mix, paint, pair, part, plate, raceNumber, rod, sheet, smooth, sub, track, unit,
   type Blade, type Block, type Detail, type Finish, type Point,
 } from './geometry';
 import { ink, type Paints } from './livery';
@@ -53,6 +54,12 @@ function section(load: Load, k: number, x: number): Blade {
     le: add(add(from.at, from.n, k ? RISE + 0.35 * t : 0), [0, roll, 0]), te: add(to.at, [0, roll - inner, 0]),
     t, bow: BOW[k] * (1 - 0.35 * out),
   };
+}
+
+/** A place on the upper side of a section, `up` metres off it: as foil() builds it. */
+function onTop({ le, te, t, bow = 0 }: Blade, u: number, up: number): Point {
+  const [, dy, dz] = unit(sub(te, le));
+  return add(mix(le, te, u), [0, -dz, dy], t * 1.19 * Math.sqrt(u) * (1 - u) ** 0.8 - 4 * bow * u * (1 - u) + up);
 }
 
 /** Paint ends short of the edges, the root and the tip of an element, and there is none on its lower side. */
@@ -133,14 +140,21 @@ function frontWing({ frontEndplate: end, frontFlaps: load, nose }: CarDesign, p:
   parts.push(...pair('front-nose-stay', plate(0.062 * Math.min(1.1, nose.width), 0.012, nose.tip === 'middle'
     ? [[2.93, 0.226], [2.82, 0.3 + up], [2.6, 0.29 + up], [2.84, 0.236]] : [[2.97, 0.222], [2.94, 0.25 + up], [2.76, 0.25 + up], [2.87, 0.236]]), carbon));
   if (!q.full) return parts;
-  // Four thin hoops a side, as long as a finger, hold the elements apart.
-  for (const [i, [k, x]] of ([[0, 0.36], [0, 0.7], [1, 0.55], [2, 0.47]] as const).entries()) {
-    const ahead = section(load, k, x), behind = section(load, k + 1, x), way = unit(sub(ahead.te, ahead.le));
-    const from = add(ahead.te, way, -0.022), to = add(mix(behind.le, behind.te, 0.09), [0, 0.004, 0]);
-    const long = Math.hypot(to[1] - from[1], to[2] - from[2]), [y, z] = [(to[1] - from[1]) / long, (to[2] - from[2]) / long];
-    const hoop = [[-0.006, 0], [0, 0.009], [long * 0.32, 0.017], [long * 0.7, 0.0165], [long + 0.002, 0.008], [long + 0.012, 0.0015], [long, 0.002], [long * 0.66, 0.0105], [long * 0.34, 0.0105], [0.007, 0.002]];
-    parts.push(...pair(`front-slot-stay-${i + 1}`, plate(x, 0.0035, hoop.map(([d, h]): [number, number] => [from[2] + z * d + y * h, from[1] + y * d - z * h])), carbon));
+  // Thin metal hoops hold the elements apart: each stands on a plate with two screws ahead of the slot and on another behind it.
+  const feet: BufferGeometry[] = [], screws: BufferGeometry[] = [];
+  for (const [i, [k, x]] of ([[0, 0.34], [0, 0.7], [1, 0.52], [2, 0.45]] as const).entries()) {
+    const [ahead, behind] = [section(load, k, x), section(load, k + 1, x)], long = (s: Blade) => Math.hypot(s.te[1] - s.le[1], s.te[2] - s.le[2]);
+    const slot = (ahead.le[2] - behind.le[2] - 0.004) / (ahead.le[2] - ahead.te[2]), ends = [[k, slot - 0.03 / long(ahead), slot], [k + 1, 0.05, 0.05 + 0.026 / long(behind)]] as const;
+    for (const [element, from, to] of ends) {
+      const at = (u: number, side: number, up: number) => onTop(section(load, element, x + side), u, up);
+      feet.push(sheet([from, (from + to) / 2, to].map(u => [-0.009, 0.009].map(side => at(u, side, 0.0008))), 0.0016));
+      for (const side of [-0.005, 0.005]) screws.push(rod(at((from + to) / 2, side, 0.001), at((from + to) / 2, side, 0.0032), 0.0028, 0.0024, 6));
+    }
+    const a = onTop(ahead, ends[0][2] - 0.004 / long(ahead), 0), b = onTop(behind, ends[1][1] + 0.01 / long(behind), 0), span = Math.hypot(b[1] - a[1], b[2] - a[2]), [y, z] = [(b[1] - a[1]) / span, (b[2] - a[2]) / span];
+    const hoop = [[-0.006, 0], [-0.003, 0.011], [span * 0.3, 0.021], [span * 0.72, 0.0195], [span + 0.004, 0.009], [span + 0.012, 0], [span + 0.002, 0], [span * 0.68, 0.0135], [span * 0.32, 0.0145], [0.004, 0.0035]];
+    parts.push(...pair(`front-slot-stay-${i + 1}`, plate(x, 0.0035, hoop.map(([d, h]): [number, number] => [a[2] + z * d + y * h, a[1] + y * d - z * h])), alloy));
   }
+  parts.push(...pair('front-slot-foot', join(feet), alloy), ...pair('front-slot-bolt', join(screws), dark));
   // the screw that sets the flaps stands on the joint
   const seat = section(load, 2, JOINT), lug = section(load, 3, JOINT), foot = mix(seat.le, seat.te, 0.8), head = add(mix(lug.le, lug.te, 0.2), [0, 0.022, 0.006]);
   parts.push(...pair('front-slot-screw', join([rod(foot, head, 0.0045, 0.0045), rod(add(head, [0, -0.012, 0.003]), add(head, [0, 0.006, -0.002]), 0.0075, 0.007)]), carbon));
@@ -163,7 +177,7 @@ function rearGraphic(u: number, v: number): Point {
 }
 
 export function rearNumber(number: number, p: Paints): Part {
-  return part(`rear-flight-number-${number}`, raceNumber(number, rearGraphic), p.number ?? ink(p.rearFlap));
+  return part(`rear-flight-number-${number}`, raceNumber(number, rearGraphic, p.straight), p.number ?? ink(p.rearFlap));
 }
 
 function rearWing({ rearEndplate }: CarDesign, p: Paints, q: Detail): Part[] {
