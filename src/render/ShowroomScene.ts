@@ -1,33 +1,20 @@
 /**
- * ShowroomScene: menu background studio — one car on a slowly rotating turntable over a reflective
- * floor with key / fill / rim lights and a subtle camera orbit, or a podium with up to three cars on
+ * ShowroomScene: menu background studio — the car of the race on a slowly rotating turntable over a polished
+ * floor in a dark hall, lit by softboxes (they are the environment map), with a subtle camera orbit, or a podium with up to three cars on
  * stepped plinths (P1 centre and highest, P2 left, P3 right as seen by the camera) with confetti.
  * render(dt) draws full screen (opaque), so it can sit behind transparent DOM menus; on quality ≥ medium it goes
  * through GameRenderer's post chain with a light look (bloom for the rim and paint glints, vignette).
  */
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { CarRenderState, Livery } from '../core/types';
 import { clamp } from '../core/math';
 import { TEAMS, DRIVERS } from '../data/teams';
 import type { GameRenderer } from './GameRenderer';
-import { CarSharedResources } from './car/carMaterials';
-import { createCarModel, type CarModel } from './car/carModel';
-import { designForTeam } from './car/designs';
 import { canvasTexture, createCanvas, Rng, UI_FONT } from './core/canvas';
 import { Disposer } from './core/disposer';
 import { SHOWROOM_RIM_HDR_GAIN, acesFilmicInverse, createPostLook, showroomLook } from './core/post';
-import { qualityProfile, shadowSizeFor } from './core/quality';
-
-interface ShowCar {
-  livery: Livery;
-  number: number;
-  teamShort: string;
-  /** team (TeamDef.id): picks the body design */
-  teamId?: string;
-  helmet: Livery;
-}
+import { shadowSizeFor } from './core/quality';
+import { buildShowCar, disposeShowCar, type ShowCar } from './showCar';
 
 const BG_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -43,10 +30,13 @@ varying vec3 vDir;
 void main() {
   float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 c = mix(bottom, top, smoothstep(0.35, 1.0, h));
-  c += glow * pow(max(0.0, 1.0 - abs(vDir.y - 0.05) * 3.0), 3.0) * 0.6;
+  c += glow * pow(max(0.0, 1.0 - abs(vDir.y - 0.05) * 3.0), 3.0) * 0.6; // HORIZON_GLOW at y = 0
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/** Share of the glow at the horizon of BG_FRAG. */
+const HORIZON_GLOW = 0.85 ** 3 * 0.6;
 
 const CONFETTI = 260;
 /** Tone-mapping exposure of the studio. */
@@ -58,49 +48,42 @@ const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 
-function idleState(carId: number): CarRenderState {
-  return {
-    carId,
-    x: 0,
-    y: 0,
-    z: 0,
-    yaw: 0,
-    pitch: 0,
-    roll: 0,
-    speed: 0,
-    steerAngle: 0,
-    wheelSpin: 0,
-    throttle: 0,
-    brake: 0,
-    rpm: 0,
-    gear: 0,
-    drsOpen: false,
-    compound: 'soft',
-    rainLight: false,
-    limiter: false,
-    damage: { frontWing: 0, rearWing: 0 },
-    slip: 0,
-    lockup: 0,
-    impact: 0,
-    surface: 'asphalt',
-    boost: false,
-    visible: true,
-    ghost: false,
-  };
+/** Where the three cars of a podium stand: x, height of the plinth, yaw. */
+const PODIUM_SLOTS: [x: number, height: number, yaw: number][] = [[0, 1.1, 0], [-3.3, 0.75, 0.32], [3.3, 0.45, -0.32]];
+/** The lamps of the hall: size, place, brightness and colour. Their reflections draw the lines of the bodywork. */
+const SOFTBOXES: { size: [number, number]; at: [number, number, number]; light: number; color: string }[] = [
+  { size: [2.6, 9], at: [0, 6.5, 0], light: 16, color: '#ffffff' },
+  { size: [11, 0.7], at: [-5.5, 5, 0], light: 26, color: '#eaf1ff' },
+  { size: [11, 0.7], at: [5.5, 5, 0], light: 26, color: '#fff3e6' },
+  { size: [9, 2.4], at: [4, 3.4, 9], light: 8, color: '#ffffff' },
+  { size: [12, 2.6], at: [0, 3.4, -10], light: 7, color: '#c4d2ff' },
+];
+
+function hall(): THREE.Scene {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0.012, 0.014, 0.02);
+  for (const { size, at, light, color } of SOFTBOXES) {
+    const lamp = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(light), side: THREE.DoubleSide }));
+    lamp.position.set(...at);
+    lamp.lookAt(0, 0.5, 0);
+    scene.add(lamp);
+  }
+  return scene;
 }
 
-/** Menu background: one car on a lit turntable (main menu, garage, livery editor). */
-/** Podium framing on wide screens: fraction of the screen width the plinths fill, and where they are centred. */
-const PODIUM_WIDE_ASPECT = 1.2;
-const PODIUM_SCREEN_SHARE = 0.5;
+/** On wide screens the menus cover the left: the car and the podium stand in the right part of the view. */
+const WIDE_ASPECT = 1.2;
+const CAR_CENTER_X = 0.73;
 const PODIUM_CENTER_X = 0.76;
+/** Fraction of the screen width the plinths fill there. */
+const PODIUM_SCREEN_SHARE = 0.5;
 
+/** Menu background: one car on a lit turntable (main menu, garage, livery editor), or the podium. */
 export class ShowroomScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 200);
   private readonly gr: GameRenderer;
   private readonly disposer = new Disposer();
-  private readonly shared = new CarSharedResources();
   private readonly turntable = new THREE.Group();
   private readonly podium = new THREE.Group();
   private readonly key: THREE.DirectionalLight;
@@ -115,13 +98,14 @@ export class ShowroomScene {
   private postMode: boolean | null = null;
   private readonly look = createPostLook();
   private envTarget: THREE.WebGLRenderTarget | null = null;
-  private car: CarModel | null = null;
+  private car: THREE.Group | null = null;
   private carSpec: ShowCar;
-  private podiumCars: CarModel[] = [];
+  /** what `car` was built from: a colour being dragged in the livery editor rebuilds it once a frame at most */
+  private carBuilt: ShowCar | null = null;
+  private podiumCars: THREE.Group[] = [];
   private readonly confetti: THREE.InstancedMesh;
   private readonly confettiState: Float32Array;
   private readonly confettiRng = new Rng(77);
-  private readonly states: CarRenderState[] = [idleState(0), idleState(1), idleState(2), idleState(3)];
   private time = 0;
   private settingsVersion = -1;
   /** GameRenderer.contextVersion the environment map was rendered for */
@@ -131,12 +115,13 @@ export class ShowroomScene {
   constructor(gr: GameRenderer) {
     this.gr = gr;
     this.scene.name = 'showroom';
-    const bgColor = new THREE.Color('#07090f');
-    this.fogBase = bgColor.clone();
-    this.scene.fog = new THREE.Fog(bgColor, 16, 46);
+    const bgColor = new THREE.Color('#05070c'), glow = new THREE.Color('#16243d');
+    // The floor runs out into the wall behind it: the backdrop has this colour at the horizon.
+    this.fogBase = bgColor.clone().add(glow.clone().multiplyScalar(HORIZON_GLOW));
+    this.scene.fog = new THREE.Fog(this.fogBase.clone(), 9, 34);
 
     // background dome
-    this.backdropBase = { top: new THREE.Color('#141a2c'), bottom: bgColor.clone(), glow: new THREE.Color('#1d3b66') };
+    this.backdropBase = { top: new THREE.Color('#0a0d15'), bottom: bgColor.clone(), glow };
     this.backdropUniforms = {
       top: { value: this.backdropBase.top.clone() },
       bottom: { value: this.backdropBase.bottom.clone() },
@@ -160,36 +145,38 @@ export class ShowroomScene {
 
     // reflective floor: mirror below a translucent glossy layer
     const floorGeo = this.disposer.add(new THREE.CircleGeometry(40, 64));
-    this.reflector = new Reflector(floorGeo, { textureWidth: 1024, textureHeight: 1024, color: 0x8a8f99, clipBias: 0.003, multisample: 4 });
+    this.reflector = new Reflector(floorGeo, { textureWidth: 2048, textureHeight: 1024, color: 0x8a8f99, clipBias: 0.003, multisample: 4 });
+    // The mirror's camera sees left and right exchanged: a view shifted to one side is shifted to the other for it.
+    const mirror = this.reflector.onBeforeRender;
+    this.reflector.onBeforeRender = (renderer, scene, camera, ...rest) => {
+      const { elements } = camera.projectionMatrix, shift = elements[8];
+      elements[8] = -shift;
+      mirror.call(this.reflector, renderer, scene, camera, ...rest);
+      elements[8] = shift;
+    };
     this.reflector.rotation.x = -Math.PI / 2;
     this.reflector.position.y = -0.002;
     this.scene.add(this.reflector);
     const gloss = new THREE.Mesh(
       floorGeo,
-      this.disposer.add(new THREE.MeshStandardMaterial({ color: '#0b0d12', roughness: 0.35, metalness: 0.1, transparent: true, opacity: 0.84 })),
+      this.disposer.add(new THREE.MeshStandardMaterial({ color: '#0b0d12', roughness: 0.5, envMapIntensity: 0.12, transparent: true, opacity: 0.74 })),
     );
     gloss.rotation.x = -Math.PI / 2;
     gloss.receiveShadow = true;
     this.scene.add(gloss);
 
-    // turntable with a glowing rim
-    const disc = new THREE.Mesh(
-      this.disposer.add(new THREE.CylinderGeometry(3.7, 3.8, 0.12, 64)),
-      this.disposer.add(new THREE.MeshStandardMaterial({ color: '#1a1d24', roughness: 0.3, metalness: 0.6 })),
-    );
-    disc.position.y = 0.06;
-    disc.receiveShadow = true;
-    this.rimBase = new THREE.Color(0.3, 0.85, 1.0);
+    // turntable: a ring of light let into the floor, which mirrors the car
+    this.rimBase = new THREE.Color(1.0, 0.95, 0.88);
     this.rimMaterial = this.disposer.add(new THREE.MeshBasicMaterial({ color: this.rimBase.clone(), toneMapped: false }));
-    const rim = new THREE.Mesh(this.disposer.add(new THREE.TorusGeometry(3.78, 0.025, 8, 96)), this.rimMaterial);
+    const rim = new THREE.Mesh(this.disposer.add(new THREE.TorusGeometry(3.76, 0.012, 8, 128)), this.rimMaterial);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.115;
-    this.turntable.add(disc, rim);
+    this.turntable.add(rim);
     this.scene.add(this.turntable);
 
     // lights
-    this.key = new THREE.DirectionalLight('#ffffff', 2.6);
-    this.key.position.set(5, 9, 6);
+    // The softboxes light the car through the environment map, which casts no shadow: this one does it for the largest.
+    this.key = new THREE.DirectionalLight('#ffffff', 2);
+    this.key.position.set(1.5, 10, 2.5);
     this.key.shadow.camera.left = -7;
     this.key.shadow.camera.right = 7;
     this.key.shadow.camera.top = 7;
@@ -198,16 +185,10 @@ export class ShowroomScene {
     this.key.shadow.camera.far = 30;
     this.key.shadow.bias = -0.0005;
     this.key.shadow.normalBias = 0.03;
-    const fill = new THREE.DirectionalLight('#9fb8ff', 0.7);
-    fill.position.set(-7, 3, 3);
-    const rimLight = new THREE.DirectionalLight('#7fe3ff', 2.0);
-    rimLight.position.set(-2, 4, -9);
-    const hemi = new THREE.HemisphereLight('#3a4a6a', '#0a0b0f', 0.6);
-    this.scene.add(this.key, this.key.target, fill, rimLight, hemi);
+    this.scene.add(this.key, this.key.target);
 
     // studio environment for paint reflections
     this.buildEnvironment();
-    this.scene.environmentIntensity = 0.55;
 
     // podium plinths (hidden until setPodium)
     this.buildPodium();
@@ -226,39 +207,24 @@ export class ShowroomScene {
     const t0 = TEAMS[0];
     const d0 = DRIVERS.find((d) => d.teamId === t0.id);
     this.carSpec = { livery: t0.livery, number: d0?.number ?? 1, teamShort: t0.shortName, teamId: t0.id, helmet: d0?.helmet ?? t0.livery };
-    this.rebuildCar();
     this.syncSettings();
   }
 
-  private makeCar(spec: ShowCar): CarModel {
-    const q = qualityProfile(this.gr.settings.quality);
-    return createCarModel({
-      livery: spec.livery,
-      number: spec.number,
-      teamShort: spec.teamShort,
-      teamId: spec.teamId,
-      helmet: spec.helmet,
-      textureSize: Math.max(1024, q.liveryTexSize),
-      anisotropy: Math.min(8, this.gr.renderer.capabilities.getMaxAnisotropy() || 1),
-      shared: this.shared,
-    });
+  private makeCar(spec: ShowCar): THREE.Group {
+    return buildShowCar(spec, this.gr.settings.quality === 'low' ? 'mid' : 'full');
   }
 
-  private rebuildCar(): void {
-    if (this.car) this.car.dispose();
-    this.car = this.makeCar(this.carSpec);
-    this.car.setDetail(true);
-    this.car.root.position.y = 0.12;
-    this.turntable.add(this.car.root);
-  }
-
-  /** Show a car on the turntable (repaints in place when the team's body design is unchanged). */
-  setCar(car: ShowCar): void {
-    if (this.disposed) return;
-    const { livery, number, teamShort, teamId, helmet } = car;
+  /** Show a car on the turntable. */
+  setCar({ livery, number, teamShort, teamId, helmet }: ShowCar): void {
     this.carSpec = { livery, number, teamShort, teamId, helmet };
-    if (this.car && this.car.design === designForTeam(teamId)) this.car.setLivery(livery, number, teamShort, helmet);
-    else this.rebuildCar();
+  }
+
+  private syncCar(): void {
+    if (this.carBuilt === this.carSpec) return;
+    this.carBuilt = this.carSpec;
+    if (this.car) disposeShowCar(this.car);
+    this.car = this.makeCar(this.carSpec);
+    this.turntable.add(this.car);
   }
 
   /**
@@ -266,7 +232,7 @@ export class ShowroomScene {
    */
   setPodium(cars: ShowCar[] | null): void {
     if (this.disposed) return;
-    for (const c of this.podiumCars) c.dispose();
+    for (const c of this.podiumCars) disposeShowCar(c);
     this.podiumCars = [];
     if (!cars || cars.length === 0) {
       this.podium.visible = false;
@@ -276,19 +242,12 @@ export class ShowroomScene {
     }
     this.podium.visible = true;
     this.turntable.visible = false;
-    const slots: [number, number, number][] = [
-      [0, 1.1, 0],
-      [-3.3, 0.75, 0.32],
-      [3.3, 0.45, -0.32],
-    ];
     cars.slice(0, 3).forEach((spec, i) => {
-      const m = this.makeCar(spec);
-      m.setDetail(true);
-      const [x, h, yaw] = slots[i];
-      m.root.position.set(x, h, 0);
-      m.root.rotation.y = yaw;
-      this.podium.add(m.root);
-      this.podiumCars.push(m);
+      const car = this.makeCar(spec), [x, height, yaw] = PODIUM_SLOTS[i];
+      car.position.set(x, height, 0);
+      car.rotation.y = yaw;
+      this.podium.add(car);
+      this.podiumCars.push(car);
     });
     // confetti in podium colours
     const palette = cars.slice(0, 3).flatMap((c) => [c.livery.primary, c.livery.secondary]);
@@ -319,11 +278,9 @@ export class ShowroomScene {
     const tex = this.disposer.add(canvasTexture(label, { anisotropy: 4 }));
     const plinthMat = this.disposer.add(new THREE.MeshStandardMaterial({ color: '#d9dce2', roughness: 0.45, metalness: 0.2 }));
     const labelMat = this.disposer.add(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
-    const heights = [1.1, 0.75, 0.45];
-    const xs = [0, -3.3, 3.3];
-    heights.forEach((h, i) => {
+    PODIUM_SLOTS.forEach(([x, h], i) => {
       const box = new THREE.Mesh(this.disposer.add(new THREE.BoxGeometry(3.0, h, 6.6)), plinthMat);
-      box.position.set(xs[i], h / 2, 0);
+      box.position.set(x, h / 2, 0);
       box.castShadow = true;
       box.receiveShadow = true;
       const plate = this.disposer.add(new THREE.PlaneGeometry(Math.min(0.9, h * 0.9), Math.min(0.9, h * 0.9)));
@@ -331,7 +288,7 @@ export class ShowroomScene {
       for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k)) / 3);
       uv.needsUpdate = true;
       const lab = new THREE.Mesh(plate, labelMat);
-      lab.position.set(xs[i], h / 2, 3.301);
+      lab.position.set(x, h / 2, 3.301);
       this.podium.add(box, lab);
     });
   }
@@ -403,9 +360,13 @@ export class ShowroomScene {
     this.scene.environment = null;
     try {
       const pmrem = new THREE.PMREMGenerator(this.gr.renderer);
-      const room = new RoomEnvironment();
-      this.envTarget = pmrem.fromScene(room, 0.04);
-      room.dispose();
+      const room = hall();
+      this.envTarget = pmrem.fromScene(room);
+      room.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        (o.geometry as THREE.BufferGeometry).dispose();
+        (o.material as THREE.Material).dispose();
+      });
       pmrem.dispose();
       this.scene.environment = this.envTarget.texture;
     } catch (err) {
@@ -424,24 +385,18 @@ export class ShowroomScene {
     const W = this.gr.width;
     const H = this.gr.height;
     const aspect = W / Math.max(1, H);
-    const podium = this.podium.visible;
+    const podium = this.podium.visible, wide = aspect > WIDE_ASPECT;
 
     if (!podium) {
       this.turntable.rotation.y = (t * 0.22) % (Math.PI * 2);
-      if (this.car) this.car.apply(this.states[0], dt, { time: t, rain: 0 });
+      this.syncCar();
       const fov = 30;
-      const dist = Math.max(8.8, 3.7 / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect));
+      const dist = Math.max(9.6, 3.7 / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect));
       const ang = 0.55 + Math.sin(t * 0.21) * 0.32;
       this.camera.fov = fov;
       this.camera.position.set(Math.sin(ang) * dist, 2.0 + Math.sin(t * 0.37) * 0.25, Math.cos(ang) * dist);
       this.camera.lookAt(0, 0.45, 0);
     } else {
-      this.podiumCars.forEach((m, i) => {
-        const st = this.states[i + 1];
-        m.apply(st, dt, { time: t, rain: 0 });
-      });
-      // On wide screens the results table covers the left half: frame the podium in the right part of the view.
-      const wide = aspect > PODIUM_WIDE_ASPECT;
       const share = wide ? PODIUM_SCREEN_SHARE : 1;
       const fov = 36;
       const dist = Math.max(12.5, 5.6 / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect * share));
@@ -449,17 +404,10 @@ export class ShowroomScene {
       this.camera.fov = fov;
       this.camera.position.set(Math.sin(ang) * dist, 3.4 + Math.sin(t * 0.3) * 0.2, Math.cos(ang) * dist);
       this.camera.lookAt(0, 1.2, 0);
-      if (wide) this.camera.setViewOffset(W, H, -Math.round(W * (PODIUM_CENTER_X - 0.5)), 0, W, H);
-      else this.camera.clearViewOffset();
       this.updateConfetti(dt);
     }
-    if (!podium) this.camera.clearViewOffset();
-    // podium cars must keep their placement: apply() writes position/rotation from state
-    if (podium) this.placePodiumCars();
-    else if (this.car) {
-      this.car.root.position.set(0, 0.12, 0);
-      this.car.root.rotation.set(0, 0, 0, 'YXZ');
-    }
+    if (wide) this.camera.setViewOffset(W, H, -Math.round(W * ((podium ? PODIUM_CENTER_X : CAR_CENTER_X) - 0.5)), 0, W, H);
+    else this.camera.clearViewOffset();
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
 
@@ -471,7 +419,7 @@ export class ShowroomScene {
     r.toneMappingExposure = SHOWROOM_EXPOSURE;
     r.setScissorTest(false);
     r.setViewport(0, 0, W, H);
-    r.setClearColor(0x07090f, 1);
+    r.setClearColor(0x05070c, 1);
     r.shadowMap.needsUpdate = this.key.castShadow;
     if (post) {
       showroomLook(this.gr.quality.level, this.gr.quality.vignette, this.look, this.gr.quality.aoScale > 0);
@@ -481,19 +429,6 @@ export class ShowroomScene {
       r.render(this.scene, this.camera);
     }
     r.shadowMap.needsUpdate = false;
-  }
-
-  private placePodiumCars(): void {
-    const slots: [number, number, number][] = [
-      [0, 1.1, 0],
-      [-3.3, 0.75, 0.32],
-      [3.3, 0.45, -0.32],
-    ];
-    this.podiumCars.forEach((m, i) => {
-      const [x, h, yaw] = slots[i];
-      m.root.position.set(x, h, 0);
-      m.root.rotation.set(0, yaw, 0, 'YXZ');
-    });
   }
 
   private updateConfetti(dt: number): void {
@@ -520,11 +455,10 @@ export class ShowroomScene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.car?.dispose();
+    if (this.car) disposeShowCar(this.car);
     this.car = null;
-    for (const c of this.podiumCars) c.dispose();
+    for (const c of this.podiumCars) disposeShowCar(c);
     this.podiumCars = [];
-    this.shared.dispose();
     this.reflector.dispose();
     this.envTarget?.dispose();
     this.envTarget = null;

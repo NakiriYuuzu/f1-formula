@@ -140,7 +140,7 @@ export class MyTeamWizardScreen extends Screen {
     this.firstFocus = name.input;
     setChildren(
       this.body,
-      panel('車隊名稱', name.el, short.el, h('p', { class: 'nvm-note', text: '縮寫會印在車身與計時塔上，不可與其他車隊重複。' })),
+      panel('車隊名稱', name.el, short.el, h('p', { class: 'nvm-note', text: '縮寫會出現在車庫與計時塔上，不可與其他車隊重複。' })),
       this.nav('下一步：塗裝', () => {
         const problems = teamNameProblems(this.draft.name, this.draft.shortName);
         if (problems.length > 0) this.fail(problems[0] ?? '資料不完整');
