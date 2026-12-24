@@ -18,7 +18,7 @@ import type { AIState } from './types';
 import { angleDiff, clamp, clamp01, damp, nextRandom } from '../core/math';
 import { rubberGrip, wetGrip } from '../physics/index';
 import { DRS_GAP } from '../race/drs';
-import { inGarage } from '../race/events';
+import { hasIncident, inGarage } from '../race/events';
 import { forwardDistance, inRangeS, sampleAt, signedDeltaS } from '../track/track';
 import { PATH_EDGE_MARGIN, SPEED_CAP, lineCurvatureAt } from './profile';
 
@@ -271,12 +271,17 @@ function givesWay(track: BuiltTrack, car: CarEntry, other: CarEntry, ds: number,
   return otherInside ? ds > -half * 0.5 : ds > half * 0.5;
 }
 
+/** A wreck, or a car that has come to a stand and that the flags warn of: it is gone round, nobody waits for it to drive on. */
+function isWreck(world: WorldState, car: CarEntry): boolean {
+  return car.status === 'retired' || (car.phys.speed < 1 && car.pit.phase === 'none' && hasIncident(world, car.id));
+}
+
 /** The next wreck on or beside the road ahead, null = none within WRECK_RANGE. */
 function nextWreck(world: WorldState, track: BuiltTrack, car: CarEntry): CarEntry | null {
   let next: CarEntry | null = null;
   let best = WRECK_RANGE;
   for (const o of world.cars) {
-    if (o === car || o.status !== 'retired' || !o.race.hazard) continue;
+    if (o === car || !isWreck(world, o) || !isObstacle(world, track, o)) continue;
     const ds = signedDeltaS(track, car.phys.s, o.phys.s);
     if (ds < (car.spec.length + o.spec.length) / 2 || ds > best) continue;
     next = o;
@@ -339,7 +344,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const ds = signedDeltaS(track, me.s, op.s);
     if (ds < -45 || ds > 150) continue;
     const half = (myL + o.spec.length) / 2;
-    const wreck = o.status === 'retired';
+    const wreck = isWreck(world, o);
     // (a wreck: as wide as it lies)
     const widthSum = myW / 2 + (wreck ? halfSpan(track, o) : o.spec.width / 2);
     const dLat = op.lateral - me.lateral;
@@ -479,13 +484,14 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   if (ahead) {
     const vO = alongSpeed(track, ahead);
     const op = ahead.phys;
-    const widthSum = myW / 2 + (ahead.status === 'retired' ? halfSpan(track, ahead) : ahead.spec.width / 2);
+    const wreck = isWreck(world, ahead);
+    const widthSum = myW / 2 + (wreck ? halfSpan(track, ahead) : ahead.spec.width / 2);
     updateClosing(world, car, ahead, vMe, ctx.dt);
     ai.followTimer = aheadGap < 18 ? ai.followTimer + ctx.dt : Math.max(0, ai.followTimer - ctx.dt);
     const committed = ai.attackTarget === ahead.id && ai.attackTimer > 0;
     // a wreck, a car far slower than us (stopped, spun, crawling) — not merely a slower start off the line — or a
     // stationary car we have been queued behind
-    stopped = ahead.status === 'retired' || (vO < 8 && vMe > vO + 8) || (vO < 2 && ai.followTimer > 2.5 && !ctx.openingLapStart);
+    stopped = wreck || (vO < 8 && vMe > vO + 8) || (vO < 2 && ai.followTimer > 2.5 && !ctx.openingLapStart);
     // a willing (aggression) and skilled (craft) attacker tries with less closing speed and sooner when held up
     const closingNeeded = (ctx.openingLap ? 2.2 : 0.5) - 0.3 * ai.aggression - 0.2 * ai.craft;
     const mine = paceOf(car, world.weather.wetness);
@@ -564,7 +570,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     // racing (from lap 2): brake about where the car ahead does instead of well before it — not in the opening-lap
     // pack, behind a car in trouble or under a (virtual) safety car
     const close = !ctx.openingLap && !neutralised && !troubled;
-    const wreck = pathCar.status === 'retired';
+    const wreck = isWreck(world, pathCar);
     const gMin = wreck ? WRECK_GAP + 0.1 * Math.max(0, vMe) : stalking && !troubled ? STALK_GAP + 0.04 * Math.max(0, vMe) : 2 + (close ? 0.07 : 0.1) * Math.max(0, vMe);
     const a = Math.max(5, (ctx.catchDecel?.(vP) ?? ctx.brakeDecel) * (close ? 0.9 : 0.75));
     const follow =

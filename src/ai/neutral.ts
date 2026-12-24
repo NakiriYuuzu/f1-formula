@@ -7,6 +7,7 @@ import type { BuiltTrack, CarEntry, WorldState } from '../core/types';
 import { RULEBOOK } from '../data/rulebook';
 import { clamp } from '../core/math';
 import { forwardDistance, sampleAt } from '../track/track';
+import { hasIncident } from '../race/events';
 import { sectorOf } from '../race/legality';
 import {
   FORMATION_MAX_SPEED,
@@ -58,10 +59,10 @@ const BLUE_LIFT = 0.07;
 const BLUE_MIN_SPEED = 15;
 const GIVE_BACK_SCALE = 0.85;
 
-/** A car in trouble (pulling over, spinning, stopped off the road) is passed, not queued behind. */
-function inTrouble(track: BuiltTrack, o: CarEntry): boolean {
+/** A car in trouble (pulling over, spinning, stopped off the road or where the flags warn of it) is passed, not queued behind. */
+function inTrouble(world: WorldState, track: BuiltTrack, o: CarEntry): boolean {
   if (o.ai.failing || o.ai.crashTimer > 0) return true;
-  return o.phys.speed < 5 && Math.abs(o.phys.lateral) > sampleAt(track, track.halfWidth, o.phys.s) + 0.5;
+  return o.phys.speed < 5 && (Math.abs(o.phys.lateral) > sampleAt(track, track.halfWidth, o.phys.s) + 0.5 || hasIncident(world, o.id));
 }
 
 /**
@@ -72,7 +73,7 @@ function carAhead(world: WorldState, track: BuiltTrack, car: CarEntry, range: nu
   let best: { gap: number; speed: number } | null = null;
   for (const o of world.cars) {
     if (o === car || o.status === 'retired' || o.status === 'finished' || o.pit.phase !== 'none') continue;
-    if (!formation && inTrouble(track, o)) continue;
+    if (!formation && inTrouble(world, track, o)) continue;
     if (o.flags.giveBack?.carId === car.id) continue;
     const gap = forwardDistance(track, car.phys.s, o.phys.s);
     if (gap > 0.5 && gap < range && (!best || gap < best.gap)) best = { gap, speed: Math.max(0, o.phys.speed) };

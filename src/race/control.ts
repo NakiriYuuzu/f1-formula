@@ -26,7 +26,7 @@ import { RULEBOOK, type DebrisRow } from '../data/rulebook';
 import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { afterContact, blameFor } from './contact';
 import { drsDelay } from './drs';
-import { emit, isHuman, isRacing } from './events';
+import { emit, hasIncident, isHuman, isRacing } from './events';
 import { parkOnSlot, startParking, wantsToPark } from './gridPark';
 import { GIVE_BACK_SEC, ILLEGAL_PASS_PENALTY, applyTimePenalty, checkFormationOrder, overtakingBanned, sectorOf, stepGiveBack } from './legality';
 import { SC_MAX_SPEED, SC_SPEED_FACTOR, pacedSpeedAhead, vscRefSpeed } from './neutralPace';
@@ -232,9 +232,6 @@ function createIncident(
   emit(world, { type: 'incident', carId: inc.carId, reason: incidentText(track, inc) });
   return inc;
 }
-
-const hasIncident = (world: WorldState, carId: number): boolean =>
-  world.race.incidents.some((i) => !i.resolved && i.carId === carId);
 
 const redFlagPossible = (world: WorldState): boolean =>
   world.config.rules.redFlags === true && world.session.leaderLap < world.session.totalLaps;

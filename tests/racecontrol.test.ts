@@ -372,6 +372,22 @@ describe('flags and give-backs', () => {
     expect(world.race.incidents.filter((i) => !i.resolved && i.carId === me.id)).toHaveLength(0);
   }, 60000);
 
+  for (const layout of ['monaco', 'spa']) test(`the field drives past a car that never leaves the grid: ${layout}`, () => {
+    const { world, track } = race({ layout, laps: 1, safetyCar: 'reduced', seed: 3, start: 20 });
+    let jumps = 0;
+    for (let i = 0; i < Math.round(400 / SIM_DT) && !isSessionOver(world); i++) {
+      const at = world.cars.map(({ phys }) => [phys.x, phys.z]);
+      stepWorld(world, track, [null, null], SIM_DT);
+      world.events.length = 0;
+      // a car that finds no way is put back on the road (stuckWatchdog)
+      jumps += world.cars.filter(({ phys }, c) => Math.hypot(phys.x - at[c][0], phys.z - at[c][1]) > 2).length;
+    }
+    const laps = world.cars.filter((c) => c.playerIndex !== 0).map((c) => c.timing.bestLap ?? Infinity);
+    expect(laps).toHaveLength(19);
+    expect(Math.max(...laps) - Math.min(...laps)).toBeLessThan(30);
+    expect(jumps).toBe(0);
+  }, 90000);
+
   test('a car about to be lapped sees the blue flag', () => {
     const { world, track } = race({ layout: 'porto-lumen', laps: 8 });
     run(world, track, 60);

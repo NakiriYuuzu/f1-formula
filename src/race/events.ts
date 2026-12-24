@@ -20,6 +20,9 @@ export const isHuman = (car: CarEntry): boolean => car.playerIndex >= 0;
 export const inGarage = (world: WorldState, car: CarEntry): boolean =>
   world.config.kind !== 'race' && car.playerIndex === -1 && car.status === 'finished';
 
+/** An incident of this car is still open: the flags are out for it. */
+export const hasIncident = (world: WorldState, carId: number): boolean => world.race.incidents.some((i) => !i.resolved && i.carId === carId);
+
 /** Car is still racing (may still cross lines / finish). */
 export const isRacing = (car: CarEntry): boolean =>
   car.status === 'running' || car.status === 'pitting' || car.status === 'grid';
