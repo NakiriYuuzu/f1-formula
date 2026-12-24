@@ -110,33 +110,36 @@ describe('AI field strength', () => {
 });
 
 describe('racecraft', () => {
-  // [layout, seed, overtakes after the opening lap at least] — the old, processional AI: 6 and 0
-  for (const [layoutId, seed, minOvertakes] of [
-    ['monza', 2, 14],
-    ['koyo-hills', 1, 8],
+  // [layout, races, overtakes after the opening lap at least, on average] — the old, processional AI: 6 and 0. One race says
+  // little: 9 to 33 at Monza over 24 seeds, 18.5 on average with a standard deviation of 5.9
+  for (const [layoutId, races, minOvertakes] of [
+    ['monza', 8, 14],
+    ['koyo-hills', 2, 8],
   ] as const) {
     test(
       `${layoutId}: positions change after the opening lap, every car finishes, few heavy contacts`,
       () => {
         const track = getLayout(layoutId);
-        const world = createWorld(config(layoutId, { seed }), track);
         let overtakes = 0;
-        let heavy = 0;
-        while (!isSessionOver(world) && world.time < 900) {
-          stepWorld(world, track, [], SIM_DT);
-          const leaderLaps = Math.max(...world.cars.map((c) => c.timing.lapsCompleted));
-          for (const e of world.events) {
-            if (e.type === 'overtake' && leaderLaps >= 1) overtakes++;
-            if (e.type === 'collision' && e.otherCarId !== null && e.impulse > 5000) heavy++;
+        for (let seed = 1; seed <= races; seed++) {
+          const world = createWorld(config(layoutId, { seed }), track);
+          let heavy = 0;
+          while (!isSessionOver(world) && world.time < 900) {
+            stepWorld(world, track, [], SIM_DT);
+            const leaderLaps = Math.max(...world.cars.map((c) => c.timing.lapsCompleted));
+            for (const e of world.events) {
+              if (e.type === 'overtake' && leaderLaps >= 1) overtakes++;
+              if (e.type === 'collision' && e.otherCarId !== null && e.impulse > 5000) heavy++;
+            }
+            world.events.length = 0;
           }
-          world.events.length = 0;
+          expect(isSessionOver(world)).toBe(true);
+          expect(world.cars.every((c) => c.status === 'finished')).toBe(true);
+          expect(heavy).toBeLessThanOrEqual(4);
         }
-        expect(isSessionOver(world)).toBe(true);
-        expect(world.cars.every((c) => c.status === 'finished')).toBe(true);
-        expect(overtakes).toBeGreaterThanOrEqual(minOvertakes);
-        expect(heavy).toBeLessThanOrEqual(4);
+        expect(overtakes / races).toBeGreaterThanOrEqual(minOvertakes);
       },
-      60_000,
+      480_000,
     );
   }
 });
