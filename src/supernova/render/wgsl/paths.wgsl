@@ -35,7 +35,7 @@ fn apart(a: f32, b: f32) -> f32 { return abs(a - b) / max(max(a, b), 1e-9); }
 
 // What lies in the box of a car goes the way of the car, but for the road under it.
 struct Box { @builtin(position) clip: vec4f, @location(0) @interpolate(flat) car: u32 }
-const HALF = vec3f(1.1, .62, 3.1);
+const HALF = vec3f(1.1, .62, 3.3);
 const MIDDLE = .65;
 @vertex fn box(@builtin(vertex_index) vertex: u32, @builtin(instance_index) car: u32) -> Box {
   // The faces of a cube as a strip.
