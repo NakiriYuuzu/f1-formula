@@ -125,6 +125,14 @@ describe('record', () => {
     expect(bootQuality({ gpu: 'Apple GPU', level: 'medium' }, 'Apple GPU', 'desktop')).toBe('medium');
   });
 
+  test('a step down is tried again after a day; one made before the time was recorded, at the next start', () => {
+    const day = 24 * 3600 * 1000;
+    const stepped = parseAutoRecord({ gpu: 'Apple M2 Pro', level: 'low', at: 5 * day });
+    expect(bootQuality(stepped, 'Apple M2 Pro', 'desktop', 6 * day - 1)).toBe('low');
+    expect(bootQuality(stepped, 'Apple M2 Pro', 'desktop', 6 * day)).toBe('high');
+    expect(bootQuality(parseAutoRecord({ gpu: 'Apple M2 Pro', level: 'low' }), 'Apple M2 Pro', 'desktop', 6 * day)).toBe('high');
+  });
+
   test('parseAutoRecord refuses anything that is not a gpu string with a known tier', () => {
     expect(parseAutoRecord({ gpu: 'x', level: 'medium' })).toEqual({ gpu: 'x', level: 'medium' });
     expect(parseAutoRecord({ gpu: 'x', level: 'insane' })).toBeNull();

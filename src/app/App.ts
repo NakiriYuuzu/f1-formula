@@ -771,21 +771,21 @@ export class App {
   private pickAutoLevel(fresh = false): QualityLevel {
     const record = parseAutoRecord(readRecord('autoQuality'));
     const key = autoRecordKey(this.gpu, this.bootForm);
-    const level = fresh ? guessQuality(this.gpu, this.bootForm) : bootQuality(record, this.gpu, this.bootForm);
+    const level = fresh ? guessQuality(this.gpu, this.bootForm) : bootQuality(record, this.gpu, this.bootForm, Date.now());
     if (record === null || record.gpu !== key || record.level !== level) writeRecord('autoQuality', { gpu: key, level });
     return level;
   }
 
   /**
-   * The race stays too slow at the lowest resolution: one tier down, kept for the next start. Only while the game owns
-   * the tier. `canvasSamples`: MSAA of the canvas it is drawn on, which only a reload can change (none with WebGPU).
+   * The race stays too slow at the lowest resolution: one tier down, kept for a day (bootQuality). Only while the game
+   * owns the tier. `canvasSamples`: MSAA of the canvas it is drawn on, which only a reload can change (none with WebGPU).
    */
   private stepAutoQuality(canvasSamples: number): void {
     if (this.bench || this.settings.qualityAuto !== true) return;
     const lower = lowerQuality(this.autoLevel);
     if (lower === null) return;
     this.autoLevel = lower;
-    writeRecord('autoQuality', { gpu: autoRecordKey(this.gpu, this.bootForm), level: lower });
+    writeRecord('autoQuality', { gpu: autoRecordKey(this.gpu, this.bootForm), level: lower, at: Date.now() });
     this.menus.updateSettings({ ...this.settings, quality: lower });
     this.gr.resetAdaptiveResolution();
     const msaa = canvasMsaaOutlivesStep(lower, canvasSamples) ? '；重新整理頁面後會再關閉畫面邊緣的抗鋸齒' : '';

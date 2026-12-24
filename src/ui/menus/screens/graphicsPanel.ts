@@ -111,7 +111,7 @@ export function graphicsPanels(host: Host, patch: (p: Partial<Settings>) => void
       patch({ qualityAuto: on });
       paintAll();
     },
-    '依顯示卡與實際幀率在「低」到「極高」之間選擇，比賽太卡時自動調降（不會自動調高）；你自己調過的項目不變',
+    '依顯示卡與實際幀率在「低」到「極高」之間選擇，比賽太卡時自動調降，隔天再從原本的等級試起；你自己調過的項目不變',
   );
   const name = h('b', { class: 'nvm-gfx__name' });
   const about = h('span');

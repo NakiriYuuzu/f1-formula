@@ -430,7 +430,7 @@
     只有 `active` 時用體感（`effectiveSteering`），其他時候用拖曳。iOS 只在使用者手勢（click、pointerup、keyup；觸控的 pointerdown 不算）裡同步發出的詢問才會顯示：App 的第一個 click（標題畫面「點一下開始」）、設定選「體感」、面板的「啟用體感轉向」三處呼叫 `requestTilt()`，同一次點擊只問一次。
     `denied`／`unavailable`／`insecure` 的說明在 `src/input/index.ts` 的 `TILT_PROBLEM_TEXT`：設定改回原本的轉向方式並顯示說明；存檔裡已經是體感時，HUD 每節提示一次並用拖曳。
 - **自動畫質**：`guessQuality(gpu, form)`。iOS 與 iPadOS 把所有 GPU 都回報成「Apple GPU」，所以手機與平板上的「Apple GPU」從中畫質開始（Mac 的 Safari 是桌機，維持高畫質）；
-  手機與平板的紀錄鍵是 `<GPU> · <裝置類型>`（`autoRecordKey`），所以先前記成高畫質的 iPhone、iPad 會重新猜一次。
+  手機與平板的紀錄鍵是 `<GPU> · <裝置類型>`（`autoRecordKey`）。自動調降的等級保留一天。
 - **區網實機測試**：`bun run dev:lan`（HTTP）與 `bun run dev:lan:https`（`vite --mode lan-https`，讀 `tools/lan-cert.sh` 產生、不納入版本控制的 `.cert/lan.key`、`.cert/lan.crt`），步驟見 README「手機與平板」。
 
 ## 7. 驗收總則

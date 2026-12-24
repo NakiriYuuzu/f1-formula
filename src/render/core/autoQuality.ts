@@ -61,13 +61,18 @@ export function canvasMsaaOutlivesStep(to: QualityLevel, canvasSamples: number):
 export interface AutoRecord {
   gpu: string;
   level: QualityLevel;
+  /** when the governor stepped down to it (ms since 1970) */
+  at?: number;
 }
+
+/** A step down is kept this long (ms): a machine that was busy with something else once is not slow for good. */
+const STEP_KEPT_MS = 24 * 3600 * 1000;
 
 export function parseAutoRecord(v: unknown): AutoRecord | null {
   if (typeof v !== 'object' || v === null) return null;
   const r = v as Record<string, unknown>;
   const level = QUALITY_ORDER.find((q) => q === r.level);
-  return typeof r.gpu === 'string' && level !== undefined ? { gpu: r.gpu, level } : null;
+  return typeof r.gpu === 'string' && level !== undefined ? { gpu: r.gpu, level, at: typeof r.at === 'number' ? r.at : undefined } : null;
 }
 
 /**
@@ -80,11 +85,12 @@ export function autoRecordKey(gpu: string, form: DeviceForm): string {
 }
 
 /**
- * The tier to start with in auto mode: the recorded one while it is filed under this GPU's autoRecordKey (a step the
- * governor made stays), else the guess for this GPU.
+ * The tier to start with in auto mode at the time `now` (ms since 1970): the recorded one while it is filed under this
+ * GPU's autoRecordKey (a step the governor made stays for STEP_KEPT_MS), else the guess for this GPU.
  */
-export function bootQuality(record: AutoRecord | null, gpu: string, form: DeviceForm = 'desktop'): QualityLevel {
-  return record !== null && record.gpu === autoRecordKey(gpu, form) ? record.level : guessQuality(gpu, form);
+export function bootQuality(record: AutoRecord | null, gpu: string, form: DeviceForm = 'desktop', now = 0): QualityLevel {
+  const kept = record !== null && record.gpu === autoRecordKey(gpu, form) && now - (record.at ?? 0) < STEP_KEPT_MS;
+  return kept ? record.level : guessQuality(gpu, form);
 }
 
 /** WebGL renderer string, read from a throwaway context; '' when it cannot be read. */
