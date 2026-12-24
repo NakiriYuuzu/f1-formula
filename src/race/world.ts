@@ -43,9 +43,9 @@ export const FLYING_START = 450;
 const FLYING_GAP = 90;
 /** ...or farther back, to where a car that nobody steers yet stays on the road for this long (s). */
 const FLYING_CLEAR = 2;
-/** Practice / qualifying: AI cars are spread over the lap, starting this far ahead of the players' start... */
+/** Practice / qualifying: AI cars are spread over the lap, starting this far ahead of FLYING_START... */
 const AI_SPREAD_AHEAD = 320;
-/** ...and ending this far behind it, so nobody starts on top of a player's flying lap. */
+/** ...and ending this far behind the last player's start, so nobody starts on top of a player's flying lap. */
 const AI_SPREAD_BEHIND = 260;
 /** Pit boxes: spacing (m) and number of slots around pit.box (11 roster-pack teams + My Team; same 154 m row as 11 × 14 m). */
 export const BOX_SPACING = 12.8;
@@ -350,8 +350,8 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       s = wrapS(track, L - flying[humanOrdinal++]);
       lateral = sampleAt(track, track.racingLine, s);
     } else {
-      const span = Math.max(0, L - AI_SPREAD_AHEAD - AI_SPREAD_BEHIND - (flying[flying.length - 1] - flying[0]));
-      s = wrapS(track, L - flying[0] + AI_SPREAD_AHEAD + (span * aiOrdinal++) / aiTotal);
+      const span = Math.max(0, L - AI_SPREAD_AHEAD - AI_SPREAD_BEHIND - (flying[flying.length - 1] - FLYING_START));
+      s = wrapS(track, L - FLYING_START + AI_SPREAD_AHEAD + (span * aiOrdinal++) / aiTotal);
       lateral = sampleAt(track, track.racingLine, s);
     }
     const pose = poseAt(track, s, lateral);
