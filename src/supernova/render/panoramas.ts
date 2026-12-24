@@ -11,7 +11,7 @@ const CUT = { cover: .04, turn: cosine(4) };
 /** No weather and no sunset changes the cover or the night this much from one frame to the next. The showroom's switches do. */
 const SWITCH = .1;
 
-export interface Painted extends Pick<Sky, 'light' | 'cover' | 'overcast'> {
+export interface Painted extends Pick<Sky, 'light' | 'cover' | 'overcast' | 'clouds'> {
   /** how long the wind had blown, in seconds */
   wind: number;
 }
@@ -33,12 +33,12 @@ export function createPanoramas() {
      * says. `turnover` is the share of the second panorama, `ages` the seconds of wind since each was painted, `fresh`
      * whether the one on show is a new one.
      */
-    next({ light, cover, overcast, night }: Pick<Sky, 'light' | 'cover' | 'overcast' | 'night'>, time: number, dt: number, seek: boolean) {
+    next({ light, cover, overcast, clouds, night }: Pick<Sky, 'light' | 'cover' | 'overcast' | 'clouds' | 'night'>, time: number, dt: number, seek: boolean) {
       const cut = !last || seek || Math.abs(cover - last.cover) > SWITCH || Math.abs(night - last.night) > SWITCH;
       // The clouds stay where they are across a seek. Nobody can tell, and dragging the replay bar needs no new ones.
       wind = !last ? time : seek ? wind : wind + time - last.time;
       last = { time, cover, night };
-      const now: Painted = { light, cover, overcast, wind };
+      const now: Painted = { light, cover, overcast, clouds, wind };
       const beyond = ({ light: was, cover: before }: Painted, limit: { cover: number; turn: number }) =>
         Math.abs(cover - before) > limit.cover || light[0] * was[0] + light[1] * was[1] + light[2] * was[2] < limit.turn;
       let fresh = false, stroke: { map: number; first: number; columns: number } | undefined;

@@ -39,6 +39,7 @@ import { Shutter } from './shutter';
 import type { Glass } from './effects/glass';
 import { Jumps } from './effects/recall';
 import { Recovery } from './effects/recovery';
+import { garageRow } from './lamps';
 import { pack, type Mesh, type Models, type RaceMeshes } from './mesh';
 import type { Seat } from './people/crowd';
 import { WALL_WORDS } from './city';
@@ -168,7 +169,7 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land, floodlit
   const lamps: number[] = [], seats = land.town ? seatsOf(land.town) : [], furniture = furnish(track, frame, tunnels, behind(track, frame, land));
   clearWoods(land.woods, (x, z) => furniture.bays.some(bay => Math.hypot(x - bay.x - 6 * Math.sin(bay.yaw), z - bay.z - 6 * Math.cos(bay.yaw)) < 13 && Math.abs(frame.nearest(x, z).lateral) < Math.abs(frame.nearest(bay.x, bay.z).lateral) + 4));
   const models: Models = {
-    layout: track, land, track: trackMesh(track, land, lamps, seats, opts, floodlit, furniture.bays), seats, lamps: new Float32Array(lamps), teams: [], circuits: [],
+    layout: track, land, track: trackMesh(track, land, lamps, seats, opts, floodlit, furniture.bays), seats, lamps: new Float32Array(lamps), garages: garageRow(track, frame), teams: [], circuits: [],
     race: { full, corners, cars: raceCars(opts) }, furniture, signs: sheetOf(signsOf(track.def.id, track.spacing)),
   };
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.

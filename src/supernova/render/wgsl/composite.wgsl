@@ -65,7 +65,10 @@ fn film(c: vec3f) -> vec3f {
   let glow = blurred * f.glow;
   // The corners of a lens get a little less light.
   let corner = straight - .5;
-  let gain = f.balance * exposure[u32(f.slot)] * (1 - .16 * dot(corner, corner));
+  let exposed = exposure[u32(f.slot)];
+  let gain = f.balance * exposed * (1 - .16 * dot(corner, corner));
+  // Rain on the glass and in the air before it throws a twentieth of the mean light, see exposure.wgsl, over the whole picture.
+  let veil = .055 * f.rain * f.key / (exposed * exposed);
   let here = textureSampleLevel(scene, linearSampler, uv, 0);
   let through = min(bent.z, 1.);
   let keep = (1 - f.glow) * (1 - through);
@@ -131,7 +134,7 @@ fn film(c: vec3f) -> vec3f {
     let sharp = max(vec3f(0), (c + weight * (n + s + e + w)) / (1 + 4 * weight));
     light = sharp * sharp * bare / bright;
   }
-  let shown = film(gain * (keep * light + over) * (1 - max(bent.w, 0)));
+  let shown = film(gain * (keep * light + over + veil) * (1 - max(bent.w, 0)));
   // Half a level of noise hides the steps in skies and night gradients.
   return vec4f(shown + (hash(pos.xy) - .5) / 255, 1);
 }

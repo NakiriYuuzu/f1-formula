@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { COVER, elevation, getsDark, heavens, siteOf, skyAt, startHour, type Sky } from '../src/supernova/daylight';
+import { cloudsOver, COVER, elevation, getsDark, heavens, siteOf, skyAt, startHour, type Sky } from '../src/supernova/daylight';
 import type { WeatherKind } from '../src/core/types';
 import { REAL_TRACK_DEFS } from '../src/data/tracks';
 import { useSeasonTracks } from './seasonFixture';
@@ -102,6 +102,23 @@ test('a closed deck hides the sun and is darker than a clear sky', () => {
   expect([clear.overcast, clear.deck]).toEqual([0, 0]);
   expect(closed.overcast).toBe(1);
   expect(closed.solar).toBeLessThan(clear.solar);
+});
+
+test('no two circuits share their clouds, a race there always finds the same ones, and they tower in the afternoon', () => {
+  const ids = REAL_TRACK_DEFS.map(({ id }) => id), over = (id: string, hour: number) => cloudsOver(siteOf(id), hour);
+  expect(new Set(ids.map(id => over(id, 15).place.join())).size).toBe(new Set(ids.map(id => siteOf(id).join())).size);
+  for (const id of ids) {
+    expect(over(id, 15)).toEqual(over(id, 15));
+    expect(over(id, 9).heaps).toBeLessThan(over(id, 15).heaps);
+    for (const hour of [6, 9, 12, 15, 18, 21, 26]) {
+      const { more, heaps, veil } = over(id, hour);
+      expect(Math.abs(more)).toBeLessThanOrEqual(.14);
+      expect(heaps).toBeWithin(.4, 1.001);
+      expect(veil).toBeWithin(0, 1.001);
+      // A clear day keeps its sky open, and no sky is without a cloud.
+      expect(COVER.clear + more).toBeWithin(.15, .45);
+    }
+  }
 });
 
 test('the white balance is set for the afternoon sun and left there until a closed sky, which is bluer, or floodlights take over', () => {

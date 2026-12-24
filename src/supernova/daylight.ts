@@ -138,6 +138,8 @@ export interface Sky {
   glow: Vec3;
   /** share of the sky under cloud; from there to a closed deck, which hides the sun; the radiance under that deck */
   cover: number; overcast: number; deck: number;
+  /** which clouds they are, see cloudsOver() */
+  clouds: Clouds;
   /** metres above the sea; scattering by haze and by rain, per kilometre */
   altitude: number; haze: number; mist: number;
   /** scene units for each 1000 lux on a surface, or 1000 cd/m2 */
@@ -147,6 +149,27 @@ export interface Sky {
   /** what the operator multiplies red, green and blue with: set on white in the afternoon sun and left there, so that evenings turn golden;
    * on the grey light of a closed sky, which is bluer; nothing under floodlights, which are made for the cameras */
   balance: Vec3;
+}
+
+/** The clouds over a circuit at an hour, for wgsl/clouds.wgsl. */
+export interface Clouds {
+  /** which part of the endless field of clouds stands over the circuit (km), and how far they have changed their shapes */
+  place: [x: number, z: number]; age: number;
+  /** more or less of them than the weather says; how high they tower; how much of the sky the thin ice clouds above them veil: 0..1 */
+  more: number; heaps: number; veil: number;
+}
+/** A share of the numbers from 0 to 1 for a place on the map: the same for every race there. */
+const luck = ([lat, lon]: Site, n: number) => { const x = Math.sin(lat * 12.9898 + lon * 78.233 + n * 37.719) * 43758.5453; return x - Math.floor(x); };
+/**
+ * No two circuits share a sky, and it changes over the day. Heaps grow with the warmth of the ground: highest in the afternoon, flat in
+ * the morning and after sunset, and where the air is dry there are few of them under streaks of ice. My estimates, not measured.
+ */
+export function cloudsOver(site: Site, hour: number): Clouds {
+  const [lat, , , , visibility] = site, dry = smooth(33, 25, visibility) * smooth(12, 20, Math.abs(lat)), warm = smooth(9, 14, hour % 24) * smooth(21, 16.5, hour % 24);
+  return {
+    place: [400 * luck(site, 1), 400 * luck(site, 2)], age: hour * .043,
+    more: .14 * (luck(site, 3) - .5) - .07 * dry, heaps: .42 + .3 * luck(site, 4) + .28 * warm, veil: clamp(.15 + .75 * luck(site, 5) + .25 * dry - .15 * warm),
+  };
 }
 
 /** `hour` is the local clock. */
@@ -171,7 +194,7 @@ export function skyAt(site: Site, hour: number, { cover, rain, wet }: Weather): 
     night: clamp((.94 - day) / .94),
     solar: seen * SOLAR / clear, lunar: .34 * dark * moonlight * (1 - .75 * overcast),
     glow: [haze * (.007 + .062 * lit), haze * (.0075 + .048 * lit), haze * (.011 + .036 * lit)],
-    cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark),
+    cover, overcast, deck: overcast * (seen / Math.PI + .02 * dark), clouds: cloudsOver(site, hour),
     altitude, haze: 3.912 / (visibility * (1 - .5 * overcast)) - .0136,
     mist: 2.5 * rain ** 1.7 + .05 * wet,
     candela: Math.min(seen / below, LAMPLIGHT / FLOODLIGHT),

@@ -10,7 +10,8 @@ import { uniformStruct } from '../uniform';
 /** How the wind moves the clouds, east and south (km/s). */
 const WIND = [.0055, .0034] as const;
 
-const BRUSH = uniformStruct('Brush', { light: 'vec3f', cover: 'f32', blown: 'vec2f', overcast: 'f32', column: 'f32' });
+/** Of the clouds of one moment, see Clouds in daylight.ts. */
+const BRUSH = uniformStruct('Brush', { light: 'vec3f', cover: 'f32', blown: 'vec2f', overcast: 'f32', column: 'f32', place: 'vec2f', age: 'f32', heaps: 'f32', veil: 'f32' });
 
 /** Two panoramas of the clouds around the circuit: one is shown while the other is painted. */
 export async function createClouds(gpu: SceneGpu, air: { layout: GPUBindGroupLayout; wgsl: string; group: GPUBindGroup }) {
@@ -49,8 +50,8 @@ export async function createClouds(gpu: SceneGpu, air: { layout: GPUBindGroupLay
   const data = new Float32Array(BRUSH.floats);
 
   function paintColumns(encoder: GPUCommandEncoder, map: number, first: number, columns: number) {
-    const { light, cover, overcast, wind } = painted[map];
-    BRUSH.set(data, { light, cover, overcast, blown: [-WIND[0] * wind, -WIND[1] * wind], column: first });
+    const { light, cover, overcast, wind, clouds: { more, ...clouds } } = painted[map];
+    BRUSH.set(data, { light, cover: cover + more * (1 - overcast), overcast, ...clouds, blown: [-WIND[0] * wind, -WIND[1] * wind], column: first });
     device.queue.writeBuffer(brush, 0, data);
     const pass = gpu.computePass(encoder, 'clouds');
     pass.setPipeline(paint);

@@ -14,11 +14,11 @@ fn groundAt(p: vec3f, ray: vec3f, road: f32, spread: f32) -> vec3f {
   let q = vec3f(p.x + ray.x * far, road, p.z + ray.z * far);
   let edge = roadAt(q.xz).y;
   let blur = .06 + far * spread;
-  var color = mix(vec3f(.085, .1, .045), vec3f(.08, .081, .083) * (1 - .5 * f.wet), smoothstep(-blur, blur, edge));
+  var color = mix(vec3f(.085, .1, .045), ROAD_GREY * (1 - .5 * f.wet), smoothstep(-blur, blur, edge));
   color = mix(color, vec3f(.62, .61, .57), saturate((.09 - abs(edge - .23)) / blur + .5) * min(1, .18 / blur));
   // Close to the car its own body hides the sky from the road.
   let open = mix(.25, 1, smoothstep(.1, 1.6, far));
-  let light = skylight.sun.rgb * (max(f.sun.y, 0) * .31831 * sunOnGround(q)) + (ambient(vec3f(0, 1, 0)) + .5 * f.night) * open;
+  let light = skylight.sun.rgb * (max(f.sun.y, 0) * .31831 * sunOnGround(q)) + (ambient(vec3f(0, 1, 0)) + LAMP_COLOUR * (onRoad * LAMP_LIGHT * .31831 * lampsLit())) * open;
   return mix(color * light, skylight.horizon.rgb, hazeOver(far));
 }
 // What a surface of this roughness mirrors in a direction: scenery and cars around the followed car, the sky, and the ground.
@@ -32,7 +32,10 @@ fn about(p: vec3f, ray: vec3f, rough: f32, road: f32) -> vec3f {
   var light = vec3f(0);
   if (above > 0) { light = sky(ray, rough) * above; }
   if (above < 1) { light += groundAt(p, ray, road, spread) * (1 - above); }
-  return light * (1 - around.a * near) + around.rgb * near;
+  light = light * (1 - around.a * near) + around.rgb * near;
+  // The map shows the pits too coarsely for a row of lamps, and without their light.
+  if (FLOODLIT) { light = max(light, pitMirror(ray, rough) * lampsLit()); }
+  return light;
 }
 
 // How much of what a place on the front wing mirrors is the car itself: its nose, its front tyre, the flaps behind, the endplate and
@@ -563,8 +566,9 @@ fn standing(q: vec2f, size: vec2f, odds: f32) -> vec3f {
 fn beads(o: ptr<function, Finish>, in: Fragment, slant: Slant, footprint: f32) {
   let l = in.local;
   let wet = saturate(f.wet * 1.5);
-  // A film of water fills the pores of a matt lacquer.
+  // A film of water fills the pores of a matt lacquer, and lies on what has no lacquer wherever that faces the rain.
   (*o).film.rough = mix((*o).film.rough, min((*o).film.rough, .11), wet * .6);
+  if ((*o).film.share == 0) { (*o).film = Film(wet * .85 * smoothstep(-.1, .5, (*o).s.n.y), .02, .2, (*o).s.n); }
   // Laid out over the ground, and up what stands on it, whichever way it leans: else drops drew out into scratches where the two undid each other.
   let faces = cross(slant.lx, slant.ly);
   var rise = select(vec2f(.73), vec2f(-.73), faces.xz * faces.y > vec2f(0));

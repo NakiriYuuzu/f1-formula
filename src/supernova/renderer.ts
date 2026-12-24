@@ -27,7 +27,7 @@ const SHUTTER = 1 / 250;
 
 export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, models: Models, tier: RenderTier, crew?: ReturnType<typeof crewInstances>,
   who: Pick<PeopleSource, 'gather' | 'kits' | 'teams'> = { gather: [], kits: new Map() }) {
-  const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET);
+  const data = new SceneData(models.lamps, models.layout, models.race ? RACE_CAPACITY : FLEET, models.garages);
   const uniforms = device.createBuffer({ size: data.frame.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const poses = device.createBuffer({ size: data.poses.byteLength + (crew?.poses.byteLength ?? 0), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const { gpu, none, bindFrame, dispose: disposeShared } = createSceneGpu(device, tier, uniforms, poses);

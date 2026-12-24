@@ -88,15 +88,18 @@ fn mirrorRay(s: Surface) -> vec3f { return reflect(-s.v, s.n) + s.n * (.7 * s.ro
 // `share`: of its surroundings the surface mirrors.
 struct Falling { around: vec3f, light: vec3f, share: vec3f }
 fn falling(s: Surface, film: Film) -> Falling {
-  let night = f.night;
   let f0 = mix(vec3f(s.dielectric), s.base, s.metal);
   let share = mirroredUnder(f0, 1 - film.share, s.rough, saturate(dot(s.n, s.v)));
   let diffuse = s.base * (1 - s.metal) * (1 - share);
   let face = select(s.n, s.face, any(s.face != vec3f(0)));
-  let around = diffuse * ambient(s.n);
+  var around = diffuse * ambient(s.n);
   var light = vec3f(0);
-  if (FLOODLIT && night > LAMPS_ON) {
-    light += floodlight(s, film, face, diffuse, f0) * (night - LAMPS_ON) / (1 - LAMPS_ON);
+  if (FLOODLIT && f.night > LAMPS_ON) {
+    light += floodlight(s, film, face, diffuse, f0) * lampsLit();
+    let pit = pitLight(s.p, s.n) * lampsLit();
+    light += diffuse * PIT_COLOUR * (.4 * pit.y);
+    // Most of the row's light passes round what stands in its way, as that of a sky does: it goes with the light from all around.
+    around += diffuse * (PIT_COLOUR * (pit.x + .6 * pit.y) + fromRoad(s.n) * lampsLit());
   }
   // Where the floodlights are ten times as bright nobody sees the shadows of the moon, nor the moon in a mirror.
   let sun = skylight.sun.rgb * (.31831 * saturate(dot(s.n, f.sun)));
@@ -116,7 +119,9 @@ fn dullness(rough: f32) -> f32 { return smoothstep(.2, .7, rough); }
 // Light from a surface that mirrors nothing but the sky.
 fn lit(s: Surface) -> vec4f {
   let fall = falling(s, Film(0, 0, 1, s.n));
-  let env = sky(mirrorRay(s), s.rough);
+  let ray = mirrorRay(s);
+  var env = sky(ray, s.rough);
+  if (FLOODLIT && s.rough < .5) { env += pitMirror(ray, s.rough) * lampsLit(); }
   let mirror = env * fall.share;
   return leaving(fall.around + fall.light + mirror + s.glow + env * s.water * .13, fall.around, mirror * dullness(s.rough));
 }

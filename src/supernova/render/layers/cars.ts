@@ -135,9 +135,9 @@ export function createCars(device: GPUDevice, models: Models) {
         entries.get(car.carId)?.full(pass, 1, i);
       });
     },
-    /** One quad under every solid car. `first`: the pose of the first one's shade. */
-    drawContact(pass: GPURenderPassEncoder, { cars }: FrameView, sees: Sees, first: number) {
-      cars.forEach((car, i) => { if (!isHidden(car) && !isGhost(car) && sees(car, CAR_RADIUS)) pass.draw(6, 1, 0, first + i); });
+    /** Quads under every solid car. `first`: the pose of the first one's shade. */
+    drawContact(pass: GPURenderPassEncoder, { cars }: FrameView, sees: Sees, first: number, quads = 1) {
+      cars.forEach((car, i) => { if (!isHidden(car) && !isGhost(car) && sees(car, CAR_RADIUS)) pass.draw(6 * quads, 1, 0, first + i); });
     },
     dispose() { pool.destroy(); },
   };

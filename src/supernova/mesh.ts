@@ -5,6 +5,7 @@ import type { Furniture } from './circuit/furniture';
 import type { SignSheet } from './circuit/signs';
 import type { Land } from './circuit/loadGround';
 import type { Part } from './contract';
+import type { Garage } from './lamps';
 
 // Interleaved GPU layout, shared by the circuit and all car instances.
 export const VERTEX_FLOATS = 14;
@@ -40,6 +41,8 @@ export interface Models {
   circuits: { id: string; name: string; classic: boolean }[];
   track: Mesh;
   lamps: Float32Array<ArrayBuffer>;
+  /** the garages of the pits, whose lamps light them and the lane */
+  garages?: readonly Garage[];
 }
 
 export function joint(part: Part): number {
