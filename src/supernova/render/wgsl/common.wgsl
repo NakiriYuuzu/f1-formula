@@ -51,3 +51,6 @@ fn reachesBox(centre: vec3f, radius: f32, box: u32) -> bool {
 // How much of the view the air near the ground hides over a distance in metres, and what it shows instead: for things that
 // the atmosphere layer cannot see the distance of.
 fn hazeOver(distance: f32) -> f32 { return 1 - exp(-distance * skylight.sun.a); }
+// What a film of water leaves of the light that matt ground sends back: most of it is thrown down again from below the
+// surface, .475 of it, and lost there (Angstrom's film). The mirror of the film comes on top.
+fn drenched(base: vec3f) -> vec3f { return base * .525 / (1 - .475 * base); }

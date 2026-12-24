@@ -18,6 +18,8 @@ fn put(list: u32, tree: vec4u) {
 fn giving(tree: vec4u, t: f32, later: bool) -> vec4u {
   return vec4u(tree.xy, (tree.z & 0xFC00FFFF) | (u32(round(saturate(t) * 127)) << 16) | select(0u, 1u << 23, later), tree.w);
 }
+// At the end of the reach a plant sinks into the ground: made of fewer and fewer samples it would be a grid of dots against the sky.
+fn sunk(tree: vec4u, t: f32) -> vec4u { return vec4u(tree.xyz, (tree.w & 0xFFFFFF00) | max(1, u32(f32(tree.w & 255) * (1 - saturate(t))))); }
 fn seen(centre: vec3f, radius: f32) -> bool {
   for (var i = 0; i < 4; i++) { if (dot(cull.planes[i], vec4f(centre, 1)) < -radius) { return false; } }
   return true;
@@ -53,7 +55,7 @@ fn sort(tree: vec4u) {
     if (first > 0 && second < 1) { put(PLANTS + plant, giving(tree, select(first, second, second > 0), second <= 0)); }
     // Small enough to need less than a picture has.
     let small = height * f.size.y < .67 * PICTURE * away * cull.levels.w;
-    if (second > 0 && gone < 1) { put(select(PICTURES, SMALL, small), giving(tree, select(second, gone, gone > 0), gone <= 0)); }
+    if (second > 0 && gone < 1) { put(select(PICTURES, SMALL, small), sunk(giving(tree, select(0, second, second < 1), second < 1), gone)); }
     if (away * cull.levels.w < ROOTED && !bush) { put(ROOTS, tree); }
   }
   // A shadow is seen where the tree may not be.

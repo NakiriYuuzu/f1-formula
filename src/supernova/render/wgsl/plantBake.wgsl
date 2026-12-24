@@ -17,7 +17,9 @@ fn towards(cell: vec2f) -> vec3f {
 // Slope east and south, brightness (wood below .2, leaves from .25), all times coverage.
 @fragment fn develop(in: Baked) -> @location(0) vec4f {
   let picture = textureSample(foliage, pictureSampler, in.uv, in.kind.x);
-  if (picture.a < .4) { discard; }
+  // From here a leaf is smaller than a pixel. Its share of a pixel decides how many of them it takes: a limit made solid blobs of the sprays.
+  let dice = fract(sin(dot(floor(in.clip.xy), vec2f(12.9898, 78.233))) * 43758.5453);
+  if (picture.a * 1.25 < .12 + .76 * dice) { discard; }
   var n = normalize(in.n);
   if (n.y < 0) { n = normalize(vec3f(n.x, 0, n.z)); }
   let light = dot(picture.rgb, vec3f(.2126, .7152, .0722)) / .214;

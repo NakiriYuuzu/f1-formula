@@ -19,6 +19,8 @@ const TRUNK_FREE = 4, KERBSIDE = 1.6, WALLSIDE = 2.2, SHORE = 1.5;
 const PLOT = 5;
 /** Undergrowth is planted this far from the lap (m). */
 const UNDERGROWTH = 75;
+/** Thickets on open ground: edge of the squares that hold at most one bush each, and as far as that beside the ground of the lap (m). */
+const HEATH = 3.6, HEATH_REACH = 280;
 /** Cells of the map of what is not free (survey metres). */
 const CELL = STEPS[0], CELLS = (SIZE - 1) * STEPS[1] / CELL;
 const HALF_CELL = CELL * Math.SQRT1_2;
@@ -191,6 +193,18 @@ export function plantWoods(data: GroundData, circuit: string, biome: Biome, { ex
     const k = Math.round((z - near.z0) / near.step) * SIZE + Math.round((x - near.x0) / near.step);
     if (cover[k] !== COVER.forest || canopy[k] < 4 || random() > .42 * smoothstep(UNDERGROWTH, 20, free) * (.35 + 1.3 * smoothstep(-.4, .5, rough(x / 11, z / 11)))) continue;
     plant(flora.floor, x, z, speciesOf(flora.floor).height * (.6 + .8 * random()), .8, random);
+  }
+
+  if (flora.heath) {
+    const across = (corridor.width * corridor.step + 2 * HEATH_REACH) / HEATH, down = (corridor.depth * corridor.step + 2 * HEATH_REACH) / HEATH;
+    for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) {
+      const random = dice(i, j, 5), x = corridor.x0 - HEATH_REACH + (i + random()) * HEATH, z = corridor.z0 - HEATH_REACH + (j + random()) * HEATH;
+      const a = Math.round((x - near.x0) / near.step), k = Math.round((z - near.z0) / near.step) * SIZE + a;
+      if (canopy[k] || cover[k] === COVER.built || cover[k] === COVER.water || cover[k] === COVER.crop) continue;
+      // Thick in the hollows and thin around them.
+      const thick = smoothstep(-.1, .55, rough(x / 41, z / 41) + .7 * rough(x / 12 + 7, z / 12));
+      if (random() < flora.heath * thick) plant(random() < .85 ? flora.low : flora.floor ?? flora.low, x, z, (.7 + 1.5 * random()) * (.6 + .5 * thick), .4 * thick, random);
+    }
   }
 
   // Chunk by chunk, and in each by smaller squares, so that 64 in a row stand together.

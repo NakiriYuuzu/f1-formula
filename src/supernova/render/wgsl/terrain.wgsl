@@ -245,7 +245,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   var sum = 0.;
   for (var i = 0u; i < 9; i++) { total += kinds[i] * land.colours[i].rgb; sum += kinds[i]; }
   let blurred = max(smoothstep(2, 9, footprint), closed);
-  if (mown > 0) { lie.tint = mix(lie.tint, vec3f(.9 + .2 * noise(at / 14)), mown); }
+  if (mown > 0) { lie.tint = mix(lie.tint, sward(aside, dot(at, vec2f(.8, .6)), at, vec2f(0), v, 0, footprint), mown); }
   var colour = mix(mix(select(land.colours[first].rgb, laid, first == 3), select(land.colours[second].rgb, laid, second == 3), mixed), total / max(sum, .01), blurred) * lie.tint * tint;
   // Meadows are lush in one place and dry in the next.
   let meadow = (lie.low.y + .4 * lie.low.z) * (1 - mown);
@@ -255,18 +255,25 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     colour *= mix(vec3f(1), mix(vec3f(1.22, 1.1, .92), vec3f(.76, .87, .84), smoothstep(.3, .7, lush)), meadow);
   }
   let broad = nearBroad(footprint) * (1 - closed) * (1 - water);
+  // Nobody mows here: grass stands in tussocks, in the dunes as high as a knee, with sand between them.
+  let wild = meadow * select(.4, 1., u32(land.tiles.z) == TILE_SAND);
   if (broad > 0) {
     let tile = broadTile(tilesOf[first], at, dx, dy);
     colour *= mix(vec3f(1), tile.tint, .6 * broad);
-    lean += tile.lean * .35 * broad;
+    lean += tile.lean * mix(.35, .8, wild) * broad;
+  }
+  if (wild > .05 && footprint < 6) {
+    let small = 1 - smoothstep(.35, 1.4, footprint);
+    let tuft = (noise(at / 1.3 + 11) - .5) * small + 1.1 * (noise(at / 4.1 + 5) - .5) * (1 - smoothstep(1.5, 6, footprint));
+    colour *= mix(vec3f(1), mix(vec3f(.62, .7, .66), vec3f(1.42, 1.32, 1.22), smoothstep(-.34, .4, tuft)), wild);
+    let blown = smoothstep(.71, .78, .62 * wide.y + .3 * fine.x + .3 * (.5 - lie.open) + .16 * tuft + .1) * select(0., .85, wild > .4);
+    colour = mix(colour, land.colours[4].rgb * lie.tint * (.85 + .3 * fine.y), blown);
   }
   if (lie.low.z > .1 && inner > 0) {
     let rows = cropRows(at, footprint);
     colour *= mix(1, rows.shade, lie.low.z * (1 - mown));
     lean += rows.lean * lie.low.z * (1 - mown);
   }
-  // Mowers go round the track.
-  colour *= 1 + .1 * mown * sin(aside * 1.7) * (1 - smoothstep(.4, 2, footprint));
   // Little light comes down between trunks, most of it in flecks.
   let shaded = lie.low.x * (1 - mown) * (1 - crowned);
   if (shaded > .02) {
@@ -298,11 +305,12 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
     rough = mix(rough, .84, paved);
   }
 
-  // Snow and wetness lie on what is level.
+  // Water stands on what is level and bare. Between blades of grass nobody sees it.
   if (f.wet > 0) {
-    let pool = smoothstep(.52, .75, noise(at / 3.1) * .7 + .3 * noise(at / 11)) * smoothstep(.985, .999, lie.n.y) * (1 - closed);
-    colour *= 1 - .45 * f.wet * (.55 + .45 * pool);
-    rough = mix(rough, mix(.62, .12, pool * (.35 + .65 * max(paved, mown * .3))), f.wet * (1 - closed));
+    let bare = saturate(paved + lie.low.w + lie.low.z + lie.high.x);
+    let pool = bare * smoothstep(.52, .75, noise(at / 3.1) * .7 + .3 * noise(at / 11)) * smoothstep(.985, .999, lie.n.y) * (1 - closed);
+    colour = mix(colour, drenched(colour) * mix(vec3f(.95, 1.02, .9), vec3f(1), bare), f.wet);
+    rough = mix(rough, mix(mix(.8, .62, bare), .12, pool * (.15 + .6 * paved)), f.wet * (1 - closed));
   }
   colour *= mix(.5, 1, lie.open);
   if (lie.shore < 4) {
@@ -331,7 +339,7 @@ fn crownAt(p: vec3f, v: vec3f, n: vec3f, footprint: f32) -> vec3f {
   s.face = lie.n;
   s.base = colour;
   s.rough = rough;
-  s.dielectric = mix(.022, .04, max(max(paved, water), f.wet));
+  s.dielectric = mix(.022, .04, max(max(paved, water), .5 * f.wet));
   s.water = water * .6;
   // Streets are dark by day and still the brightest thing at night: the lamps stand along them.
   s.glow = mix(colour, vec3f(.1), .25) * STREET_LIGHT * (lie.lamps * f.night);

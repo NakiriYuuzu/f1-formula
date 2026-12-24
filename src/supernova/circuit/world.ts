@@ -20,7 +20,7 @@ import { HOARDING, hoardings, inscribe, signsOf } from './signs';
 import { siteOf } from './site';
 import { APRON, tyreWalls, tyreWork } from './trackside';
 import { tunnelShell } from './tunnel';
-import { besideTrack } from './verge';
+import { besideTrack, cutEdges } from './verge';
 
 // Keep the shapes of the WebGL landmarks and tunnel tubes, not their materials. The land over a tunnel is ours: tunnel.ts.
 function scenery(group: Group): Part[] {
@@ -76,7 +76,7 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
   const at = (i: number, l: number, h = 0): Point => [t.px[i] + l * t.rx[i], t.py[i] + h, t.pz[i] + l * t.rz[i]];
   const hump = new Batch('Sausage kerbs', 0xd99a10, .6), humps = SAUSAGES.has(t.def.id) ? new Map<number, number>() : undefined;
   if (humps) for (const { apexS, minSpeed, direction } of t.corners) if (minSpeed < 36) for (let d = -4; d <= 4; d++) humps.set((indexAtS(t, apexS) + d + t.count) % t.count, direction);
-  const work = tyreWork(t);
+  const work = tyreWork(t), cut = cutEdges(t);
   const tyres = tyreWalls(t, f, (i, side) => !(side === f.pitSign && f.inPit[i]));
   // Barriers reach down to the ground behind them, over a quay or a steep bank as a wall.
   const foot = (i: number, l: number) => t.deck[i] ? -.68
@@ -154,7 +154,14 @@ function pavement(t: BuiltTrack, f: TrackFrame, racing: boolean, height: Ground[
       if (surface === gravel || surface === verge) {
         // Metres from the tarmac or its kerb, and along the lap.
         const [near, out, next, back] = corners, reach = Math.abs(left) - a - w, onward = Math.abs(right) - b - v;
-        lay(surface, { p: near, u: 0, v: s }, { p: out, u: reach, v: s }, { p: next, u: onward, v: end }, { p: back, u: 0, v: end });
+        if (surface === gravel) lay(gravel, { p: near, u: 0, v: s }, { p: out, u: reach, v: s }, { p: next, u: onward, v: end }, { p: back, u: 0, v: end });
+        else {
+          // How much cars wear it down, from the road to 3 m beside it, and -1 at the foot of the barrier, where no mower gets.
+          const cuts = side > 0 ? cut.right : cut.left, row = (k: number, a: Point, b: Point, wide: number, v: number) =>
+            [0, Math.min(3, wide / 2), Math.max(wide / 2, wide - .7), wide].map((u, n): Laid => ({ p: a.map((x, c) => x + (b[c] - x) * u / Math.max(wide, .01)) as Point, u, v, wear: [cuts[k], cuts[k], 0, -1][n] }));
+          const here = row(i, near, out, reach, s), there = row(j, back, next, onward, end);
+          for (let n = 1; n < 4; n++) lay(verge, here[n - 1], here[n], there[n], there[n - 1]);
+        }
       } else strip(surface, ...corners);
       if (pitSide && Math.abs(signedDeltaS(t, t.pit.box, t.s[i] + t.spacing / 2)) < PIT_BOX_ROW_HALF) continue;
       const fence = (m: Batch, lo: number, hi: number) =>
