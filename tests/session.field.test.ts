@@ -4,29 +4,16 @@
  */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { SIM_DT } from '../src/core/defaults';
-import { LAYOUTS, getLayout } from '../src/data/tracks/index';
+import { getLayout } from '../src/data/tracks/index';
 import { computeAIInput } from '../src/ai/index';
 import { buildQuickStart } from '../src/meta/sessionBuilder';
 import { buildRenderFrame, buildSessionResult, createWorld, isSessionOver, stepWorld } from '../src/race/index';
-import { sampleAt } from '../src/track/track';
 import { useFictionalRoster } from './rosterFixture';
 
 // written against the fictional field (data/teams.ts); the game's default is the real grid
 beforeEach(useFictionalRoster);
 
 describe('practice / qualifying field', () => {
-  test('a player takes over on a straight, at every circuit: hands off the wheel, still on the road two seconds later', () => {
-    const off = LAYOUTS.filter(({ id }) => {
-      const { config } = buildQuickStart({ kind: 'practice', layoutId: id });
-      const track = getLayout(id);
-      const world = createWorld(config, track);
-      for (let t = 0; t < 2; t += SIM_DT) stepWorld(world, track, [null, null], SIM_DT);
-      const { phys } = world.cars.find((c) => c.playerIndex === 0)!;
-      return Math.abs(phys.lateral) > sampleAt(track, track.halfWidth, phys.s);
-    });
-    expect(off.map(({ id }) => id)).toEqual([]);
-  }, 60_000);
-
   test('time trial stays solo', () => {
     const { config } = buildQuickStart({ kind: 'tt', layoutId: 'isola-verde' });
     expect(config.grid).toHaveLength(1);

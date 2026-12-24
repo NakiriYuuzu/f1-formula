@@ -19,6 +19,19 @@ afterAll(() => {
 const { FILM_GRID } = await import('../../src/data/filmGrid');
 const { DEFAULT_RULES, SIM_DT } = await import('../../src/core/defaults');
 const { createWorld, isSessionOver, stepWorld } = await import('../../src/race');
+const { buildQuickStart } = await import('../../src/meta/sessionBuilder');
+const { sampleAt } = await import('../../src/track/track');
+
+test('practice hands the car over on a straight, on every layout: nobody at the wheel, on the road two seconds later', () => {
+  const off = LAYOUTS.filter(({ id }) => {
+    const track = getLayout(id);
+    const world = createWorld(buildQuickStart({ kind: 'practice', layoutId: id }).config, track);
+    for (let t = 0; t < 2; t += SIM_DT) stepWorld(world, track, [null, null], SIM_DT);
+    const { phys } = world.cars.find((c) => c.playerIndex === 0)!;
+    return Math.abs(phys.lateral) > sampleAt(track, track.halfWidth, phys.s);
+  });
+  expect(off.map(({ id }) => id)).toEqual([]);
+}, 60_000);
 
 /** Two flying laps of the best AI driver of the film season, alone on a dry track. */
 function qualify(layoutId: string, aiDifficulty: number): { best: number | null; topKmh: number; trackLimits: number; offRoad: number } {
