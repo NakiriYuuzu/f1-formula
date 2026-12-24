@@ -79,7 +79,7 @@ export class MainMenuScreen extends Screen {
       { label: '製作名單', sub: '關於本作', onClick: () => this.host.push(new CreditsScreen(this.host)), color: 'var(--nv-c-purple)', size: 'wide', art: art('film') },
     ]);
     this.trophyTile = me[0] as HTMLButtonElement;
-    me.push(tile({ label: '自由試駕', sub: '40 個場地與海岸測試場', color: 'var(--nv-c-teal)', size: 'wide', art: art('helmet'), onClick: () => location.assign('?practice=1') }));
+    me.push(tile({ label: '自由試駕', sub: '40 個真實場地', color: 'var(--nv-c-teal)', size: 'wide', art: art('helmet'), onClick: () => location.assign('?practice=1&track=silverstone&team=apxgp') }));
 
     const groups: [TabId, string, HTMLButtonElement[]][] = [
       ['race', '比賽', race],
