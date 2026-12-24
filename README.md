@@ -46,7 +46,7 @@ Supernova 的 40 個真實場地都立在實測地形上：賽道旁 2.5 公尺�
 
 ### 獨立試車場
 
-開啟 [海岸測試場](https://github.yuuzu.net/f1-formula/?practice=1)，或直接試跑：[斯帕・Ferrari 22 車濕地夜場](https://github.yuuzu.net/f1-formula/?track=spa&team=ferrari&cars=22&wet=1&night=1)｜[鈴鹿](https://github.yuuzu.net/f1-formula/?track=suzuka)｜[馬德里](https://github.yuuzu.net/f1-formula/?track=madrid)。
+主選單的「自由試駕」以 APXGP 的車從[銀石](https://github.yuuzu.net/f1-formula/?practice=1&track=silverstone&team=apxgp)開始。也可以開啟[海岸測試場](https://github.yuuzu.net/f1-formula/?practice=1)，或直接試跑：[斯帕・Ferrari 22 車濕地夜場](https://github.yuuzu.net/f1-formula/?track=spa&team=ferrari&cars=22&wet=1&night=1)｜[鈴鹿](https://github.yuuzu.net/f1-formula/?track=suzuka)｜[馬德里](https://github.yuuzu.net/f1-formula/?track=madrid)。
 
 左上角可切換 **40 條真實賽道** 與海岸測試場。切換後回到新賽道的起點，保留車隊、車數、鏡頭、天候、輔助、駕駛與暫停狀態。小地圖顯示位置、模擬圈長與圈內進度。網址可用 `?track=ID` 指定場地，省略或不認得時進入 `coast`。
 
@@ -96,7 +96,7 @@ bun run dev:lan    # 同上，但區網內的手機或平板也連得到（HTTP�
 bun run dev:lan:https  # 區網 HTTPS（體感轉向需要），先執行 tools/lan-cert.sh
 bun run build      # 型別檢查 + 正式建置，輸出到 dist/
 bun run preview    # 在本機預覽 dist/ 的建置結果
-bun test           # 執行全部自動測試（1,540 個，約 6 分鐘）
+bun test           # 執行全部自動測試（3,617 個；每個檔案一個行程、8 個並行時約 11 分鐘）
 bun run typecheck  # 只做型別檢查
 ```
 
