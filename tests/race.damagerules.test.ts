@@ -11,7 +11,7 @@ import type { BuiltTrack, ControlInput, GameEvent, SafetyCarSetting, SessionConf
 import { computeAIInput } from '../src/ai/index';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
-import { buildSessionResult, cancelPit, crashTime, createWorld, isSessionOver, requestPit, retireCar, stepWorld } from '../src/race/index';
+import { buildRenderFrame, buildSessionResult, cancelPit, crashTime, createWorld, isSessionOver, requestPit, retireCar, stepWorld } from '../src/race/index';
 import { raceTotal, unservedPenalty } from '../src/race/classification';
 import { BLACK_ORANGE_CROSSINGS, BROKEN_REASON } from '../src/race/damageRules';
 import { applyTimePenalty } from '../src/race/legality';
@@ -145,6 +145,21 @@ describe('terminal damage (broken suspension)', () => {
     const events = run(world, track, 40);
     expect(me.status).toBe('retired');
     expect(ofType(events, 'retired')[0]?.reason).toBe(BROKEN_REASON);
+  }, 60_000);
+
+  test('practice: the wreck stays in sight where it stopped, then it is cleared away', () => {
+    const world = createWorld(config({ kind: 'practice' }), track);
+    run(world, track, 20);
+    const car = world.cars.find((c) => c.playerIndex !== 0)!;
+    const seen = () => buildRenderFrame(world, track).cars.find((c) => c.carId === car.id)!.visible;
+    car.phys.damage.suspension = 1;
+    run(world, track, 80, { until: () => car.status === 'retired' });
+    expect(car.status).toBe('retired');
+    const { time } = world;
+    run(world, track, time + 20);
+    expect(seen()).toBe(true);
+    run(world, track, time + 30);
+    expect(seen()).toBe(false);
   }, 60_000);
 
   test('broken just before the flag: the car that coasts over the line stays classified (race control on)', () => {

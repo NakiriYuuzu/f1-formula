@@ -1,8 +1,8 @@
 /**
  * createWorld: builds the initial WorldState for a session — cars (spec, setup, assists, AI brain, fuel, tyres,
  * team pit box), placement (race: staggered two-column grid behind the line, held in neutral; practice /
- * qualifying / time trial: flying lap from ~450 m before the line on the racing line), weather, session state
- * (race 'pre' → lights; others 'running' at once) and the runtime's internal bookkeeping.
+ * qualifying / time trial: flying lap from the last straight 450 m or more before the line, on the racing line),
+ * weather, session state (race 'pre' → lights; others 'running' at once) and the runtime's internal bookkeeping.
  */
 import type {
   BuiltTrack,
@@ -22,7 +22,7 @@ import { AI_ASSISTS, COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_SETUP } from '../core/d
 import { clamp, forwardX, forwardZ, nextRandom, randRange } from '../core/math';
 import { DRIVERS, TEAMS } from '../data/teams';
 import { COMPOUND_PARAMS, createCarPhysics, createCarSpec, circuitTrim, fuelPerKm, warmTyres } from '../physics/index';
-import { poseAt, sampleAt, wrapS } from '../track/track';
+import { poseAt, projectToTrack, sampleAt, wrapS } from '../track/track';
 import { aiCarTeam, aiPlan, applyQualifyingForm, applyRaceForm, createAIState, isDry, updatePlans } from '../ai/index';
 import { emit, mod } from './events';
 import type { CarRaceInternal } from './types';
@@ -38,9 +38,11 @@ import { eliminationOf, newElimination, plannedLaps } from './elimination';
 import { BURN_FACTOR, enduranceOf, fuelFor, fuelTank, newEndurance, plannedLaps as enduranceLaps } from './endurance';
 
 export { GRID_FRONT, GRID_GAP, GRID_LATERAL } from './gridPark';
-/** Flying-lap start distance (m) before the line and spacing (m) between cars. */
+/** Flying-lap start distance (m) before the line and spacing (m) between cars... */
 export const FLYING_START = 450;
 const FLYING_GAP = 90;
+/** ...or farther back, to where a car that nobody steers yet stays on the road for this long (s). */
+const FLYING_CLEAR = 2;
 /** Practice / qualifying: AI cars are spread over the lap, starting this far ahead of the players' start... */
 const AI_SPREAD_AHEAD = 320;
 /** ...and ending this far behind it, so nobody starts on top of a player's flying lap. */
@@ -270,6 +272,26 @@ function validEntries(config: SessionConfig): { g: GridEntry; driver: DriverDef;
   return out;
 }
 
+const flyingSpeed = (track: BuiltTrack, s: number): number => Math.min(85, Math.max(20, sampleAt(track, track.speedProfile, s) * 0.85));
+
+/** Distance (m) before the line at which a flying lap starts, `from` or more: nobody takes over in the middle of a corner. */
+function flyingStart(track: BuiltTrack, from: number): number {
+  for (let back = from; back < track.length / 2; back += 10) {
+    const s = wrapS(track, track.length - back);
+    const clear = FLYING_CLEAR * flyingSpeed(track, s);
+    const { x, z, yaw } = poseAt(track, s, sampleAt(track, track.racingLine, s));
+    let index = Math.round(s / track.spacing) % track.count;
+    let d = 0;
+    for (; d <= clear; d += 5) {
+      const at = projectToTrack(track, x + forwardX(yaw) * d, z + forwardZ(yaw) * d, index);
+      if (Math.abs(at.lateral) > at.halfWidth) break;
+      index = at.index;
+    }
+    if (d > clear) return back;
+  }
+  return from;
+}
+
 /** Build the initial world: cars placed on the grid (race) / on a flying lap (practice, quali, time trial). */
 export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState {
   const config = structuredClone(input);
@@ -303,6 +325,8 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
   const entries = validEntries(config);
   const aiTotal = entries.filter((e) => e.playerIndex === -1).length;
   const humanTeams = new Set(entries.filter((e) => e.playerIndex !== -1).map((e) => e.team.id));
+  const flying = [flyingStart(track, FLYING_START)];
+  while (flying.length < entries.length - aiTotal) flying.push(flyingStart(track, flying[flying.length - 1] + FLYING_GAP));
   let humanOrdinal = 0;
   let aiOrdinal = 0;
   for (let i = 0; i < entries.length; i++) {
@@ -323,11 +347,11 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
       s = slot.s;
       lateral = slot.lateral;
     } else if (playerIndex !== -1 || aiTotal === 0) {
-      s = wrapS(track, L - FLYING_START - FLYING_GAP * humanOrdinal++);
+      s = wrapS(track, L - flying[humanOrdinal++]);
       lateral = sampleAt(track, track.racingLine, s);
     } else {
-      const span = Math.max(0, L - AI_SPREAD_AHEAD - AI_SPREAD_BEHIND);
-      s = wrapS(track, L - FLYING_START + AI_SPREAD_AHEAD + (span * aiOrdinal++) / aiTotal);
+      const span = Math.max(0, L - AI_SPREAD_AHEAD - AI_SPREAD_BEHIND - (flying[flying.length - 1] - flying[0]));
+      s = wrapS(track, L - flying[0] + AI_SPREAD_AHEAD + (span * aiOrdinal++) / aiTotal);
       lateral = sampleAt(track, track.racingLine, s);
     }
     const pose = poseAt(track, s, lateral);
@@ -336,7 +360,7 @@ export function buildWorld(input: SessionConfig, track: BuiltTrack): WorldState 
     phys.lateral = lateral;
     phys.trackIndex = Math.round(s / track.spacing) % track.count;
     if (!race) {
-      const v = Math.min(85, Math.max(20, sampleAt(track, track.speedProfile, s) * 0.85));
+      const v = flyingSpeed(track, s);
       const g2 = gearForSpeed(spec, v);
       phys.vx = forwardX(pose.yaw) * v;
       phys.vz = forwardZ(pose.yaw) * v;

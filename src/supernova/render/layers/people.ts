@@ -346,7 +346,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     }
     view.cars.forEach((car, i) => {
       const kit = 'carId' in car ? source.kits.get(car.carId) : 'team' in view.view ? source.teams?.[(view.view.team + (i >> 1)) % source.teams.length] : undefined;
-      if (!kit || palette >= AT_WORK) return;
+      if (!kit || palette >= AT_WORK || 'visible' in car && !car.visible) return;
       const o = (1 + i * CAR_JOINTS) * POSE_FLOATS, [x, y, z] = [poses[o + 12], poses[o + 13] + .6, poses[o + 14]], far = Math.hypot(x - ex, y - ey, z - ez), pixels = perMetre * 1.78 / Math.max(.3, far);
       if (pixels < 24 || (far > AROUND && !shows(x, y, z, 2.6))) return;
       // As mesh.wgsl turns the wheel: by the angle between the left front upright and the chassis.

@@ -27,6 +27,8 @@ const BROKEN_STOP_SPEED = 2;
 const BROKEN_STOP_SEC = 1;
 /** A broken car still rolling is withdrawn where it is after this long (s). */
 const BROKEN_RETIRE_SEC = 8;
+/** Outside races, where race control sends nobody, a wreck is gone this long (s) after it was withdrawn. */
+const WRECK_STANDS_SEC = 25;
 /** Wing damage that gets the black-and-orange flag, and control-line crossings without a pit visit after it before the
  * black flag (as for a drive-through). */
 const { frontWing: BLACK_ORANGE_FRONT_WING, rearWing: BLACK_ORANGE_REAR_WING, crossings } = RULEBOOK.flags.blackOrange.value;
@@ -67,7 +69,9 @@ function stepBroken(world: WorldState, car: CarEntry, dt: number): void {
   }
   r.brokenStill = car.phys.speed < BROKEN_STOP_SPEED ? r.brokenStill + dt : 0;
   // race control withdraws a car with an incident (and decides the response); otherwise it is withdrawn here
-  if (!judgedByRaceControl(world, car) && brokenSettled(world, car)) retire(world, car, BROKEN_REASON);
+  if (judgedByRaceControl(world, car) || !brokenSettled(world, car)) return;
+  retire(world, car, BROKEN_REASON);
+  car.race.hazard = world.config.kind !== 'race';
 }
 
 /** A compound for a repair stop now: the driver's choice for a human, the strategy's pick for an AI car. */
@@ -126,6 +130,7 @@ export function stepDamageRules(world: WorldState, track: BuiltTrack, dt: number
   const race = world.config.kind === 'race';
   for (const car of world.cars) {
     if (car.status === 'retired' || car.status === 'finished') {
+      if (!race && world.time - fin(car.race.retiredAt ?? 0) >= WRECK_STANDS_SEC) car.race.hazard = false;
       car.race.blackOrangeLaps = -1;
       if (car.flags.blackOrange) car.flags.blackOrange = null;
       continue;
