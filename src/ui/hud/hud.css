@@ -2391,6 +2391,10 @@
   z-index: 5;
   animation: nvh-slide-wide 360ms var(--nv-ease) both;
 }
+/* below the frame rate and the network delay when they show */
+.nvh-root:not([data-split]):has(.nvh-topc > :not(.nvh-hidden)) > .nvh-rc {
+  top: 1.75em;
+}
 .nvh-rc[data-tone='red'] {
   --nvh-bg: var(--nv-c-red);
 }
