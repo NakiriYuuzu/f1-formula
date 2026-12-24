@@ -11,16 +11,20 @@ struct Contact { @builtin(position) clip: vec4f, @location(0) local: vec2f, @loc
   if (shade.data.z > 0) { clip.z *= clip.w / max(clip.w - .2, .1); }
   return Contact(clip, p, pose);
 }
-// The share of the light that gets there. Metres sideways and forward from the middle of the car.
+// How far a place is from where the nearest tyre stands, TYRES in contract.ts. Metres sideways and forward from the middle of the car.
+fn besideTyre(place: vec2f) -> f32 {
+  return length(max(abs(abs(place) - vec2f(select(.7725, .82, place.y > 0), 1.8)) - vec2f(.15, .06), vec2f(0)));
+}
+// The share of the light that gets there.
 fn underCar(place: vec2f, dark: vec2f) -> f32 {
   let p = abs(place);
   let front = place.y > 0;
   let underbody = 1 - smoothstep(.08, .89, length(max(p - vec2f(.62, select(1.84, 2.06, front)), vec2f(0))));
-  // The middle of each tread, TYRES in contract.ts.
-  let tyre = 1 - smoothstep(.12, .51, length((p - vec2f(select(.7725, .82, front), 1.8)) * vec2f(select(.96, 1.08, front), .82)));
+  let tyre = exp(-besideTyre(place) / .13);
   let floor = 1 - smoothstep(.27, .92, length(max(p - vec2f(.28, 1.03), vec2f(0))));
-  // Beside the floor a sixth of the light is left on a photograph, at the foot of a tyre a hundredth.
-  return min(pow(1 - (underbody * .62 + floor * .24) * dark.x, 1.2), pow(1 - tyre * .94 * dark.y, 2.2));
+  // Beside the floor a sixth of the light is left on a photograph, at the foot of a tyre a hundredth. A wheel is half as high again as
+  // the 0.45 m within which it hides the sky: a hand's breadth beside it half of the light is back.
+  return min(pow(1 - (underbody * .62 + floor * .24) * dark.x, 1.2), 1 - .99 * tyre * dark.y);
 }
 @fragment fn contactShade(i: Contact) -> @location(0) vec4f { return vec4f(0, 0, 0, 1 - underCar(i.local, poses[i.pose].data.xy)); }
 @fragment fn contactOcclusion(i: Contact) -> @location(0) vec4f {
@@ -82,10 +86,8 @@ fn boxCast(i: Cast, low: f32, top: f32, middle: vec2f, half: vec2f) -> f32 {
 // Which of the light of lamps on all sides the tyres and the floor hide from the road beside them.
 fn besideCar(place: vec2f) -> f32 {
   let p = abs(place);
-  let front = place.y > 0;
-  let tyre = length(max(abs(p - vec2f(select(.7725, .82, front), 1.8)) - vec2f(.15, .06), vec2f(0)));
   let floor = length(max(p - vec2f(.62, 1.75), vec2f(0)));
-  return max(.9 * (1 - smoothstep(0, .32, tyre)), .6 * (1 - smoothstep(0, .4, floor)));
+  return max(.9 * (1 - smoothstep(0, .32, besideTyre(place))), .6 * (1 - smoothstep(0, .4, floor)));
 }
 @fragment fn lampShade(i: Cast) -> @location(0) vec4f {
   if (all(i.lean == vec2f(0))) { return vec4f(0, 0, 0, i.dark * besideCar(i.local)); }

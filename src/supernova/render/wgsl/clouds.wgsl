@@ -42,7 +42,7 @@ fn ice(ground: vec2f) -> f32 {
   if (b.veil <= 0) { return 0.; }
   let along = vec2f(cos(b.place.x), sin(b.place.x));
   let q = vec2f(dot(ground, along) / 74, dot(ground, vec2f(-along.y, along.x)) / 23);
-  let bent = (textureSampleLevel(shape, wrap, vec3f(q * .8, .4 + b.age), 0).ga - .5) * vec2f(.16, .5);
+  let bent = (textureSampleLevel(shape, wrap, vec3f(q * .8, .4 + b.age), 0).ga - .5) * vec2f(.07, .17);
   let fields = textureSampleLevel(shape, wrap, vec3f(ground / 140, .17), 0).a;
   let threads = textureSampleLevel(shape, wrap, vec3f(q + bent, .63), 0).r * .64 + textureSampleLevel(shape, wrap, vec3f(vec2f(q.x * 1.9, q.y * 3.1) + bent * 2, .21), 0).g * .36;
   return b.veil * remap(fields, .72 - .45 * b.veil, 1.05 - .45 * b.veil) * squared(remap(threads, .36, 1));

@@ -23,7 +23,7 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
   const yellow = new Batch('Safety yellow', 0xffc427, .57);
   const blue = new Batch('Lane blue', 0x168edd, .53);
   const sign = new Batch('Sign boards', 0x14171b, .5);
-  const concrete = new Batch('Concrete', 0xb9bfc2, .89);
+  const concrete = new Batch('Concrete', 0xb9bfc2, .89), wall = new Batch('Pit wall', 0xaeada8, .82, 'barrier');
   const steel = new Batch('Steel', 0x303a42, .44, undefined, .52);
   const glass = new Batch('Glazing', 0x284f65, .24, 'glass', .35);
   const light = new Batch('Work lights', 0xfff4de, .2, 'lamp');
@@ -31,7 +31,7 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
   const lit = [new Batch('Screen text', 0x7d8a92, .3, 'line'), new Batch('Screen green', 0x15803c, .3, 'line'), new Batch('Screen yellow', 0x8f6c10, .3, 'line'), new Batch('Screen blue', 0x173f80, .3, 'line')];
   // The same colours on tarmac, where they wear.
   const worn = new Map([white, black, yellow, blue].map(m => [m, new Batch(`${m.name} on tarmac`, m.color, m.roughness, 'roadPaint')]));
-  const all = [white, black, yellow, blue, sign, ...worn.values(), concrete, steel, glass, light, ...lit];
+  const all = [white, black, yellow, blue, sign, ...worn.values(), concrete, wall, steel, glass, light, ...lit];
   const teamPanels: Part[] = [];
   function finish(name: string) { for (const material of all) material.flush(name); }
   function point(s: number, lat: number, h: number): Point {
@@ -68,7 +68,7 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
   const segments = Math.ceil(length / t.spacing);
   for (let i = 0; i < segments; i++) {
     const s0 = limits.start + length * i / segments, s1 = limits.start + length * (i + 1) / segments;
-    concrete.beam(point(s0, wallOffset, .5), point(s1, wallOffset, .5), .45, 1.16);
+    wall.beam(point(s0, wallOffset, .5), point(s1, wallOffset, .5), .45, 1.16);
     const cap = i < 2 || i >= segments - 2 ? yellow : blue;
     cap.beam(point(s0, wallOffset, 1.13), point(s1, wallOffset, 1.13), .47, .1);
     steel.beam(point(s0, wallOffset, 2.75), point(s1, wallOffset, 2.75), .07);
