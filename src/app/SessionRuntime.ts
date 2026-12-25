@@ -59,8 +59,10 @@ import { dashOf, sceneOptionsFor, type RaceView, type RaceViewStats } from './sc
 import { Spectator } from './spectate';
 import { buildViews, nextCamera } from './views';
 import { HostSession } from '../net/host';
+import { Unseen } from '../net/standIn';
 import type { ClientSession } from '../net/client';
 import type { NetTransport } from '../net/transport';
+import type { Tape } from './record/tape';
 
 /**
  * Seconds of simulation after every human car took the flag before the rest of the race is fast-forwarded; after a
@@ -96,6 +98,8 @@ export interface SessionDeps {
   toggleFullscreen(): void;
   /** every human finished: the App covers the screen while the rest of the race is simulated */
   fastForwardStarted(): void;
+  /** the play recorder (?record=1), told what happens; it changes nothing */
+  readonly tape?: Tape;
 }
 
 /** Everything a replay needs after the session itself is gone. */
@@ -162,6 +166,11 @@ export class SessionRuntime {
   private readonly humans: number[];
   private readonly clock: FixedStepClock;
   private previousFrame?: RenderFrame;
+  /** when the last frame began (ms), and the steps it still has to run */
+  private frameAt = performance.now();
+  private stepsLeft = 0;
+  /** online: the player's car in the time a stop of this computer kept from him */
+  private readonly unseen = new Unseen();
   private readonly flashbacks = new FlashbackBuffer();
   private readonly recorder = new ReplayRecorder();
   private pending: (ControlInput | null)[] = [null, null];
@@ -205,10 +214,10 @@ export class SessionRuntime {
       this.client.useClock({ now: () => performance.now(), owed: (sinceLastStep) => this.clock.owed(sinceLastStep) });
     }
     if (net?.role === 'host') {
-      this.host = new HostSession(this.world, track, net.session, net.players, {
+      this.host = new HostSession(this.world, track, net.session, deps.tape?.links(net.players) ?? net.players, {
         playerLeft: (_pi, name) => (this.hud as HudLayer | undefined)?.notify(`${name} 已離線`, '改由 AI 代駕', 'warn', 4),
         now: () => performance.now(),
-        owed: (sinceLastStep) => this.clock.owed(sinceLastStep),
+        owed: () => this.clock.owed((performance.now() - this.frameAt) / 1000) + this.stepsLeft * SIM_DT,
       });
     }
     this.scene.dash?.(dashOf(() => this.world, track.length));
@@ -233,6 +242,7 @@ export class SessionRuntime {
     deps.input.setSplitScreen(this.views.length > 1);
     deps.input.reset();
     deps.audio.stopSession();
+    deps.tape?.begin(this, settings);
   }
 
   // ───────────────────────────── per frame ─────────────────────────────
@@ -247,9 +257,15 @@ export class SessionRuntime {
       this.runFastForward();
       return;
     }
+    this.frameAt = performance.now();
+    const { tape } = this.deps;
+    tape?.frameStart(timing.simDt ?? dt, timing.background === true);
     // a guest's pause menu does not stop the race (that player just coasts); the host's stops it for everyone
     if (!this.pausedFlag || this.online === 'client') {
+      const waiting = this.clock.pending;
       const steps = this.clock.advance(timing.simDt ?? dt);
+      tape?.clock(waiting, steps, this.clock.pending);
+      if (this.online) this.unseen.frame(timing.simDt ?? dt, steps + Math.floor(this.clock.pending / SIM_DT), this.deps.input.hands(0));
       const controls = this.pausedFlag ? [null, null] : this.readControls();
       if (steps > 0) this.simulate(steps, controls, !timing.background);
       else this.holdOneShots(controls);
@@ -267,6 +283,7 @@ export class SessionRuntime {
     if (!this.pausedFlag) this.readSpectateKeys();
     if (!timing.background) this.present(this.pausedFlag ? 0 : dt, fps);
     this.watchFinish();
+    tape?.frameEnd(this.clock.pending);
   }
 
   /** Test hook: advance exactly `steps` simulation steps now (no real-time accumulation) and render once. */
@@ -346,6 +363,7 @@ export class SessionRuntime {
 
   setPaused(paused: boolean): void {
     if (this.disposed || this.fastForward || paused === this.pausedFlag) return;
+    this.deps.tape?.did('setPaused', paused);
     this.pausedFlag = paused;
     if (this.online !== 'client') this.clock.reset();
     this.previousFrame = undefined;
@@ -360,6 +378,7 @@ export class SessionRuntime {
 
   /** The page is hidden: the App runs no frames until it is shown and then skips that time (not caught up). */
   pageHidden(): void {
+    this.previousFrame = undefined;
     this.client?.skipTime();
   }
 
@@ -432,6 +451,7 @@ export class SessionRuntime {
       this.deps.audio.ui('error');
       return false;
     }
+    this.deps.tape?.did('flashback');
     restored.events = [];
     restored.flashbacksUsed = w.flashbacksUsed + 1;
     w.events.length = 0;
@@ -457,6 +477,7 @@ export class SessionRuntime {
   /** Same config from the start: new world, fresh HUD, empty flashback / replay buffers. */
   restart(): void {
     if (this.disposed || !this.restartable) return;
+    this.deps.tape?.did('restart');
     const settings = this.deps.settings();
     this.world = createWorld(this.config, this.track);
     this.previousFrame = undefined;
@@ -493,6 +514,7 @@ export class SessionRuntime {
 
   dispose(): void {
     if (this.disposed) return;
+    this.deps.tape?.end();
     this.disposed = true;
     this.host?.dispose();
     this.client?.dispose();
@@ -549,7 +571,7 @@ export class SessionRuntime {
         this.setPaused(false);
       },
     };
-    return new HudLayer(this.deps.uiRoot, this.track, this.hudViews, settings, cb, this.online, this.deps.input.touch);
+    return new HudLayer(this.deps.uiRoot, this.track, this.hudViews, settings, this.deps.tape?.hud(cb) ?? cb, this.online, this.deps.input.touch);
   }
 
   private viewIndexOf(playerIndex: 0 | 1): number {
@@ -599,13 +621,17 @@ export class SessionRuntime {
       // a client predicts its own car only; the host runs the world
       for (let k = 0; k < steps; k++) {
         const car = client.car;
-        const input = this.autopilot && car ? computeAIInput(this.world, car, this.track, SIM_DT) : (k === 0 ? first : rest)[0];
+        const own = (k === 0 ? first : rest)[0] ?? null;
+        const input = this.autopilot && car ? computeAIInput(this.world, car, this.track, SIM_DT) : this.unseen.drive(this.world, car, this.track, own);
+        if (interpolate && k === steps - 1) this.previousFrame = client.renderFrame(0);
         client.step(input ?? COAST);
+        this.deps.tape?.step(client.car, input);
       }
       this.pending = [null, null];
       return;
     }
     for (let k = 0; k < steps; k++) {
+      this.stepsLeft = steps - 1 - k;
       const local = this.autopilot ? this.autopilotInputs() : k === 0 ? first : rest;
       let inputs = local;
       if (this.host) {
@@ -614,11 +640,13 @@ export class SessionRuntime {
         this.host.fillInputs(inputs);
         if (this.autopilot) for (const id of this.humans) this.autopilotFor(id, inputs, true);
         else if (this.away) this.autopilotFor(getPlayerCarId(this.world, 0), inputs, false);
+        else inputs[0] = this.unseen.drive(this.world, this.world.cars[this.ownCarId], this.track, inputs[0] ?? null);
       }
       if (interpolate && k === steps - 1) this.previousFrame = buildRenderFrame(this.world, this.track);
       stepWorld(this.world, this.track, inputs, SIM_DT);
       this.afterStep();
       this.host?.afterStep();
+      this.deps.tape?.step(this.world.cars[this.ownCarId], inputs[0]);
     }
     this.pending = [null, null];
   }
@@ -640,7 +668,8 @@ export class SessionRuntime {
 
   private afterStep(): void {
     const w = this.world;
-    if (w.session.phase !== 'finished') this.flashbacks.record(w);
+    // copies of the world are only kept where the player may go back to one (flashbackBlock)
+    if (!this.online && w.config.rules.flashbacks !== 0 && w.session.phase !== 'finished') this.flashbacks.record(w);
     this.recorder.maybeRecord(w.time, () => buildRenderFrame(w, this.track));
   }
 
@@ -656,6 +685,7 @@ export class SessionRuntime {
       this.host?.forwardEvents(events);
     }
     if (events.length === 0) return;
+    this.deps.tape?.events(events);
     this.hud.handleEvents(events, w);
     // online: sound and rumble are for this computer's car only (the others are remote players)
     this.deps.audio.handleEvents(events, this.online ? [this.ownCarId] : this.humans);
@@ -732,9 +762,13 @@ export class SessionRuntime {
       return;
     }
     if (car.pit.requested) {
-      if (car.pit.phase === 'none') cancelPit(w, carId);
+      if (car.pit.phase === 'none') {
+        this.deps.tape?.did('cancelPit', carId);
+        cancelPit(w, carId);
+      }
       return;
     }
+    this.deps.tape?.did('requestPit', carId, compound, fuel);
     requestPit(w, carId, compound, fuel);
   }
 
@@ -749,6 +783,7 @@ export class SessionRuntime {
     const frame = this.client ? this.client.renderFrame(dt) : buildRenderFrame(w, this.track);
     if (this.previousFrame) smoothFrame(this.previousFrame, frame, clamp01(this.clock.pending / SIM_DT));
     this.scene.render(frame, this.views, dt);
+    this.deps.tape?.picture(frame, this.views[0], this.scene.getCamera?.(0));
     // the listening view: P1's, unless P1 spectates while P2 still drives (P2's on-board sound stays P2's camera's)
     const li = this.views.length > 1 && this.isWatching(0) && !this.isWatching(1) ? 1 : 0;
     const v0 = this.views[li];
@@ -758,6 +793,7 @@ export class SessionRuntime {
       const second = this.views[1 - li];
       const others = second ? [second.carId] : [];
       this.deps.audio.update(frame, v0.carId, v0.camera, this.scene.getCameraPosition(li), dt, others, second ? { carId: second.carId, camera: second.camera } : undefined);
+      this.deps.audio.followRace(w, v0.carId);
     }
     const info: HudFrameInfo = {
       fps,

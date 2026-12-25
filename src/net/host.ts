@@ -16,11 +16,14 @@
  *   the link's. A record not there in
  *   time is guessed (the last one held); when it arrives the car is put back to before that step and every step since
  *   replayed with the inputs known now, by the per-car step the client predicts with (race predictHumanStep): a lag
- *   spike leaves no trace on the car. Only on the open road, never across a car-to-car contact, a completed lap or a
- *   command, at most REWIND_STEPS back. A guessed step reports no contact and no track limits (race netGuess); more
- *   than GHOST_AFTER in a row and the car is a ghost to the other cars (netGhost), more than REWIND_STEPS (nothing
- *   left to replay: a frozen tab) and the AI controller drives it. A sender whose records keep arriving behind what
- *   was played (it lost time) is taken back on its own timeline at once;
+ *   spike leaves no trace on the car, and what a replay moves it is drawn spread out on the host too.
+ *   Only on the open road, never across a car-to-car contact, a completed lap or a
+ *   command, at most REWIND_STEPS back, and only a gap that is there from its first step: records from the middle of a
+ *   longer one were given for a car somewhere else, and would drive this one off the road. A guessed step reports no
+ *   contact and no track limits (race netGuess); more than GHOST_AFTER in a row and the car is a ghost to the other cars
+ *   (netGhost), more than BLIND s and the game's driver holds it on the road (standIn.ts), more than REWIND_STEPS
+ *   (nothing left to replay: a frozen tab) and the AI controller drives it. A sender whose records keep arriving behind what was played (it lost time) is taken back on
+ *   its own timeline at once;
  * - snapshots at SNAPSHOT_HZ, two datagrams of one packet each with the receiver's snapshot seq (the frame with how
  *   every car is moving, and the receiver's car before its first guess still open to a replay with the seq before it
  *   and the host time of that state), the HUD mirror at MIRROR_HZ (patches), game events as
@@ -36,8 +39,9 @@
 import type { BuiltTrack, CarEntry, CarPhysicsState, ControlInput, GameEvent, PlayerIndex, RenderFrame, SafetyCarState, SessionResult, WorldState } from '../core/types';
 import { SIM_DT } from '../core/defaults';
 import { angleDiff, damp, forwardX, forwardZ, rightX, rightZ } from '../core/math';
-import { computeAIInput } from '../ai/index';
+import { computeAIInput, limiterTarget, type LineTarget } from '../ai/index';
 import { isCarHeld } from '../physics/index';
+import { signedDeltaS } from '../track/track';
 import { COAST_INPUT, RETIRE_BY_CHOICE, bluffPit, buildRenderFrame, cancelPit, getPlayerCarId, orderMate, predictHumanStep, requestPit, retireCar, setErsMode, setPlan } from '../race/index';
 import { assignDeep, diffMirror, mirrorView } from './mirror';
 import {
@@ -56,6 +60,7 @@ import {
   type NetMessage,
 } from './protocol';
 import { SLIDE } from './follow';
+import { BLIND, ready, standIn } from './standIn';
 import { decodeProbe, encodeProbe } from './probe';
 import { StatWindow, byteSize, type HostLinkStats, type PeerLinkStats } from './stats';
 import type { NetTransport } from './transport';
@@ -163,6 +168,8 @@ interface Remote {
   last: ControlInput | null;
   /** steps in a row without a real input */
   guessRun: number;
+  /** the share of the line's pace the car had before them (standIn.ts) */
+  share: number;
   /** replayable steps, oldest first (cleared by a contact, a lap completed, a command or off the open road) */
   slots: Slot[];
   touchAt: number | null;
@@ -212,6 +219,8 @@ export class HostSession {
   private disposed = false;
   /** where the safety car is after the last step and how it moved in that step (null: not out) */
   private safetyCar: SafetyCarStep | null = null;
+  /** the phase and the flags of the race as the last snapshot told them */
+  private told = '';
   /** statistics: steps replayed after late inputs */
   replayed = 0;
 
@@ -244,6 +253,7 @@ export class HostSession {
         lastCounters: ONE_SHOTS.map(() => 0),
         last: null,
         guessRun: 0,
+        share: 0,
         slots: [],
         touchAt: null,
         laps: 0,
@@ -361,7 +371,11 @@ export class HostSession {
       r.touchAt = touch;
       r.laps = laps;
     }
-    const snapshot = this.steps % this.snapshotEvery === 0;
+    // (a light that goes out or a flag that comes out does not wait for the next one)
+    const { phase, control } = this.world.session;
+    const flags = phase + control.mode + control.sectorFlags;
+    const snapshot = this.steps % this.snapshotEvery === 0 || flags !== this.told;
+    this.told = flags;
     const mirror = this.steps % this.mirrorEvery === 0;
     const now = this.clock();
     for (const r of this.remotes.values()) {
@@ -530,13 +544,18 @@ export class HostSession {
     const rec = r.records.get(seq) ?? null;
     r.records.delete(seq);
     if (rec) r.real = seq;
+    // (heard again after a gap longer than can be replayed: what the car did in it stands)
+    if (rec && r.guessRun > REWIND_STEPS) r.slots = [];
     r.slots.push({ seq, rec, time: this.world.time, car: saveCar(car), counters: r.lastCounters, last: r.last });
     if (r.slots.length > REWIND_STEPS) r.slots.shift();
+    if (rec) r.share = ready(car, this.track);
     r.guessRun = rec ? 0 : r.guessRun + 1;
     if (!rec) r.stats.guesses.add(this.clock());
     car.race.netGuess = r.guessRun > 0;
     car.race.netGhost = r.guessRun > GHOST_AFTER;
-    return r.guessRun > REWIND_STEPS ? computeAIInput(this.world, car, this.track, SIM_DT) : this.play(r, rec);
+    if (r.guessRun > REWIND_STEPS) return computeAIInput(this.world, car, this.track, SIM_DT);
+    const input = this.play(r, rec);
+    return r.guessRun * SIM_DT > BLIND ? standIn(this.world, car, this.track, input ?? COAST_INPUT, r.share) : input;
   }
 
   /**
@@ -565,6 +584,8 @@ export class HostSession {
     else if (seq !== null) r.stats.guesses.add(this.clock());
     r.slots = [];
     r.guessRun = rec ? 0 : r.guessRun + 1;
+    // (from the grid or the pit lane it gets away with what he held)
+    r.share = 0;
     if (car) {
       car.race.netGuess = false;
       car.race.netGhost = false;
@@ -609,10 +630,19 @@ export class HostSession {
   private replay(r: Remote, car: CarEntry): void {
     const from = r.slots.findIndex((s) => s.rec === null && r.records.has(s.seq));
     if (from < 0 || !openRoad(this.world, car)) return;
+    // The first of the gap are gone: the rest was given for another place than the car had here by then. What it did stands;
+    // it goes on with his last word, and what comes late from here on is replayed as ever.
+    if (r.guessRun > REWIND_STEPS) {
+      r.last = recordToInput(r.records.get(Math.max(...r.records.keys())) as InputRecord);
+      r.slots = [];
+      r.guessRun = 0;
+      return;
+    }
     const first = r.slots[from] as Slot;
     // DRS / overtake eligibility belong to the race layer (set at its lines): each step replays with the values it
     // had, the car ends with today's
     const now = raceOwned(car.phys);
+    const { x, y, z } = car.phys;
     restoreCar(car, first.car);
     r.lastCounters = first.counters;
     r.last = first.last;
@@ -642,6 +672,8 @@ export class HostSession {
       this.replayed++;
     }
     setRaceOwned(car.phys, now);
+    // the host draws the way from where the guess had it spread out
+    this.drawShift(car, x - car.phys.x, y - car.phys.y, z - car.phys.z);
     r.guessRun = run;
   }
 
@@ -751,7 +783,7 @@ export class HostSession {
       r.snapshotSeq = nextSeq(seq);
       const now = this.clock();
       r.stats.snapshots.add(now);
-      this.sendState(r, encodeSnapshot({ seq, tick: this.world.tick, time: this.world.time, frame, motion, safetyCarMotion: this.safetyCar?.motion ?? null }), now);
+      this.sendState(r, encodeSnapshot({ seq, tick: this.world.tick, time: this.world.time, frame, motion, order: this.world.race.order, safetyCarMotion: this.safetyCar?.motion ?? null, behind: this.behind(), phase: this.world.session.phase }), now);
       const car = this.carOf(r);
       if (!car) continue;
       // the car before its first guess still open to a replay (the steps after it are the client's to predict)
@@ -764,11 +796,21 @@ export class HostSession {
           ack: ack === null ? null : ((ack % SEQ_MOD) + SEQ_MOD) % SEQ_MOD,
           carId: car.id,
           time: guess ? guess.time : this.world.time,
+          target: this.followed(car, guess ? guess.car.phys : car.phys, guess ? guess.time : this.world.time),
+          blue: car.flags.shown === 'blue',
+          duty: car.flags.duty,
           phys: guess ? guess.car.phys : car.phys,
         }),
         now,
       );
     }
+  }
+
+  /** What the safety-car limiter has the car follow, for its state `phys` of an earlier `time`. */
+  private followed(car: CarEntry, phys: CarPhysicsState, time: number): LineTarget | null {
+    const target = limiterTarget(this.world, this.track, car);
+    if (!target) return null;
+    return { gap: target.gap + signedDeltaS(this.track, phys.s, car.phys.s) - target.speed * (this.world.time - time), speed: target.speed };
   }
 
   private sendState(r: Remote, buf: ArrayBuffer, now: number): void {

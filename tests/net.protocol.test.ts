@@ -247,16 +247,31 @@ describe('snapshots', () => {
     expect(world.cars.length).toBe(22);
     const frame = { ...buildRenderFrame(world, track), safetyCar: { x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0.01, speed: 40, wheelSpin: 3, lightsOn: true } };
     const snap = encodeSnapshot({ seq: 1, tick: world.tick, time: world.time, frame, motion: motions(22), safetyCarMotion: { course: 0.5, accel: -2, turn: 0.1, spin: 0.1 } });
-    const own = encodeOwnState({ seq: 1, ack: 7, carId: 1, time: world.time, phys: world.cars[1]!.phys });
-    // 14 bytes to spare in the frame: each car's motion (6 bytes) is paid for by its wheel spin in one byte and its impact
+    const own = encodeOwnState({ seq: 1, ack: 7, carId: 1, time: world.time, target: null, phys: world.cars[1]!.phys });
+    // 13 bytes to spare in the frame: each car's motion (6 bytes) is paid for by its wheel spin in one byte and its impact
     // in two, not four each; the safety car's motion is a car's (6)
-    expect(snap.byteLength).toBe(1136);
-    // (12 bytes to spare: each wheel's tyre took 6 more, paid for by the speeds the guest works out itself)
-    expect(own.byteLength).toBe(558);
+    expect(snap.byteLength).toBe(1137);
+    // (8 bytes to spare: each wheel's tyre took 6 more, paid for by the speeds the guest works out itself; what the
+    // safety-car limiter follows 4)
+    expect(own.byteLength).toBe(562);
     expect(snap.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     expect(own.byteLength).toBeLessThanOrEqual(ONE_PACKET_BYTES);
     // both at 30 Hz: well under 50 KB/s (the JSON-and-float32 format took about 110 KB/s)
     expect(((snap.byteLength + own.byteLength) * 30) / 1024).toBeLessThan(50);
+  });
+
+  test('the phase of the session and the steps the host is behind come with every frame, the flag and the orders with the own car', () => {
+    const { world, track } = raceWorld();
+    const frame = buildRenderFrame(world, track);
+    const snapshot = { seq: 1, tick: 1, time: 1, frame, motion: motions(frame.cars.length), safetyCarMotion: null };
+    for (const phase of ['pre', 'formation', 'lights', 'running', 'chequered', 'finished'] as const) {
+      expect(decodeSnapshot(encodeSnapshot({ ...snapshot, phase, behind: 204 }))).toMatchObject({ phase, behind: 204 });
+    }
+    expect(decodeSnapshot(encodeSnapshot({ ...snapshot, behind: 999 }))!.behind).toBe(255);
+    const own = { seq: 1, ack: 1, carId: 1, time: 1, target: null, phys: world.cars[1]!.phys };
+    for (const duty of [null, 'queue', 'waved', 'unlap', 'restart'] as const) {
+      for (const blue of [false, true]) expect(decodeOwnState(encodeOwnState({ ...own, duty, blue }))).toMatchObject({ duty, blue, ack: 1 });
+    }
   });
 
   test('a safety car pose survives; truncated / corrupted / foreign snapshots are dropped', () => {
@@ -269,16 +284,16 @@ describe('snapshots', () => {
     expect(decodeSnapshot(buf.slice(0, buf.byteLength - 3))).toBeNull();
     expect(decodeSnapshot(buf.slice(0, 10))).toBeNull();
     expect(decodeSnapshot('x')).toBeNull();
-    // the first car's x (float32, after the 18-byte header, the 5 frame header floats and its id byte)
+    // the first car's x (float32, after the 19-byte header, the 5 frame header floats and its id byte)
     const nan = buf.slice(0);
-    new DataView(nan).setFloat32(18 + 5 * 4 + 1, Number.NaN);
+    new DataView(nan).setFloat32(19 + 5 * 4 + 1, Number.NaN);
     expect(decodeSnapshot(nan)).toBeNull();
     // another frame layout (another build)
     const layout = buf.slice(0);
-    new DataView(layout).setUint8(17, 7);
+    new DataView(layout).setUint8(18, 7);
     expect(decodeSnapshot(layout)).toBeNull();
     // an own state is no snapshot and the other way round
-    const own = encodeOwnState({ seq: 9, ack: null, carId: 1, time: 10, phys: world.cars[1]!.phys });
+    const own = encodeOwnState({ seq: 9, ack: null, carId: 1, time: 10, target: null, phys: world.cars[1]!.phys });
     expect(decodeSnapshot(own)).toBeNull();
     expect(decodeOwnState(buf)).toBeNull();
   });
@@ -316,19 +331,23 @@ describe('snapshots', () => {
   test('own car state: exact (float64, float32 where no step builds on more) round trip with seq, ack and host time, its wheels within their steps; every leaf of real states in binary', () => {
     const { world } = raceWorld();
     const phys = world.cars[1]!.phys;
-    const o = decodeOwnState(encodeOwnState({ seq: 65535, ack: 4242, carId: 1, time: 12.25, phys }))!;
+    const o = decodeOwnState(encodeOwnState({ seq: 65535, ack: 4242, carId: 1, time: 12.25, target: null, phys }))!;
     expect(o).not.toBeNull();
     expect(o.seq).toBe(65535);
     expect(o.ack).toBe(4242);
     expect(o.carId).toBe(1);
     expect(o.time).toBe(12.25);
+    expect(o.target).toBeNull();
+    const { target } = decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, target: { gap: 399.9, speed: 61.5 }, phys }))!;
+    expect(target!.gap).toBeCloseTo(399.9, 1);
+    expect(target!.speed).toBeCloseTo(61.5, 2);
     expectSame(o.phys, phys);
     // 700 km in, the wheels' turned angles still arrive to 0.01 mrad
     const late = structuredClone(phys);
     late.wheelSpin += 2e6;
     for (const wheel of late.internal.suspension!.wheels) wheel.spin += 2e6;
-    expectSame(decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: late }))!.phys, late);
-    expect(decodeOwnState(encodeOwnState({ seq: 0, ack: null, carId: 1, time: 0, phys }))!.ack).toBeNull();
+    expectSame(decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, target: null, phys: late }))!.phys, late);
+    expect(decodeOwnState(encodeOwnState({ seq: 0, ack: null, carId: 1, time: 0, target: null, phys }))!.ack).toBeNull();
     // a state field missing from the binary list would travel as JSON: list it in protocol.ts OWN_NUMBERS / FLAGS / TEXTS
     const fresh = createWorld(config('silverstone'), getLayout('silverstone'));
     for (const c of [...world.cars, ...fresh.cars]) expect(ownStateExtras(c.phys)).toEqual([]);
@@ -341,7 +360,7 @@ describe('snapshots', () => {
     (phys.tire as Record<string, unknown>).laps = null;
     phys.extra = { list: [1, 2] };
     delete phys.lateral;
-    const o = decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: phys as never }))!;
+    const o = decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, target: null, phys: phys as never }))!;
     expectSame(o.phys, phys as never);
     expect('lateral' in o.phys).toBe(false);
     expect(ownStateExtras(phys as never).sort()).toEqual(['extra.list', 'internal.later', 'tire.laps']);
@@ -350,7 +369,7 @@ describe('snapshots', () => {
   test('own car state: off its wheels it says so and which wheels are torn, 4 bytes; how it tumbles stays with the host', () => {
     const { world } = raceWorld();
     const phys = structuredClone(world.cars[1]!.phys);
-    const state = { seq: 1, ack: 1, carId: 1, time: 1 };
+    const state = { seq: 1, ack: 1, carId: 1, time: 1, target: null };
     const size = encodeOwnState({ ...state, phys }).byteLength;
     expect(decodeOwnState(encodeOwnState({ ...state, phys }))!.phys.internal.wreck).toBeNull();
     phys.internal.wreck = { ...newWreck('wheel'), lift: 1.5, wx: 4, over: true };
@@ -367,14 +386,14 @@ describe('snapshots', () => {
   test('own car state: truncated, unsafe paths and non-finite essentials are dropped', () => {
     const { world } = raceWorld();
     const phys = world.cars[1]!.phys;
-    const buf = encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys });
+    const buf = encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, target: null, phys });
     expect(decodeOwnState(buf.slice(0, buf.byteLength - 1))).toBeNull();
     expect(decodeOwnState(buf.slice(0, 12))).toBeNull();
     expect(decodeOwnState('x')).toBeNull();
-    const nan = decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: { ...phys, x: Number.NaN } }));
+    const nan = decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, target: null, phys: { ...phys, x: Number.NaN } }));
     expect(nan).toBeNull();
     const unsafe = { ...structuredClone(phys), ['__proto__.polluted' as string]: 1 } as never;
-    expect(decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: unsafe }))).toBeNull();
+    expect(decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, target: null, phys: unsafe }))).toBeNull();
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     // the same key deeper down, in the value of a path that is not
     const withRest = (json: string): ArrayBuffer => {

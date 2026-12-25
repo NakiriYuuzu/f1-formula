@@ -36,10 +36,12 @@ import { FpsMeter, MAX_FRAME_DT, clampFrameDt } from './clock';
 import { fullscreenApi, type DeviceWatcher } from './device';
 import { reportError } from './errorOverlay';
 import { parseQuickStart } from './quickStart';
+import { rehearse } from './rehearsal';
 import { ReplayRuntime, type ReplayDeps } from './ReplayRuntime';
 import { createWorld, forceIncident } from '../race/index';
 import { SessionRuntime, type FrameTiming, type SessionDeps, type SessionNet, type SessionOutcome } from './SessionRuntime';
 import { OnlineController } from './online';
+import type { Tape } from './record/tape';
 import { setOnlineHooks } from '../ui/menus/onlineHooks';
 import { ClientSession } from '../net/client';
 import { buildTextState, type AppScreen } from './textState';
@@ -139,7 +141,7 @@ export class App {
   private onlineFinal = true;
 
   /** Throws if WebGL 2 is unavailable (GameRenderer). */
-  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, device: DeviceWatcher, raceView?: RaceViewFactory) {
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, device: DeviceWatcher, raceView?: RaceViewFactory, tape?: Tape) {
     this.bench = parseBench(window.location.search);
     this.device = device;
     this.gpu = readGpuName();
@@ -169,6 +171,7 @@ export class App {
     this.gr.onStarved = starved(this.gr.canvasSamples);
     this.audio = new AudioEngine(this.settings);
     this.input = new InputManager(this.settings);
+    if (tape) this.input.watchKeys(tape.keys);
     const getSettings = (): Settings => this.settings;
     const toggleFullscreen = (): void => this.toggleFullscreen();
     this.sessionDeps = {
@@ -180,6 +183,7 @@ export class App {
       openSettings: () => this.openSettingsOverlay(),
       toggleFullscreen,
       fastForwardStarted: () => this.menus.showLoading(FAST_FORWARD_TEXT, false),
+      tape,
     };
     this.replayDeps = { uiRoot, audio: this.audio, settings: getSettings, toggleFullscreen, hudInput: () => this.input.hudInput() };
     const callbacks: MenuCallbacks = {
@@ -495,11 +499,12 @@ export class App {
     // the host runs the weekend: a guest's results only lead back to the lobby, the next session arrives from the host
     const ctx: SessionContext = { returnTo: 'online', weekendQueue: [], round: null, storyId: null };
     let runtime: SessionRuntime | null = null;
+    const { tape } = this.sessionDeps;
     // the session's link handler takes over at once: the host's first (complete) mirror and events must not be missed
     let client: ClientSession;
     try {
       const track = getLayout(config.layoutId);
-      client = new ClientSession(config, track, session, playerIndex, lobby.link, {
+      client = new ClientSession(config, track, session, playerIndex, tape?.link(lobby.link, 0) ?? lobby.link, {
         other: (m) => lobby.handle(m),
         hostLost: () => {
           // the room is gone with its host: one notice, not a second one when the matchmaking link closes too
@@ -508,6 +513,7 @@ export class App {
         },
         playerLeft: (_pi, name) => runtime?.notify(`${name} 已離線`, '改由 AI 代駕'),
         paused: (p) => runtime?.notify(p ? '房主已暫停比賽' : '比賽繼續', '', p ? 'warn' : 'info'),
+        corrected: tape && ((...fix) => tape.corrected(...fix)),
       });
     } catch (err) {
       reportError(err, '線上節次');
@@ -551,7 +557,10 @@ export class App {
     try {
       const track = getLayout(config.layoutId);
       const world = net?.role === 'client' ? net.client.world : createWorld(config, track);
+      // a guest does not simulate the field
+      const rehearsed = net?.role === 'client' ? undefined : rehearse(config, track);
       scene = await this.createRaceView(track, { ...sceneOptionsFor(world), settings: this.settings });
+      await rehearsed;
       if (token !== this.loadToken || this.destroyed) {
         scene.dispose();
         if (net?.role === 'client') net.client.dispose();
@@ -806,6 +815,7 @@ export class App {
     this.gr.applySettings(settings);
     this.audio.applySettings(settings);
     this.input.applySettings(settings);
+    this.sessionDeps.tape?.settings(settings);
     this.session?.applySettings(settings);
     this.replay?.applySettings(settings);
   }

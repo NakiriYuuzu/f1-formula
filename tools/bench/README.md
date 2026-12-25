@@ -36,6 +36,30 @@ The pose probe scores where the guest draws the other cars against where the hos
 - `skids`: what the planks of the other cars turn into heat on the road (MJ), by the host's physics and by the guest's own springs under the drawn poses, and the share of the host's strikes that the guest has within a second. `tests/skid.test.ts` gates it.
 - `sc`: the safety car's drawn place once it is out.
 
+```sh
+bun run tools/bench/net/machines.ts none,host-s500,guest-s500                     # a stall of 500 ms every 5 s, on either side
+bun run tools/bench/net/machines.ts host-s1000@2.5/16,host-s700+300             # a computer that needs 2.5 ms a step, 16 a picture; a stop in two pieces
+bun run tools/bench/net/machines.ts host-s500 now,worker1,worker2 9,10,11 20 out.json   # the same with the world on a thread of its own
+```
+
+The machine probe gives trouble to one computer and shows what the other one sees: both sides run frames that take time through the game's own online clock, and hear the link only between two frames. The kinds of trouble and the designs are in the head of the file; two rows per run, one per screen. The columns to read:
+
+- `still` and `jumps` are frames in which the other cars stood, or one of them moved 0.3 m off its speed; `own jumps` the same of the player's car.
+- `time min` / `time max` is how fast the shown time ran, over 100 ms, as a share of real time.
+- `order wrong`, `flags wrong` compare what the screen says with what the host's world had at the race time shown, `order made up` counts changes to an order the race did not have from there on (a place that flickers), `contact late` is the race time from a contact until the screen hears of it, `touch wrong` counts frames that draw the own car inside another it was clear of, or the other way round.
+
+## Wake: what following another car is worth
+
+```sh
+bun run tools/bench/wake/duel.ts "$PWD" monza,baku 0.5,0.8,1,1.5,2   # a car follows its own clean lap down the longest straight, so many seconds behind
+bun run tools/bench/wake/duel.ts "$PWD" flat                          # the same on 1100 m of level road
+bun run tools/bench/wake/modes.ts                                     # is there a tow in every mode of the game, online too
+bun run tools/bench/wake/race.ts "$PWD" monza 12 1 reverse 90 <dir>/now_monza_reverse_s1   # one race of the film grid, with traces
+bun run tools/bench/wake/compare.ts <dir> base now                    # such races against those of a base, paired by circuit, grid and seed
+```
+
+The first argument is the checkout to measure, as an absolute path. The columns are explained at the top of each file. `curve.ts` puts the races of `race.ts` on the curve of real telemetry.
+
 ## AI: do faster cars get through
 
 ```sh
@@ -53,6 +77,10 @@ bun run tools/bench/ai/pitwindow.ts <outDir> <prefix>... [--pairs] [--vs=<baseli
 ```
 
 It takes the held stints that run into the pit window and asks whether the held car is ahead once both cars have stopped, and how: on track, undercut, overcut or the same lap. It also prints stops per car, a second stop within two laps, wear past the cliff, the winner's race time and what the undercut calls bought. One 25-lap race takes about 50 s.
+
+## Stalls: what stops the main thread in a race
+
+`bun run tools/bench/render/run.ts moments <outDir> monza:dry:1` prints the dearest moments of a race and what happened in them, see [perf/README.md](perf/README.md).
 
 ## Wrecks: how often cars leave their wheels
 
@@ -92,6 +120,32 @@ bun run tools/bench/pit/race.ts                                    # what lane t
 - `field.ts [5,10,20] [layouts]`: the first n cars of the grid are called in on lap 2. `lane` counts steps with two pit cars closer than 2.2 m, `track` a pit car and a car on track; `done` is stops made of stops called.
 - `loss.ts [layouts]` (`SEEDS=11,12,13`): one car's time lost by a stop when it reaches 1000 m past the pit exit, against the same car not stopping, with the stationary time put at the 2.4 s of a clean stop; split into before the entry, the pit zone, and after the exit.
 - `race.ts [layouts]` (`SEEDS=42`, `LAPS=12`): a 20-car race with the mandatory stop, every car stopping when its strategy says. Per stop the time from the entry to the exit less the stationary time, against the race's fastest such visit: `traffic extra` is what the other cars in the lane cost it.
+
+## Record: what a player's own recording says
+
+```sh
+bun tools/bench/record/drive.ts <f1-drive-….f1rec> [--root <source tree>] [--window 2] [--csv <file>]
+bun tools/bench/record/online.ts <f1-online-host-….f1rec> <f1-online-guest-….f1rec> [--over 100]
+bun tools/bench/record/make.ts drive <file> | pair <directory>   # recordings without a player, to try the two above on
+bun tools/bench/record/cost.ts                                   # what recording costs per picture, 22 cars, on an idle machine
+```
+
+`?record=1` in the address writes a session down (`src/app/record`): T marks a moment, O saves, and it saves by itself when the session ends or the page goes away.
+
+- `drive.ts` drives a keyboard recording again through the input, the clock and the physics of a source tree (`--root`): once from start to end, once in windows that each start from the recorded car. The same keys take another car somewhere else within seconds, so compare two trees by the windows. bun and Chrome round sin and exp differently: a recording from Chrome leaves its path after 20 to 60 s for that alone; windows of up to 5 s stay within a tenth of a millimetre (alone on the track).
+- `online.ts` puts both sides on one clock and lists every pause over 50 ms with its cause (host frame, guest frame, network, other) and the evidence. The clock is certain to half the shortest round trip, and off by half of what one way takes longer than the other; the causes do not depend on it.
+
+## Feel: how a build steers
+
+```sh
+bun tools/bench/feel/score.ts <root> [--judge <name>]
+```
+
+The 26 numbers that decide how a source tree feels on the keys, beside those of the builds the player has judged (`feel/judged.json`), each with its verdict. About five seconds. `--judge <name>` stores the numbers of a build: do that whenever the player has judged a new one.
+
+## Music: what the game plays, without a browser
+
+`bun run tools/bench/audio/run.ts take <file>[#NAME] <outDir> [--ship]` writes sound files, a picture and numbers for one piece. See [audio/README.md](audio/README.md).
 
 ## Perf: what does not need a GPU
 

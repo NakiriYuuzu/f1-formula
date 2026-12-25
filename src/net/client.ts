@@ -21,13 +21,15 @@
  *   VIEW_SNAP off, also by a frame that runs no step), so network jitter does not shake the other cars. The host clock
  *   estimate is the earliest arrival of the last CLOCK_WINDOW s, timed with the steps the frame clock still owes
  *   (useClock: a stalled frame being caught up does not make snapshots look early; the time of a hidden page, which is
- *   skipped, is not owed: skipTime); it bounds the target, so a host or this side losing time is
+ *   skipped, is not owed: skipTime) and with the ones the host still owes (Snapshot.behind: it makes up for a stop); it
+ *   bounds the target, so a host or this side losing time is
  *   followed within a fraction of a second. The mirror world's other cars (slipstream, minimap) are where the host
  *   most likely has them at the view time (the followers without their fading offsets);
  * - a car off its wheels (physics/wreck.ts, the host's alone: the own car is hosted then) follows its arc like the
  *   others; its attitude and its height over the road glide from what is drawn to where the last two snapshots say they
  *   are when the next one is due (tumbles);
- * - HUD mirror patches update timing, positions, pit, flags, session and weather of the mirror world; events are
+ * - HUD mirror patches update timing, pit, flags, session and weather of the mirror world; what a player acts on (lights,
+ *   phase, flags, running order, the own car's blue flag and orders) comes with every snapshot (syncRace); events are
  *   queued in order (deduplicated by seq) for the HUD and audio; commands go to the host.
  * Pure logic over NetTransport (tests: loopback).
  */
@@ -49,6 +51,7 @@ import type {
   TrackProjection,
   WorldState,
 } from '../core/types';
+import type { LineTarget } from '../ai/index';
 import { SIM_DT } from '../core/defaults';
 import { blendAttitude, turnBetween, uprightness, type Attitude } from '../core/attitude';
 import { angleDiff, clamp, forwardX, forwardZ, lerp, rightX, rightZ } from '../core/math';
@@ -57,12 +60,13 @@ import { PEAK_SLIP_RATIO } from '../physics/carcass';
 import { rubsSeen } from '../physics/wreck';
 import { isCarHeld, seenWork, stepHeat } from '../physics/index';
 import { buildRenderFrame, createWorld, getPlayerCarId, predictHumanStep, rideSeen } from '../race/index';
+import { collidable } from '../race/contact';
 import { marshalFlags } from '../race/frame';
 import { WATER } from '../supernova/contract';
 import { slipTold } from '../physics/body';
 import { lieOf, roadUnder } from '../track/road';
-import { barrierLimits, forwardDistance, projectToTrack } from '../track/track';
-import { Follower, MAX_CARRY, shownTime, type Fix, type Ground, type Pose } from './follow';
+import { barrierLimits, forwardDistance, projectToTrack, signedDeltaS } from '../track/track';
+import { Follower, MAX_CARRY, keepApart, roadOf, shownTime, type Fix, type Ground, type Pose } from './follow';
 import { applyMirrorPatch, applyMirrorToWorld } from './mirror';
 import {
   INPUT_REDUNDANCY,
@@ -98,6 +102,11 @@ const VIEW_SNAP = 0.15;
 /** Host clock estimate: the earliest arrival of the last CLOCK_WINDOW s (local), approached this share per snapshot. */
 const CLOCK_WINDOW = 0.3;
 const CLOCK_GAIN = 0.5;
+/** The car followed behind the safety car goes on as it gained speed over its last states, the newest counting for this share: it
+ * is on and off the pedals, and its last move alone shook the car behind it. */
+const TREND_GAIN = 0.2;
+/** More than this between two states (m/s²) is another car to follow. */
+const SAME_TARGET = 15;
 /** Own-car correction beyond this distance (m) is shown at once instead of smoothed. */
 const TELEPORT = 3;
 /** Share of the remaining visual correction of the own car removed per second (exponential). */
@@ -153,6 +162,8 @@ export interface ClientCallbacks {
   hostLost?(): void;
   /** messages outside the session (lobby, the next session's start) */
   other?(m: NetMessage): void;
+  /** the predicted own car went back to the host's state `own` and on again over `again` inputs; (x, z): from there to where it was */
+  corrected?(own: OwnState, again: number, x: number, z: number, jumped: boolean): void;
 }
 
 export class ClientSession {
@@ -189,12 +200,14 @@ export class ClientSession {
   /** the newest snapshot (what the followers do not carry is drawn from it) and a follower per car it holds */
   private newest: Snapshot | null = null;
   private readonly followers = new Map<number, Follower>();
+  /** where the own car was drawn a step ago (null: the host drives it) */
+  private ownWas: (Vec3 & { yaw: number }) | null = null;
   /** cars off their wheels: drawn `from` … `to` over `span` s since `at` (local time); `seen`: the snapshot's,
    * `gap` s after `before` */
   private readonly tumbles = new Map<number, { from: Tumble; to: Tumble; at: number; span: number; seen: Tumble; before: Tumble; gap: number }>();
   /** estimate of the host's time (s): the newest snapshot's as it arrives with the least delay, one step a step */
   private hostClock: number | null = null;
-  /** snapshot arrivals of the last CLOCK_WINDOW s: local time (steps · SIM_DT) and host time − local time */
+  /** snapshot arrivals of the last CLOCK_WINDOW s: the time run by then (steps · SIM_DT) and host time − local time */
   private arrivals: { at: number; offset: number }[] = [];
   /** the frame clock the steps come from (useClock) and its time at the last step (ms; null: none since a pause) */
   private clock: { now(): number; owed(sinceLastStep: number): number } | null = null;
@@ -205,6 +218,10 @@ export class ClientSession {
   private ownSnapTime: number | null = null;
   /** the host's state of the own car then: what its prediction starts from, the pending inputs played on it */
   private hostOwn: CarPhysicsState | null = null;
+  /** what that state says the own car is shown */
+  private orders: Pick<OwnState, 'time' | 'blue' | 'duty'> | null = null;
+  /** what the safety-car limiter had the car follow in that state, how it gains speed (m/s²), and where the car was (m) */
+  private followed: (LineTarget & { accel: number; from: number }) | null = null;
   /** the player watches the others (own car out of the race; setSpectating) */
   private spectating = false;
   private events: GameEvent[] = [];
@@ -306,7 +323,7 @@ export class ClientSession {
     this.syncOthers();
     this.rideOthers();
     if (car && to === 'predicted') {
-      if (this.drive === 'predicted') this.predict(car, input);
+      if (this.drive === 'predicted') this.predict(car, input, this.pending.length - 1);
       else this.handOver(car, to, this.drawnOwn(car));
     }
     // the mirrored timers move on (corrected by the next mirror patch)
@@ -464,12 +481,54 @@ export class ClientSession {
     // steered on the gap left after this step: on the gap before it the view settles a step past its target
     this.view += SIM_DT * (1 + clamp(VIEW_GAIN * (target - (this.view + SIM_DT)), -VIEW_WARP, VIEW_WARP));
     for (const f of this.followers.values()) f.step(this.view);
+    this.keepApart();
+  }
+
+  /** No two cars drawn in one another, however old the news of them is (the host stands still). */
+  private keepApart(): void {
+    const { car, followers, world } = this;
+    const hosted = followers.get(this.carId);
+    const own = car && hosted && this.drive === 'predicted' ? { ...this.drawnOwn(car), yaw: car.phys.yaw } : null;
+    const was = this.ownWas ?? own;
+    this.ownWas = own;
+    if (!world.config.rules.collisions) return;
+    // (a retired car, one in the pits: the others are driven through it on the host too)
+    const others = [...followers].filter(([id, f]) => (id === SAFETY_CAR || collidable(world, world.cars[id]!)) && !(own && f === hosted)).map(([, f]) => f);
+    keepApart(others, own && collidable(world, car!) ? { ...own, speed: car!.phys.speed, was: was!, fix: hosted!.fix } : null, this.view!);
   }
 
   /** The view time set (not run) to `t`: everything is shown where it is then, at once. */
   private setView(t: number): void {
     this.view = t;
     for (const f of this.followers.values()) f.jump(t);
+  }
+
+  /**
+   * The lights, the phase and the flags of the race, the running order and what the own car is shown, from the newest
+   * snapshot: it comes 30 times a second and waits for nothing lost before it, a mirror patch 5 times a second and in its
+   * turn. The one that is of the later time counts.
+   */
+  private syncRace(): void {
+    const { newest, orders, world, car: own } = this;
+    // (a patch has its time in whole ms)
+    const mirrored = ((this.mirrorState as { time?: number } | undefined)?.time ?? 0) - 1e-3;
+    if (own && orders && orders.time >= mirrored) {
+      own.flags.duty = orders.duty ?? null;
+      if (orders.blue) own.flags.shown = 'blue';
+      else if (own.flags.shown === 'blue') own.flags.shown = 'none';
+    }
+    if (!newest?.order || newest.time < mirrored) return;
+    const flags = newest.frame.raceControl;
+    if (flags) Object.assign(world.session.control, { mode: flags.mode, sectorFlags: flags.sectorFlags.slice() });
+    world.session.lightsOn = newest.frame.startLights.lit;
+    if (newest.phase) world.session.phase = newest.phase;
+    // (lights out: as the host's step releases the grid)
+    if (newest.phase === 'running') for (const car of world.cars) if (car.status === 'grid') car.status = 'running';
+    world.race.order = newest.order.slice();
+    world.race.order.forEach((id, i) => {
+      const car = world.cars[id];
+      if (car) car.timing.position = i + 1;
+    });
   }
 
   /** The mirror world's other cars at the view time (the prediction's slipstream, minimap and audio read them). */
@@ -596,7 +655,7 @@ export class ClientSession {
       // from the host's last state, with every input it has not played (since it was taken the car may have been
       // predicted on and handed to the host: that state has them played already)
       if (this.hostOwn) assignDeep(car.phys as unknown as Record<string, unknown>, this.hostOwn as unknown as Record<string, unknown>);
-      for (const p of this.pending) this.predict(car, p.input);
+      this.pending.forEach((p, i) => this.predict(car, p.input, i));
       const d = { x: drawn.x - car.phys.x, y: drawn.y - car.phys.y, z: drawn.z - car.phys.z };
       this.smooth = follower && Math.hypot(d.x, d.z) < HANDOVER_MAX ? d : { x: 0, y: 0, z: 0 };
     } else if (follower) {
@@ -621,10 +680,25 @@ export class ClientSession {
     return car.race.pitManual && !car.race.pitAuto;
   }
 
-  private predict(car: CarEntry, input: ControlInput): void {
-    predictHumanStep(this.world, this.track, car, input, SIM_DT, false);
+  /** One step of the own car, `ahead` steps after the host's last state of it. */
+  private predict(car: CarEntry, input: ControlInput, ahead: number): void {
+    predictHumanStep(this.world, this.track, car, input, SIM_DT, false, this.hostOwn ? this.targetNow(car, ahead * SIM_DT) : undefined);
     // the host reports what really happened (contacts, damage): local events would be duplicates
     this.world.events.length = 0;
+  }
+
+  /** What the safety-car limiter follows `t` seconds after the host's last state: the same, gone on as it went. */
+  private targetNow(car: CarEntry, t: number): LineTarget | null {
+    const f = this.followed;
+    return f && { gap: f.gap + f.speed * t + (f.accel * t * t) / 2 - signedDeltaS(this.track, f.from, car.phys.s), speed: Math.max(0, f.speed + f.accel * t) };
+  }
+
+  /** How the car followed gains speed (m/s²), with the state that came just now. */
+  private targetTrend(own: OwnState): number {
+    const was = this.followed;
+    if (!was || !own.target || this.ownSnapTime === null) return 0;
+    const accel = (own.target.speed - was.speed) / (own.time - this.ownSnapTime);
+    return Math.abs(accel) < SAME_TARGET ? was.accel + (accel - was.accel) * TREND_GAIN : 0;
   }
 
   private flushInputs(): void {
@@ -686,7 +760,8 @@ export class ClientSession {
         this.mirrorState = applyMirrorPatch(this.mirrorState, m.patch);
         if (typeof this.mirrorState === 'object' && this.mirrorState !== null) {
           applyMirrorToWorld(this.world, this.mirrorState as Record<string, unknown>, this.carId);
-          // its physics subset of the other cars is older than the view
+          // its physics subset of the other cars is older than the view, its order and flags than the newest snapshot
+          this.syncRace();
           this.syncOthers();
         }
         return;
@@ -725,16 +800,17 @@ export class ClientSession {
     this.newest = s;
     // host clock estimate: the earliest arrival of the last CLOCK_WINDOW s — jitter only delays snapshots, so a late
     // one does not pull it back, a window of them all behind it (the host lost time, a slower route) does; jumps
-    // beyond 0.5 s taken at once. The view time starts with the first snapshot
-    const local = (this.stepCount + this.behind()) * SIM_DT;
+    // beyond 0.5 s taken at once. A host that stood still says how much it still makes up: its clock is where that ends.
+    // The view time starts with the first snapshot
+    const ran = this.stepCount * SIM_DT;
+    const offset = s.time + (s.behind ?? 0) * SIM_DT - (ran + this.behind() * SIM_DT);
     const newest = this.arrivals[this.arrivals.length - 1];
-    // (arrivals while no step runs — a hidden tab — share one entry)
-    if (newest && newest.at === local) newest.offset = Math.max(newest.offset, s.time - local);
-    else this.arrivals.push({ at: local, offset: s.time - local });
-    while (this.arrivals.length > 1 && (this.arrivals[0] as { at: number }).at < local - CLOCK_WINDOW) this.arrivals.shift();
-    let offset = -Infinity;
-    for (const a of this.arrivals) offset = Math.max(offset, a.offset);
-    const clock = this.stepCount * SIM_DT + offset;
+    // (arrivals while no step runs share one entry, and those before it still count: this side stood still, and what
+    // waited for it meanwhile is not late)
+    if (newest && newest.at === ran) newest.offset = Math.max(newest.offset, offset);
+    else this.arrivals.push({ at: ran, offset });
+    while (this.arrivals.length > 1 && (this.arrivals[0] as { at: number }).at < ran - CLOCK_WINDOW) this.arrivals.shift();
+    const clock = ran + Math.max(...this.arrivals.map((a) => a.offset));
     if (this.hostClock === null || Math.abs(clock - this.hostClock) > 0.5) this.hostClock = clock;
     else this.hostClock += (clock - this.hostClock) * CLOCK_GAIN;
     if (this.view === null) this.advanceView();
@@ -743,12 +819,13 @@ export class ClientSession {
       const fix: Fix = { time: s.time, x: at.x, y: at.y, z: at.z, yaw: at.yaw, speed: at.speed, ...motion };
       const f = this.followers.get(id);
       if (f) f.take(fix, view);
-      else this.followers.set(id, new Follower(fix, view, this.ground(this.world.cars[id]?.spec)));
+      else this.followers.set(id, new Follower(fix, view, this.ground(this.world.cars[id]?.spec), roadOf(this.track)));
     };
     s.frame.cars.forEach((c, i) => follow(c.carId, c, s.motion[i] as Motion));
     const sc = s.frame.safetyCar;
     if (sc && s.safetyCarMotion) follow(SAFETY_CAR, sc, s.safetyCarMotion);
     else this.followers.delete(SAFETY_CAR);
+    this.syncRace();
     this.syncOthers();
   }
 
@@ -807,8 +884,11 @@ export class ClientSession {
     this.ownSeq = own.seq;
     const before = { x: car.phys.x, y: car.phys.y, z: car.phys.z };
     const drawn = this.drawnOwn(car);
+    this.followed = own.target && { ...own.target, accel: this.targetTrend(own), from: own.phys.s };
     this.ownSnapTime = own.time;
     this.hostOwn = own.phys;
+    this.orders = own;
+    this.syncRace();
     assignDeep(car.phys as unknown as Record<string, unknown>, own.phys as unknown as Record<string, unknown>);
     if (own.ack !== null) {
       const ack = own.ack;
@@ -821,12 +901,13 @@ export class ClientSession {
     }
     // following the host there is nothing to correct
     if (to === 'hosted') return;
-    for (const p of this.pending) this.predict(car, p.input);
+    this.pending.forEach((p, i) => this.predict(car, p.input, i));
     const err = { x: before.x - car.phys.x, y: before.y - car.phys.y, z: before.z - car.phys.z };
     const d = Math.hypot(err.x, err.z);
     this.corrections++;
     this.maxCorrection = Math.max(this.maxCorrection, d);
     if (Number.isFinite(d)) this.linkCorrections.add(this.wallClock(), d);
+    this.cb.corrected?.(own, this.pending.length, err.x, err.z, !(d <= TELEPORT));
     if (d > TELEPORT || !Number.isFinite(d)) this.smooth = { x: 0, y: 0, z: 0 };
     else {
       this.smooth.x += err.x;

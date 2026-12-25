@@ -43,10 +43,12 @@ async function boot(): Promise<void> {
   const { search } = window.location;
   const webgl = new URLSearchParams(search).get('renderer') === 'webgl' || parseBench(search) !== null;
   const raceView = webgl ? undefined : webgpuRaceView(canvas);
+  // the play recorder, for a player who helps to find a fault: only with ?record=1
+  const tape = new URLSearchParams(search).get('record') === '1' ? (await import('./record/page')).openTape() : undefined;
   installSeasonTracks();
   await loadLocalRoster();
   try {
-    new App(canvas, uiRoot, device, raceView).start();
+    new App(canvas, uiRoot, device, raceView, tape).start();
   } catch (err) {
     reportError(err, '啟動');
     showFatal('遊戲啟動失敗', '初始化 3D 繪圖或介面時發生錯誤；請確認瀏覽器支援 WebGL 2 並已啟用硬體加速，然後重新載入頁面。');

@@ -228,12 +228,12 @@ export const ALONG_BARRIER: Wish = { not: (p) => !alone(p) || p.wrecked, want: (
 export const WRECKED: Wish = { not: (p) => !alone(p), want: (p) => p.spinning > 0.7 && p.blows.length > 0 && p.wrecked };
 /** Straight into the barrier. */
 export const INTO_BARRIER: Wish = { not: (p) => !alone(p), want: (p) => p.blows.length > 0 };
-/** Up and down again onto its wheels. */
-export const HOP: Wish = { not: (p) => !alone(p) || p.blows.length > 0 || p.over, want: (p) => p.highest > 0.3 && p.standing };
+/** Up and down again onto its wheels, and on: one that turns quickly for longer than a landing takes is a spin's scene. */
+export const HOP: Wish = { not: (p) => !alone(p) || p.blows.length > 0 || p.over || p.spinning > 0.3, want: (p) => p.highest > 0.3 && p.standing };
 /** Over in the air and down onto its roof, on which it comes to rest: no more than one blow after the landing. */
 export const OVER: Wish = { not: (p) => !alone(p) || p.blows.length > 2, want: (p) => p.highest > 1.5 && p.upturned };
-/** Once round in the air and down onto its wheels again. */
-export const ROUND: Wish = { not: (p) => !alone(p) || p.blows.length > 2, want: (p) => p.over && p.upright };
+/** Once round in the air and down onto its wheels again: that is its one blow (a barrier after it turns it in a step no guest can foresee). */
+export const ROUND: Wish = { not: (p) => !alone(p) || p.blows.length > 1, want: (p) => p.over && p.upright };
 
 /** A random crash (race/control.ts startSpin, replicated): the nose snaps round, the path veers to the nearer edge. */
 export const spinAct: Act = (_w, c) => {

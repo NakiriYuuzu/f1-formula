@@ -5,10 +5,11 @@
  *   drops or repeats a gear shift: the host fires on a counter change);
  * - snapshots (host → client, 'state'), two datagrams of one packet each (ONE_PACKET_BYTES) with the receiver's
  *   snapshot seq: the frame (the packed render frame of every car, src/app/replay.ts encoding, quantised field by
- *   field, plus ground pitch, how each car is moving (Motion: the receiver carries it on from this one frame alone),
- *   safety car pose and motion, marshal panels) and the own state (the receiver's car's authoritative
- *   physics state, float64 but for its wheels, right after the last input seq the host's state is final for — later
- *   ones may still be replayed — with its host time);
+ *   field, plus ground pitch, how each car is moving (Motion: the receiver carries it on from this one frame alone), the
+ *   running order, safety car pose and motion, marshal panels, the phase of the session, how far the host is behind
+ *   itself) and the own state (the receiver's car's authoritative physics state, float64 but for its wheels, right after
+ *   the last input seq the host's state is final for — later ones may still be replayed — with its host time, and the flag
+ *   and the safety car's orders it is shown);
  * - reliable messages (JSON): lobby, session start, events, commands, HUD mirror patches, results, pause, departures.
  * Every decoder returns null for a malformed payload (wrong length / type, non-finite numbers).
  */
@@ -22,12 +23,15 @@ import type {
   PlayerIndex,
   RaceControlMode,
   RenderFrame,
+  SafetyCarDuty,
   SessionConfig,
+  SessionPhase,
   SessionResult,
   SessionRules,
   TeamOrderKind,
   TireCompound,
 } from '../core/types';
+import type { LineTarget } from '../ai/index';
 import { FRAME_LAYOUT, NO_PIT_SERVICE, decodeFrame, encodeFrame } from '../app/replay';
 import { TAU, wrapAngle } from '../core/math';
 import { refreshDerived } from '../physics/collision';
@@ -37,7 +41,7 @@ import type { Wheel } from '../supernova/contract';
 import { cornerHeight, GRAIN } from '../physics/suspension';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 
@@ -164,9 +168,12 @@ export const ONE_PACKET_BYTES = 1150;
 const SNAPSHOT_TYPE = 2;
 const OWN_TYPE = 3;
 const MODES: readonly RaceControlMode[] = ['green', 'formation', 'vsc', 'vscEnding', 'sc', 'scEnding', 'red'];
-/** type, flags, seq, tick, time, cars, fields per car */
-const SNAP_HEADER = 1 + 1 + 2 + 4 + 8 + 1 + 1;
+/** by their place in the flags, from PHASE_SHIFT on (0: not told) */
+const PHASES: readonly (SessionPhase | undefined)[] = [undefined, 'pre', 'formation', 'lights', 'running', 'chequered', 'finished'];
+/** type, flags, seq, tick, time, steps behind, cars, fields per car */
+const SNAP_HEADER = 1 + 1 + 2 + 4 + 8 + 1 + 1 + 1;
 const FLAG_SC = 1;
+const PHASE_SHIFT = 1;
 /** its pose (float32), then its motion (as a car's) */
 const SC_FIELDS = 8;
 
@@ -194,8 +201,13 @@ export interface Snapshot {
   time: number;
   frame: RenderFrame;
   motion: Motion[];
+  /** the running order (car ids): the cars go over the wire in it, so it takes no room (absent: as the frame has them) */
+  order?: readonly number[];
   /** the safety car's (null: none out) */
   safetyCarMotion: Motion | null;
+  /** steps the host still has to run of the time gone by: it stood still, or is slow (absent: none) */
+  behind?: number;
+  phase?: SessionPhase;
 }
 
 /** One packed frame field on the wire. */
@@ -324,21 +336,27 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   const cars = s.frame.cars ?? [];
   const sc = s.frame.safetyCar ?? null;
   const rc = s.frame.raceControl;
+  const place = (i: number): number => {
+    const at = s.order?.indexOf(cars[i]?.carId ?? -1) ?? -1;
+    return at < 0 ? n : at;
+  };
+  const inOrder = Array.from({ length: n }, (_, i) => i).sort((a, b) => place(a) - place(b));
   const buf = new ArrayBuffer(snapshotBytes(n, sc !== null));
   const v = new DataView(buf);
   let o = 0;
   v.setUint8(o++, SNAPSHOT_TYPE);
-  v.setUint8(o++, sc ? FLAG_SC : 0);
+  v.setUint8(o++, (sc ? FLAG_SC : 0) | (Math.max(0, PHASES.indexOf(s.phase)) << PHASE_SHIFT));
   v.setUint16(o, s.seq & 0xffff);
   o += 2;
   v.setUint32(o, s.tick >>> 0);
   o += 4;
   v.setFloat64(o, finiteOr(s.time));
   o += 8;
+  v.setUint8(o++, clampInt(s.behind ?? 0, 0, 255));
   v.setUint8(o++, n);
   v.setUint8(o++, L.carFields);
   for (let i = 0; i < L.header; i++, o += 4) v.setFloat32(o, packed[i] as number);
-  for (let i = 0; i < n; i++) {
+  for (const i of inOrder) {
     const base = L.header + i * L.carFields;
     for (let f = 0; f < L.carFields; f++) {
       const c = CAR_CODECS[f] as FieldCodec;
@@ -351,7 +369,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
     o += MOTION_BYTES;
   }
   if (sc) {
-    for (const x of [sc.x, sc.y, sc.z, sc.yaw, sc.pitch ?? 0, sc.speed, sc.wheelSpin, sc.lightsOn ? 1 : 0]) {
+    for (const x of [sc.x, sc.y, sc.z, sc.yaw, sc.pitch ?? 0, sc.speed, sc.wheelSpin, sc.greenLight ? 2 : sc.lightsOn ? 1 : 0]) {
       v.setFloat32(o, finiteOr(x));
       o += 4;
     }
@@ -376,6 +394,7 @@ export function decodeSnapshot(data: unknown): Snapshot | null {
   o += 4;
   const time = v.getFloat64(o);
   o += 8;
+  const behind = v.getUint8(o++);
   const n = v.getUint8(o++);
   // (a peer with another frame layout is another build: the lobby refuses it by PROTOCOL_VERSION)
   if (v.getUint8(o++) !== L.carFields || !Number.isFinite(time) || data.byteLength !== snapshotBytes(n, (flags & FLAG_SC) !== 0)) return null;
@@ -403,14 +422,18 @@ export function decodeSnapshot(data: unknown): Snapshot | null {
     const f: number[] = [];
     for (let k = 0; k < SC_FIELDS; k++, o += 4) f.push(v.getFloat32(o));
     if (f.some((x) => !Number.isFinite(x))) return null;
-    frame.safetyCar = { x: f[0]!, y: f[1]!, z: f[2]!, yaw: f[3]!, pitch: f[4]!, speed: f[5]!, wheelSpin: f[6]!, lightsOn: f[7]! > 0.5 };
+    frame.safetyCar = { x: f[0]!, y: f[1]!, z: f[2]!, yaw: f[3]!, pitch: f[4]!, speed: f[5]!, wheelSpin: f[6]!, lightsOn: f[7]! > 0.5, greenLight: f[7]! > 1.5 };
     safetyCarMotion = getMotion(v, o);
     o += MOTION_BYTES;
   } else frame.safetyCar = null;
   const mode = MODES[v.getUint8(o++)] ?? 'green';
   const sectorFlags = [v.getUint8(o++), v.getUint8(o++), v.getUint8(o++)].map((x) => Math.min(2, x));
   frame.raceControl = { mode, sectorFlags };
-  return { seq, tick, time, frame, motion, safetyCarMotion };
+  // (the frame has them by id)
+  const order = frame.cars.map((c) => c.carId);
+  const byId = order.map((_, i) => i).sort((a, b) => order[a]! - order[b]!);
+  frame.cars = byId.map((i) => frame.cars[i]!);
+  return { seq, tick, time, frame, motion: byId.map((i) => motion[i]!), order, safetyCarMotion, behind, phase: PHASES[(flags >> PHASE_SHIFT) & 7] };
 }
 
 /** The receiver's car as the host has it, right after the last input the host's state is final for. */
@@ -422,6 +445,11 @@ export interface OwnState {
   carId: number;
   /** host time of this state (earlier than the snapshot's while the host still guesses later inputs) */
   time: number;
+  /** what the safety-car limiter has the car follow then; null: nothing */
+  target: LineTarget | null;
+  /** the blue flag is shown to it, and what the safety car procedure asks of it (absent: nothing) */
+  blue?: boolean;
+  duty?: SafetyCarDuty | null;
   phys: CarPhysicsState;
 }
 
@@ -465,11 +493,18 @@ const OWN_DERIVED = ['speed', 'vLong', 'vLat'] as const;
 const OWN_MASK_BYTES = Math.ceil(OWN_LEAVES.length / 8);
 const OWN_FLAG_BYTES = Math.ceil(OWN_FLAGS.length / 8);
 /** type, flags, seq, ack, car id, time, present leaves */
-const OWN_HEADER = 1 + 1 + 2 + 2 + 2 + 8 + OWN_MASK_BYTES;
+const OWN_HEADER = 1 + 1 + 2 + 2 + 2 + 8 + 4 + OWN_MASK_BYTES;
+/** What the limiter follows, in two bytes each: metres (up to 430) and m/s per step; the last gap stands for nothing. */
+const TARGET_STEPS = { gap: 1 / 150, speed: 1 / 500 };
+const NO_TARGET = 0xffff;
 const OWN_FLAG_ACK = 1;
 const OWN_FLAG_WHEELS = 2;
 /** the car is off its wheels: how it tumbles is the host's business, the guest is shown its snapshots */
 const OWN_FLAG_WRECK = 4;
+const OWN_FLAG_BLUE = 8;
+/** by their place in the flags from DUTY_SHIFT on */
+const DUTIES: readonly (SafetyCarDuty | null)[] = [null, 'queue', 'waved', 'unlap', 'restart'];
+const DUTY_SHIFT = 4;
 /**
  * The suspension (physics/types Suspension), small enough for the upload to a full 22-car grid's guest to stay under
  * 50 KB/s. What the next step starts from goes as float32: the body, and each wheel's omega, height and spin (as its
@@ -617,7 +652,7 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
   const bytes = new Uint8Array(buf);
   let o = 0;
   v.setUint8(o++, OWN_TYPE);
-  v.setUint8(o++, (s.ack !== null ? OWN_FLAG_ACK : 0) | (suspension ? OWN_FLAG_WHEELS : 0) | (s.phys.internal?.wreck ? OWN_FLAG_WRECK : 0));
+  v.setUint8(o++, (s.ack !== null ? OWN_FLAG_ACK : 0) | (suspension ? OWN_FLAG_WHEELS : 0) | (s.phys.internal?.wreck ? OWN_FLAG_WRECK : 0) | (s.blue ? OWN_FLAG_BLUE : 0) | (Math.max(0, DUTIES.indexOf(s.duty ?? null)) << DUTY_SHIFT));
   v.setUint16(o, s.seq & 0xffff);
   o += 2;
   v.setUint16(o, (s.ack ?? 0) & 0xffff);
@@ -626,6 +661,9 @@ export function encodeOwnState(s: OwnState): ArrayBuffer {
   o += 2;
   v.setFloat64(o, s.time);
   o += 8;
+  v.setUint16(o, s.target ? clampInt(s.target.gap / TARGET_STEPS.gap, 0, NO_TARGET - 1) : NO_TARGET);
+  v.setUint16(o + 2, s.target ? clampInt(s.target.speed / TARGET_STEPS.speed, 0, 0xffff) : 0);
+  o += 4;
   bytes.set(mask, o);
   o += OWN_MASK_BYTES;
   for (const x of numbers) {
@@ -669,6 +707,9 @@ export function decodeOwnState(data: unknown): OwnState | null {
   o += 2;
   const time = v.getFloat64(o);
   o += 8;
+  const gap = v.getUint16(o);
+  const target = gap === NO_TARGET ? null : { gap: gap * TARGET_STEPS.gap, speed: v.getUint16(o + 2) * TARGET_STEPS.speed };
+  o += 4;
   const mask = new Uint8Array(data, o, OWN_MASK_BYTES);
   o += OWN_MASK_BYTES;
   const has = (i: number): boolean => ((mask[i >> 3] ?? 0) & (1 << (i & 7))) !== 0;
@@ -728,7 +769,7 @@ export function decodeOwnState(data: unknown): OwnState | null {
     for (const [path, val] of Object.entries(rest)) if (!setPath(phys, path, val)) return null;
   }
   if (!Number.isFinite(time) || !OWN_REQUIRED.every((k) => isNum(phys[k])) || !OWN_PARTS.every((k) => isObj(phys[k]))) return null;
-  return { seq, ack: flags & OWN_FLAG_ACK ? ack : null, carId, time, phys: phys as unknown as CarPhysicsState };
+  return { seq, ack: flags & OWN_FLAG_ACK ? ack : null, carId, time, target, blue: (flags & OWN_FLAG_BLUE) !== 0, duty: DUTIES[(flags >> DUTY_SHIFT) & 7] ?? null, phys: phys as unknown as CarPhysicsState };
 }
 
 // ───────────────────────────── reliable messages ─────────────────────────────
