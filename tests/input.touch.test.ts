@@ -8,7 +8,7 @@ import type { KeyAction, Settings, TouchSteering } from '../src/core/types';
 import { InputCore } from '../src/input/core';
 import { stickToSteer, type GamepadLike } from '../src/input/gamepad';
 import { InputManager } from '../src/input/index';
-import { KEY_STEER_RATE, PEDAL_RAMP_RATE } from '../src/input/smoothing';
+import { PEDAL_RAMP_RATE, keysAtRest, stepKeySteer } from '../src/input/smoothing';
 import {
   NO_TOUCH,
   STEER_CONTROL,
@@ -124,7 +124,24 @@ describe('InputCore with touch', () => {
     const touch = driver('buttons');
     touch.down(1, button('steerLeft', 'steerLeft', true));
     core.update(0.1, [], touch.read(0.1));
-    expect(core.getControl(0).steer).toBeCloseTo(-KEY_STEER_RATE * 0.1, 9);
+    expect(core.getControl(0).steer).toBe(stepKeySteer(keysAtRest(), -1, 0.1));
+  });
+
+  test('▶ taken by one thumb before the other is off ◀ steers right, also after a flashback', () => {
+    const core = new InputCore(settings());
+    const touch = driver('buttons');
+    const run = (frames: number): number => {
+      for (let i = 0; i < frames; i++) core.update(FRAME, [], touch.read(FRAME));
+      return core.getControl(0).steer;
+    };
+    touch.down(1, button('steerLeft', 'steerLeft', true));
+    expect(run(30)).toBe(-1);
+    touch.down(2, button('steerRight', 'steerRight', true));
+    expect(run(30)).toBe(1);
+    core.reset();
+    expect(run(30)).toBe(1);
+    touch.up(2);
+    expect(run(30)).toBe(-1);
   });
 
   test('steer is the largest magnitude of pad, keyboard and touch', () => {
@@ -140,7 +157,7 @@ describe('InputCore with touch', () => {
     const keyWins = new InputCore(settings());
     keyWins.keyDown('KeyA');
     keyWins.update(0.1, [], reading({ steer: 0.1 }));
-    expect(keyWins.getControl(0).steer).toBeCloseTo(-KEY_STEER_RATE * 0.1, 9);
+    expect(keyWins.getControl(0).steer).toBe(stepKeySteer(keysAtRest(), -1, 0.1));
   });
 
   test('a non-finite or out-of-range touch steer is clamped, never passed on', () => {

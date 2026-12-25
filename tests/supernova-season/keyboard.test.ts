@@ -17,7 +17,7 @@ afterAll(() => {
 
 const { FILM_GRID } = await import('../../src/data/filmGrid');
 const { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } = await import('../../src/core/defaults');
-const { stepKeySteer, stepPedal } = await import('../../src/input/smoothing');
+const { keysAtRest, stepKeySteer, stepPedal } = await import('../../src/input/smoothing');
 const { turnLimit } = await import('../../src/physics');
 const { createWorld, stepWorld } = await import('../../src/race');
 const { poseAt, sampleAt } = await import('../../src/track/track');
@@ -40,6 +40,7 @@ function keyLaps(layoutId: string, share: number) {
   );
   const car = world.cars[0]!;
   const p = car.phys;
+  const keys = keysAtRest();
   let steer = 0, key = 0, throttle = 0, brake = 0, go = true, stop = false;
   let laps = 0, spins = 0, hits = 0;
   for (let i = 0; laps < 2 && world.time < track.referenceLapTime * 3; i++) {
@@ -56,7 +57,7 @@ function keyLaps(layoutId: string, share: number) {
       stop = p.speed > target + 0.7;
       go = p.speed < target - 0.3;
     }
-    steer = stepKeySteer(steer, key, SIM_DT);
+    steer = stepKeySteer(keys, key, SIM_DT);
     throttle = stepPedal(throttle, go, SIM_DT);
     brake = stepPedal(brake, stop, SIM_DT);
     const input = { throttle, brake, steer, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false };

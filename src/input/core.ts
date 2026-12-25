@@ -6,11 +6,14 @@ import { clamp } from '../core/math';
 import type { ControlInput, KeyAction, Settings } from '../core/types';
 import { buildBindingTable, resolveKey, type BindingTable, type InputAction } from './bindings';
 import { PAD_MENU_BUTTONS, buttonPressed, padsForPlayer, readPad, readPadSteps, type GamepadLike, type PadMenuInput } from './gamepad';
-import { digitalSteerTarget, stepKeySteer, stepPedal } from './smoothing';
+import { digitalSteerTarget, keysAtRest, stepKeySteer, stepPedal, type KeySteer } from './smoothing';
 import type { TouchReading } from './touch';
 
 /** The last deliberate input: picks glyphs and wording everywhere. Mouse use counts as keyboard. */
 export type InputMode = 'keyboard' | 'gamepad' | 'touch';
+
+/** What a player's hands do, not what the ramps have made of it yet: the wheel (-1 to 1) and the pedals (0 to 1). */
+export type Hands = Pick<ControlInput, 'steer' | 'throttle' | 'brake'>;
 
 /** Driving one-shots: key action → ControlInput flag. */
 type LatchFlag = 'shiftUp' | 'shiftDown' | 'drsPressed' | 'ersCycle' | 'limiterToggle';
@@ -80,7 +83,9 @@ function analogHeld(pad: { throttle: number; brake: number; steer: number }, act
 }
 
 interface PlayerState {
-  steerKb: number;
+  steerKb: KeySteer;
+  /** the steering key or button that went down last (-1 left, +1 right) */
+  steerLast: number;
   throttleKb: number;
   brakeKb: number;
   pad: PadState;
@@ -96,7 +101,7 @@ function emptyPad(): PadState {
 }
 
 function createPlayer(): PlayerState {
-  return { steerKb: 0, throttleKb: 0, brakeKb: 0, pad: emptyPad(), latches: emptyLatches() };
+  return { steerKb: keysAtRest(), steerLast: 0, throttleKb: 0, brakeKb: 0, pad: emptyPad(), latches: emptyLatches() };
 }
 
 export type InputCoreSettings = Pick<Settings, 'keyBindings' | 'keyBindingsP2' | 'deadzone' | 'steeringSensitivity'>;
@@ -126,6 +131,8 @@ export class InputCore {
   /** this frame's touch reading; touch always drives player 0 */
   private touchSteer = 0;
   private touchHeld: ReadonlySet<KeyAction> = NO_FINGERS;
+  /** Told of every change to the held keys, in order (the play recorder: src/app/record). 'again': held, but no press. */
+  onKeys: ((what: 'down' | 'again' | 'up' | 'release' | 'reset', code?: string, keepKeyboard?: boolean) => void) | null = null;
 
   constructor(settings: InputCoreSettings) {
     this.table = buildBindingTable(settings);
@@ -163,6 +170,7 @@ export class InputCore {
     if (routes.length === 0) return false;
     if (this.activeKeys.has(code)) return true;
     this.activeKeys.set(code, routes);
+    this.onKeys?.(repeat ? 'again' : 'down', code);
     if (!repeat) for (const r of routes) this.press(r.action, r.playerIndex);
     return true;
   }
@@ -170,12 +178,14 @@ export class InputCore {
   /** Key released. Returns true when the key was held or is bound. */
   keyUp(code: string): boolean {
     const wasHeld = this.activeKeys.delete(code);
+    if (wasHeld) this.onKeys?.('up', code);
     return wasHeld || this.isBound(code);
   }
 
   /** Forget every held key (keyups may be lost, e.g. while capture is suspended). */
   releaseKeyboard(): void {
     this.activeKeys.clear();
+    this.onKeys?.('release');
   }
 
   get mode(): InputMode {
@@ -200,30 +210,43 @@ export class InputCore {
     for (const action of touch?.presses ?? []) this.press(action, 0);
     for (const playerIndex of [0, 1] as const) {
       const p = this.players[playerIndex];
-      const target = digitalSteerTarget(this.isDigitalHeld('steerLeft', playerIndex), this.isDigitalHeld('steerRight', playerIndex));
-      p.steerKb = stepKeySteer(p.steerKb, target, step, this.sensitivity);
+      const target = digitalSteerTarget(this.isDigitalHeld('steerLeft', playerIndex), this.isDigitalHeld('steerRight', playerIndex), p.steerLast);
+      stepKeySteer(p.steerKb, target, step, this.sensitivity);
       p.throttleKb = stepPedal(p.throttleKb, this.isDigitalHeld('throttle', playerIndex), step);
       p.brakeKb = stepPedal(p.brakeKb, this.isDigitalHeld('brake', playerIndex), step);
     }
+  }
+
+  /** The keys and fingers that are down as of the last update, the stick and the triggers. */
+  hands(playerIndex: 0 | 1): Hands {
+    const held = (action: KeyAction): number => (this.isDigitalHeld(action, playerIndex) ? 1 : 0);
+    return this.withAnalog(playerIndex, { steer: this.players[playerIndex].steerKb.key, throttle: held('throttle'), brake: held('brake') });
+  }
+
+  /** What the keys give, or the stick, a trigger or the steering finger where that is more. */
+  private withAnalog(playerIndex: 0 | 1, keys: Hands): Hands {
+    const { pad } = this.players[playerIndex];
+    const touchSteer = playerIndex === 0 ? this.touchSteer : 0;
+    const steer = Math.abs(pad.steer) > Math.abs(keys.steer) ? pad.steer : keys.steer;
+    return {
+      throttle: Math.max(keys.throttle, pad.throttle),
+      brake: Math.max(keys.brake, pad.brake),
+      steer: Math.abs(touchSteer) > Math.abs(steer) ? touchSteer : steer,
+    };
   }
 
   /** Controls for a player; one-shot flags are returned true once per press, then cleared. */
   getControl(playerIndex: 0 | 1): ControlInput {
     const p = this.players[playerIndex];
     const latches = p.latches;
-    const pad = p.pad;
-    const touchSteer = playerIndex === 0 ? this.touchSteer : 0;
-    const steer = Math.abs(pad.steer) > Math.abs(p.steerKb) ? pad.steer : p.steerKb;
     const control: ControlInput = {
-      throttle: Math.max(p.throttleKb, pad.throttle),
-      brake: Math.max(p.brakeKb, pad.brake),
-      steer: Math.abs(touchSteer) > Math.abs(steer) ? touchSteer : steer,
+      ...this.withAnalog(playerIndex, { steer: p.steerKb.demand, throttle: p.throttleKb, brake: p.brakeKb }),
       shiftUp: latches.shiftUp,
       shiftDown: latches.shiftDown,
       drsPressed: latches.drsPressed,
       ersCycle: latches.ersCycle,
       limiterToggle: latches.limiterToggle,
-      overtakeHeld: this.isDigitalHeld('overtake', playerIndex) || pad.held.has('overtake'),
+      overtakeHeld: this.isDigitalHeld('overtake', playerIndex) || p.pad.held.has('overtake'),
     };
     p.latches = emptyLatches();
     return control;
@@ -266,6 +289,7 @@ export class InputCore {
    * through the pause would otherwise stay dead after resume).
    */
   reset(keepKeyboard = false): void {
+    this.onKeys?.('reset', undefined, keepKeyboard);
     if (!keepKeyboard) this.activeKeys.clear();
     this.queue = [];
     this.stepQueue = [];
@@ -278,7 +302,7 @@ export class InputCore {
     this.touchSteer = 0;
     this.touchHeld = NO_FINGERS;
     for (const p of this.players) {
-      p.steerKb = 0;
+      p.steerKb = keysAtRest();
       p.throttleKb = 0;
       p.brakeKb = 0;
       p.pad = emptyPad();
@@ -304,6 +328,8 @@ export class InputCore {
   }
 
   private press(action: KeyAction, playerIndex: 0 | 1): void {
+    if (action === 'steerLeft') this.players[playerIndex].steerLast = -1;
+    if (action === 'steerRight') this.players[playerIndex].steerLast = 1;
     const latch = LATCH_FOR_ACTION[action];
     if (latch) {
       this.players[playerIndex].latches[latch] = true;

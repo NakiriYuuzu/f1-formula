@@ -7,7 +7,7 @@ import { ASSIST_PRESETS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/cor
 import type { Assists, ControlInput, PhysicsEnv } from '../src/core/types';
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
-import { stepKeySteer } from '../src/input/smoothing';
+import { keysAtRest, stepKeySteer } from '../src/input/smoothing';
 import { createCarPhysics, createCarSpec, stepCarPhysics, turnLimit, warmTyres } from '../src/physics/index';
 import { createWorld, stepWorld } from '../src/race/index';
 import { poseAt, sampleAt } from '../src/track/track';
@@ -43,10 +43,10 @@ function maxBodySlip(kmh: number, throttle: number, brake: number, steer: number
     performanceScale: 1,
   };
   for (let i = 0; i < 120 * 40 && car.speed * 3.6 < kmh; i++) stepCarPhysics(car, spec, input(1, 0, 0), env, SIM_DT);
-  let s = 0;
+  const keys = keysAtRest();
   let worst = 0;
   for (let i = 0; i < 120 * 2.5; i++) {
-    s = stepKeySteer(s, steer, SIM_DT);
+    const s = stepKeySteer(keys, steer, SIM_DT);
     stepCarPhysics(car, spec, input(throttle, brake, s), env, SIM_DT);
     worst = Math.max(worst, Math.abs(Math.atan2(car.vLat, Math.max(0.1, Math.abs(car.vLong)))));
   }
@@ -71,10 +71,10 @@ function hardestSwing(kmh: number): number {
   };
   for (let i = 0; i < 120 * 40 && car.speed * 3.6 < kmh; i++) stepCarPhysics(car, spec, input(1, 0, 0), env, SIM_DT);
   const held = car.speed;
-  let s = 0;
+  const keys = keysAtRest();
   let worst = 0;
   for (let i = 0; i < 120 * 5; i++) {
-    s = stepKeySteer(s, Math.floor(i / 60) % 2 ? 1 : -1, SIM_DT);
+    const s = stepKeySteer(keys, Math.floor(i / 60) % 2 ? 1 : -1, SIM_DT);
     const before = car.yawRate;
     stepCarPhysics(car, spec, input(Math.min(1, Math.max(0, (held - car.speed) * 0.6 + 0.35)), 0, s), env, SIM_DT);
     worst = Math.max(worst, Math.abs(car.yawRate - before) / SIM_DT);
@@ -92,10 +92,11 @@ function letGo(kmh: number, flat: boolean, assists: Assists): { straight: number
   };
   for (let i = 0; i < 120 * 40 && car.speed * 3.6 < kmh; i++) stepCarPhysics(car, spec, input(1, 0, 0), env, SIM_DT);
   const held = car.speed;
-  let s = 0, straight = 0, back = 0, front = 0;
+  const keys = keysAtRest();
+  let straight = 0, back = 0, front = 0;
   for (let i = 0; i < 120 * 3.2; i++) {
     const t = i * SIM_DT - 1.2;
-    s = stepKeySteer(s, t < 0 ? 1 : 0, SIM_DT);
+    const s = stepKeySteer(keys, t < 0 ? 1 : 0, SIM_DT);
     stepCarPhysics(car, spec, input(flat ? 1 : Math.min(1, Math.max(0, (held - car.speed) * 0.6 + 0.35)), 0, s), env, SIM_DT);
     if (t < 0) front = Math.max(front, Math.abs(car.slipAngleFront) / spec.peakSlipAngle);
     else {
@@ -162,6 +163,7 @@ function noviceLaps(layoutId: string, device: 'pad' | 'keys', margin: number) {
   );
   const car = world.cars[0]!;
   const p = car.phys;
+  const keys = keysAtRest();
   let steer = 0;
   let key = 0;
   let spins = 0;
@@ -181,7 +183,7 @@ function noviceLaps(layoutId: string, device: 'pad' | 'keys', margin: number) {
     if (device === 'pad') steer += Math.max(-6 * SIM_DT, Math.min(6 * SIM_DT, wanted - steer));
     else {
       if (i % 6 === 0) key = steer * wanted < 0 || Math.abs(wanted) > Math.abs(steer) + 0.08 ? Math.sign(wanted) : 0;
-      steer = stepKeySteer(steer, key, SIM_DT);
+      steer = stepKeySteer(keys, key, SIM_DT);
     }
     stepWorld(world, track, [input(1, 0, steer), null, null, null], SIM_DT);
     for (const e of world.events) {

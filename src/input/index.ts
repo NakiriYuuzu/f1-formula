@@ -10,7 +10,7 @@
 import { clamp, clamp01 } from '../core/math';
 import type { ControlInput, KeyAction, Settings, TouchSteering } from '../core/types';
 import type { InputAction } from './bindings';
-import { InputCore, type InputMode } from './core';
+import { InputCore, type Hands, type InputMode } from './core';
 import { padsForPlayer, type PadMenuInput } from './gamepad';
 import type { GravitySign } from './tilt';
 import {
@@ -256,6 +256,11 @@ export class InputManager {
     this.configureDriver();
   }
 
+  /** `fn` is told of every change to the held keys, in order (the play recorder). */
+  watchKeys(fn: NonNullable<InputCore['onKeys']>): void {
+    this.core.onKeys = fn;
+  }
+
   /** Enable/disable player-2 routing. */
   setSplitScreen(enabled: boolean): void {
     this.core.setSplitScreen(enabled);
@@ -274,6 +279,11 @@ export class InputManager {
   getControl(playerIndex: 0 | 1): ControlInput {
     this.lastControlAt = now();
     return this.core.getControl(playerIndex);
+  }
+
+  /** What a player's hands do now, before the ramps getControl reads. */
+  hands(playerIndex: 0 | 1): Hands {
+    return this.core.hands(playerIndex);
   }
 
   /** Non-driving actions pressed since the last call (pause, camera, flashback, mfd, pitRequest, fullscreen, hud, ...). */

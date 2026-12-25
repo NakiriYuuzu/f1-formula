@@ -3,7 +3,7 @@
  * fixed-step clock behind it (App.tick and SessionRuntime.frame, without a browser), and the hands of a person on them.
  */
 import type { Control, Tree } from './tree';
-import type { dice } from './signal';
+import { dice, seedOf } from './signal';
 
 export type Device = 'keys' | 'pad' | 'drag' | 'tilt' | 'buttons';
 export const DEVICES: readonly Device[] = ['keys', 'pad', 'drag', 'tilt', 'buttons'];
@@ -11,14 +11,22 @@ export const DEVICES: readonly Device[] = ['keys', 'pad', 'drag', 'tilt', 'butto
 /**
  * What hands can do. `reaction`: from seeing to acting (s). `presses`: of one key a second. `press`: shortest one (s).
  * `lag`: time constant (s) of a thumb or a pair of arms. `shake`: noise of the steering, in shares of the full travel.
+ * `miss`: he presses a key when the wheels are this much short of what he wants, in shares of the lock.
  */
-export const HANDS: Record<Device, { reaction: number; presses: number; press: number; lag: number; shake: number }> = {
-  keys: { reaction: 0.2, presses: 8, press: 0.05, lag: 0, shake: 0 },
-  pad: { reaction: 0.15, presses: 8, press: 0.05, lag: 0.05, shake: 0.02 },
-  drag: { reaction: 0.2, presses: 6, press: 0.06, lag: 0.06, shake: 0.025 },
-  tilt: { reaction: 0.2, presses: 6, press: 0.06, lag: 0.12, shake: 0.025 },
-  buttons: { reaction: 0.2, presses: 6, press: 0.06, lag: 0, shake: 0 },
+export interface Hand { reaction: number; presses: number; press: number; lag: number; shake: number; miss: number }
+export const HANDS: Record<Device, Hand> = {
+  keys: { reaction: 0.2, presses: 8, press: 0.05, lag: 0, shake: 0, miss: 0.12 },
+  pad: { reaction: 0.15, presses: 8, press: 0.05, lag: 0.05, shake: 0.02, miss: 0.12 },
+  drag: { reaction: 0.2, presses: 6, press: 0.06, lag: 0.06, shake: 0.025, miss: 0.12 },
+  tilt: { reaction: 0.2, presses: 6, press: 0.06, lag: 0.12, shake: 0.025, miss: 0.12 },
+  buttons: { reaction: 0.2, presses: 6, press: 0.06, lag: 0, shake: 0, miss: 0.12 },
 };
+
+/** One of many people on keys: slower or quicker fingers, a longer or shorter tap, a narrower or wider eye for the steering. */
+export function person(seed: number): Hand {
+  const { next } = dice(seedOf(`person ${seed}`));
+  return { ...HANDS.keys, reaction: 0.16 + 0.1 * next(), presses: 5 + 3 * next(), press: 0.05 + 0.03 * next(), miss: 0.08 + 0.1 * next() };
+}
 
 /** What the driver would like: steering -1..1, pedals 0..1. */
 export interface Wish {
@@ -50,7 +58,6 @@ export class Cockpit {
   private readonly clock: any;
   private readonly pad = { index: 0, connected: true, buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0] };
   private readonly fingers: Record<'left' | 'right' | 'throttle' | 'brake', Finger>;
-  private readonly hand: (typeof HANDS)[Device];
   private stick = 0;
   private shake = 0;
   private motionAt = 0;
@@ -59,9 +66,8 @@ export class Cockpit {
   /** what the game made of the hands in the last frame */
   given: Control;
 
-  constructor(private readonly tree: Tree, readonly device: Device, private readonly rng: ReturnType<typeof dice>) {
+  constructor(private readonly tree: Tree, readonly device: Device, private readonly rng: ReturnType<typeof dice>, private readonly hand: Hand = HANDS[device]) {
     const settings = { ...tree.defaults.DEFAULT_SETTINGS, touchSteering: device === 'keys' || device === 'pad' ? 'drag' : device };
-    this.hand = HANDS[device];
     this.core = new tree.core.InputCore(settings);
     this.clock = new tree.clock.FixedStepClock(tree.DT, tree.clock.MAX_SUBSTEPS);
     this.touch = new tree.touch.TouchDriver(() => undefined);
@@ -114,7 +120,7 @@ export class Cockpit {
       const now = this.given.steer, w = wish.steer;
       const held = fingers.left.down ? -1 : fingers.right.down ? 1 : 0;
       const way = Math.sign(w);
-      const press = Math.abs(w) > 0.04 && (now * w < 0 || Math.abs(w) > Math.abs(now) + (held === way ? -0.04 : 0.12)) ? way : 0;
+      const press = Math.abs(w) > 0.04 && (now * w < 0 || Math.abs(w) > Math.abs(now) + (held === way ? -0.04 : hand.miss)) ? way : 0;
       if (press !== 1) fingers.right.want(false, t);
       if (press !== -1) fingers.left.want(false, t);
       if (press === 1 && !fingers.left.down) fingers.right.want(true, t);

@@ -6,10 +6,13 @@ import type { Vehicle } from './contract';
 type Car = Vehicle | CarRenderState;
 const gapOf = (wheel: NonNullable<Car['wheels']>[number]) => 'gap' in wheel ? wheel.gap ?? 0 : 0;
 
+type Place = { x: number; y: number; z: number };
+// A reset to the track is not a trajectory. Even at 400 km/h a tick covers less than a metre.
+const reset = (a: Place, b: Place) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > 2;
+
 // Only write into a presentation buffer, never into a car owned by the solver.
 export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
-  // A reset to the track is not a trajectory. Even at 400 km/h a tick covers less than a metre.
-  if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > 2) t = 1;
+  if (reset(a, b)) t = 1;
   out.x = lerp(a.x, b.x, t);
   out.y = lerp(a.y, b.y, t);
   out.z = lerp(a.z, b.z, t);
@@ -22,7 +25,7 @@ export function sampleMotion(out: Car, a: Car, b: Car, t: number) {
   if ('heave' in out && 'heave' in a && 'heave' in b) out.heave = lerp(a.heave ?? 0, b.heave ?? 0, t);
   if ('groundPitch' in a && 'groundPitch' in b) (out as CarRenderState).groundPitch = lerp(a.groundPitch ?? 0, b.groundPitch ?? 0, t);
   if ('groundRoll' in a && 'groundRoll' in b) (out as CarRenderState).groundRoll = lerp(a.groundRoll ?? 0, b.groundRoll ?? 0, t);
-  if ('lift' in out && 'lift' in a && 'lift' in b) out.lift = lerp(a.lift ?? 0, b.lift ?? 0, t);
+  if ('lift' in out && 'lift' in a && 'lift' in b && out.lift !== undefined && a.lift !== undefined && b.lift !== undefined) out.lift = lerp(a.lift, b.lift, t);
   if ('wheelSpin' in out && 'wheelSpin' in a && 'wheelSpin' in b) {
     out.wheelSpin = a.wheelSpin + angleDiff(a.wheelSpin, b.wheelSpin) * t;
   }
@@ -45,4 +48,9 @@ export function smoothFrame(previous: RenderFrame, frame: RenderFrame, alpha: nu
     const from = previous.cars[i], car = frame.cars[i];
     if (from?.carId === car.carId && from.visible && car.visible) sampleMotion(car, from, car, alpha);
   }
+  const from = previous.safetyCar, sc = frame.safetyCar;
+  if (!from || !sc || reset(from, sc)) return;
+  for (const key of ['x', 'y', 'z', 'speed'] as const) sc[key] = lerp(from[key], sc[key], alpha);
+  sc.pitch = lerp(from.pitch ?? 0, sc.pitch ?? 0, alpha);
+  for (const key of ['yaw', 'wheelSpin'] as const) sc[key] = from[key] + angleDiff(from[key], sc[key]) * alpha;
 }

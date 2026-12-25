@@ -5,24 +5,31 @@
  */
 import { Cockpit } from './cockpit';
 import { dice, maxAbs, quantile, rate, tone } from './signal';
-import { cruise, type Skill } from './skill';
-import { control, DEG, type Preset, type Tree } from './tree';
+import { LIKED_G, cruise, type Skill } from './skill';
+import { control, DEG, G, type Preset, type Tree } from './tree';
 
-type State = Record<string, any>;
+export type State = Record<string, any>;
 /** Pixels a degree is worth in the middle of a 1440 px high picture at the default 68 degrees. */
 export const PX = 720 / Math.tan(34 / DEG) / DEG;
+type View = 'chase' | 'chaseFar';
+/** The top of his rear wing (m, +X left, +Z ahead of the centre of gravity): of his own car it goes furthest to and fro in these pictures. */
+const WING = [0, 0.9, -2.2] as const;
+/** One picture. Angles in rad, + = to the right; `car` is where the car stands off the middle, `part` where its wing is, in px of 1440. */
+export interface Picture { t: number; view: number; tilt: number; roll: number; car: number; part: number; r: number; yaw: number }
+
+/** The car at a tick, as race/frame.ts hands it to the renderer. */
+export const stateOf = (p: any, tick: number, dt: number): State => ({
+  time: tick * dt, carId: 0, x: p.x, y: 0, z: p.z, yaw: p.yaw, pitch: p.pitch, roll: p.roll, speed: p.speed, steerAngle: p.steerAngle,
+  wheelSpin: 0, throttle: 0, brake: 0, rpm: p.rpm, gear: p.gear, drsOpen: false, compound: 'medium', impact: 0, surface: 'asphalt', visible: true, ghost: false,
+  damage: { frontWing: 0, rearWing: 0 }, r: -p.yawRate,
+});
 
 /** Seconds of driving, one state a tick, as race/frame.ts hands them to the renderer. */
 function record(tree: Tree, preset: Preset, skill: Skill, kmh: number, how: 'keys' | 'straight' | 'release' | number): State[] {
   const pad = new tree.Pad(preset, kmh, 'dry', null, 'medium'), { DT } = tree, gas = cruise(kmh / 3.6), v = kmh / 3.6, out: State[] = [];
   const step = (steer: number) => {
     pad.step(control(gas(pad.phys.speed, DT), 0, steer));
-    const p = pad.phys;
-    out.push({
-      time: out.length * DT, carId: 0, x: p.x, y: 0, z: p.z, yaw: p.yaw, pitch: p.pitch, roll: p.roll, speed: p.speed, steerAngle: p.steerAngle,
-      wheelSpin: 0, throttle: 0, brake: 0, rpm: p.rpm, gear: p.gear, drsOpen: false, compound: 'medium', impact: 0, surface: 'asphalt', visible: true, ghost: false,
-      damage: { frontWing: 0, rearWing: 0 }, r: -p.yawRate,
-    });
+    out.push(stateOf(pad.phys, out.length, DT));
   };
   for (let i = 0; i < 1 / DT; i++) step(0);
   if (typeof how === 'string') {
@@ -44,18 +51,46 @@ export function frameTimes(fps: number, uneven: boolean, seconds: number, seed =
   return out;
 }
 
-export async function views(tree: Tree) {
+/**
+ * A road under a drive, for the cameras that look along it: that of somebody who sets off with the car, keeps its speed and
+ * turns at `turn` (rad/s, + = right) `t` seconds later. It is the drive that is meant, not the one that comes of it, so every
+ * tree has the same road. Nothing stands beside it.
+ */
+function roadOf(from: State, seconds: number, turn: (t: number) => number) {
+  const spacing = 2, start = 100, step = spacing / from.speed, n = Math.ceil(seconds / step) + 2 * start, yaws: number[] = [], xs: number[] = [], zs: number[] = [];
+  let yaw: number = from.yaw, x = from.x - Math.sin(yaw) * start * spacing, z = from.z - Math.cos(yaw) * start * spacing;
+  for (let i = 0; i < n; i++) {
+    yaws.push(yaw);
+    xs.push(x);
+    zs.push(z);
+    const t = (i - start + 0.5) * step, bend = t > 0 && t < seconds ? turn(t) * step : 0;
+    x += Math.sin(yaw - bend / 2) * spacing;
+    z += Math.cos(yaw - bend / 2) * spacing;
+    yaw -= bend;
+  }
+  const all = (f: (i: number) => number) => Float64Array.from({ length: n }, (_, i) => f(i)), flat = (x: number) => all(() => x);
+  return {
+    id: 'bench', count: n, spacing, length: n * spacing, px: all((i) => xs[i]), py: flat(0), pz: all((i) => zs[i]), tx: all((i) => Math.sin(yaws[i])), tz: all((i) => Math.cos(yaws[i])),
+    rx: all((i) => -Math.cos(yaws[i])), rz: all((i) => Math.sin(yaws[i])), s: all((i) => i * spacing), curvature: all((i) => (yaws[i] - yaws[Math.min(n - 1, i + 1)]) / spacing), racingLine: flat(0),
+    halfWidth: flat(7), kerbLeft: flat(1), kerbRight: flat(1), runoffLeft: flat(60), runoffRight: flat(60), runoffSurfaceLeft: new Uint8Array(n), runoffSurfaceRight: new Uint8Array(n),
+    bend: flat(0), deck: new Uint8Array(n), pit: { side: 1, entry: 0, exit: 0, box: 0, laneOffset: 15, wallOffset: 9 },
+  };
+}
+const straightOn = () => 0;
+
+/** The tree's own chase cameras behind a car whose motion was recorded. */
+export async function cameras(tree: Tree) {
   const [{ CameraRig }, { carDims }, motion, runtime] = await Promise.all([
     tree.get('render/cameras'), tree.get('render/car/dims'), tree.maybe('supernova/motion'), Bun.file(`${tree.root}/src/app/SessionRuntime.ts`).text() as Promise<string>,
   ]);
   // (the original game draws the last tick as it is)
   const between = motion && !tree.original && runtime.includes('smoothFrame');
 
-  function film(states: readonly State[], times: readonly number[], mode: string) {
+  function film(states: readonly State[], times: readonly number[], mode: View, turn: (t: number) => number = straightOn): Picture[] {
     const rig = new CameraRig(), { DT } = tree, ctx: any = {
-      settings: { ...tree.defaults.DEFAULT_SETTINGS, cameraShake: false }, time: 0, dims: carDims(), track: null, frame: null, tvSpots: [], steady: true,
+      settings: { ...tree.defaults.DEFAULT_SETTINGS, cameraShake: false }, time: 0, dims: carDims(), track: roadOf(states[0], states.length * DT, turn), frame: null, tvSpots: [], steady: true,
     };
-    const out: { t: number; view: number; tilt: number; roll: number; car: number; r: number }[] = [];
+    const out: Picture[] = [];
     let t = 0;
     for (const dt of times) {
       t += dt;
@@ -72,13 +107,47 @@ export async function views(tree: Tree) {
       const px = target.x - rig.camera.position.x, pz = target.z - rig.camera.position.z;
       let car = -Math.atan2(px, pz) - view;
       car = Math.atan2(Math.sin(car), Math.cos(car));
-      out.push({ t: ctx.time, view, tilt, roll, car, r: a.r + (b.r - a.r) * u });
+      out.push({ t: ctx.time, view, tilt, roll, car, part: across(rig.camera, target, WING), r: a.r + (b.r - a.r) * u, yaw: -target.yaw });
     }
     // (angles without the jump at half a turn)
     for (let k = 1; k < out.length; k++) while (Math.abs(out[k].view - out[k - 1].view) > Math.PI) out[k].view += 2 * Math.PI * Math.sign(out[k - 1].view - out[k].view);
     return out;
   }
 
+  return { film, between };
+}
+
+/**
+ * A slide, the same for every tree, so that only the camera differs: in a steady bend of .6 of the grip the nose turns in
+ * past the way the car goes, 30 degrees a second up to 15 degrees, which a player can still catch if he sees it. How long (s)
+ * until it shows: his car 2 degrees further round in the picture, or the picture 2 degrees further on than the bend takes it.
+ */
+export async function slideShows(tree: Tree, kmh: number): Promise<number> {
+  const { film } = await cameras(tree), { DT } = tree, speed = kmh / 3.6, r = (0.6 * LIKED_G[kmh] * G) / speed, from = 3, states: State[] = [];
+  let x = 0, z = 0, way = 0;
+  for (let i = 0; i < 4 / DT; i++) {
+    const past = Math.min(15, Math.max(0, 30 * (i * DT - from))) / DEG, yawRate = -r - (past > 0 && past < 15 / DEG ? 30 / DEG : 0);
+    states.push(stateOf({ x, z, yaw: way - past, pitch: 0, roll: 0, speed, steerAngle: (3.6 * r) / speed, rpm: 11000, gear: 6, yawRate }, i, DT));
+    way -= r * DT;
+    x += Math.sin(way) * speed * DT;
+    z += Math.cos(way) * speed * DT;
+  }
+  const shots = film(states, frameTimes(1 / DT, false, 4), 'chase', () => r).filter((s) => s.t >= from - 1e-9), [first] = shots;
+  const on = (a: number) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * DEG;
+  const shown = shots.find((s) => Math.max(on(s.yaw - s.view - first.yaw + first.view), on(s.view - first.view - r * (s.t - first.t))) > 2);
+  return shown ? shown.t - first.t : Infinity;
+}
+
+/** Where a point of the car lies in the picture, px of 1440 to the right of the middle. */
+function across(camera: any, car: State, [left, up, ahead]: readonly [number, number, number]): number {
+  const v = camera.position.clone(), turned = camera.rotation.clone().set(-car.pitch, car.yaw, car.roll, 'YXZ');
+  v.set(left, up, ahead).applyEuler(turned);
+  v.set(v.x + car.x, v.y + car.y, v.z + car.z).project(camera);
+  return v.x * camera.aspect * 720;
+}
+
+export async function views(tree: Tree) {
+  const { film, between } = await cameras(tree);
   return function view(preset: Preset, skill: Skill, kmh: number, mode: 'chase' | 'chaseFar' = 'chase') {
     // (a game that draws its ticks as they are has no picture between them)
     const seconds = 6, fps = between ? 480 : 120, dt = 1 / fps;
@@ -110,8 +179,9 @@ export async function views(tree: Tree) {
       return { p99: quantile(steps, 0.99), worst: maxAbs(steps) };
     });
     // full lock for a second, then let go: when does the car go straight, and when does the picture stop turning?
-    const let_go = film(record(tree, preset, skill, kmh, 'release'), fine, mode), from = let_go.findIndex((x) => x.t >= 2);
-    const over = (xs: number[]) => { const peak = maxAbs(xs.slice(from, from + 0.1 * fps)); return (xs.slice(from).findLastIndex((x) => Math.abs(x) > 0.05 * peak) + 1) * dt; };
+    const bend = (LIKED_G[kmh] * G) / (kmh / 3.6), let_go = film(record(tree, preset, skill, kmh, 'release'), fine, mode, (t) => (t > 1 && t < 2 ? bend : 0)), from = let_go.findIndex((x) => x.t >= 2);
+    // (a camera that does not lean at all still rounds)
+    const over = (xs: number[]) => { const peak = maxAbs(xs.slice(from, from + 0.1 * fps)); return peak < 1e-6 ? 0 : (xs.slice(from).findLastIndex((x) => Math.abs(x) > 0.05 * peak) + 1) * dt; };
     const rest = { car: over(let_go.map((x) => x.r)), view: over(rate(let_go.map((x) => x.view), dt)), roll: over(let_go.map((x) => x.roll)) };
     return { follow, against, judder, shiver, rest, roll: maxAbs(still.map((x) => x.roll)) * DEG, swing: maxAbs(still.map((x) => x.car)) * DEG };
   };

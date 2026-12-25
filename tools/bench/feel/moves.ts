@@ -3,10 +3,11 @@
  * step. What is measured is what a player feels: how soon the car answers, how far it swings past, how it settles, how
  * roughly it is thrown about, and how long he has between the first slide and the spin.
  */
-import { Cockpit, HANDS, type Device } from './cockpit';
+import { byHand, keep, play, type Take } from './chain';
+import { Cockpit, HANDS, type Device, type Hand } from './cockpit';
 import { Driver, SPIN, save, type Course } from './driver';
-import { decay, dice, maxAbs, mean, quantile, rate, reversals, seedOf, tone } from './signal';
-import { cruise, type Skill } from './skill';
+import { decay, dice, maxAbs, mean, quantile, rate, restless, reversals, rms, seedOf, smooth, tone } from './signal';
+import { LIKED_G, cruise, type Skill } from './skill';
 import { CONDITIONS, control, DEG, G, type Condition, type Pad, type Preset, type Reading, type Tree } from './tree';
 
 export const SPEEDS = [90, 150, 220, 290] as const;
@@ -105,6 +106,42 @@ export function tapped(tree: Tree, preset: Preset, skill: Skill, kmh: number, fp
   return { ...roughness(held, DT), ripple: (Math.max(...r) - Math.min(...r)) / Math.abs(avg) };
 }
 
+/** The key of the other side after one held for `hold` seconds: how long (s) until the car runs straight, and until it turns half as fast as it can the other way. */
+export function flip(tree: Tree, kmh: number, hold: number) {
+  const { key, states } = play(tree, kmh, hold + 1.5, (t) => (t < hold ? 1 : -1)), from = key.indexOf(-1), half = (0.5 * LIKED_G[kmh] * G) / (kmh / 3.6);
+  const after = (r: number) => (states.findIndex((s, i) => i >= from && s.r <= r) - from) * tree.DT;
+  return { straight: after(0), other: after(-half) };
+}
+
+/**
+ * Left, right, left, right, each key held for as long as the other but for the error of a hand: where the car goes should
+ * not hang on that error. How far the heading strays (deg, rms), the swings of a beat taken out.
+ */
+export function wander(tree: Tree, kmh: number, changes: number, seed: number): number {
+  const { DT } = tree, { states } = play(tree, kmh, 5, byHand(changes, seed));
+  return rms(smooth(states.slice(Math.round(1 / DT)).map((s) => s.yaw * DEG), DT, 0.35));
+}
+
+/**
+ * A bend held by tapping, by one of many people on keys: `share` of the grip, the same bend for every tree. He has found
+ * the steering it takes and only trims it slowly, so that what sways is the taps and not his own watching of the road (the
+ * driver of driver.ts sways by himself in a long bend, without any keys). `fast`: turning to and fro (deg/s); `want`: the
+ * turning (rad/s) of the bend. (`tapped` holds a share of the steering, which is another bend in every tree.)
+ */
+export function held(tree: Tree, skill: Skill, kmh: number, share: number, hand: Hand) {
+  const { DT } = tree, v = kmh / 3.6, want = (share * LIKED_G[kmh] * G) / v, gain = skill.gain(v), take: Take = { key: [], states: [] };
+  const pad = new tree.Pad('intermediate', kmh, 'dry', null, 'medium'), gas = settle(tree, pad), cockpit = new Cockpit(tree, 'keys', dice(7), hand);
+  let steer = skill.steerFor(v, want / v);
+  while (cockpit.t < 7) cockpit.frame(1 / 60, pad.phys.speed, { steer, throttle: 0, brake: 0 }, (input) => {
+    const at = pad.step(control(gas(pad.phys.speed, DT), 0, input.steer));
+    keep(take, cockpit, pad.phys, DT);
+    if (cockpit.t > 0.5) steer = Math.max(0, Math.min(1, steer + (((want - at.r) / gain) * DT) / 1.2));
+  });
+  return { fast: restless(take.states.slice(Math.round(HELD_FROM / DT)).map((s) => s.r * DEG), DT), take, want };
+}
+/** Seconds until he has found the steering of the bend. */
+export const HELD_FROM = 3;
+
 /** One short tap of a key (0.1 s) on the straight: how much the car makes of it, and when. A numb car answers late and little. */
 export function tap(tree: Tree, preset: Preset, kmh: number, fps = 60) {
   const pad = new tree.Pad(preset, kmh, 'dry', null, 'medium'), { DT } = tree, gas = settle(tree, pad), start = pad.read().yaw;
@@ -184,6 +221,21 @@ export function pull(tree: Tree, preset: Preset, skill: Skill, kmh: number) {
   for (let i = 0; i < 3 / DT; i++) log.push(pad.step(control(Math.min(1, 0.3 + i * DT * 4), 0, steer)));
   const blow = (xs: number[]) => maxAbs(xs.slice(1).map((x, i) => x - xs[i]));
   return { along: blow(rate(log.map((x) => x.speed), DT)), yaw: blow(rate(log.map((x) => x.r), DT)), spin: spinAt(log) };
+}
+
+/**
+ * The brake in a steady bend, and one tap: the steering eased by a fifth for a tenth of a second. How much the front wheels
+ * still go to and fro by themselves when the tap is over (deg, rms), faster than ten times a second. The steering wheel and
+ * the hands in the cockpit show nine times as much.
+ */
+export function shake(tree: Tree, kmh: number, brake: number, steer: number): number {
+  const pad = new tree.Pad('intermediate', kmh, 'dry', null, 'medium'), { DT } = tree, gas = settle(tree, pad), wheel: number[] = [];
+  for (let i = 0; i < 1.2 / DT; i++) pad.step(control(gas(pad.phys.speed, DT), 0, steer * Math.min(1, (i * DT) / 0.3)));
+  for (let i = 0; i < 0.68 / DT; i++) {
+    const t = i * DT, tap = t >= 0.2 && t < 0.3 ? 0.2 : 0;
+    wheel.push(pad.step(control(0, brake * Math.min(1, t * 8), steer - tap)).wheel * DEG);
+  }
+  return restless(wheel.slice(Math.round(0.38 / DT)), DT, 0.02);
 }
 
 // ───────────── in a turn: ISO 7975 (brake), ISO 9816 (lift off), power on, a kerb, a wet patch ─────────────
@@ -291,7 +343,7 @@ export async function upsets(tree: Tree) {
  * Lanes of ISO 3888-1 (length, width as a multiple of the car's plus a margin, offset), the gaps between them stretched
  * with the speed over its 80 km/h, so that a fast car has the same time. He drives a smooth path through the middles.
  */
-export function laneChange(tree: Tree, preset: Preset, skill: Skill, kmh: number, device: Device, seed: string) {
+export function laneChange(tree: Tree, preset: Preset, skill: Skill, kmh: number, device: Device, seed: string, hand?: Hand) {
   const k = kmh / 80, w = 2, lanes = [
     { from: 0, to: 15 * k, at: 0, wide: 1.1 * w + 0.25 },
     { from: 45 * k, to: 70 * k, at: -3.5, wide: 1.2 * w + 0.25 },
@@ -305,17 +357,19 @@ export function laneChange(tree: Tree, preset: Preset, skill: Skill, kmh: number
     return 0;
   };
   const run = 40 * k, course: Course = { place: (_x, z) => z - run, aim: (s) => ({ x: -line(s), z: s + run }), pace: () => kmh / 3.6 };
-  const pad = new tree.Pad(preset, kmh, 'dry', null, 'medium'), rng = dice(seedOf(seed)), cockpit = new Cockpit(tree, device, rng);
-  const driver = new Driver(tree, pad.spec, skill, preset, cockpit, rng, HANDS[device].reaction, 0.05, 0), log: Reading[] = [];
-  let hit = 0;
+  const pad = new tree.Pad(preset, kmh, 'dry', null, 'medium'), rng = dice(seedOf(seed)), cockpit = new Cockpit(tree, device, rng, hand);
+  const driver = new Driver(tree, pad.spec, skill, preset, cockpit, rng, (hand ?? HANDS[device]).reaction, 0.05, 0), log: Reading[] = [];
+  let hit = 0, off = 0, n = 0;
   while (cockpit.t < 12) {
     const wish = driver.think(pad.read(), 1 / 60, course);
     cockpit.frame(1 / 60, pad.phys.speed, wish, (input) => log.push(pad.step(input)));
     const at = pad.read(), s = at.z - run;
+    off += (-at.x - line(s)) ** 2;
+    n++;
     // a corner of the car beyond the cones
     const lane = lanes.find((l) => s >= l.from && s <= l.to);
     if (lane) hit = Math.max(hit, Math.abs(-at.x - lane.at) + w / 2 + Math.abs(at.yaw) * 2.8 - lane.wide / 2);
     if (s > 125 * k + 20 || Math.abs(at.beta) > SPIN) break;
   }
-  return { hit, ...roughness(log, tree.DT), slip: maxAbs(log.map((r) => r.beta)) * DEG, spin: spinAt(log) !== null, wobbles: reversals(log.map((r) => r.r), 0.1) };
+  return { hit, ...roughness(log, tree.DT), slip: maxAbs(log.map((r) => r.beta)) * DEG, spin: spinAt(log) !== null, wobbles: reversals(log.map((r) => r.r), 0.1), fast: restless(log.map((r) => r.r * DEG), tree.DT), off: Math.sqrt(off / n) };
 }

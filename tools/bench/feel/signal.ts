@@ -8,6 +8,18 @@ export function quantile(xs: readonly number[], q: number): number {
 }
 export const rate = (xs: readonly number[], dt: number): number[] => xs.slice(1).map((x, i) => (x - xs[i]) / dt);
 
+/** Gaussian of `sigma` seconds to both sides in time, so that nothing is late; beyond the ends the signal goes on as it was there. */
+export function smooth(xs: readonly number[], dt: number, sigma: number): number[] {
+  const n = Math.ceil((3 * sigma) / dt), w = Array.from({ length: 2 * n + 1 }, (_, i) => Math.exp(-0.5 * (((i - n) * dt) / sigma) ** 2)), sum = w.reduce((a, b) => a + b, 0);
+  return xs.map((_, i) => w.reduce((a, k, j) => a + k * xs[Math.max(0, Math.min(xs.length - 1, i + j - n))], 0) / sum);
+}
+export const rms = (xs: readonly number[]): number => { const m = mean(xs); return Math.sqrt(mean(xs.map((x) => (x - m) ** 2))); };
+/** What of a signal goes to and fro faster than about once a second (rms): no bend asks for that. (With a `sigma` of .02 s: ten times a second.) */
+export function restless(xs: readonly number[], dt: number, sigma = 0.2): number {
+  const slow = smooth(xs, dt, sigma);
+  return Math.sqrt(mean(xs.map((x, i) => (x - slow[i]) ** 2)));
+}
+
 /** Turns of a signal that go back by more than `gap` (steering reversals as SAE J2944 counts them). */
 export function reversals(xs: readonly number[], gap: number): number {
   let count = 0, way = 0, extreme = xs[0] ?? 0;

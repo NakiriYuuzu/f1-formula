@@ -4,15 +4,21 @@
  * target, zoomed to frame the car) and lookBack. Speed-dependent FOV (+≤ 8°), optional shake, and a hard
  * snap whenever the target jumps > 30 m, the target / mode changes (flashback, pit, replay seek).
  *
- * Driving feel (all frame-rate independent, reset on every snap): longitudinal / lateral g are estimated from the
- * target's speed and yaw over simulation time and filtered by critically damped springs. Chase cams move the car a
- * few % within the frame under hard acceleration / braking (the follow distance only grows while the camera stays
- * inside the barrier), look slightly into the corner (yaw rate + steer) and roll ≤ 2° with lateral g. Cockpit /
- * T-cam get a small head movement (≤ 3 cm, ≤ 1.5°).
+ * Quick changes of side: the chase cams look along the road ahead and turn less than a third as far as the car does. That
+ * is a matter of where the car is and how it stands, not of what it did before, so nothing swings on once the car is still.
+ * Only a turn no tyre can give (a blow to the nose, a correction from the host) they take up over a few pictures.
+ * The horizon is level behind the car, and in the car it leans with the body alone.
+ *
+ * Driving feel (frame-rate independent, reset on every snap): longitudinal g is estimated from the target's speed over
+ * simulation time and filtered by a critically damped spring. Chase cams move the car a few % within the frame under
+ * hard acceleration / braking (the follow distance only grows while the camera stays inside the barrier). In the
+ * cockpit / T-cam the head goes forward and back with it and nods (≤ 3 cm, ≤ 1.5°).
  */
 import * as THREE from 'three';
 import type { BuiltTrack, CameraMode, CarRenderState, Settings, SurfaceKind } from '../core/types';
-import { G, angleDiff, clamp, damp, smoothstep } from '../core/math';
+import { G, angleDiff, clamp, damp, smoothstep, yawFromDir } from '../core/math';
+import { sampleAt } from '../track/loop';
+import { poseAt, projectToTrack } from '../track/project';
 import type { CarDims } from './car/dims';
 import { CAMERA_FAR } from './core/quality';
 import type { TvSpot } from './track/trackside';
@@ -47,35 +53,40 @@ export interface Mount {
 export const CHASE_SPRING_PER_G = 0.02;
 /** Largest chase distance change (fraction of the follow distance), soft-saturated. */
 export const CHASE_SPRING_MAX = 0.05;
-/** Natural frequency (rad/s) of the critically damped chase-cam g springs (higher = snappier). */
+/** Natural frequency (rad/s) of the critically damped chase-cam g spring (higher = snappier). */
 export const CHASE_SPRING_OMEGA = 6;
-/** Largest chase look-ahead rotation toward the corner (degrees). */
-export const CHASE_LOOK_AHEAD_MAX_DEG = 4.5;
-/** Yaw rate (rad/s) that gives the full look-ahead. */
-export const CHASE_LOOK_AHEAD_FULL_YAW_RATE = 0.8;
-/** Front-wheel steer angle (rad) that gives the full steer share of the look-ahead. */
-export const CHASE_LOOK_AHEAD_FULL_STEER = 0.2;
-/** Share (0..1) of the look-ahead driven by steer instead of yaw rate (steer leads the yaw slightly). */
-export const CHASE_LOOK_AHEAD_STEER_MIX = 0.3;
-/** Exponential smoothing rate (1/s) of the look-ahead. */
-export const CHASE_LOOK_AHEAD_RATE = 2.5;
-/** Chase-cam roll per g of lateral acceleration (degrees; + = lean to the outside like body roll). */
-export const CHASE_ROLL_PER_G = 0.6;
-/** Natural frequency (rad/s) of the roll: at 6 the picture still leaned for a second after the car had gone straight. */
-export const CHASE_ROLL_OMEGA = 12;
-/** Largest chase-cam roll (degrees), soft-saturated. */
-export const CHASE_ROLL_MAX_DEG = 2;
+/**
+ * How much of a small angle between the car and the road the chase cams leave to the car; the world turns by the rest.
+ * The two always add up to at least the whole angle, and to more when the camera trails the car: then both swing. With a
+ * smaller share a slide would show later than to a camera that trails; the larger it is, the more the car sways.
+ */
+const CHASE_CAR_SHARE = 0.7;
+/** The road the chase cams look along: the racing line from so far (m) behind the car to so far, and so many seconds, ahead. */
+const CHASE_ROAD_BEHIND = 20;
+const CHASE_ROAD_AHEAD = 10;
+const CHASE_ROAD_AHEAD_S = 0.4;
+/** The furthest (degrees) a chase cam sees the car turned, soft-saturated: beyond that, in a spin, it turns with the car. */
+const CHASE_ASKEW_MAX_DEG = 15;
+/**
+ * The most (rad/s²) the turning of a chase view changes: a car on its tyres asks for about 10 at most, a blow to the
+ * nose for hundreds. In a spin it is more by so many times the turning squared, for the car's share changes on the way
+ * round; and between two pictures, however few a second, it is never more than so much (rad/s).
+ */
+const CHASE_GIVE = 18;
+const CHASE_GIVE_SPIN = 2;
+const CHASE_GIVE_PICTURE = 0.75;
+/** The fastest (rad/s) a chase view that is behind closes up. */
+const CHASE_CATCH_UP = 2;
 /** Cockpit / T-cam head translation per g (m) and its soft-saturated maximum (m). */
 export const HEAD_OFFSET_PER_G = 0.008;
 export const HEAD_MAX_OFFSET = 0.03;
-/** Cockpit / T-cam head pitch / roll per g (degrees) and its soft-saturated maximum (degrees). */
+/** Cockpit / T-cam head pitch per g (degrees) and its soft-saturated maximum (degrees). */
 export const HEAD_ANGLE_PER_G = 0.4;
 export const HEAD_MAX_ANGLE_DEG = 1.5;
-/** Natural frequency (rad/s) of the critically damped in-car g springs. */
+/** Natural frequency (rad/s) of the critically damped in-car g spring. */
 export const HEAD_SPRING_OMEGA = 10;
 /** Raw g estimates are clamped to this before filtering (collisions produce huge one-step spikes). */
 const G_ESTIMATE_LIMIT = 6;
-const YAW_RATE_LIMIT = 3;
 /** Simulation-time gaps above this (s) are not differentiated (seek / stall): the estimate is held. */
 const MAX_SIM_GAP = 0.5;
 /** The chase spring may only lengthen the follow distance while the camera stays this far (m) inside the barrier. */
@@ -122,22 +133,12 @@ export function saturate(value: number, perUnit: number, max: number): number {
   return max * Math.tanh((value * perUnit) / max);
 }
 
-/** Look-ahead turn signal −1..1 (+ = the car is turning right), from yaw rate (rad/s) and front-wheel steer (rad, + right). */
-export function lookAheadSignal(yawRate: number, steerAngle: number, speed: number): number {
-  const rate = Number.isFinite(yawRate) ? clamp(-yawRate / CHASE_LOOK_AHEAD_FULL_YAW_RATE, -1, 1) : 0;
-  const steer = Number.isFinite(steerAngle) ? clamp(steerAngle / CHASE_LOOK_AHEAD_FULL_STEER, -1, 1) : 0;
-  const mix = clamp(CHASE_LOOK_AHEAD_STEER_MIX, 0, 1);
-  // no looking around while stationary on the grid / in the pit box
-  return (rate * (1 - mix) + steer * mix) * smoothstep(3, 15, Number.isFinite(speed) ? speed : 0);
-}
-
 const _f = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _up = new THREE.Vector3();
-const _look = new THREE.Vector3();
 
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
@@ -151,6 +152,11 @@ export class CameraRig {
   private readonly lastTarget = new THREE.Vector3();
   private readonly prevPos = new THREE.Vector3();
   private camYaw = 0;
+  /** how fast (rad/s) the view of a chase cam turns, NaN after a cut, and how far (rad) it is behind where it belongs */
+  private turn = Number.NaN;
+  private behind = 0;
+  /** how far (m) past the middle of the car a chase cam looks */
+  private reach = 0;
   private fov = 68;
   private hasState = false;
   private mode: CameraMode = 'chase';
@@ -158,19 +164,14 @@ export class CameraRig {
   private carId = Number.NaN;
   private hint = -1;
   private wallHint = -1;
+  private roadHint = -1;
   private tvIndex = -1;
-  /** target speed / yaw at the previous simulation time, for the g estimate */
+  /** target speed at the previous simulation time, for the g estimate */
   private prevSimTime = Number.NaN;
   private prevSpeed = 0;
-  private prevYaw = 0;
   private rawGLong = 0;
-  private rawGLat = 0;
-  private yawRate = 0;
-  /** spring-filtered g (long + = accelerating, lat + = toward the right) */
+  /** spring-filtered longitudinal g (+ = accelerating) */
   private readonly gLong: Spring = { x: 0, v: 0 };
-  private readonly gLat: Spring = { x: 0, v: 0 };
-  /** smoothed look-ahead turn signal (+ = right) */
-  private lookTurn = 0;
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.2, CAMERA_FAR);
@@ -203,6 +204,7 @@ export class CameraRig {
     if (carId !== this.carId || jump) {
       this.hint = -1;
       this.wallHint = -1;
+      this.roadHint = -1;
     }
     this.mode = mode;
     this.lookBack = lookBack;
@@ -216,14 +218,11 @@ export class CameraRig {
     const d = ctx.dims;
     const effMode: CameraMode | 'back' = lookBack && mode !== 'tv' ? 'back' : mode;
     const inCar = effMode === 'cockpit' || effMode === 'tcam';
-    const turned = angleDiff(this.prevYaw, yaw);
-    this.trackDynamics(target, speed, yaw, ctx.time, snap, dt, inCar);
-    // no leaning, nodding or looking into corners
-    if (calm) this.gLong.x = this.gLat.x = this.lookTurn = 0;
-    /** camera roll applied after lookAt (rad, + = right side down) and in-car head pitch (rad, + = nose up) */
-    let roll = 0;
+    this.trackDynamics(speed, ctx.time, snap, dt, inCar);
+    // no nodding
+    if (calm) this.gLong.x = 0;
+    /** in-car head pitch applied after lookAt (rad, + = nose up) */
     let headPitch = 0;
-    let lookYaw = 0;
 
     if (effMode === 'chase' || effMode === 'chaseFar' || effMode === 'back') {
       const far = effMode === 'chaseFar';
@@ -231,9 +230,16 @@ export class CameraRig {
       // a car off its wheels turns any way: the camera keeps its heading and its height over the road, and looks at it
       const wreck = back ? undefined : target.lift;
       const road = ty - (wreck ?? 0);
-      if (snap) this.camYaw = yaw;
-      else if (wreck === undefined) this.camYaw = yaw + trail(-angleDiff(this.camYaw, yaw), -turned, 0, far ? 5 : 6.5, dt);
-      // distance is held in the car frame (no positional lag); the swing comes from the smoothed yaw
+      if (snap || wreck === undefined) {
+        // straight behind a car that stands, on the grid or in its box, and behind one that goes the wrong way
+        const off = ctx.track ? angleDiff(this.roadYaw(ctx.track, tx, ty, tz, speed), yaw) : 0;
+        const askew = saturate(off, CHASE_CAR_SHARE, CHASE_ASKEW_MAX_DEG * DEG) * ((1 + Math.cos(off)) / 2) * smoothstep(3, 15, speed);
+        this.turnTo(yaw - askew, snap, dt);
+      } else {
+        this.behind = 0;
+        this.turnTo(this.camYaw, false, dt);
+      }
+      // distance is held in the car frame (no positional lag)
       const pull = back ? 0 : 0.6 * smoothstep(30, 90, speed);
       const baseDist = back ? -3.9 : (far ? 11 : 7) + pull;
       const height = back ? 1.9 : far ? 3.6 : 2.2;
@@ -244,19 +250,21 @@ export class CameraRig {
         // a shorter distance stays on the car→camera segment; a longer one may only use the room the rest position
         // has inside the barrier (continuous, so the camera never pops at the limit)
         if (dist > baseDist) dist = Math.min(dist, baseDist + this.barrierRoom(tx - _f.x * baseDist, tz - _f.z * baseDist, ctx.frame));
-        lookYaw = -this.lookTurn * CHASE_LOOK_AHEAD_MAX_DEG * DEG;
-        roll = -saturate(this.gLat.x, CHASE_ROLL_PER_G * DEG, CHASE_ROLL_MAX_DEG * DEG);
       }
       this.pos.x = tx - _f.x * dist;
       this.pos.z = tz - _f.z * dist;
       this.pos.y = snap ? road + height : trail(this.pos.y, this.road + height, road + height, 9, dt);
       this.road = road;
       this.pos.y = Math.max(this.pos.y, road + 0.6);
-      const ahead = back ? -14 : far ? 6 : 5;
-      const lookH = back ? 0.8 : far ? 1.2 : 1.0;
-      if (wreck === undefined) _w.set(tx + Math.sin(yaw) * ahead, ty + lookH, tz + Math.cos(yaw) * ahead);
-      else _w.set(tx, ty + 0.4, tz);
+      // the faster the car, the more the picture looks down on it
+      const reach = wreck === undefined ? (back ? -14 : far ? 6 : 5) - speed / 16 : 0;
+      const lookH = wreck !== undefined ? 0.4 : back ? 0.8 : far ? 1.2 : 1.0;
+      this.reach = snap ? reach : damp(this.reach, reach, 16, dt);
+      _w.set(tx + _f.x * this.reach, ty + lookH, tz + _f.z * this.reach);
       this.follow(_w, 16, snap, dt);
+      // (only the height of the road is smoothed: sideways the car stays in the middle of the picture)
+      this.look.x = _w.x;
+      this.look.z = _w.z;
       if (back) desiredFov = baseFov;
       cam.up.set(0, 1, 0);
     } else if (effMode === 'tcam' || effMode === 'cockpit' || effMode === 'nose') {
@@ -269,14 +277,10 @@ export class CameraRig {
       const local =
         mount ? _w.set(...mount.at) : effMode === 'cockpit' ? _w.set(0, d.eyeY, d.eyeZ) : effMode === 'nose' ? _w.set(0, NOSE_CAM_Y, Math.min(1.25, d.frontAxleZ - 0.5)) : _w.set(0, 1.2, -0.62);
       if (inCar) {
-        // head pushed back under acceleration / forward under braking, to the outside in corners (local +X = car's left)
-        const hx = saturate(this.gLat.x, HEAD_OFFSET_PER_G, HEAD_MAX_OFFSET);
-        const hz = -saturate(this.gLong.x, HEAD_OFFSET_PER_G, HEAD_MAX_OFFSET);
-        const scale = Math.min(1, HEAD_MAX_OFFSET / Math.max(1e-9, Math.hypot(hx, hz)));
-        local.x += hx * scale;
-        local.z += hz * scale;
+        // head pushed back under acceleration / forward under braking; never sideways, or the whole car would sway in
+        // the picture with every change of side
+        local.z -= saturate(this.gLong.x, HEAD_OFFSET_PER_G, HEAD_MAX_OFFSET);
         headPitch = saturate(this.gLong.x, HEAD_ANGLE_PER_G * DEG, HEAD_MAX_ANGLE_DEG * DEG);
-        roll = -saturate(this.gLat.x, HEAD_ANGLE_PER_G * DEG, HEAD_MAX_ANGLE_DEG * DEG);
       }
       this.pos.copy(local.applyQuaternion(_q)).add(_v.set(tx, ty, tz));
       const lookLocal = mount ? _w.set(...mount.to) : effMode === 'cockpit' ? _w.set(0, d.eyeY - 0.12, 12) : effMode === 'nose' ? _w.set(0, 0.45, 14) : _w.set(0, 0.95, 14);
@@ -335,9 +339,8 @@ export class CameraRig {
       cam.updateProjectionMatrix();
     }
     cam.position.copy(this.pos);
-    cam.lookAt(this.lookTarget(lookYaw));
+    cam.lookAt(this.look);
     if (headPitch !== 0) cam.rotateX(headPitch);
-    if (roll !== 0) cam.rotateZ(-roll);
     cam.updateMatrixWorld();
     if (snap || dt <= 0) this.velocity.set(0, 0, 0);
     else this.velocity.subVectors(this.pos, this.prevPos).divideScalar(dt).clampLength(0, 150);
@@ -346,33 +349,51 @@ export class CameraRig {
   }
 
   /**
-   * g estimate from the target's speed / yaw over SIMULATION time (exact for any number of sim steps per frame;
-   * held while paused), then critically damped springs over render time. Snaps reset everything to rest.
+   * g estimate from the target's speed over SIMULATION time (exact for any number of sim steps per frame; held while
+   * paused), then a critically damped spring over render time. Snaps reset everything to rest.
    */
-  private trackDynamics(target: CarRenderState, speed: number, yaw: number, simTime: number, snap: boolean, dt: number, inCar: boolean): void {
+  private trackDynamics(speed: number, simTime: number, snap: boolean, dt: number, inCar: boolean): void {
     const time = Number.isFinite(simTime) ? simTime : 0;
     if (snap) {
       this.rawGLong = 0;
-      this.rawGLat = 0;
-      this.yawRate = 0;
       this.gLong.x = this.gLong.v = 0;
-      this.gLat.x = this.gLat.v = 0;
-      this.lookTurn = 0;
     } else {
       const simDt = time - this.prevSimTime;
-      if (simDt > 1e-6 && simDt <= MAX_SIM_GAP) {
-        this.yawRate = clamp(angleDiff(this.prevYaw, yaw) / simDt, -YAW_RATE_LIMIT, YAW_RATE_LIMIT);
-        this.rawGLong = clamp((speed - this.prevSpeed) / simDt / G, -G_ESTIMATE_LIMIT, G_ESTIMATE_LIMIT);
-        // centripetal acceleration v·ω points to the right when turning right (yaw rate < 0)
-        this.rawGLat = clamp((-this.yawRate * speed) / G, -G_ESTIMATE_LIMIT, G_ESTIMATE_LIMIT);
-      }
+      if (simDt > 1e-6 && simDt <= MAX_SIM_GAP) this.rawGLong = clamp((speed - this.prevSpeed) / simDt / G, -G_ESTIMATE_LIMIT, G_ESTIMATE_LIMIT);
       springStep(this.gLong, this.rawGLong, inCar ? HEAD_SPRING_OMEGA : CHASE_SPRING_OMEGA, dt);
-      springStep(this.gLat, this.rawGLat, inCar ? HEAD_SPRING_OMEGA : CHASE_ROLL_OMEGA, dt);
-      this.lookTurn = damp(this.lookTurn, lookAheadSignal(this.yawRate, target.steerAngle, speed), CHASE_LOOK_AHEAD_RATE, dt);
     }
     this.prevSimTime = time;
     this.prevSpeed = speed;
-    this.prevYaw = yaw;
+  }
+
+  /** Which way the racing line goes around the car, over a stretch long enough to turn evenly. */
+  private roadYaw(track: BuiltTrack, x: number, y: number, z: number, speed: number): number {
+    const { index, s } = projectToTrack(track, x, z, this.roadHint >= 0 ? this.roadHint : undefined, y);
+    this.roadHint = index;
+    const on = (at: number) => poseAt(track, at, sampleAt(track, track.racingLine, at));
+    const from = on(s - CHASE_ROAD_BEHIND);
+    const to = on(s + CHASE_ROAD_AHEAD + CHASE_ROAD_AHEAD_S * speed);
+    return yawFromDir(to.x - from.x, to.z - from.z);
+  }
+
+  /**
+   * Turns the view of a chase cam to where it belongs: with it as long as that turns no harder than a car on its tyres can,
+   * and otherwise after it, closing up no faster than it can stop.
+   */
+  private turnTo(to: number, snap: boolean, dt: number): void {
+    const { turn, behind } = this;
+    const moved = angleDiff(this.camYaw + behind, to);
+    if (snap) {
+      this.camYaw = to;
+      this.turn = Number.NaN;
+    } else if (dt > 0) {
+      const far = Math.abs(behind);
+      const want = moved / dt + Math.sign(behind) * Math.min(far / dt, CHASE_CATCH_UP, Math.sqrt((CHASE_GIVE / 2) * far));
+      const most = Math.min((CHASE_GIVE + CHASE_GIVE_SPIN * turn * turn) * dt, CHASE_GIVE_PICTURE);
+      this.turn = Number.isNaN(turn) ? clamp(want, -CHASE_CATCH_UP, CHASE_CATCH_UP) : clamp(want, turn - most, turn + most);
+      this.camYaw += this.turn * dt;
+    } else this.camYaw += moved;
+    this.behind = angleDiff(this.camYaw, to);
   }
 
   /** Moves the look point after its target. */
@@ -389,16 +410,6 @@ export class CameraRig {
     const near = frame.nearest(x, z, this.wallHint >= 0 ? this.wallHint : undefined);
     this.wallHint = near.index;
     return Math.max(0, frame.barrierAt(near.index, near.lateral) - Math.abs(near.lateral) - CHASE_WALL_MARGIN);
-  }
-
-  /** The smoothed look point, turned about the camera by `yawOffset` (rad, − = to the right) for the chase look-ahead. */
-  private lookTarget(yawOffset: number): THREE.Vector3 {
-    if (yawOffset === 0) return _look.copy(this.look);
-    const dx = this.look.x - this.pos.x;
-    const dz = this.look.z - this.pos.z;
-    const c = Math.cos(yawOffset);
-    const s = Math.sin(yawOffset);
-    return _look.set(this.pos.x + dx * c + dz * s, this.look.y, this.pos.z + dz * c - dx * s);
   }
 
   /** True when the car is inside a tunnel: the fixed outside spots would film the roof, so the tv view falls back to a close follow cam. */

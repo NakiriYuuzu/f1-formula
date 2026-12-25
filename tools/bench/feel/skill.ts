@@ -7,6 +7,8 @@ import { control, DEG, G, type Condition, type Preset, type Reading, type Tree }
 
 export const LEARN_AT = [40, 65, 90, 120, 150, 185, 220, 255, 290, 325] as const;
 const WIND_ON = 5;
+/** Most lateral acceleration (g) of the original game: bends and turns are sized by it, so that every tree drives the same ones. */
+export const LIKED_G: Record<number, number> = { 90: 2.11, 150: 2.72, 220: 3.77, 290: 4.89 };
 
 interface Row {
   speed: number;

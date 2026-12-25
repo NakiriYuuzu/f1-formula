@@ -59,6 +59,23 @@ describe('a demand for turning', () => {
     expect(Math.abs(car.vLat)).toBeLessThan(0.5);
   });
 
+  test('a push on the nose in a bend is over without a swing to the other side', () => {
+    // steered by the yaw rate alone it went past by about 5 %, at the 8 Hz a key is tapped with
+    for (const v of [42, 61, 81]) {
+      const { spec, car } = carAt(v);
+      run(car, spec, { steer: 0.6 }, 1.5);
+      const pushed = structuredClone(car);
+      pushed.yawRate -= 0.05;
+      let past = 0;
+      for (let i = 0; i < 0.6 / SIM_DT; i++) {
+        run(car, spec, { steer: 0.6 }, SIM_DT);
+        run(pushed, spec, { steer: 0.6 }, SIM_DT);
+        past = Math.max(past, (pushed.yawRate - car.yawRate) / 0.05);
+      }
+      expect(past).toBeLessThan(0.02);
+    }
+  });
+
   test('a controller gets the wheel angle it wants from a player car, and outright from an AI car', () => {
     for (const angle of [-0.05, -0.01, 0.02, 0.06]) {
       const { spec, car } = carAt(45);

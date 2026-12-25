@@ -1,24 +1,28 @@
 /**
  * Is the car good to drive? The few numbers of tools/bench/feel that tell a car the player liked from one he did not:
  * the original game (b0c1758) keeps every limit here; ef4fa75 ("it slides too easily, turning left and right stutters")
- * breaks those on slides and stutter; 8f25506 ("numb; after full lock it sways left and right") those on answer and sway.
+ * breaks those on slides and stutter; 8f25506 ("numb; after full lock it sways left and right") those on answer and sway;
+ * 42651c0 ("left, right, left, right makes the whole car sway and harder to control") those on left and right in turn.
  * All of it on the keys through the game's own input code at 60 pictures a second, unless a line says otherwise.
  *
- * FEEL_ROOT=<checkout or archive> judges another tree. The whole bench: bun tools/bench/feel/run.ts <root>.
+ * FEEL_ROOT=<checkout or archive> judges another tree. Its numbers beside the judged ones: bun tools/bench/feel/score.ts <root>.
+ * The whole bench: bun tools/bench/feel/run.ts <root>.
  */
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { drive, tally } from '../../tools/bench/feel/laps';
 import { pull, release, sine, step, straighten, upsets, weave, type Upset } from '../../tools/bench/feel/moves';
+import { measures, over, type Id } from '../../tools/bench/feel/score';
 import { learn } from '../../tools/bench/feel/skill';
 import { loadTree } from '../../tools/bench/feel/tree';
 
 const tree = await loadTree(resolve(process.env.FEEL_ROOT ?? `${import.meta.dir}/../..`));
 const skill = learn(tree, 'intermediate', 'dry', 'medium');
+const now = await measures(tree);
+/** Speeds at which a line of score.ts is over its limit: what the original game scores and the spread of that. */
+const tooMuch = (id: Id) => over(id, now[id]());
 const FAST = [90, 150, 220, 290], ALL = [60, ...FAST];
 const HOLDS = [0.5, 1, 2], PEDALS = ['hold', 'full'] as const;
-/** Not kept yet: it fails here once it is, then make it a plain test. */
-const open = process.env.FEEL_ROOT ? test : test.failing;
 const mean = (xs: readonly number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 
 describe('no stutter', () => {
@@ -36,6 +40,60 @@ describe('no stutter', () => {
   test('a key held down: the turning goes little past where it settles', () => {
     // b0c1758 4 to 18 %, ef4fa75 7 to 41 %
     for (const v of FAST) expect(step(tree, 'intermediate', skill, v, 'keys').yaw.over).toBeLessThan(0.25);
+  });
+
+  test('braking in a bend, after a tap: the front wheels do not go on shaking', () => {
+    // b0c1758 .00 to .01 deg rms, 42651c0 .03 to .04; .20 to .34, 24 times a second, in the first build whose wheels reckoned with
+    // the turning to come: they took a tyre on the ABS for one that gives half of what it does
+    expect(tooMuch('shake')).toEqual([]);
+  });
+});
+
+describe('left, right, left, right on the keys', () => {
+  test('the other key after a held one: the car goes with it', () => {
+    // straight after: b0c1758 .15 to .08 s, 8f25506 .18 to .34, 42651c0 .24 to .23 (which the player cannot control)
+    expect(tooMuch('straight')).toEqual([]);
+    // half of the turning the other way after: b0c1758 .13 to .21 s, 8f25506 .24 to .43, 42651c0 .30 to .31
+    expect(tooMuch('other')).toEqual([]);
+  });
+
+  test('a key held a little too long is forgotten with the next one: the car does not stray', () => {
+    // 3 changes a second: b0c1758 1.1 to 1.5 deg, 8f25506 2.1 to 3.2, 42651c0 5 to 7
+    expect(tooMuch('wander3')).toEqual([]);
+    // 4 a second: b0c1758 .7 to 1.6 deg, 8f25506 1.7 to 4.2, 42651c0 12 to 17
+    expect(tooMuch('wander4')).toEqual([]);
+  });
+
+  test('a bend held by tapping, by 24 people: the car sways no more than the original game', () => {
+    // b0c1758 3.3 to 4.5 deg/s, ef4fa75 8.1 to 8.5, 42651c0 4.9 to 5.3
+    expect(tooMuch('held')).toEqual([]);
+  }, 20_000);
+
+  test('a lane change, by 24 people: no more to and fro and no further from the line than the original game', () => {
+    // at 80, 150 and 220 km/h: b0c1758 6.4, 4.7 and 2.8 deg/s, ef4fa75 10.2, 10.7 and 6.8, 42651c0 6.0, 4.3 and 3.3
+    expect(tooMuch('laneFast')).toEqual([]);
+    // b0c1758 .22 to .33 m, ef4fa75 .37 to .40, 8f25506 .31 to .40, 42651c0 .20 to .30
+    expect(tooMuch('laneOff')).toEqual([]);
+  }, 20_000);
+
+  test('the chase picture: the horizon tips, the world turns and his car sways no more than in the original game', () => {
+    // left-right 2 to 4 times a second: b0c1758 2.3 to 5 deg/s, ef4fa75 up to 6.9, 42651c0 4 to 7.9
+    expect(tooMuch('weaveTip')).toEqual([]);
+    // the bend held by tapping: b0c1758 .15 to .27 deg/s, ef4fa75 .26 to .47, 42651c0 .44 to .63
+    expect(tooMuch('heldTip')).toEqual([]);
+    // b0c1758 17 to 32 deg/s and 84 to 164 px of 1440, ef4fa75 31 to 38 and 147 to 186, 42651c0 15 to 23 and 78 to 122
+    expect(tooMuch('weavePan')).toEqual([]);
+    expect(tooMuch('weaveCar')).toEqual([]);
+  }, 20_000);
+
+  test('a slide shows in the chase picture as soon as in the original game', () => {
+    // 2 degrees of it after: b0c1758 .10 to .13 s, 42651c0 .10 to .13
+    expect(tooMuch('slide')).toEqual([]);
+  });
+
+  test('the key let go after full lock: the horizon of the chase camera is level again as soon as in the original game', () => {
+    // b0c1758 .97 to 1.02 s, 8f25506 1.1 to 2.1, 42651c0 .58 to .60
+    expect(tooMuch('level')).toEqual([]);
   });
 });
 
@@ -59,9 +117,8 @@ describe('it answers', () => {
 });
 
 describe('out of full lock', () => {
-  open('the key let go: straight within half a second, and no swing to the other side', () => {
-    // b0c1758 .21 to .34 s, 8f25506 .53 to 1.39 s. Now .24 to .27 s; flat out from 90 and 150 km/h a gear change falls into it
-    // and swings the nose back by 8 to 9 % for a twentieth of a second.
+  test('the key let go: straight within half a second, and no swing to the other side', () => {
+    // b0c1758 .21 to .34 s, 8f25506 .53 to 1.39 s, 42651c0 .23 to .27 s with a swing back of 9 % flat out from 150 km/h
     for (const v of ALL) {
       const all = HOLDS.flatMap((hold) => PEDALS.map((p) => release(tree, 'intermediate', v, hold, p)));
       expect(mean(all.map((x) => x.settled))).toBeLessThan(0.45);
