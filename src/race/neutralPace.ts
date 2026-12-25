@@ -1,5 +1,5 @@
 /**
- * Neutralised paces shared by race control and the AI: VSC reference speed, safety-car pace and formation-lap pace,
+ * Neutralised paces shared by race control and the AI: safety-car pace, the speed of the minimum time and formation-lap pace,
  * each derived from the track's reference speed profile, plus a look-ahead version that brakes in time for the
  * slower paced speed of the next corner. Pure functions (no world state).
  */
@@ -13,12 +13,11 @@ import { sampleAt } from '../track/track';
  * medium tyres the median AI car (difficulty 90, 20 of them) laps 1.045–1.113 × referenceLapTime on 14 layouts.
  */
 export const RACE_PACE = 1.065;
-/** VSC reference speed: the race pace, as much slower as the rulebook's minimum time asks. */
-export const VSC_SPEED_FACTOR = 1 / (RACE_PACE * RULEBOOK.vsc.minimumTime.value.slower);
-export const VSC_MAX_SPEED = Infinity;
+/** Speed of the minimum time under the VSC (fraction of the reference profile): the race pace, as much slower as the rulebook asks. */
+export const MINIMUM_TIME_FACTOR = 1 / (RACE_PACE * RULEBOOK.vsc.minimumTime.value.slower);
 /** Safety-car pace: fraction of the reference profile and cap (m/s) — brisk enough through the corners not to bore (was 0.58 / 52). */
-export const SC_SPEED_FACTOR = 0.7;
-export const SC_MAX_SPEED = 60;
+const SC_SPEED_FACTOR = 0.7;
+const SC_MAX_SPEED = 60;
 /** Formation-lap pace: fraction of the reference profile and cap (m/s). */
 export const FORMATION_SPEED_FACTOR = 0.62;
 export const FORMATION_MAX_SPEED = 55;
@@ -43,5 +42,10 @@ export function pacedSpeedAhead(track: BuiltTrack, s: number, factor: number, ma
   return v;
 }
 
-/** VSC reference speed at s (the delta is measured against it). */
-export const vscRefSpeed = (track: BuiltTrack, s: number): number => pacedSpeedAt(track, s, VSC_SPEED_FACTOR, VSC_MAX_SPEED);
+/** The safety car's own pace at s. */
+export const safetyCarPace = (track: BuiltTrack, s: number): number => pacedSpeedAhead(track, s, SC_SPEED_FACTOR, SC_MAX_SPEED);
+
+/** Speed of the minimum time at s (the delta is measured against it): under the virtual safety car, or with the real one out,
+ * where it is quicker than that one drives (following it costs nobody anything). */
+export const minimumTimeSpeed = (track: BuiltTrack, s: number, behindSafetyCar: boolean): number =>
+  behindSafetyCar ? safetyCarPace(track, s) * RULEBOOK.safetyCar.minimumTime.value.quicker : pacedSpeedAt(track, s, MINIMUM_TIME_FACTOR, Infinity);

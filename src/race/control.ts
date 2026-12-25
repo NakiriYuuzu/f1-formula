@@ -4,10 +4,8 @@
  * hitting a barrier / another car hard (debris by severity if it drives on, else judged as an AI crash) and any car whose
  * suspension broke (withdrawn where it stops, never repaired by a red flag — FIA B1.8.9; a human's single-car wreck with
  * full damage brings out the red flag) — raise local
- * yellow flags and, by severity, a virtual safety car (per-car delta), the safety car (a kinematic vehicle out of the pit
- * lane that waves the cars before the leader past, picks the leader up and leads the queue, passing slower cars / hazards;
- * the leader may not pass it; "in this lap" with most of a lap's notice, restart at the line) or a red flag (back to the pit
- * lane, repairs, a lap behind the safety car, standing restart from the grid or a rolling one in the wet). Also drives the formation lap (queue, auto-parking, then lights),
+ * yellow flags and, by severity, a virtual safety car (a minimum time for every car), the safety car (safetyCar.ts) or a red
+ * flag (back to the pit lane, repairs, a lap behind the safety car, standing restart from the grid or a rolling one in the wet). Also drives the formation lap (queue, auto-parking, then lights),
  * blue flags and illegal-overtake give-backs, and publishes car.flags for the HUD.
  */
 import type {
@@ -15,25 +13,24 @@ import type {
   CarEntry,
   CarFlag,
   CarFlagState,
-  RaceControlMode,
   RaceControlState,
   SafetyCarSetting,
   WorldState,
 } from '../core/types';
-import { clamp, damp, lerp, moveToward, nextRandom, randRange, rightX, rightZ, smoothstep, wrapAngle } from '../core/math';
+import { clamp, lerp, nextRandom, randRange, rightX, rightZ, wrapAngle } from '../core/math';
 import { isBroken, isCarHeld } from '../physics/index';
 import { RULEBOOK, type DebrisRow } from '../data/rulebook';
-import { forwardDistance, pitLaneOffsetAt, poseAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
+import { forwardDistance, pitLaneOffsetAt, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { afterContact, blameFor } from './contact';
-import { drsDelay } from './drs';
-import { emit, hasIncident, isHuman, isRacing } from './events';
+import { emit, hasIncident, isHuman, isRacing, raceLeader, setMode } from './events';
 import { parkOnSlot, startParking, wantsToPark } from './gridPark';
-import { GIVE_BACK_SEC, ILLEGAL_PASS_PENALTY, applyTimePenalty, checkFormationOrder, overtakingBanned, sectorOf, stepGiveBack } from './legality';
-import { SC_MAX_SPEED, SC_SPEED_FACTOR, pacedSpeedAhead, vscRefSpeed } from './neutralPace';
+import { applyTimePenalty, checkFormationOrder, noteLappedPasses, overtakingBanned, sectorOf, stepGiveBack } from './legality';
+import { minimumTimeSpeed } from './neutralPace';
 import { breakMarkers } from './markers';
 import { QUEUE_SC_GAP, placeInQueue } from './pitlane';
 import { canRestart, endUnderRed, formQueue, inPits, onItsWay, rebase, refit, restartCompound, rollingStart, startOrder } from './redFlag';
 import { radioAll, radioPitStart } from './radio';
+import { carsInLine, clearSafetyCar, keepSafetyCarOut, orderSafetyCar, placeSafetyCar, stepSafetyCar } from './safetyCar';
 import { BROKEN_REASON, brokenSettled, tumbling } from './damageRules';
 import { mandatoryStopOpen, retire } from './session';
 import { stepStewards } from './stewards';
@@ -68,45 +65,12 @@ const SURFACE_MARGIN = 0.5;
 const NEAR_MARGIN = 4;
 /** Reference speed (m/s) above which a section counts as fast. */
 const FAST_SECTION = 55;
-/** VSC delta: start value and cap (s). */
-const VSC_START_DELTA = 1.2;
-const VSC_MAX_DELTA = 2.5;
+/** Minimum time: how far above it (s) a car is when it begins, and can get at most. */
+const START_DELTA = 1.2;
+const MAX_DELTA = 2.5;
 const WARN_COOLDOWN = 3;
-/** Safety car: distance (m) driven down the pit lane before it rejoins at pit.exit, wait-for-field gap (m), accel / decel
- * (m/s²), wheel radius. */
-const SC_EXIT_RUN = 200;
-const SC_WAIT_GAP = 160;
-/** Red-flag restart: the safety car leads for this share of the lap, then runs this much faster than its pace. */
+/** Red-flag restart: the safety car leads for this share of the lap, then goes in. */
 const SC_LEAD_SHARE = 1 / 3;
-const SC_PULL_AWAY = 1.15;
-/** Release from the pit lane: the leader is this many seconds (more than the SC needs to the exit) from pit.exit; the
- * safety car goes anyway after waiting this many reference laps. */
-const SC_RELEASE_LEAD: [number, number] = [1, 6];
-const SC_HOLD_MAX_LAPS = 1.2;
-const SC_ACCEL = 7;
-const SC_DECEL = 10;
-const SC_WHEEL_RADIUS = 0.34;
-/** Short races recover incidents faster: recovery times scale with laps / this, clamped to [0.5, 1]. */
-const RECOVERY_FULL_LAPS = 15;
-/** Safety car pit-in: distance (m) driven down the pit lane before it leaves the scene, lateral blend length (m). */
-const SC_PIT_RUN = 260;
-const SC_PIT_BLEND = 140;
-/** Leader must be within this distance (m) of the SC before it may come in (and to be picked up by it). */
-const SC_QUEUE_FORMED = 250;
-/** Before it has the leader, a car (not the leader) within this distance (m) behind is waved past: the SC keeps aside. */
-const SC_WAVE_RANGE = 120;
-/** Margin (m) from the road edge when the SC keeps aside; lateral clearance (m) when passing a slower car / hazard; it
- * follows one that is closer than SC_FOLLOW_GAP (m) without that room. Slower cars count within SC_AVOID_RANGE (m). */
-const SC_ASIDE_MARGIN = 2.2;
-const SC_AVOID_CLEAR = 3.2;
-const SC_FOLLOW_GAP = 25;
-const SC_AVOID_RANGE = 80;
-/** "In this lap" is only announced with at least this fraction of a lap left before the pit entry. */
-const SC_IN_NOTICE = 0.4;
-/** A leader that does not close up (or passed the SC) delays the restart by at most this many reference laps. */
-const SC_FORM_GRACE_LAPS = 1;
-/** The race leader this far (m) ahead of the SC counts as having passed it. */
-const SC_PASSED_MARGIN = 5;
 /** A car stopped on the racing surface this long (s) turns its yellow flag into a virtual safety car. */
 const STRANDED_SEC = 12;
 /** Contact impulse (N·s) from which a hit on another car / a barrier may leave debris (the table's first two rows). */
@@ -142,37 +106,21 @@ export function createControlState(): RaceControlState {
     reason: '',
     drsLockUntilLap: 0,
     counts: { sc: 0, vsc: 0, red: 0 },
-    safetyCar: { onTrack: false, lightsOn: false, s: 0, lateral: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, wheelSpin: 0 },
+    safetyCar: { stage: null, onTrack: false, lightsOn: false, aside: 0, s: 0, lateral: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, wheelSpin: 0 },
   };
 }
 
 export function createCarFlags(): CarFlagState {
-  return { shown: 'none', delta: null, giveBack: null, queuing: false, blackOrange: null, mandatoryStop: false };
+  return { shown: 'none', delta: null, giveBack: null, duty: null, blackOrange: null, mandatoryStop: false };
 }
 
 const settingOf = (world: WorldState): SafetyCarSetting => world.config.rules.safetyCar ?? 'off';
 
-const raceLengthScale = (world: WorldState): number => clamp(world.session.totalLaps / RECOVERY_FULL_LAPS, 0.5, 1);
-
-function setMode(world: WorldState, mode: RaceControlMode, reason: string): void {
-  const c = world.session.control;
-  if (c.mode === mode) return;
-  const previous = c.mode;
-  c.mode = mode;
-  c.since = world.time;
-  c.reason = reason;
-  if (mode === 'green') world.race.greenAt = world.time;
-  emit(world, { type: 'raceControl', mode, previous, reason });
-}
-
-/** First car still racing in classification order. */
-function raceLeader(world: WorldState): CarEntry | null {
-  for (const id of world.race.order) {
-    const car = world.cars[id];
-    if (car && (car.status === 'running' || car.status === 'pitting')) return car;
-  }
-  return null;
-}
+/** Short races recover incidents faster: this share of the recovery times. */
+const raceLengthScale = (world: WorldState): number => {
+  const { fullLaps, least } = RULEBOOK.safetyCar.shortRace.value;
+  return clamp(world.session.totalLaps / fullLaps, least, 1);
+};
 
 /** '第 7 彎' when s is in / near a corner, else '第 2 計時段'. */
 function placeLabel(track: BuiltTrack, s: number): string {
@@ -255,53 +203,18 @@ function deployVsc(world: WorldState, reason: string): void {
   setMode(world, 'vsc', reason);
   world.session.control.counts.vsc += 1;
   for (const car of world.cars) {
-    car.flags.delta = car.status === 'running' || car.status === 'pitting' ? VSC_START_DELTA : null;
-    car.race.vscPenalised = false;
-    car.race.ctlS = car.phys.s;
+    car.flags.delta = isRacing(car) ? START_DELTA : null;
+    car.race.deltaBest = START_DELTA;
+    car.race.deltaPenalised = false;
   }
   radioAll(world, '虛擬安全車，注意差值，不得超車。');
-}
-
-function placeSafetyCar(world: WorldState, track: BuiltTrack, s: number, lateral: number): void {
-  const sc = world.session.control.safetyCar;
-  sc.s = wrapS(track, s);
-  sc.lateral = lateral;
-  const pose = poseAt(track, sc.s, sc.lateral);
-  sc.x = pose.x;
-  sc.y = pose.y;
-  sc.z = pose.z;
-  sc.yaw = pose.yaw;
-}
-
-function deploySafetyCar(world: WorldState, track: BuiltTrack, reason: string): void {
-  const c = world.session.control;
-  const sc = c.safetyCar;
-  const r = world.race;
-  const leader = raceLeader(world);
-  setMode(world, 'sc', reason);
-  c.counts.sc += 1;
-  sc.lightsOn = true;
-  // it waits in the pit lane (one that came in a moment ago finishes its run there first) and is released in front of the
-  // leader; cars that still get between them are waved past
-  if (!sc.onTrack || r.scPitDist >= 0) r.scHeld = true;
-  r.scPickedUp = false;
-  r.scDueSince = null;
-  r.scDeployLaps = leader ? leader.timing.lapsCompleted : 0;
-  r.scGoneLaps = -1;
-  for (const car of world.cars) car.flags.delta = null;
-  radioAll(world, '安全車出動，保持差距，不得超車。');
 }
 
 function deployRedFlag(world: WorldState, track: BuiltTrack, reason: string): void {
   const c = world.session.control;
   setMode(world, 'red', reason);
   c.counts.red += 1;
-  c.safetyCar.onTrack = false;
-  c.safetyCar.lightsOn = false;
-  world.race.scPitDist = -1;
-  world.race.scHeld = false;
-  world.race.scExitDist = -1;
-  world.race.scPickedUp = false;
+  clearSafetyCar(world);
   world.race.incidentDueAt = null;
   world.race.redPlayersIn = null;
   const on = canRestart(world, raceLeader(world));
@@ -338,6 +251,18 @@ function debrisResponse(world: WorldState, odds: { vsc: number; sc: number }): I
   if (roll >= odds.sc + odds.vsc || r.debrisNeutral >= RULEBOOK.incidents.cap.value[settingOf(world)]) return 'yellow';
   if (world.session.control.mode === 'green') r.debrisNeutral += 1;
   return roll < odds.sc ? 'sc' : 'vsc';
+}
+
+/** An incident needs the (virtual) safety car: called out, or kept out. */
+function neutralise(world: WorldState, track: BuiltTrack, response: 'vsc' | 'sc', reason: string): void {
+  const { mode } = world.session.control;
+  if (mode === 'scEnding') keepSafetyCarOut(world, track, reason);
+  else if (response === 'sc' && (mode === 'green' || mode === 'vsc' || mode === 'vscEnding')) orderSafetyCar(world, track, reason);
+  else if (response === 'vsc' && mode === 'green') deployVsc(world, reason);
+  else if (response === 'vsc' && mode === 'vscEnding') {
+    setMode(world, 'vsc', reason);
+    radioAll(world, '虛擬安全車還不會結束，繼續守住差值，不得超車。');
+  }
 }
 
 /** Decide (and apply) the response to an incident whose car has come to rest (or that has no car). */
@@ -382,30 +307,11 @@ function decideResponse(world: WorldState, track: BuiltTrack, inc: Incident): vo
   inc.recoverAt = alive || resp === 'red' ? null : world.time + randRange(rng, range[0], range[1]) * scale;
 
   const reason = incidentText(track, inc);
-  const mode = c.mode;
   const stopped = c.counts.sc + c.counts.red;
   if (resp === 'red') {
-    if (mode !== 'red') deployRedFlag(world, track, reason);
-  } else if (resp === 'sc') {
-    if (mode === 'green' || mode === 'vsc' || mode === 'vscEnding') deploySafetyCar(world, track, reason);
-    else if (mode === 'scEnding') resumeSafetyCar(world, track, reason);
-  } else if (resp === 'vsc') {
-    if (mode === 'green') deployVsc(world, reason);
-    else if (mode === 'vscEnding') setMode(world, 'vsc', reason);
-    else if (mode === 'scEnding') resumeSafetyCar(world, track, reason);
-  }
+    if (c.mode !== 'red') deployRedFlag(world, track, reason);
+  } else if (resp !== 'yellow') neutralise(world, track, resp, reason);
   if (inc.blame >= 0 && c.counts.sc + c.counts.red > stopped) world.race.blamed.push(inc.blame);
-}
-
-function resumeSafetyCar(world: WorldState, track: BuiltTrack, reason: string): void {
-  const sc = world.session.control.safetyCar;
-  if (!sc.onTrack || world.race.scPitDist >= 0) {
-    // already gone or heading down the pit lane: out again at the pit exit
-    deploySafetyCar(world, track, reason);
-    return;
-  }
-  sc.lightsOn = true;
-  setMode(world, 'sc', reason);
 }
 
 // ───────────────────────────── incidents ─────────────────────────────
@@ -628,15 +534,16 @@ function progressIncident(world: WorldState, track: BuiltTrack, inc: Incident): 
       inc.response === 'yellow' &&
       inc.forced === null &&
       inc.onSurface &&
-      car.race.stopTime >= STRANDED_SEC &&
+      (car.race.stopTime >= STRANDED_SEC || world.session.control.mode !== 'green') &&
       world.session.phase === 'running' &&
-      world.session.control.mode === 'green' &&
+      world.session.leaderLap < world.session.totalLaps &&
       !world.session.elimination
     ) {
-      // stranded on the racing surface: a virtual safety car until it gets going again (not in an elimination race:
-      // its countdown waits for the green flag, and it is the countdown that takes a standing car out)
+      // stranded on the racing surface: a virtual safety car until it gets going again, and no green flag before (not in the
+      // last lap, nor in an elimination race: its countdown waits for the green flag, and it is the countdown that takes a
+      // standing car out)
       inc.response = 'vsc';
-      deployVsc(world, incidentText(track, inc));
+      neutralise(world, track, 'vsc', incidentText(track, inc));
     }
     if (inc.resolved || inc.recoverAt === null) return;
   }
@@ -677,193 +584,53 @@ function updateSectorFlags(world: WorldState, track: BuiltTrack): void {
 // ───────────────────────────── neutralisations ─────────────────────────────
 
 /**
- * The minimum time under the VSC: every car's delta (s) to the reference pace. It must not be negative where a marshal
- * sector ends, nor when the green flag comes.
+ * The minimum time (55.7, 56.5): every car's delta (s) to it under the VSC, and behind the safety car until it has crossed
+ * the first safety car line for the second time. A car must be above it at least once between two marshal posts, at both
+ * safety car lines (not in the first seconds: one that slows down when it is told to may still be below it there), and when
+ * the VSC ends.
  */
-function stepVscDeltas(world: WorldState, track: BuiltTrack, dt: number): void {
+function stepMinimumTime(world: WorldState, track: BuiltTrack, dt: number): void {
   const c = world.session.control;
+  const vsc = c.mode === 'vsc' || c.mode === 'vscEnding';
+  // (called just before the last lap it is told to come in while it is still on its way out)
+  const settling = (c.mode === 'vsc' || c.mode === 'sc' || c.safetyCar.stage === 'joining') && world.time - c.since < RULEBOOK.vsc.minimumTime.value.settleSec;
   const atGreen = c.mode === 'vscEnding' && world.time - c.since >= world.race.vscEndingSeconds;
+  // in the line it is the safety car that sets the pace: closing up on the way out of a corner costs nobody anything
+  const inLine = vsc ? [] : carsInLine(world, track);
   for (const car of world.cars) {
     const r = car.race;
     const p = car.phys;
     const f = car.flags;
-    if (car.status !== 'running' && car.status !== 'pitting') {
+    const from = r.ctlS;
+    const ds = Math.max(0, signedDeltaS(track, from, p.s));
+    r.ctlS = p.s;
+    if (!isRacing(car) || !(vsc || (f.duty && r.scLines < 2))) {
       f.delta = null;
       continue;
     }
-    const ds = Math.max(0, signedDeltaS(track, r.ctlS, p.s));
-    r.ctlS = p.s;
-    if (f.delta === null) f.delta = VSC_START_DELTA;
+    if (f.delta === null) {
+      f.delta = START_DELTA;
+      r.deltaBest = START_DELTA;
+    }
     if (car.pit.phase !== 'none') {
       f.delta = Math.max(f.delta, 0.5);
+      r.deltaBest = f.delta;
       continue;
     }
-    f.delta = clamp(f.delta + dt - ds / vscRefSpeed(track, p.s), -10, VSC_MAX_DELTA);
+    f.delta = clamp(f.delta + dt - ds / minimumTimeSpeed(track, p.s, !vsc), inLine.includes(car) ? 0 : -10, MAX_DELTA);
+    r.deltaBest = Math.max(r.deltaBest, f.delta);
     r.warnCooldown = Math.max(0, r.warnCooldown - dt);
     if (f.delta < 0 && r.warnCooldown <= 0 && isHuman(car)) {
       r.warnCooldown = WARN_COOLDOWN;
-      emit(world, { type: 'controlWarning', carId: car.id, reason: '超過虛擬安全車限速' });
+      emit(world, { type: 'controlWarning', carId: car.id, reason: '低於最短時間，請減速' });
     }
-    if (f.delta < 0 && (r.atPost || atGreen) && !r.vscPenalised) {
-      r.vscPenalised = true;
-      applyTimePenalty(world, car, RULEBOOK.vsc.minimumTime.value.seconds, '低於虛擬安全車最短時間');
+    const atLine = !settling && [track.pit.entry, track.pit.exit].some((line) => forwardDistance(track, from, line) < ds);
+    if (!r.deltaPenalised && ((r.atPost && r.deltaBest < 0) || ((atLine || atGreen) && f.delta < 0))) {
+      r.deltaPenalised = true;
+      applyTimePenalty(world, car, RULEBOOK.vsc.minimumTime.value.seconds, vsc ? '低於虛擬安全車最短時間' : '低於安全車最短時間');
     }
+    if (r.atPost) r.deltaBest = f.delta;
   }
-}
-
-/**
- * Where the safety car drives on the road and how fast it may go: keeps aside while waving a car past (before it has the
- * leader), passes slower cars / hazards ahead on the other side and follows one it has no room to pass.
- */
-function safetyCarLane(world: WorldState, track: BuiltTrack, leader: CarEntry | null): { lateral: number; speedCap: number } {
-  const sc = world.session.control.safetyCar;
-  const hw = sampleAt(track, track.halfWidth, sc.s);
-  const aside = Math.max(0.5, hw - SC_ASIDE_MARGIN);
-  let lateral = sampleAt(track, track.racingLine, sc.s) * 0.5;
-  let blocker: CarEntry | null = null;
-  let blockGap = Infinity;
-  let waving = false;
-  for (const o of world.cars) {
-    if (o.pit.phase !== 'none' || o.status === 'finished' || (o.status === 'retired' && !o.race.hazard)) continue;
-    const ahead = forwardDistance(track, sc.s, o.phys.s);
-    const onRoad = Math.abs(o.phys.lateral) < sampleAt(track, track.halfWidth, o.phys.s) + 1;
-    if (onRoad && ahead < SC_AVOID_RANGE && ahead < blockGap && o.phys.speed < sc.speed) {
-      blocker = o;
-      blockGap = ahead;
-    }
-    if (!world.race.scPickedUp && o !== leader && o.status === 'running' && forwardDistance(track, o.phys.s, sc.s) < SC_WAVE_RANGE) {
-      waving = true;
-    }
-  }
-  // keep to our side of the racing line (the cars going past take the line; crossing it would cut them off)
-  if (waving) lateral = (sc.lateral >= sampleAt(track, track.racingLine, sc.s) ? 1 : -1) * aside;
-  let speedCap = Infinity;
-  if (blocker) {
-    const bl = blocker.phys.lateral;
-    if (Math.abs(bl - lateral) < SC_AVOID_CLEAR) lateral = clamp(bl >= 0 ? bl - SC_AVOID_CLEAR : bl + SC_AVOID_CLEAR, -aside, aside);
-    if (blockGap < SC_FOLLOW_GAP && Math.abs(bl - sc.lateral) < SC_AVOID_CLEAR * 0.8) speedCap = Math.max(0, blocker.phys.speed);
-  }
-  return { lateral, speedCap };
-}
-
-/** Out of the pit lane when the leader is a few seconds from pit.exit (or after a long wait): it rejoins in front of it. */
-function releaseSafetyCar(world: WorldState, track: BuiltTrack, leader: CarEntry | null): void {
-  const c = world.session.control;
-  const r = world.race;
-  const toExit = SC_EXIT_RUN / track.pit.speedLimit;
-  let go = world.time - c.since > track.referenceLapTime * SC_HOLD_MAX_LAPS;
-  if (!go && leader && leader.pit.phase === 'none') {
-    const t = forwardDistance(track, leader.phys.s, track.pit.exit) / Math.max(20, leader.phys.speed);
-    go = t > toExit + SC_RELEASE_LEAD[0] && t < toExit + SC_RELEASE_LEAD[1];
-  }
-  if (!go) return;
-  const sc = c.safetyCar;
-  r.scHeld = false;
-  sc.onTrack = true;
-  sc.speed = track.pit.speedLimit;
-  const s0 = track.pit.exit - SC_EXIT_RUN;
-  placeSafetyCar(world, track, s0, pitLaneOffsetAt(track, s0) ?? track.pit.laneOffset);
-  r.scExitDist = SC_EXIT_RUN;
-}
-
-function stepSafetyCar(world: WorldState, track: BuiltTrack, dt: number): void {
-  const c = world.session.control;
-  // (red flag: it waits at the pit exit)
-  if (c.mode === 'red') return;
-  const sc = c.safetyCar;
-  const r = world.race;
-  const leader = raceLeader(world);
-  if (r.scHeld && !sc.onTrack && c.mode === 'sc') releaseSafetyCar(world, track, leader);
-  if (!sc.onTrack) return;
-  let pace = pacedSpeedAhead(track, sc.s, SC_SPEED_FACTOR, SC_MAX_SPEED);
-  // red-flag restart: with its lights off it pulls away from the leader, to be in the pit lane when the cars reach the grid
-  const pullsAway = world.session.phase === 'formation' && !sc.lightsOn;
-  if (pullsAway) pace *= SC_PULL_AWAY;
-  else if (c.mode !== 'scEnding' && leader) {
-    const gap = forwardDistance(track, leader.phys.s, sc.s);
-    // wait for the leader: until it has been picked up, then whenever it drops back
-    if (!r.scPickedUp || (gap > SC_WAIT_GAP && gap < track.length / 2)) pace *= 0.75;
-  }
-  const onRoad = r.scExitDist < 0 && r.scPitDist < 0;
-  const lane = onRoad ? safetyCarLane(world, track, leader) : null;
-  if (lane) pace = Math.min(pace, lane.speedCap);
-  if (r.scExitDist >= 0) pace = track.pit.speedLimit;
-  if (r.scPitDist >= 0) pace = Math.max(track.pit.speedLimit, pace * (1 - r.scPitDist / SC_PIT_RUN));
-  sc.speed = moveToward(sc.speed, pace, (pace > sc.speed ? SC_ACCEL : SC_DECEL) * dt);
-  const step = sc.speed * dt;
-  if ((c.mode === 'scEnding' || pullsAway) && onRoad && forwardDistance(track, sc.s, track.pit.entry) <= step + 0.5) {
-    // into the pit lane: the leader now sets the pace
-    r.scPitDist = 0;
-    r.scGoneLaps = leader ? leader.timing.lapsCompleted : 0;
-  }
-  if (r.scPitDist >= 0) {
-    r.scPitDist += step;
-    if (r.scPitDist >= SC_PIT_RUN) {
-      sc.onTrack = false;
-      r.scPitDist = -1;
-      return;
-    }
-  }
-  if (r.scExitDist >= 0) {
-    r.scExitDist -= step;
-    if (r.scExitDist <= 0) r.scExitDist = -1;
-  }
-  sc.s = wrapS(track, sc.s + step);
-  if (r.scPitDist >= 0) sc.lateral = track.pit.laneOffset * smoothstep(0, SC_PIT_BLEND, r.scPitDist);
-  else if (r.scExitDist >= 0) sc.lateral = pitLaneOffsetAt(track, sc.s) ?? sc.lateral;
-  else sc.lateral = damp(sc.lateral, lane ? lane.lateral : sampleAt(track, track.racingLine, sc.s) * 0.5, 1.5, dt);
-  const pose = poseAt(track, sc.s, sc.lateral);
-  sc.x = pose.x;
-  sc.y = pose.y;
-  sc.z = pose.z;
-  sc.yaw = pose.yaw;
-  sc.wheelSpin = (sc.wheelSpin + (sc.speed / SC_WHEEL_RADIUS) * dt) % (Math.PI * 2);
-  // picked up: the leader is the first car behind it, close enough
-  if (!r.scPickedUp && r.scExitDist < 0 && r.scPitDist < 0 && leader && leader.pit.phase === 'none') {
-    const gap = forwardDistance(track, leader.phys.s, sc.s);
-    const between = world.cars.some(
-      (o) => o !== leader && o.status === 'running' && o.pit.phase === 'none' && forwardDistance(track, o.phys.s, sc.s) < gap,
-    );
-    if (gap < SC_QUEUE_FORMED && !between) r.scPickedUp = true;
-  }
-}
-
-/**
- * Once the safety car has the race leader, the leader must stay behind it: one that gets ahead is warned and penalised if
- * it has not dropped back within GIVE_BACK_SEC.
- */
-function stepSafetyCarPass(world: WorldState, track: BuiltTrack, dt: number): void {
-  const c = world.session.control;
-  const r = world.race;
-  const sc = c.safetyCar;
-  const active = (c.mode === 'sc' || c.mode === 'scEnding' || world.session.phase === 'formation') && sc.onTrack && r.scPickedUp && r.scExitDist < 0 && r.scPitDist < 0;
-  const leader = active ? raceLeader(world) : null;
-  for (const car of world.cars) {
-    const cr = car.race;
-    const d = car === leader && car.pit.phase === 'none' ? forwardDistance(track, sc.s, car.phys.s) : Infinity;
-    if (!(d > SC_PASSED_MARGIN && d < track.length / 2)) {
-      cr.scAheadTime = 0;
-      continue;
-    }
-    if (cr.scAheadTime === 0) emit(world, { type: 'controlWarning', carId: car.id, reason: '不得超越安全車：請退回安全車後方' });
-    const before = cr.scAheadTime;
-    cr.scAheadTime += dt;
-    if (before < GIVE_BACK_SEC && cr.scAheadTime >= GIVE_BACK_SEC) applyTimePenalty(world, car, ILLEGAL_PASS_PENALTY, '超越安全車');
-  }
-}
-
-function goGreen(world: WorldState): void {
-  const s = world.session;
-  const leader = raceLeader(world);
-  const delay = drsDelay(world.config);
-  s.control.drsLockUntilLap = s.leaderLap + delay;
-  for (const car of world.cars) {
-    car.flags.delta = null;
-    // The leader just crossed the restart line. Followers still have to reach it before their first green lap.
-    car.race.drsAfterLap = car.timing.lapsCompleted + delay + (car === leader ? 0 : 1);
-  }
-  setMode(world, 'green', '');
-  radioAll(world, '綠旗、綠旗！');
 }
 
 function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
@@ -872,11 +639,12 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
   const r = world.race;
   const now = world.time;
   const blocking = r.incidents.some((i) => !i.resolved && (i.response === 'vsc' || i.response === 'sc' || i.response === 'red'));
-  // the safety car keeps driving (down the pit lane) after the restart until it leaves the scene
-  stepSafetyCar(world, track, dt);
+  // (also after the green flag, down the pit lane, until the last car has crossed the Line)
+  stepSafetyCar(world, track, dt, blocking);
+  noteLappedPasses(world, track);
+  stepMinimumTime(world, track, dt);
   switch (c.mode) {
     case 'vsc':
-      stepVscDeltas(world, track, dt);
       if (!blocking && now - c.since >= RULEBOOK.vsc.duration.value.minSec) {
         r.vscEndingSeconds = randRange(world.rng, ...RULEBOOK.vsc.duration.value.endingSec);
         setMode(world, 'vscEnding', c.reason);
@@ -884,49 +652,12 @@ function stepModes(world: WorldState, track: BuiltTrack, dt: number): void {
       }
       break;
     case 'vscEnding':
-      stepVscDeltas(world, track, dt);
       if (now - c.since >= r.vscEndingSeconds) {
         for (const car of world.cars) car.flags.delta = null;
         setMode(world, 'green', '');
         radioAll(world, '綠旗、綠旗！');
       }
       break;
-    case 'sc': {
-      const leader = raceLeader(world);
-      if (!leader) break;
-      const sc = c.safetyCar;
-      const formed = r.scPickedUp && sc.onTrack && forwardDistance(track, leader.phys.s, sc.s) < SC_QUEUE_FORMED;
-      // long races: the leader runs a number of laps behind the safety car; short races: a minimum time instead
-      const { leaderLaps, longRace, shortSec } = RULEBOOK.safetyCar.laps.value;
-      const longEnough =
-        s.totalLaps >= longRace ? leader.timing.lapsCompleted >= r.scDeployLaps + leaderLaps : now - c.since >= shortSec;
-      // a leader that does not close up (or has passed the safety car) holds the restart up for a lap at most
-      const due = !blocking && longEnough;
-      if (!due || formed) r.scDueSince = null;
-      else if (r.scDueSince === null) r.scDueSince = now;
-      const ready = due && (formed || (r.scDueSince !== null && now - r.scDueSince >= track.referenceLapTime * SC_FORM_GRACE_LAPS));
-      // "in this lap" with most of the lap still to go, otherwise from the next one
-      const notice = sc.onTrack && r.scExitDist < 0 && forwardDistance(track, sc.s, track.pit.entry) >= track.length * SC_IN_NOTICE;
-      if ((ready && notice) || s.leaderLap >= s.totalLaps) {
-        if (r.scHeld) {
-          // never got out: the restart is at the line as if it had just come in
-          r.scHeld = false;
-          r.scGoneLaps = leader.timing.lapsCompleted;
-        }
-        c.safetyCar.lightsOn = false;
-        const finish = s.leaderLap >= s.totalLaps;
-        setMode(world, 'scEnding', finish ? '最後一圈，維持順位至方格旗，不得超車。' : c.reason);
-        radioAll(world, finish ? '安全車本圈進站，保持順位通過終點，不得超車。' : '安全車本圈進站，準備重新起跑。');
-      }
-      break;
-    }
-    case 'scEnding': {
-      if (s.phase === 'chequered') break;
-      const leader = raceLeader(world);
-      const inPits = !c.safetyCar.onTrack || r.scPitDist >= 0;
-      if (inPits && r.scGoneLaps >= 0 && (!leader || leader.timing.lapsCompleted > r.scGoneLaps)) goGreen(world);
-      break;
-    }
     case 'red':
       stepRedFlag(world, track, dt);
       break;
@@ -1009,9 +740,7 @@ function leavePits(world: WorldState, track: BuiltTrack): void {
   refit(world, track);
   const rolling = world.weather.wetness >= RULEBOOK.redFlag.restart.value.wetness;
   c.red = { stage: 'lap', until: 0, rolling };
-  r.scExitDist = forwardDistance(track, c.safetyCar.s, track.pit.exit);
-  r.scPitDist = -1;
-  r.scPickedUp = true;
+  c.safetyCar.stage = 'joining';
   s.phase = 'formation';
   setMode(world, 'formation', rolling ? '跟隨安全車，到起跑線滾動起跑' : '跟隨安全車繞行一圈，回到發車格');
   radioAll(world, rolling ? '跟隨安全車繞行一圈，路面濕滑，到起跑線直接滾動起跑。' : '跟隨安全車繞行一圈，回到發車格重新起跑。');
@@ -1050,7 +779,7 @@ function stepBlueFlags(world: WorldState, track: BuiltTrack, dt: number): void {
         r.blueFor = lapper.id;
         x.flags.bluePosts = 0;
         emit(world, { type: 'blueFlag', carId: x.id, forCarId: lapper.id });
-      } else if (r.atPost && gap < lapper.phys.speed * gapSec && !overtakingBanned(world, track, x)) {
+      } else if (r.atPost && gap < lapper.phys.speed * gapSec && !overtakingBanned(world, track, x) && !overtakingBanned(world, track, lapper)) {
         const ignored = (x.flags.bluePosts ?? 0) + 1;
         x.flags.bluePosts = ignored % posts;
         if (ignored >= posts) applyTimePenalty(world, x, seconds, '未理會藍旗');
@@ -1113,15 +842,16 @@ function stepFormation(world: WorldState, track: BuiltTrack, dt: number): void {
   const r = world.race;
   const rolling = s.control.red?.rolling === true;
   let allParked = true;
-  if (s.control.red) {
-    stepSafetyCar(world, track, dt);
-    stepSafetyCarPass(world, track, dt);
-  }
+  stepSafetyCar(world, track, dt, false);
   const { gap: tooFar, warn } = RULEBOOK.start.formation.value;
   const byGrid = startOrder(world);
   const leader = byGrid[0];
   const from = leader?.race.ctlS ?? 0;
-  if (leader && leader.race.formationDist > track.length * SC_LEAD_SHARE) s.control.safetyCar.lightsOn = false;
+  const sc = s.control.safetyCar;
+  if (sc.lightsOn && leader && leader.race.formationDist > track.length * SC_LEAD_SHARE) {
+    sc.lightsOn = false;
+    if (sc.stage === 'out') sc.stage = 'inThisLap';
+  }
   for (let i = 0; i < byGrid.length; i++) {
     const car = byGrid[i];
     const cr = car.race;
@@ -1191,13 +921,11 @@ function updateCarFlags(world: WorldState, track: BuiltTrack): void {
   const formation = s.phase === 'formation';
   for (const car of world.cars) {
     const f = car.flags;
-    f.queuing = car.status !== 'retired' && (formation || c.mode === 'sc' || c.mode === 'scEnding');
     f.mandatoryStop = (car.status === 'running' || car.status === 'pitting') && (mandatoryStopOpen(world, car) || setLapsDue(world, car));
-    if (c.mode !== 'vsc' && c.mode !== 'vscEnding') f.delta = null;
     let shown: CarFlag = 'none';
     if (car.status === 'retired' || car.status === 'finished' || formation) shown = 'none';
     else if (c.mode === 'red') shown = 'red';
-    else if (c.mode === 'sc' || c.mode === 'scEnding') shown = 'sc';
+    else if (f.duty) shown = 'sc';
     else if (c.mode === 'vsc' || c.mode === 'vscEnding') shown = 'vsc';
     else if (car.race.blueFor >= 0) shown = 'blue';
     else {
@@ -1245,9 +973,8 @@ export function stepRaceControl(world: WorldState, track: BuiltTrack, dt: number
     updateSectorFlags(world, track);
     openPitExit(world, track);
     stepModes(world, track, dt);
-    stepSafetyCarPass(world, track, dt);
     if (s.control.mode === 'green') stepBlueFlags(world, track, dt);
-    stepGiveBack(world, dt);
+    stepGiveBack(world, track, dt);
   }
   stepStewards(world);
   for (const car of world.cars) car.race.impactPeak = 0;

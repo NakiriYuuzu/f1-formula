@@ -11,7 +11,7 @@ import {
   countdownSeconds,
   deltaClass,
   flagsOf,
-  formatVscDelta,
+  formatDelta,
   giveBackText,
   modeChip,
   queueGapText,
@@ -75,6 +75,8 @@ describe('race-control helpers', () => {
   test('mode -> strip mapping', () => {
     expect(stripSpec('green', '')).toBeNull();
     expect(stripSpec('sc', '第 7 彎有車輛停在賽道上')).toEqual({ tone: 'yellow', title: '安全車', sub: '第 7 彎有車輛停在賽道上' });
+    expect(stripSpec('sc', 'x', null, 0, 'joining')?.title).toBe('安全車出動');
+    expect(stripSpec('sc', 'x', null, 0, 'lapped')).toMatchObject({ title: '安全車 — 被套圈的車可以超車', sub: expect.stringContaining('下一圈進站') });
     expect(stripSpec('scEnding', '')?.title).toBe('安全車本圈進站');
     expect(stripSpec('vsc', '')?.title).toBe('虛擬安全車');
     expect(stripSpec('vscEnding', '')?.title).toBe('虛擬安全車即將結束');
@@ -97,8 +99,8 @@ describe('race-control helpers', () => {
     expect(deltaClass(0.29)).toBe('warn');
     expect(deltaClass(0)).toBe('warn');
     expect(deltaClass(-0.01)).toBe('bad');
-    expect(formatVscDelta(0.84)).toBe('VSC 差值 +0.84');
-    expect(formatVscDelta(-0.2)).toBe('VSC 差值 -0.20');
+    expect(formatDelta(0.84)).toBe('最短時間 +0.84');
+    expect(formatDelta(-0.2)).toBe('最短時間 -0.20');
   });
 
   test('countdown and give-back text', () => {
@@ -131,7 +133,7 @@ describe('race-control helpers', () => {
       shown: 'none',
       delta: null,
       giveBack: null,
-      queuing: false,
+      duty: null,
       blackOrange: null,
       mandatoryStop: false,
     });
@@ -177,11 +179,11 @@ describe('FlagStack', () => {
     const [, blue, giveBack, delta, queue] = pills(root);
     const other = { id: 1, abbr: 'ABC' } as unknown as CarEntry;
     const world = { cars: [car(), other], session: { kind: 'race', control: { mode: 'sc' } } } as unknown as WorldState;
-    stack.update(car({ shown: 'blue', delta: 0.1, giveBack: { carId: 1, timeLeft: 6.1 }, queuing: true }), world);
+    stack.update(car({ shown: 'blue', delta: 0.1, giveBack: { carId: 1, timeLeft: 6.1 }, duty: 'queue' }), world);
     expect(blue.hidden).toBe(false);
     expect(blue.children[0].textContent).toBe('藍旗 — 讓後方領先車通過');
     expect(giveBack.children[0].textContent).toBe('請讓回位置給 ABC（剩 7 秒）');
-    expect(delta.children[0].textContent).toBe('VSC 差值 +0.10');
+    expect(delta.children[0].textContent).toBe('最短時間 +0.10');
     expect(delta.attrs.get('data-class')).toBe('warn');
     expect(queue.hidden).toBe(false);
     expect(queue.children[1].textContent).toBe('前車 1.2 秒');
@@ -194,9 +196,9 @@ describe('FlagStack', () => {
     const stack = new FlagStack(root as unknown as Element);
     const queue = pills(root)[4];
     const world = { cars: [], session: { kind: 'race', control: { mode: 'sc' } } } as unknown as WorldState;
-    stack.update(car({ queuing: true }), world);
+    stack.update(car({ duty: 'queue' }), world);
     expect(queue.children[0].textContent).toBe('跟隨安全車 — 禁止超車');
-    stack.update({ ...car({ queuing: true }), assists: { scLimiter: true } } as unknown as CarEntry, world);
+    stack.update({ ...car({ duty: 'queue' }), assists: { scLimiter: true } } as unknown as CarEntry, world);
     expect(queue.children[0].textContent).toBe('安全車限速中 — 禁止超車');
   });
 
@@ -243,11 +245,17 @@ describe('FlagStack', () => {
     expect(all.every((p) => p.hidden)).toBe(true);
   });
 
-  test('queue pill needs sc / scEnding; a car without flags shows nothing', () => {
+  test('the queue pill says what the safety car procedure asks of this car; a car without flags shows nothing', () => {
     const root = new FakeEl('div');
     const stack = new FlagStack(root as unknown as Element);
     const world = { cars: [], session: { kind: 'race' } } as unknown as WorldState;
-    stack.update(car({ queuing: true }), world);
+    const queue = pills(root)[4];
+    for (const [duty, text] of [['queue', '跟隨安全車'], ['waved', '請超過安全車'], ['unlap', '可以解套'], ['restart', '過終點線才開放']]) {
+      stack.update(car({ duty }), world);
+      expect(queue.hidden).toBe(false);
+      expect(queue.children[0].textContent).toContain(text);
+    }
+    stack.update(car({ duty: null }), world);
     expect(pills(root).every((p) => p.hidden)).toBe(true);
     stack.update({ id: 0, status: 'racing' } as unknown as CarEntry, world);
     stack.hide();

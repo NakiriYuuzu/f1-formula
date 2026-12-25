@@ -90,7 +90,7 @@ export const RULEBOOK = {
   penalties: {
     speeding: rule('2023', '維修道超速', 5, (v) => `限速線之間超速罰 ${v} 秒。`),
     trackLimits: rule('2023', '賽道界線', { warnings: 3, seconds: 5 }, (v) => `四輪全部越過白線記 1 次並取消該圈成績；前 ${v.warnings} 次警告，之後每次罰 ${v.seconds} 秒。`),
-    illegalPass: rule('2023', '違規超車', { giveBackSec: 10, seconds: 5 }, (v) => `安全車、虛擬安全車、黃旗區段或暖胎圈超車，須在 ${v.giveBackSec} 秒內讓回，否則罰 ${v.seconds} 秒。`),
+    illegalPass: rule('2023', '違規超車', { giveBackSec: 10, seconds: 5 }, (v) => `安全車、虛擬安全車、黃旗區段或暖胎圈超車，須在 ${v.giveBackSec} 秒內讓回，否則罰 ${v.seconds} 秒。超越安全車時每過 ${v.giveBackSec} 秒沒退回就罰一次。`),
     served: rule('2023', '罰秒執行', true, () => '下次進站時先原地停滿罰秒再作業；沒有進站就加到總時間。紅旗期間不能執行。'),
     collision: rule('game', '造成碰撞', 0, () => '不罰秒。賽會只審查並公布結果。'),
     distance: rule('game', '完成距離', 0, () => '沒有 90% 距離的門檻：看到方格旗的車都算完賽。'),
@@ -104,13 +104,18 @@ export const RULEBOOK = {
     drs: rule('2023', 'DRS', { gap: 1, laps: 2, sprintLaps: 1, wetness: 0.4 }, (v) => `起跑或重新起跑 ${v.laps} 圈後開放（衝刺賽 ${v.sprintLaps} 圈），偵測點落後前車不到 ${v.gap} 秒才能用；路面太濕時停用。`),
   },
   vsc: {
-    minimumTime: rule('2023', '虛擬安全車', { slower: 1.4, seconds: 5 }, (v) => `每個旗站區段有最短時間，圈速比正賽慢 30% 到 40%；區段結束時差值為負，罰 ${v.seconds} 秒。`),
+    minimumTime: rule('2023', '虛擬安全車', { slower: 1.4, seconds: 5, settleSec: 10 }, (v) => `最短時間比正賽圈速慢 30% 到 40%。每個旗站區段至少要有一次高於它，通過兩條安全車線（出動 ${v.settleSec} 秒後）與轉綠旗時也要，否則罰 ${v.seconds} 秒。`),
     duration: rule('2023', '虛擬安全車結束', { minSec: 20, endingSec: [10, 15] as readonly [number, number] }, (v) => `最短 ${v.minSec} 秒；宣布結束後 ${v.endingSec[0]} 到 ${v.endingSec[1]} 秒轉綠旗。`),
   },
   safetyCar: {
     stopShare: rule('film', '安全車期間進站', 0.5, (v) => `損失約為平時的 ${percent(v)}。維修道不關閉。`),
-    finish: rule('film', '在安全車後完賽', true, () => '比賽可以在安全車後結束：最後一圈安全車進維修道，順位維持到方格旗。'),
-    laps: rule('game', '安全車圈數', { leaderLaps: 2, longRace: 10, shortSec: 40 }, (v) => `領先車至少跟 ${v.leaderLaps} 圈；不到 ${v.longRace} 圈的比賽至少 ${v.shortSec} 秒。被套圈的車不解套。`),
+    finish: rule('2023', '在安全車後完賽', true, () => '比賽可以在安全車後結束：最後一圈安全車進維修道，順位維持到方格旗。'),
+    joins: rule('2023', '安全車出動', true, () => '一出動就開出維修道，不等領先車。它前方到領先車之間的車看到綠燈要超過它，繞一圈接到隊尾。'),
+    minimumTime: rule('2023', '安全車最短時間', { quicker: 1.08 }, (v) => `每台車第 2 次通過維修道入口線之前都有最短時間，以比安全車快 ${percent(v.quicker - 1)} 的配速計算，跟在安全車後面的車不會低於它。判罰和虛擬安全車相同。`),
+    lineUp: rule('2023', '安全車後列隊', { waitLaps: 3 }, (v) => `領先車和其他車都在安全車後列隊、間距不超過 10 個車身，安全車才會進站。事故清除後最多再等 ${v.waitLaps} 圈的時間。`),
+    shortRace: rule('game', '短程賽的事故清理', { fullLaps: 15, least: 0.5 }, (v) => `只縮短事故清理的時間：${v.fullLaps} 圈以上照常，越短越快，最多減為 ${percent(v.least)}。安全車的步驟不變。`),
+    lapped: rule('2023', '被套圈的車解套', { lapsLeft: 3 }, (v) => `列隊後，被套圈的車要超過領先圈的車和安全車，安全車在下一圈結束時進站。安全車進站後剩不到 ${v.lapsLeft} 圈，或路面太濕時不解套。`),
+    restart: rule('2023', '安全車後重新起跑', true, () => '安全車進維修道後由領先車帶隊，每台車自己通過終點線後才能超車。'),
     budget: rule('game', '隨機事故', PER_SETTING(0, 0.6, 1.4, 3), (v) => `AI 撞車、故障與碎片每場平均 ${v.reduced}、${v.standard}、${v.increased} 次（少、標準、多）。關閉時沒有事故與安全車。`),
   },
   incidents: {

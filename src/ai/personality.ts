@@ -87,8 +87,9 @@ function hashUnit(text: string): number {
 
 const fin = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
-/** The driving style of a driver: its signature if it has one, else derived from its id and skills. */
-export function driverStyle(driver: DriverDef): DriverStyle {
+/** The driving style of a driver: its signature if it has one, else derived from its id and skills. A play recording has another id in the place of a player's own and says the `style`. */
+export function driverStyle(driver: DriverDef & { style?: DriverStyle }): DriverStyle {
+  if (driver.style) return driver.style;
   const sig = SIGNATURES[driver.id];
   if (sig) {
     return {

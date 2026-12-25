@@ -235,6 +235,12 @@ test('a fist of the choreography is the fist that lies on a bar of 35 mm, and th
   }
 });
 
+test('the ways of a crew that changes a nose or a wing are looked for before the race: a frame has no time for that', () => {
+  const crew = new PitCrew(.37, 1, 7), { ways, homeward } = crew as unknown as Record<'ways' | 'homeward', unknown[]>, looked = [ways.length, homeward.length];
+  for (let nose = -14; nose < 10; nose += .5) crew.set({ u: HELD, length: SCRIPT, live: 0, nose, tail: nose - 6 });
+  expect([ways.length, homeward.length]).toEqual(looked);
+});
+
 test('a longer stop has pauses in it, not slower hands', () => {
   const pose = (length: number, u: number) => {
     const crew = new PitCrew(.37, 1, 7), all = [];

@@ -288,7 +288,7 @@ function replayAt(clip: ReplayClip, time: number, a: number, b = a, f = 0): Rend
   if (sc && next) frame.safetyCar = {
     x: lerp(sc.x, next.x, f), y: lerp(sc.y, next.y, f), z: lerp(sc.z, next.z, f),
     yaw: wrapAngle(sc.yaw + angleDiff(sc.yaw, next.yaw) * f), pitch: lerp(sc.pitch ?? 0, next.pitch ?? 0, f),
-    speed: lerp(sc.speed, next.speed, f), wheelSpin: lerp(sc.wheelSpin, next.wheelSpin, f), lightsOn: (f < .5 ? sc : next).lightsOn,
+    speed: lerp(sc.speed, next.speed, f), wheelSpin: lerp(sc.wheelSpin, next.wheelSpin, f), lightsOn: (f < .5 ? sc : next).lightsOn, greenLight: (f < .5 ? sc : next).greenLight,
   };
   else if (near.safetyCar) frame.safetyCar = { ...near.safetyCar };
   if (near.offLine !== undefined) frame.weather.offLine = near.offLine;

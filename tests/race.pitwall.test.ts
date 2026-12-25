@@ -299,7 +299,7 @@ describe('what a player asks of its team-mate', () => {
 
   test('on the road: the AI team-mate ahead moves over and is passed; behind, holding up costs it seconds a lap', () => {
     const track = getLayout('monza');
-    const run = (kind: 'letBy' | 'holdUp' | null, mateFirst: boolean): { passed: number; mateLap: number } => {
+    const run = (kind: 'letBy' | 'holdUp' | null, mateFirst: boolean): { passed: number; mateLap: number; ahead: boolean } => {
       const { config } = buildQuickStart({ kind: 'race', layoutId: 'monza', laps: 8, seed: 5 });
       // the two alone
       const own = config.players[0].teamId;
@@ -309,6 +309,10 @@ describe('what a player asks of its team-mate', () => {
       const world = createWorld(config, track);
       const me = world.cars.find((c) => c.playerIndex === 0)!;
       const mate = world.cars.find((c) => c !== me)!;
+      if (!kind) {
+        me.status = 'retired';
+        me.phys.x += 5000;
+      }
       let asked = Infinity;
       let passed = Infinity;
       while (world.time < 420 && mate.timing.lapsCompleted < 3) {
@@ -321,11 +325,13 @@ describe('what a player asks of its team-mate', () => {
         if (asked < Infinity && passed === Infinity && me.timing.position < mate.timing.position && kind === 'letBy') passed = world.time - asked;
       }
       expect(kind === null || asked < Infinity).toBe(true);
-      return { passed, mateLap: mate.timing.lastLap! };
+      return { passed, mateLap: mate.timing.lastLap!, ahead: mate.timing.position < me.timing.position };
     };
     expect(run('letBy', true).passed).toBeLessThan(RULEBOOK.orders.yieldSec.value);
-    // against a lap in the same place: one ahead of the player loses as much again in the fight
-    const slower = run('holdUp', false).mateLap - run(null, false).mateLap;
+    // it does not race the one it does it for; against its lap alone (with the player on the road the two race each other)
+    const holds = run('holdUp', false);
+    expect(holds.ahead).toBe(false);
+    const slower = holds.mateLap - run(null, false).mateLap;
     expect(slower).toBeGreaterThan(2);
     expect(slower).toBeLessThan(8);
   }, 120_000);

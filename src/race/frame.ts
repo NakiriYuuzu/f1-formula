@@ -55,25 +55,29 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     return w.load > 0 ? 0 : Math.max(0, w.compression + cornerHeight(p, suspension!, car.spec, i) - w.height);
   };
   const slides = suspension && (wreck ? suspension.wheels.map((wheel) => (wheel.load > 0 && p.speed > 3 ? 2 : 0)) : wheelSlides(p, car.spec, suspension));
-  const next = pitNext(world, track, car);
+  const off = wreck && wreckPose(track, p, wreck.lift, gradePitch(track, p.s));
+  const serviced = car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold;
+  // Every field in every state, undefined where there is nothing to tell: with fields that come and go, the first car to spark, crash or
+  // stop would look new to all the code that reads these states, and the engine would throw away what it has compiled of it in one frame.
   return {
     carId: car.id,
     x,
     y: fin(p.y + (d ? d.y : 0)),
     z,
-    yaw: fin(p.yaw),
-    pitch: fin(p.pitch) + ground.pitch,
-    groundPitch: ground.pitch,
-    roll: fin(p.roll) + ground.roll,
+    yaw: off ? off.yaw : fin(p.yaw),
+    pitch: off ? off.pitch : fin(p.pitch) + ground.pitch,
+    groundPitch: off ? off.groundPitch : ground.pitch,
+    roll: off ? off.roll : fin(p.roll) + ground.roll,
     groundRoll: ground.roll,
-    ...(wreck ? wreckPose(track, p, wreck.lift, gradePitch(track, p.s)) : {}),
+    lift: off?.lift,
     speed: fin(p.speed),
     steerAngle: fin(p.steerAngle),
     wheelSpin: fin(p.wheelSpin) % TAU,
-    ...(suspension && slides ? { heave: suspension.heave + (wreck ? 0 : under.middle - p.y), wheels: suspension.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
-      ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression), gap: gap(i) })) } : {}),
-    ...(suspension?.skid && !wreck && suspension.skid[0] + suspension.skid[1] > 0 ? { skid: suspension.skid } : {}),
-    ...(wreck?.rubs.length ? { rubs: wreck.rubs } : {}),
+    heave: suspension && suspension.heave + (wreck ? 0 : under.middle - p.y),
+    wheels: slides && suspension?.wheels.map(({ spin, compression, load, water, slip, spray }, i) =>
+      ({ spin, compression, load, water, slip, spray, slide: slides[i], ride: Math.max(0, car.spec.rideHeight - compression), gap: gap(i) })),
+    skid: suspension?.skid && !wreck && suspension.skid[0] + suspension.skid[1] > 0 ? suspension.skid : undefined,
+    rubs: wreck?.rubs.length ? wreck.rubs : undefined,
     tread: [...p.tire.tread],
     discs: [...p.discs],
     throttle: fin(p.throttle),
@@ -85,15 +89,16 @@ function carState(world: WorldState, track: BuiltTrack, car: CarEntry): CarRende
     tyre: { laps: p.tire.laps + clamp01(fin(p.s / track.length)), wear: clamp01(fin(p.tire.wear)) },
     rainLight: w.rain > 0.12 || w.wetness > 0.25 || wet,
     limiter: p.limiter,
-    ...(car.pit.phase === 'stopped' && car.race.pitStopTotal > car.race.pitHold ? { pitService: pitService(car), pitWork: pitWork(car) } : {}),
-    ...(next && { pitNext: next }),
+    pitService: serviced ? pitService(car) : undefined,
+    pitWork: serviced ? pitWork(car) : undefined,
+    pitNext: pitNext(world, track, car),
     damage: {
       frontWing: clamp01(fin(p.damage.frontWing)),
       rearWing: clamp01(fin(p.damage.rearWing)),
       floor: clamp01(fin(p.damage.floor)),
       suspension: clamp01(fin(p.damage.suspension)),
       corner: p.damageCorner,
-      ...(p.torn ? { torn: p.torn } : {}),
+      torn: p.torn || undefined,
     },
     slip: clamp01(Math.max(Math.abs(fin(p.slipAngleRear)) / 0.15, Math.abs(fin(p.slipRatio)) * 3, fin(p.lockup))),
     lockup: clamp01(fin(p.lockup)),
@@ -157,7 +162,7 @@ function safetyCarState(world: WorldState, track: BuiltTrack): SafetyCarRenderSt
   if (world.session.kind !== 'race' || !sc.onTrack) return null;
   return {
     x: fin(sc.x), y: fin(sc.y), z: fin(sc.z), yaw: fin(sc.yaw), pitch: gradePitch(track, sc.s),
-    speed: fin(sc.speed), wheelSpin: fin(sc.wheelSpin), lightsOn: sc.lightsOn,
+    speed: fin(sc.speed), wheelSpin: fin(sc.wheelSpin), lightsOn: sc.lightsOn, greenLight: world.cars.some((c) => c.flags.duty === 'waved'),
   };
 }
 

@@ -147,12 +147,10 @@ export class SceneData {
   private readonly rotation = new Matrix4();
   private readonly body = new Matrix4();
   private readonly head = { yaw: 0, nod: 0, bob: 0 };
-  readonly floodlights: Floodlights;
   /** The poses after those of all cars: where each of them shades the road, and how dark. */
   readonly shades: number;
 
-  constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET, garages?: readonly Garage[]) {
-    this.floodlights = new Floodlights(lamps, layout, garages);
+  constructor(lamps: Float32Array, private readonly layout?: BuiltTrack, readonly capacity = FLEET, garages?: readonly Garage[], readonly floodlights = new Floodlights(lamps, layout, garages)) {
     this.crossing = layout && crossing(layout);
     this.shades = 1 + (capacity + WHEEL_SETS) * JOINTS;
     this.poses = new Float32Array((this.shades + capacity) * POSE_FLOATS);
@@ -260,7 +258,9 @@ export class SceneData {
       poses[lights] = !lamp ? 0 : 'calm' in view && view.calm || rearLight(state?.carId ?? i, view.time) ? 2 : 1;
       // 1: the ghost, -1: the safety car.
       poses[lights + 1] = safety ? -1 : Number(state?.ghost ?? false);
-      poses[lights + 2] = safety ? 1 + (lightBarPhase(view.time, car.lightsOn) ?? -1) : 0;
+      const flash = safety ? lightBarPhase(view.time, car.lightsOn) : null;
+      // 0: dark, 1 and 2: which pod is lit, 3 and 4: the same in green.
+      poses[lights + 2] = flash === null ? 0 : 1 + flash + (safety && car.greenLight ? 2 : 0);
       poses[lights + 3] = state?.brake ?? 0;
       poses[start + 7 * POSE_FLOATS + 18] = car.y - (wreck?.lift ?? 0);
       if (state) {

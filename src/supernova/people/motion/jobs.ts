@@ -164,11 +164,15 @@ export class Jobs {
   }
 
   private use(who: number, plan: Plan, time: number): void { const act = this.pool[who]; act.plan = plan; act.time = time; this.acts[who] = act; }
-  /** Writes what a job needs the first time that it is asked for. */
-  prepare({ job, nose, tail }: Clock): void {
+  /** Writes the exchanges. That takes several milliseconds, for which a frame of the race has no time. */
+  exchanges(): void {
     const { crew } = this;
-    if (nose !== undefined && !this.nose.size) { crew.other = { job: 'nose', out: [2, 5, 12, 14, 15], home: [14, 15] }; this.exchangeNose(); this.settle('nose'); }
-    if (tail !== undefined && !this.tail.size) { crew.other = { job: 'tail', out: [21], home: [21] }; this.exchangeTail(); this.settle('tail'); }
+    crew.other = { job: 'nose', out: [2, 5, 12, 14, 15], home: [14, 15] }; this.exchangeNose(); this.settle('nose');
+    crew.other = { job: 'tail', out: [21], home: [21] }; this.exchangeTail(); this.settle('tail');
+  }
+  /** Writes what any other job needs the first time that it is asked for. */
+  prepare({ job }: Clock): void {
+    const { crew } = this;
     if (job && !this.works.has(this.nameOf(job.kind, job.corner))) for (const { who, plan, work } of this.plansOf(job.kind, job.corner)) plan.settle(t => {
       crew.set({ u: HELD, length: SCRIPT, live: 0, job: { ...job, t, seconds: plan.end + work.ready } });
       return crew.groups[crew.people[who].group];

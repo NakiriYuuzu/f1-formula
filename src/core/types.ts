@@ -53,12 +53,24 @@ export type SafetyCarSetting = 'off' | 'reduced' | 'standard' | 'increased';
 /**
  * Race-control state of a race session:
  * green = racing; formation = formation lap; vsc / vscEnding = virtual safety car (ending = ~10 s warning);
- * sc = safety car on track with lights; scEnding = "safety car in this lap" (lights off, SC heading for the pits);
+ * sc = safety car deployed; scEnding = "safety car in this lap" (lights off, until the leader crosses the Line);
  * red = race suspended (cars regroup on the grid, then a standing restart).
  */
 export type RaceControlMode = 'green' | 'formation' | 'vsc' | 'vscEnding' | 'sc' | 'scEnding' | 'red';
 /** Flag shown to one car (HUD). */
 export type CarFlag = 'none' | 'green' | 'yellow' | 'doubleYellow' | 'blue' | 'vsc' | 'sc' | 'red';
+/**
+ * Where the safety car procedure stands (FIA 2023, Article 55): 'joining' ordered out, on its way through the pit lane;
+ * 'out' on the track, the field lines up behind it; 'lapped' the lapped cars go past; 'inThisLap' lights out, it comes in
+ * at the end of the lap; 'in' back in the pit lane, each car races again once it has crossed the Line.
+ */
+export type SafetyCarStage = 'joining' | 'out' | 'lapped' | 'inThisLap' | 'in';
+/**
+ * What the procedure asks of one car: 'queue' keep its place in the line; 'waved' go past the safety car (its green light),
+ * nobody else; 'unlap' go past the cars on the lead lap and the safety car; 'restart' keep its place until it has crossed
+ * the Line.
+ */
+export type SafetyCarDuty = 'queue' | 'waved' | 'unlap' | 'restart';
 
 // ───────────────────────────── static data ─────────────────────────────
 /** Colors are '#rrggbb'. */
@@ -598,12 +610,13 @@ export interface CarPhysicsState {
   internal: PhysicsInternal;
 }
 
-/** Aerodynamic wake a car runs in (cars close ahead, in line): multipliers on its drag (tow, < 1) and front / rear
- * downforce (dirty air, < 1). */
+/** Aerodynamic wake a car runs in (cars close ahead, in line): multipliers on its drag (tow, < 1; a car that is followed can
+ * have more than 1) and front / rear downforce (dirty air, < 1), and the speed of the air past it as a share of its own. */
 export interface AeroWake {
   drag: number;
   frontDownforce: number;
   rearDownforce: number;
+  air: number;
 }
 
 export interface PhysicsEnv {
@@ -738,12 +751,12 @@ export interface CarEntry {
 export interface CarFlagState {
   /** most important flag for this car right now (HUD) */
   shown: CarFlag;
-  /** VSC delta (s): ≥ 0 within the limit, < 0 too fast; null when no delta applies */
+  /** minimum time under the VSC, and behind the safety car at first (s): ≥ 0 within it, < 0 too fast; null: none applies */
   delta: number | null;
   /** an illegal overtake (under SC / VSC / yellow / formation) must be undone within timeLeft seconds, else a penalty */
   giveBack: { carId: number; timeLeft: number } | null;
-  /** under SC / formation: car is in (or catching) the queue behind the car ahead */
-  queuing: boolean;
+  /** what the safety car procedure asks of this car; null: nothing, it may race */
+  duty: SafetyCarDuty | null;
   /** black-and-orange flag (dangerous damage, must pit for repairs): control-line crossings left before the black
    * flag; null = not shown. Optional: absent in older worlds = not shown */
   blackOrange?: { crossingsLeft: number } | null;
@@ -916,9 +929,13 @@ export type SessionPhase = 'pre' | 'formation' | 'lights' | 'running' | 'chequer
 
 /** The safety car (a separate vehicle, not in WorldState.cars). Pose valid only while onTrack. */
 export interface SafetyCarState {
+  /** null: not in use (or on its way out of the scene with every car racing again) */
+  stage: SafetyCarStage | null;
   onTrack: boolean;
   /** light bar flashing (deployed); off = "safety car in this lap" */
   lightsOn: boolean;
+  /** the side of the road it keeps to while it lets cars by (as lateral: +1 right); 0: on its line */
+  aside: -1 | 0 | 1;
   s: number;
   lateral: number;
   x: number;
@@ -1172,6 +1189,8 @@ export interface SafetyCarRenderState {
   speed: number;
   wheelSpin: number;
   lightsOn: boolean;
+  /** it signals the cars behind it to pass (55.9) */
+  greenLight?: boolean;
 }
 
 export interface RenderFrame {

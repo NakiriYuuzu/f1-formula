@@ -10,7 +10,7 @@ import type { BuiltTrack, CarEntry, ControlInput, TireCompound, WorldState } fro
 import { COMPOUNDS } from '../core/defaults';
 import { clamp, forwardX, forwardZ } from '../core/math';
 import { RULEBOOK } from '../data/rulebook';
-import { computeAIInput, decidePitStop, reviewPlayer, safetyCarCap } from '../ai/index';
+import { computeAIInput, decidePitStop, reviewPlayer, safetyCarCap, type LineTarget } from '../ai/index';
 import { isCarHeld, setCarHeld, stepCarPhysics, stepHeat } from '../physics/index';
 import { indexAtS, poseAt, projectToTrack, sampleAt, signedDeltaS, wrapS } from '../track/track';
 import { updateClassification } from './classification';
@@ -60,8 +60,8 @@ const SC_LIMITER_MAX_BRAKE = 0.6;
  * Safety-car limiter assist: the human's speed is held at the queue speed (throttle cut, light braking when above it —
  * otherwise a late-braking driver still passes in the braking zones); steering stays manual and harder braking is allowed.
  */
-function limitToSafetyCar(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput): ControlInput {
-  const cap = safetyCarCap(world, track, car);
+function limitToSafetyCar(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput, target?: LineTarget | null): ControlInput {
+  const cap = safetyCarCap(world, track, car, target);
   if (!Number.isFinite(cap)) return input;
   const v = car.phys.speed;
   return {
@@ -136,9 +136,10 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
  * Online client prediction: one step of a human car under `input` exactly as stepWorld drives it on the open road —
  * projection, safety-car limiter assist, PhysicsEnv, physics, re-projection and barrier contact — without the pit
  * lane, parking, other cars or timing (the host decides those). Events land in world.events as usual. `wrecks` false (a
- * guest): what throws the car off its wheels is left to the host.
+ * guest): what throws the car off its wheels is left to the host. `target`: what the limiter follows, as a guest has it from
+ * the host (its own picture of the car ahead is old).
  */
-export function predictHumanStep(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput, dt: number, wrecks = true): void {
+export function predictHumanStep(world: WorldState, track: BuiltTrack, car: CarEntry, input: ControlInput, dt: number, wrecks = true, target?: LineTarget | null): void {
   const p = car.phys;
   const r = car.race;
   r.prevX = p.x;
@@ -153,7 +154,7 @@ export function predictHumanStep(world: WorldState, track: BuiltTrack, car: CarE
   const proj = projectToTrack(track, p.x, p.z, p.trackIndex);
   applyProjection(car, proj);
   let inp = input;
-  if (car.assists.scLimiter && car.status === 'running') inp = limitToSafetyCar(world, track, car, inp);
+  if (car.assists.scLimiter && car.status === 'running') inp = limitToSafetyCar(world, track, car, inp, target);
   drive(world, track, car, inp, proj.index, dt, wrecks);
 }
 

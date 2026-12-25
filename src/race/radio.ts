@@ -3,7 +3,7 @@
  * reminders, damage, penalties, finish) plus session-wide weather warnings. Rate-limited per car; important
  * messages (penalties, finish, final lap) bypass the cooldown.
  */
-import type { CarEntry, PitFault, TeamOrderKind, WorldState } from '../core/types';
+import type { CarEntry, PitFault, SafetyCarDuty, TeamOrderKind, WorldState } from '../core/types';
 import { planText, windowText, type StopPlan } from '../ai/plans';
 import { COMPOUND_INFO } from '../core/defaults';
 import { formatLapTime } from '../core/math';
@@ -88,6 +88,18 @@ export function radioAll(world: WorldState, text: string): void {
   for (const car of world.cars) {
     if (car.status !== 'retired') say(world, car, text, true);
   }
+}
+
+const DUTY: Readonly<Partial<Record<SafetyCarDuty, string>>> = {
+  waved: '安全車亮綠燈，超過它，減速繞一圈接到隊尾，不要超其他車。',
+  unlap: '你可以解套：超過領先圈的車和安全車，再繞一圈接到隊尾。',
+  queue: '好，減速跟上隊伍，不要再超車。',
+};
+
+/** What the safety car procedure asks of this car has changed. */
+export function radioDuty(world: WorldState, car: CarEntry): void {
+  const text = car.flags.duty && DUTY[car.flags.duty];
+  if (text) say(world, car, text, true);
 }
 
 export function radioPenalty(world: WorldState, car: CarEntry, seconds: number, reason: string): void {

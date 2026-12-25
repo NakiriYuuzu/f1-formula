@@ -93,9 +93,16 @@ test('22.1: a driver must complete two laps after the SC and cannot open DRS und
   follower.timing.lapsCompleted = 3;
   w.session.leaderLap = 5;
   w.session.control.mode = 'scEnding';
-  w.race.scGoneLaps = 3;
+  w.session.control.safetyCar.stage = 'in';
+  follower.flags.duty = 'restart';
   stepRaceControl(w, track, SIM_DT);
   expect(w.session.control.mode).toBe('green');
+  // the follower reaches the Line after the leader
+  follower.race.ctlS = track.length - 1;
+  follower.phys.s = 1;
+  follower.timing.lapsCompleted = 4;
+  stepRaceControl(w, track, SIM_DT);
+  expect(follower.flags.duty).toBeNull();
   w.session.leaderLap += 2;
   follower.phys.s = track.drsZones[0].activation + 1;
   leader.race.drsDetTimes[0] = 105;
@@ -161,7 +168,7 @@ test('blue flags: three marshal posts with the lapping car right behind cost fiv
   expect(slow.penalties.log.at(-1)).toContain('藍旗');
 });
 
-test('VSC: the delta is judged where a marshal sector ends, for an AI car as well', () => {
+test('VSC: a car has to be above the minimum time once in each marshal sector, an AI car as well', () => {
   const w = race(), track = getLayout('monza');
   const car = w.cars.find(c => c.playerIndex === -1)!;
   expect(forceIncident(w, track, 'vsc')).toBe(true);
@@ -174,8 +181,9 @@ test('VSC: the delta is judged where a marshal sector ends, for an AI car as wel
   };
   at(600, 1);
   expect(at(700, -.5)).toBe(0);
-  expect(at(1100, -.5)).toBe(5);
+  expect(at(1100, -.5)).toBe(0);
   expect(at(1700, -.5)).toBe(5);
+  expect(at(2300, -.5)).toBe(5);
 });
 
 test('56.5: a negative delta at green is a violation even below the running grace threshold', () => {

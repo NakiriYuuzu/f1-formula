@@ -145,7 +145,7 @@ export function kerbReachAt(
 
 /** The wake is read in steps, so that a car that follows another keeps the spec it has there, and with it its limits (carLimits). */
 const WAKE_STEP = 1 / 250;
-const steps = (share: number): number => Math.round(clamp(share, 0.5, 1) / WAKE_STEP);
+const steps = (share: number): number => Math.round(clamp(share, 0.5, 1.2) / WAKE_STEP);
 const inWake = new WeakMap<CarSpec, { drag: number; front: number; rear: number; spec: CarSpec }>();
 
 /** The spec as the air sees it in a wake: drag and front / rear downforce scaled (downforce balance shifts rearward). */

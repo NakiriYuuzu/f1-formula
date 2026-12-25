@@ -19,6 +19,7 @@ import { angleDiff, clamp, clamp01, damp, nextRandom } from '../core/math';
 import { rubberGrip, wetGrip } from '../physics/index';
 import { DRS_GAP } from '../race/drs';
 import { hasIncident, inGarage } from '../race/events';
+import { isNeutralised, letsPass } from '../race/legality';
 import { forwardDistance, inRangeS, sampleAt, signedDeltaS } from '../track/track';
 import { PATH_EDGE_MARGIN, PIT_LINE_UP, SPEED_CAP, lineCurvatureAt } from './profile';
 
@@ -71,6 +72,13 @@ const lineOffset = (track: BuiltTrack, car: CarEntry): number => car.phys.latera
 const ATTACK_CORNER = 1 / 250;
 /** Giving a place back: the car owed it counts within this distance (m) behind. */
 const GIVE_BACK_RANGE = 40;
+/** Passing a car of the line behind the safety car: a racing car gains speed on it at this rate (m/s²). */
+const PASS_ACCEL = 8;
+/** The safety car keeps aside for the cars it lets by: they stay clear of it (half its width) from this far (m) behind. */
+const SAFETY_CAR_RANGE = 90;
+const SAFETY_CAR_HALF = 1;
+/** ... and this much (m) more into a tight corner, where a car swings out of its lane. */
+const CORNER_SWING = 1;
 
 /**
  * Attack phases: stalking in the tow for STALK_TIMEOUT s while losing ground (closing below STALK_LOSING m/s), or
@@ -271,9 +279,12 @@ export function estimatedPace(car: CarEntry, wetness: number): number {
 /**
  * Whether `car` gives way to `other` running alongside (`ds` = other's s − car's s, `half` = half the summed car
  * lengths): into a tight corner the outside car gives way to an inside car with real overlap (its nose at least level
- * with our mid-point), otherwise the car behind.
+ * with our mid-point), otherwise the car behind. Under a (virtual) safety car the order is settled: always the car behind, or
+ * the one that owes the other its place. (A car ahead waited for the one beside it, that one queued behind it, and both stood.)
  */
-function givesWay(track: BuiltTrack, car: CarEntry, other: CarEntry, ds: number, half: number): boolean {
+function givesWay(world: WorldState, track: BuiltTrack, car: CarEntry, other: CarEntry, ds: number, half: number): boolean {
+  if (isNeutralised(world, car) && car.flags.duty !== 'unlap' && other.flags.duty !== 'unlap')
+    return car.flags.giveBack?.carId === other.id || (ds > 0 && other.flags.giveBack?.carId !== car.id);
   const k = upcomingCurvature(track, car.phys.s, 90);
   if (Math.abs(k) <= TIGHT_CORNER) return ds > 0.4;
   const otherInside = Math.sign(other.phys.lateral - car.phys.lateral) === Math.sign(k);
@@ -328,9 +339,9 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
       ? me.lateral + (ctx.plannedLateral - me.lateral) * (dist / lookahead)
       : ctx.plannedLateral + sampleAt(track, track.racingLine, me.s + dist) - sampleAt(track, track.racingLine, me.s + lookahead);
   const kAhead = upcomingCurvature(track, me.s, 90);
-  const mode = world.session.control.mode;
   // (virtual) safety car: a place owed is given back by moving off the line (below)
-  const neutralised = mode === 'sc' || mode === 'scEnding' || mode === 'vsc' || mode === 'vscEnding';
+  const neutralised = isNeutralised(world, car);
+  const unlaps = car.flags.duty === 'unlap';
 
   let ahead: CarEntry | null = null;
   let aheadGap = Infinity;
@@ -345,6 +356,9 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   let sideBand = false;
   let squeezedBy = false;
   const wreckAhead = nextWreck(world, track, car);
+  // unlapping: the next car of the line behind the safety car, in our path or not
+  let next: CarEntry | null = null;
+  let nextGap = ATTACK_RANGE;
 
   for (const o of world.cars) {
     if (o === car || !isObstacle(world, track, o)) continue;
@@ -383,9 +397,14 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
         ahead = o;
         aheadGap = ds - half;
       }
-      if (ctx.noOvertake && ds - half < heldGap && ds - half < FOLLOW_RANGE && o.flags.giveBack?.carId !== car.id) {
+      // (a car unlapping itself is only on its way past)
+      if (ctx.noOvertake && ds - half < heldGap && ds - half < FOLLOW_RANGE && !letsPass(car, o) && (unlaps || o.flags.duty !== 'unlap')) {
         held = o;
         heldGap = ds - half;
+      }
+      if (unlaps && ds - half < nextGap && letsPass(car, o)) {
+        next = o;
+        nextGap = ds - half;
       }
     } else if (ds > -half - 0.5) {
       // alongside: keep a lane free between the cars
@@ -395,7 +414,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
         // (its nose at least level with our mid-point); otherwise the car behind yields
         const inCorner = Math.abs(kAhead) > TIGHT_CORNER;
         const otherInside = inCorner && Math.sign(dLat) === Math.sign(kAhead);
-        const gives = inCorner ? (otherInside ? ds > -half * 0.5 : ds > half * 0.5) : ds > 0.4;
+        const gives = givesWay(world, track, car, o, ds, half);
         // in a tight corner the car that gives way bends its line; of the others the outside car keeps the outside
         // line (no turning in on an inside car alongside) and a car more than half alongside is never squeezed
         // (squeezing a car onto a hairpin kerb spins it) …
@@ -406,7 +425,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
           else plan.lo = Math.max(plan.lo, op.lateral + need);
           sideBand = true;
           // (squeezed by a car level or ahead that does not give way to us itself, and is not leaving us behind already)
-          if (ds > -0.4 && !wreck && alongSpeed(track, o) < vMe + SQUEEZE_DROP && !givesWay(track, o, car, -ds, half)) squeezedBy = true;
+          if (ds > -0.4 && !wreck && alongSpeed(track, o) < vMe + SQUEEZE_DROP && !givesWay(world, track, o, car, -ds, half)) squeezedBy = true;
         } else if (dLat >= 0) {
           // … and the inside car runs out to the exit leaving the outside one its width to the edge
           plan.hi = Math.min(plan.hi, edge - widthSum - EXIT_ROOM);
@@ -415,7 +434,7 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
         }
         // both giving way (into an S-bend each sees the other on the inside) would slow both to a halt: only the
         // car behind does; nobody waits for a wreck to go first
-        if (gives && !wreck && (Math.abs(dLat) < need - 0.3 || inCorner) && (ds > 0 || !givesWay(track, o, car, -ds, half))) yieldTo = o;
+        if (gives && !wreck && (Math.abs(dLat) < need - 0.3 || inCorner) && (ds > 0 || !givesWay(world, track, o, car, -ds, half))) yieldTo = o;
       }
     } else {
       // mirror check: a closing car just behind, already offset to one side, claims that lane (not the one past a wreck: we
@@ -439,6 +458,16 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
         threat = o;
         threatDs = ds;
       }
+    }
+  }
+
+  const sc = world.session.control.safetyCar;
+  if (sc.onTrack && sc.aside !== 0 && (car.flags.duty === 'waved' || unlaps)) {
+    const ds = signedDeltaS(track, me.s, sc.s);
+    if (ds > -myL && ds < SAFETY_CAR_RANGE) {
+      const need = myW / 2 + SAFETY_CAR_HALF + SIDE_CLEARANCE + (Math.abs(kAhead) > TIGHT_CORNER ? CORNER_SWING : 0);
+      if (sc.aside > 0) plan.hi = Math.min(plan.hi, sc.lateral - need);
+      else plan.lo = Math.max(plan.lo, sc.lateral + need);
     }
   }
 
@@ -470,8 +499,22 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
   if (ai.trickCooldown > 0) ai.trickCooldown = Math.max(0, ai.trickCooldown - ctx.dt);
   if (ai.trickTimer > 0) creditTrick(world, track, car, ctx.dt);
   // the car in our path, which we follow (the attack below may target another car)
-  const pathCar = ahead;
-  const pathGap = aheadGap;
+  let pathCar = ahead;
+  let pathGap = aheadGap;
+  // unlapping: a car of the line that we are not clear of before we brake for the next corner is followed, in our lane or
+  // not: once both turn in, there is no dropping in behind it any more
+  if (next && nextGap < pathGap) {
+    const vN = alongSpeed(track, next);
+    const closing = Math.max(0, vMe - vN);
+    // clear of it when nose to tail turned round, and back at its speed
+    const t = (Math.sqrt(closing * closing + 2 * PASS_ACCEL * (nextGap + 2 * myL)) - closing) / PASS_ACCEL;
+    const top = vMe + PASS_ACCEL * t;
+    const run = ((vMe + top) / 2) * t + Math.max(0, top * top - vN * vN) / (2 * ctx.brakeDecel);
+    if (Math.abs(upcomingCurvature(track, me.s, run)) >= ATTACK_CORNER) {
+      pathCar = next;
+      pathGap = nextGap;
+    }
+  }
   // a committed attack keeps its target once we have pulled out of its wake (it is then no longer in our path),
   // up to running nose to nose with it
   if (ai.attackTimer > 0 && ahead?.id !== ai.attackTarget) {
@@ -484,6 +527,11 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
         aheadGap = gap;
       }
     }
+  }
+  // (past one car of the line, beside it still: on to the next)
+  if (next && nextGap < aheadGap) {
+    ahead = next;
+    aheadGap = nextGap;
   }
   let attacking = false;
   let stopped = false;
@@ -505,12 +553,14 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const theirs = paceOf(ahead, world.weather.wetness);
     // quicker than the car ahead, or stuck behind it long enough to try anyway
     const heldUp = !ctx.openingLap && ((ai.followTimer > 1 && mine > 0 && theirs > mine) || ai.followTimer > 6 - 2 * ai.aggression - 2 * ai.craft);
-    // a car that owes us a place (it passed illegally) is easing off for us: pass it back, even while overtaking is banned
-    const owed = ahead.flags.giveBack?.carId === car.id;
+    // a car that has to let us by (it passed illegally and eases off, or we unlap ourselves behind the safety car): passed
+    // even while overtaking is banned
+    const owed = letsPass(car, ahead);
     // a car letting us by, lapped or on team orders (strategy.ts), is passed like a car that owes us the place (not under a
-    // flag, though); a team-mate we hold position with is not attacked
+    // flag, though); a team-mate we hold position with, or hold the others up for, is not attacked
     const letBy = ahead.playerIndex === -1 && (ahead.ai.yieldFor === car.id || lapsUs(ahead, car));
-    const hold = (ai.holdFor === ahead.id || ai.noRaceFor === ahead.id) && !letBy;
+    const order = car.race.teamOrder;
+    const hold = (ai.holdFor === ahead.id || ai.noRaceFor === ahead.id || (order?.kind === 'holdUp' && order.mate === ahead.id)) && !letBy;
     const pass = owed || letBy;
     // a DRS train ahead and not clearly quicker than the car in it: no forced move (it has the DRS too) — follow
     // (an aggressive driver has a go with a smaller edge, a patient one waits for a bigger one)
@@ -525,7 +575,8 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     // no new move once braking for a tight corner (it could not be completed): look over the braking distance
     const brakeRange = Math.max(90, (vMe * vMe) / (2 * Math.max(5, ctx.brakeDecel)) + 40);
     const kBrake = upcomingCurvature(track, me.s, brakeRange);
-    const cornerOk = Math.abs(kBrake) < ATTACK_CORNER || aheadGap < 2 || stopped || lunge;
+    // (behind the safety car nobody is near his limits: a place owed is taken back in a corner as well)
+    const cornerOk = Math.abs(kBrake) < ATTACK_CORNER || aheadGap < 2 || stopped || lunge || (owed && neutralised && !unlaps);
     // a stopped / crawling car may be passed under any flag (legality.ts treats it as legal too)
     const mayPass = !ctx.noOvertake || owed || stopped;
     if (!mayPass && committed) ai.attackTimer = 0;
@@ -534,7 +585,9 @@ export function planTraffic(world: WorldState, car: CarEntry, track: BuiltTrack,
     const ready = ai.attackCooldown <= 0 || stopped || pass;
     if (mayPass && !committed && ready && advantage && cornerOk && aheadGap < ATTACK_RANGE && ai.mode !== 'recover') {
       // passing back a car that moves away from us (see owedTo below): stay on our side of it
-      const side = pass ? (lineOffset(track, car) > lineOffset(track, ahead) ? 1 : -1) : chooseSide(car, op.lateral, widthSum, attackEdge, kAhead);
+      const beside = me.lateral - op.lateral;
+      const stay = unlaps && Math.abs(beside) > widthSum && Math.abs(op.lateral + Math.sign(beside) * (widthSum + 0.4)) < attackEdge;
+      const side = stay ? Math.sign(beside) : pass && !unlaps ? (lineOffset(track, car) > lineOffset(track, ahead) ? 1 : -1) : chooseSide(car, op.lateral, widthSum, attackEdge, kAhead);
       if (side !== 0) {
         ai.attackTarget = ahead.id;
         ai.attackSide = side;

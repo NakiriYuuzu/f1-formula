@@ -213,7 +213,7 @@ const RECOVERED = 80;
  */
 export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions,
   { dynamicResolution = true, hour }: { dynamicResolution?: boolean; hour?: number } = {}):
-Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & Required<Pick<RaceView, 'remember' | 'dash' | 'stats'>>> {
+Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & Required<Pick<RaceView, 'remember' | 'dash' | 'stats' | 'getCamera'>>> {
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -367,6 +367,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
       const p = (rigs[index] ?? rigs[0])?.camera.position;
       return p ? { x: p.x, y: p.y, z: p.z } : { x: 0, y: 0, z: 0 };
     },
+    getCamera: (index) => rigs[index]?.camera ?? null,
     stats() {
       const scale = tier.scale * (dynamicResolution ? resolution.scale : 1);
       return { gpuMs, width: Math.round(canvas.width * scale), height: Math.round(canvas.height * scale), building };

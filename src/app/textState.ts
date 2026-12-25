@@ -121,8 +121,9 @@ function raceControlState(world: WorldState, track: BuiltTrack | null, car: CarE
     reason: c.reason,
     sectorFlags: c.sectorFlags.slice(),
     counts: { ...c.counts },
-    safetyCar: sc.onTrack ? { lightsOn: sc.lightsOn, speedKmh: r1(msToKmh(sc.speed)), aheadOfPlayer: ahead } : null,
+    safetyCar: sc.stage || sc.onTrack ? { stage: sc.stage, lightsOn: sc.lightsOn, speedKmh: r1(msToKmh(sc.speed)), aheadOfPlayer: ahead } : null,
     playerFlag: car ? car.flags.shown : null,
+    playerDuty: car ? car.flags.duty : null,
     playerDelta: car && car.flags.delta !== null ? r2(car.flags.delta) : null,
   };
 }

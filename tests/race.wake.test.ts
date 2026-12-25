@@ -14,7 +14,8 @@ import { createCarPhysics, createCarSpec, stepCarPhysics, warmTyres } from '../s
 import { parseQuickStart } from '../src/app/quickStart';
 import { sanitizeRules } from '../src/meta/guards';
 import { createWorld, stepWorld } from '../src/race/index';
-import { CLEAN_AIR, TOW_DRAG, aeroWake, dirtyLoss } from '../src/race/wake';
+import { CLEAN_AIR, HANDED, TOW_FURTHER, WAKE_RANGE, aeroWake, dirtyLoss, towGain, towOver } from '../src/race/wake';
+import { sampleAt } from '../src/track/track';
 import { wakeIndicator } from '../src/ui/hud/telemetry';
 import { useFictionalRoster } from './rosterFixture';
 import { levelRoad } from './wheelRoadFixture';
@@ -25,21 +26,28 @@ function world(kind: 'race' | 'quali' = 'race', aeroWake?: boolean): WorldState 
   return createWorld(config, getLayout(config.layoutId));
 }
 
-/** Car `b` placed `ds` metres ahead of `a` (offset `lat`, speed `vB`); every other car parked far away. */
-function pair(w: WorldState, ds: number, lat = 0, vB = 60): { a: CarEntry; b: CarEntry } {
-  const [a, b] = w.cars;
+/** The first cars of the grid on the racing line (`lat` m beside it), `gaps` metres ahead of the first (at `from`), at 60 m/s (the second at `vB`); every other car parked far away. */
+function train(w: WorldState, gaps: readonly number[], lat = 0, vB = 60, from = 1000): CarEntry[] {
+  const track = getLayout('isola-verde');
   for (const c of w.cars) c.phys.s = 2500;
-  a.phys.s = 1000;
-  a.phys.lateral = 0;
-  a.phys.speed = 60;
-  b.phys.s = 1000 + ds;
-  b.phys.lateral = lat;
-  b.phys.speed = vB;
-  for (const c of [a, b]) {
+  return [0, ...gaps].map((gap, i) => {
+    const c = w.cars[i]!;
+    c.phys.s = from + gap;
+    c.phys.lateral = sampleAt(track, track.racingLine, c.phys.s) + (i === 0 ? 0 : lat);
+    c.phys.speed = i === 1 ? vB : 60;
     c.status = 'running';
     c.pit.phase = 'none';
-  }
-  return { a, b };
+    return c;
+  });
+}
+
+/** The tow of a wake: from the air past the car, as its drag also has what a follower takes from the car ahead. */
+const towOf = (wake: AeroWake): number => 1 - wake.air ** 2;
+
+/** Car `b` placed `ds` metres ahead of `a` (offset `lat`, speed `vB`); every other car parked far away. */
+function pair(w: WorldState, ds: number, lat = 0, vB = 60, from = 1000): { a: CarEntry; b: CarEntry } {
+  const [a, b] = train(w, [ds], lat, vB, from);
+  return { a: a!, b: b! };
 }
 
 // written against the fictional field (data/teams.ts); the game's default is the real grid
@@ -58,14 +66,12 @@ describe('aero wake', () => {
   test('close behind in line: tow and dirty air, both fading with the gap', () => {
     const w = world();
     const at = (gap: number): AeroWake => aeroWake(w, track, pair(w, gap).a);
-    expect(at(15).drag).toBeCloseTo(1 - TOW_DRAG * (1 - 15 / 80), 6);
-    // the downforce lost at 10 and 20 m, three fifths of it at the front
+    // the downforce real followers lose, as far as the speed they lost in fast corners tells, three fifths of it at the front
     const { a } = pair(w, 10);
-    expect(lost(a, at(10)).total).toBeGreaterThan(0.2);
-    expect(lost(a, at(10)).total).toBeLessThan(0.25);
-    expect(lost(a, at(20)).total).toBeCloseTo(0.13, 2);
-    for (const gap of [6, 10, 25, 60]) {
+    for (const [gap, low, high] of [[20, 0.06, 0.19], [65, 0.02, 0.07]] as const) {
       expect(lost(a, at(gap)).total).toBeCloseTo(dirtyLoss(gap), 9);
+      expect(lost(a, at(gap)).total).toBeGreaterThan(low);
+      expect(lost(a, at(gap)).total).toBeLessThan(high);
       expect(lost(a, at(gap)).front).toBeCloseTo(0.6, 9);
     }
     for (const [near, far] of [[6, 10], [10, 25], [25, 60]] as const) {
@@ -73,10 +79,99 @@ describe('aero wake', () => {
       expect(at(near).frontDownforce).toBeLessThan(at(far).frontDownforce);
       expect(at(near).rearDownforce).toBeLessThan(at(far).rearDownforce);
     }
-    // nose to tail it does not grow any further
-    expect(lost(a, at(6)).total).toBeCloseTo(0.25, 9);
-    expect(at(60).drag).toBeLessThan(1);
-    expect(at(81)).toBe(CLEAN_AIR);
+    // nose to tail a car keeps the grip to brake with
+    expect(lost(a, at(6)).total).toBeLessThan(0.2);
+    expect(at(WAKE_RANGE)).toBe(CLEAN_AIR);
+  });
+
+  test('the tow behind one car: as real cars have it, near and far', () => {
+    const w = world();
+    // (what they lost of their drag on the straights of 2023, flat out with the flap shut)
+    for (const [gap, low, high] of [[20, 0.06, 0.12], [100, 0.03, 0.06], [150, 0.02, 0.05], [370, 0.01, 0.025]] as const) {
+      const wake = aeroWake(w, track, pair(w, gap).a);
+      expect(towOf(wake)).toBeCloseTo(towGain(gap), 9);
+      expect(towOf(wake)).toBeGreaterThan(low);
+      expect(towOf(wake)).toBeLessThan(high);
+      // beyond the reach of what a follower takes from the car ahead there is nothing else in its drag
+      if (gap >= 140) expect(1 - wake.drag).toBeCloseTo(towGain(gap), 9);
+    }
+  });
+
+  test('a train: every further car ahead adds a part of its own tow', () => {
+    const w = world();
+    const tow = (cars: CarEntry[], i = 0): number => towOf(aeroWake(w, track, cars[i]!));
+    // (real cars: .42, give or take .03)
+    expect(Math.abs(TOW_FURTHER - 0.42)).toBeLessThanOrEqual(0.03);
+    expect(tow(train(w, [40, 90]))).toBeCloseTo(towGain(40) + TOW_FURTHER * towGain(90), 9);
+    // the order on the grid does not matter, and beyond the fourth car nobody has measured anything
+    expect(tow(train(w, [90, 40]))).toBeCloseTo(towGain(40) + TOW_FURTHER * towGain(90), 9);
+    const four = towGain(40) + TOW_FURTHER * (towGain(80) + towGain(120) + towGain(160));
+    expect(tow(train(w, [40, 80, 120, 160]))).toBeCloseTo(four, 9);
+    expect(tow(train(w, [40, 80, 120, 160, 200, 240]))).toBeCloseTo(four, 9);
+    for (const gap of [10, 30, 60, 100, 140]) {
+      const cars = train(w, [gap, 2 * gap]);
+      expect(tow(cars, 0) - tow(cars, 1)).toBeCloseTo(TOW_FURTHER * towGain(2 * gap), 9);
+    }
+  });
+
+  test('a follower in line takes drag off, the car ahead gets it; in the middle of a group the tow alone counts', () => {
+    const w = world();
+    const both = (gap: number, lat = 0): [AeroWake, AeroWake] => { const { a, b } = pair(w, gap, lat); return [aeroWake(w, track, a), aeroWake(w, track, b)]; };
+    for (const [gap, part] of [[10, 1], [40, 1], [80, 1], [110, 0.5]] as const) {
+      const [behind, ahead] = both(gap);
+      expect(behind.drag).toBeCloseTo(1 - towGain(gap) - part * HANDED, 9);
+      expect(ahead.drag).toBeCloseTo(1 + part * HANDED, 9);
+      expect(ahead).toEqual({ ...CLEAN_AIR, drag: ahead.drag });
+    }
+    expect(both(140)[1]).toBe(CLEAN_AIR);
+    // not for one beside it, nor for one it leaves behind
+    expect(both(40, 5)[1]).toBe(CLEAN_AIR);
+    const { a, b } = pair(w, 40);
+    a.phys.speed = 50;
+    expect(aeroWake(w, track, b)).toBe(CLEAN_AIR);
+    // nor in the rain
+    w.weather.wetness = 0.5;
+    const [behind, ahead] = both(40);
+    expect(behind.drag).toBeCloseTo(1 - towGain(40), 9);
+    expect(ahead).toBe(CLEAN_AIR);
+    w.weather.wetness = 0;
+    // three in a row: the one in the middle runs by the tow alone, and both followers gain on the car ahead of them
+    const cars = train(w, [60, 120]);
+    expect(aeroWake(w, track, cars[1]!).drag).toBeCloseTo(1 - towGain(60), 9);
+    expect(towOver(w, track, cars[0]!)).toBeCloseTo(TOW_FURTHER * towGain(120) + HANDED, 9);
+    expect(towOver(w, track, cars[1]!)).toBeCloseTo(towGain(60) + HANDED, 9);
+    expect(towOver(w, track, cars[2]!)).toBe(0);
+  });
+
+  test('the wake lies on the line the car ahead took and widens behind it', () => {
+    const w = world();
+    const share = (gap: number, lat: number): number => towOf(aeroWake(w, track, pair(w, gap, lat).a)) / towGain(gap);
+    // on the racing line both, wherever on the road that is
+    expect(share(300, 0)).toBeCloseTo(1, 9);
+    expect(share(15, 1.4)).toBeCloseTo(1, 9);
+    expect(share(15, 2.6)).toBeGreaterThan(0.3);
+    expect(share(15, 2.6)).toBeLessThan(0.7);
+    expect(share(15, 3.9)).toBe(0);
+    // 3 m beside it a car close behind has pulled out of most of it, one 150 m back is still in it
+    expect(share(12, 3)).toBeLessThan(0.4);
+    expect(share(150, 3)).toBeGreaterThan(0.8);
+  });
+
+  test('the car ahead brakes for the corner: the tow lasts to the end of the straight', () => {
+    const w = world();
+    // (the main straight ends in a corner of 37 m/s at 560 m)
+    const { a } = pair(w, 120, 0, 35, 430);
+    a.phys.speed = 88;
+    expect(towOf(aeroWake(w, track, a))).toBeCloseTo(towGain(120), 9);
+  });
+
+  test('a car that stands or crawls on a straight leaves no tow at any distance', () => {
+    const w = world();
+    for (const v of [0, 22]) for (const gap of [10, 30, 64, 80, 120, 200, 300, 440]) {
+      const { a } = pair(w, gap, 0, v, 0);
+      a.phys.speed = 88;
+      expect(aeroWake(w, track, a)).toBe(CLEAN_AIR);
+    }
   });
 
   test('a car that loses more in dirty air: APXGP, and no other of the season', () => {
@@ -139,10 +234,13 @@ describe('aero wake', () => {
       for (let i = 0; i < Math.round(20 / SIM_DT); i++) stepCarPhysics(car, spec, input, env(wake), SIM_DT);
       return car.speed;
     };
-    const tow: AeroWake = { drag: 1 - TOW_DRAG, frontDownforce: 1, rearDownforce: 1 };
+    const tow: AeroWake = { ...CLEAN_AIR, drag: 1 - towGain(15), air: Math.sqrt(1 - towGain(15)) };
+    const followed: AeroWake = { ...CLEAN_AIR, drag: 1 + HANDED };
     expect(flatOut(tow) - flatOut()).toBeGreaterThan(2);
+    expect(flatOut() - flatOut(followed)).toBeGreaterThan(1);
+    expect(capability(spec, 1, 50, 1, 1, followed).drag / capability(spec, 1, 50, 1, 1).drag).toBeCloseTo(1 + HANDED, 2);
     // dirty air: a fast corner is slower, a tow alone does not slow it (the rear tyres have less drag to push against)
-    const dirty: AeroWake = { drag: 1, frontDownforce: 0.7, rearDownforce: 0.84 };
+    const dirty: AeroWake = { ...CLEAN_AIR, frontDownforce: 0.7, rearDownforce: 0.84 };
     const clean = cornerSpeed(capability(spec, 1, 50, 1, 1), 1 / 150);
     expect(cornerSpeed(capability(spec, 1, 50, 1, 1, dirty), 1 / 150)).toBeLessThan(clean * 0.94);
     const towed = cornerSpeed(capability(spec, 1, 50, 1, 1, tow), 1 / 150);
@@ -183,16 +281,17 @@ describe('aero wake', () => {
 });
 
 describe('HUD wake pill', () => {
-  const tow: AeroWake = { drag: 0.9, frontDownforce: 1, rearDownforce: 1 };
-  const close: AeroWake = { drag: 0.88, frontDownforce: 0.9, rearDownforce: 1 };
-  test('tow on the straight, dirty air while cornering hard, nothing slow or in clean air', () => {
-    expect(wakeIndicator(tow, 70, 0.1)).toEqual({ state: 'tow', text: '吸尾流' });
-    expect(wakeIndicator(close, 70, 0.2)).toEqual({ state: 'tow', text: '吸尾流' });
-    expect(wakeIndicator(close, 50, 2.5)).toEqual({ state: 'dirty', text: '髒空氣' });
-    expect(wakeIndicator(tow, 50, 2.5)).toEqual({ state: 'tow', text: '吸尾流' });
-    expect(wakeIndicator(close, 20, 2.5)).toBeNull();
-    expect(wakeIndicator(CLEAN_AIR, 70, 0)).toBeNull();
-    expect(wakeIndicator(undefined, 70, 0)).toBeNull();
-    expect(wakeIndicator({ drag: NaN, frontDownforce: NaN, rearDownforce: NaN }, 70, NaN)).toBeNull();
+  const close: AeroWake = { drag: 0.88, frontDownforce: 0.86, rearDownforce: 0.95, air: 0.94 };
+  const far: AeroWake = { drag: 0.95, frontDownforce: 0.95, rearDownforce: 0.98, air: 0.97 };
+  test('the tow while it takes the car closer to the one ahead, dirty air while it costs a tenth of the front downforce in a corner', () => {
+    expect(wakeIndicator(close, 0.05, 70, 0.1)).toEqual({ state: 'tow', text: '吸尾流' });
+    expect(wakeIndicator(close, 0.05, 50, 2.5)).toEqual({ state: 'dirty', text: '髒空氣' });
+    // the car ahead has as much of a tow; a corner too far behind it to feel its air
+    expect(wakeIndicator(close, 0.02, 70, 0.1)).toBeNull();
+    expect(wakeIndicator(far, 0.05, 50, 2.5)).toBeNull();
+    expect(wakeIndicator(close, 0.05, 20, 2.5)).toBeNull();
+    expect(wakeIndicator(CLEAN_AIR, 0, 70, 0)).toBeNull();
+    expect(wakeIndicator(undefined, 0, 70, 0)).toBeNull();
+    expect(wakeIndicator({ drag: NaN, frontDownforce: NaN, rearDownforce: NaN, air: NaN }, NaN, 70, NaN)).toBeNull();
   });
 });

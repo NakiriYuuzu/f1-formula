@@ -1,14 +1,15 @@
 /**
  * Race-control HUD: pure label / classification helpers (unit-tested), the top-centre status strip
  * (SC / VSC / red flag / formation lap / green flag) and the per-player flag pills (black-and-orange flag, blue flag,
- * VSC delta, give-back countdown, safety-car queue, unserved time penalty, mandatory stop still open). Everything
+ * minimum time, give-back countdown, safety-car duty, unserved time penalty, mandatory stop still open). Everything
  * reads world.session.control / car.flags defensively:
  * a world without them (old tests, fake worlds) behaves like 'green' with no flags.
  */
-import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, RedFlagState, WorldState } from '../../core/types';
+import type { CarEntry, CarFlagState, RaceControlMode, RaceControlState, RedFlagState, SafetyCarDuty, SafetyCarStage, WorldState } from '../../core/types';
 import { AttrSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
 import { fin, formatSeconds } from './labels';
 import { RULEBOOK, setLapLimit } from '../../data/rulebook';
+import { LINE_GAP, lineLeader } from '../../race/safetyCar';
 import { setLapsDue } from '../../race/tyreSets';
 
 /** How long the green flag stays up after a neutralisation ends (s). */
@@ -50,7 +51,7 @@ export function flagsOf(car: CarEntry): CarFlagState {
     shown: f.shown ?? 'none',
     delta: typeof f.delta === 'number' && Number.isFinite(f.delta) ? f.delta : null,
     giveBack: f.giveBack ?? null,
-    queuing: f.queuing === true,
+    duty: f.duty ?? null,
     blackOrange: bo && typeof bo.crossingsLeft === 'number' ? { crossingsLeft: Math.max(1, Math.round(fin(bo.crossingsLeft, 1))) } : null,
     mandatoryStop: f.mandatoryStop === true,
   };
@@ -76,14 +77,15 @@ export const MANDATORY_STOP_TEXT = '強制進站：尚未使用第二種乾地�
 
 /**
  * Strip content for a mode; null = no strip (green). `reason` is control.reason (zh-TW, '' = none), `red` the stage of
- * a stopped race and `time` the world time its clock is read at.
+ * a stopped race, `time` the world time its clock is read at and `stage` where the safety car procedure stands.
  */
-export function stripSpec(mode: RaceControlMode, reason: string, red: RedFlagState | null = null, time = 0): StripSpec | null {
+export function stripSpec(mode: RaceControlMode, reason: string, red: RedFlagState | null = null, time = 0, stage: SafetyCarStage | null = null): StripSpec | null {
   const sub = typeof reason === 'string' ? reason : '';
   const left = red ? Math.max(0, red.until - time) : 0;
   switch (mode) {
     case 'sc':
-      return { tone: 'yellow', title: '安全車', sub };
+      if (stage === 'lapped') return { tone: 'yellow', title: '安全車 — 被套圈的車可以超車', sub: '超過領先圈的車和安全車　安全車下一圈進站' };
+      return { tone: 'yellow', title: stage === 'joining' ? '安全車出動' : '安全車', sub };
     case 'scEnding':
       return { tone: 'yellow', title: '安全車本圈進站', sub };
     case 'vsc':
@@ -131,15 +133,15 @@ export function modeChip(mode: RaceControlMode): string {
 
 export type DeltaClass = 'ok' | 'warn' | 'bad';
 
-/** VSC delta colour class: >= 0.3 ok, 0..0.3 warn, < 0 bad. */
+/** Minimum-time delta colour class: >= 0.3 ok, 0..0.3 warn, < 0 bad. */
 export function deltaClass(delta: number): DeltaClass {
   if (!Number.isFinite(delta) || delta < 0) return 'bad';
   return delta >= VSC_DELTA_OK ? 'ok' : 'warn';
 }
 
-export function formatVscDelta(delta: number): string {
+export function formatDelta(delta: number): string {
   const d = fin(delta);
-  return `VSC 差值 ${d < 0 ? '-' : '+'}${Math.abs(d).toFixed(2)}`;
+  return `最短時間 ${d < 0 ? '-' : '+'}${Math.abs(d).toFixed(2)}`;
 }
 
 /** Whole seconds left, rounded up, never negative. */
@@ -156,6 +158,13 @@ export const QUEUE_TEXT = '跟隨安全車 — 禁止超車';
 /** Queue pill while the safety-car limiter assist caps the throttle. */
 export const QUEUE_LIMITED_TEXT = '安全車限速中 — 禁止超車';
 
+/** Queue pill of a car the safety car procedure asks something else of: what, and what then. */
+export const DUTY_TEXT: Readonly<Record<Exclude<SafetyCarDuty, 'queue'>, readonly [string, string]>> = {
+  waved: ['安全車綠燈 — 請超過安全車', '不得超越其他車，繞一圈接到隊尾'],
+  unlap: ['可以解套 — 超過領先圈的車和安全車', '再繞一圈接到隊尾'],
+  restart: ['禁止超車 — 過終點線才開放', ''],
+};
+
 /** Queue pill of a car that lost its grid slot on the formation lap. */
 export const PIT_START_TEXT = '維修道起跑 — 全場通過後放行';
 
@@ -163,6 +172,14 @@ export const PIT_START_TEXT = '維修道起跑 — 全場通過後放行';
 export function queueGapText(position: number, interval: number): string {
   if (!(position > 1) || !Number.isFinite(interval) || interval <= 0) return '';
   return `前車 ${formatSeconds(interval, 1)} 秒`;
+}
+
+/** Its place in the line: the leader has to stay within ten car lengths of the safety car (55.10). */
+function lineText(car: CarEntry, world: WorldState): string {
+  const sc = controlOf(world)?.safetyCar;
+  if (sc?.stage !== 'out' || lineLeader(world) !== car) return queueGapText(fin(car.timing?.position, 1), fin(car.timing?.interval, -1));
+  const gap = Math.hypot(sc.x - car.phys.x, sc.z - car.phys.z);
+  return `安全車 ${Math.round(gap)} 公尺，保持在 ${Math.round(LINE_GAP * car.spec.length)} 公尺內`;
 }
 
 /** Per-sector flag level: 0 green, 1 yellow, 2 double yellow (anything else -> 0). */
@@ -219,7 +236,7 @@ export class RaceControlStrip {
       this.greenLeft = mode === 'green' && isNeutralMode(this.prev) ? GREEN_FLAG_SECONDS : 0;
     }
     this.prev = mode;
-    let spec = stripSpec(mode, control?.reason ?? '', control?.red ?? null, world.time);
+    let spec = stripSpec(mode, control?.reason ?? '', control?.red ?? null, world.time, control?.safetyCar?.stage);
     if (!spec && this.greenLeft > 0) {
       this.greenLeft -= Math.max(0, fin(dt));
       if (this.greenLeft > 0) spec = GREEN_FLAG_SPEC;
@@ -245,7 +262,7 @@ interface Pill {
 }
 
 /**
- * Pills of one player view: black-and-orange flag, blue flag, give-back, VSC delta, SC queue, and the pit-stop duties
+ * Pills of one player view: black-and-orange flag, blue flag, give-back, minimum time, safety car duty, and the pit-stop duties
  * (an unserved time penalty, the mandatory stop still open).
  */
 export class FlagStack {
@@ -283,7 +300,6 @@ export class FlagStack {
 
   update(car: CarEntry, world: WorldState): void {
     const flags = flagsOf(car);
-    const mode = modeOf(world);
     const active = car.status !== 'retired' && car.status !== 'finished';
 
     const bo = active ? flags.blackOrange : null;
@@ -304,7 +320,7 @@ export class FlagStack {
     const d = active ? flags.delta : null;
     this.delta.show.set(d !== null);
     if (d !== null) {
-      this.delta.text.set(formatVscDelta(d));
+      this.delta.text.set(formatDelta(d));
       this.delta.cls.set(deltaClass(d));
     }
 
@@ -312,16 +328,19 @@ export class FlagStack {
     this.giveBack.show.set(gb !== null);
     if (gb) this.giveBack.text.set(giveBackText(world.cars[gb.carId]?.abbr ?? `#${gb.carId}`, gb.timeLeft));
 
-    const q = active && flags.queuing && (mode === 'sc' || mode === 'scEnding');
+    const duty = active ? flags.duty : null;
     // (online, a guest knows it from where its car stands at the start)
     const pitStart = active && (car.race?.pitStart === true || (car.pit?.phase === 'lane' && world.session.phase === 'lights'));
-    this.queue.show.set(q || pitStart);
+    this.queue.show.set(duty !== null || pitStart);
     if (pitStart) {
       this.queue.text.set(PIT_START_TEXT);
       this.queue.extra.set('');
-    } else if (q) {
+    } else if (duty === 'queue') {
       this.queue.text.set(car.assists?.scLimiter === true ? QUEUE_LIMITED_TEXT : QUEUE_TEXT);
-      this.queue.extra.set(queueGapText(fin(car.timing?.position, 1), fin(car.timing?.interval, -1)));
+      this.queue.extra.set(lineText(car, world));
+    } else if (duty) {
+      this.queue.text.set(DUTY_TEXT[duty][0]);
+      this.queue.extra.set(DUTY_TEXT[duty][1]);
     }
 
     const pen = active ? unservedPenaltySec(car, world) : 0;

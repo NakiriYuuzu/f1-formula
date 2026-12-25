@@ -2,7 +2,7 @@
  * Small shared helpers for the race runtime: event emission, safe numbers, car-state predicates,
  * projection write-back and the crossing-time interpolation used by timing.
  */
-import type { CarEntry, GameEvent, TrackProjection, WorldState } from '../core/types';
+import type { CarEntry, GameEvent, RaceControlMode, TrackProjection, WorldState } from '../core/types';
 
 /** Cap on undrained events kept in the world (protects memory if a consumer never drains). */
 const MAX_PENDING_EVENTS = 20_000;
@@ -26,6 +26,21 @@ export const hasIncident = (world: WorldState, carId: number): boolean => world.
 /** Car is still racing (may still cross lines / finish). */
 export const isRacing = (car: CarEntry): boolean =>
   car.status === 'running' || car.status === 'pitting' || car.status === 'grid';
+
+/** First car still racing in classification order. */
+export const raceLeader = (world: WorldState): CarEntry | null =>
+  world.race.order.map((id) => world.cars[id]).find((car) => car && (car.status === 'running' || car.status === 'pitting')) ?? null;
+
+export function setMode(world: WorldState, mode: RaceControlMode, reason: string): void {
+  const c = world.session.control;
+  if (c.mode === mode) return;
+  const previous = c.mode;
+  c.mode = mode;
+  c.since = world.time;
+  c.reason = reason;
+  if (mode === 'green') world.race.greenAt = world.time;
+  emit(world, { type: 'raceControl', mode, previous, reason });
+}
 
 /** Write the runtime-owned projection fields into the physics state (a wreck's height counts from the road). */
 export function applyProjection(car: CarEntry, proj: TrackProjection): void {

@@ -12,6 +12,7 @@ import { COMPOUND_INFO } from '../../core/defaults';
 import { clamp01 } from '../../core/math';
 import { fuelPerKm } from '../../physics/index';
 import { fuelTank, lapsToGo } from '../../race/index';
+import { towOver } from '../../race/wake';
 import { forwardDistance } from '../../track/loop';
 import { enduranceFuelCall } from './endurance';
 import { AttrSlot, DashSlot, ScaleSlot, ShowSlot, TextSlot, el, svgEl } from './dom';
@@ -26,10 +27,12 @@ const DISC_WINDOW = { lo: 330, hi: 950 };
 const LED_COLORS = ['g', 'g', 'g', 'g', 'r', 'r', 'r', 'b', 'b', 'b'] as const;
 /** Fraction of the idle→shift range before the shift point where the first LED lights. */
 const LED_SPAN = 0.28;
-/** Aero-wake pill: shown above this speed (m/s) for a wake multiplier below WAKE_SHOWN; dirty air while cornering
- * above WAKE_CORNER_G (g), else the tow. */
+/** Aero-wake pill, shown above this speed (m/s): dirty air while cornering above WAKE_CORNER_G (g) with a front downforce
+ * below DIRTY_SHOWN; else the tow, but only while it takes the car closer to the one ahead. (In a race there is some tow most
+ * of the time, and the car ahead has one too: TOW_SHOWN is by how much more of its drag it takes.) */
 const WAKE_MIN_SPEED = 30;
-const WAKE_SHOWN = 0.97;
+const DIRTY_SHOWN = 0.9;
+const TOW_SHOWN = 0.03;
 const WAKE_CORNER_G = 1.2;
 /** Gauge arcs, in degrees clockwise from 3 o'clock on a 100 x 100 viewBox centred at 50,50 (y points down). */
 const RPM_START = 135;
@@ -65,12 +68,11 @@ function arc(parent: Element, d: string, track: string, fill: string): SVGPathEl
   return svgEl('path', { d, class: fill, pathLength: 100 }, parent);
 }
 
-/** Aero-wake pill content for a car (null = clean air, slow, or the rule is off). */
-export function wakeIndicator(wake: AeroWake | undefined, speed: number, gLat: number): { state: 'tow' | 'dirty'; text: string } | null {
+/** Aero-wake pill content for a car with `over` (race/wake.ts towOver) more tow than the one ahead (null = nothing to tell, or slow). */
+export function wakeIndicator(wake: AeroWake | undefined, over: number, speed: number, gLat: number): { state: 'tow' | 'dirty'; text: string } | null {
   if (!wake || !(fin(speed) > WAKE_MIN_SPEED)) return null;
-  if (fin(wake.frontDownforce, 1) < WAKE_SHOWN && Math.abs(fin(gLat)) > WAKE_CORNER_G) return { state: 'dirty', text: '髒空氣' };
-  if (fin(wake.drag, 1) < WAKE_SHOWN) return { state: 'tow', text: '吸尾流' };
-  return null;
+  if (Math.abs(fin(gLat)) > WAKE_CORNER_G) return fin(wake.frontDownforce, 1) < DIRTY_SHOWN ? { state: 'dirty', text: '髒空氣' } : null;
+  return fin(over) > TOW_SHOWN ? { state: 'tow', text: '吸尾流' } : null;
 }
 
 /** Measures real fuel consumption per metre from consecutive frames, and the load the car started with. */
@@ -309,7 +311,7 @@ export class TelemetryPanel {
     this.drsState.set(p.drs.open ? 'open' : p.drs.available ? 'available' : p.drs.eligible ? 'eligible' : 'off');
     this.limiter.set(p.limiter);
     const racing = car.status === 'running' && car.pit.phase === 'none';
-    const wake = racing ? wakeIndicator(car.race?.wake, p.speed, p.gLat) : null;
+    const wake = racing ? wakeIndicator(car.race?.wake, towOver(world, track, car), p.speed, p.gLat) : null;
     this.wake.set(wake !== null);
     if (wake) {
       this.wakeText.set(wake.text);

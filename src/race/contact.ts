@@ -128,7 +128,7 @@ const WING_HOLDS = 6000;
 /** Seconds after that in which what is behind the wing meets the other car: one hit, with the damage of one. */
 const WING_GAP = 0.25;
 
-const collidable = (world: WorldState, car: CarEntry): boolean =>
+export const collidable = (world: WorldState, car: CarEntry): boolean =>
   (car.status !== 'retired' || car.race.hazard) && car.pit.phase === 'none' && !car.race.netGhost && !inGarage(world, car);
 
 /** Car-vs-car contacts for all close pairs (deterministic id order). */

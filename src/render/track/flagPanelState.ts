@@ -1,15 +1,16 @@
 /**
  * Marshal light panel state machine (pure, allocation-free per update). Per sector it turns the race-control
  * state (mode + sector flags) into one atlas cell: dark, steady / flashing yellow, 'VSC' / 'SC' lettering, red, or
- * green for GREEN_HOLD_S after a sector (or the whole track) stops being under caution.
+ * green for a while after a sector (or the whole track) stops being under caution.
  */
 import type { RaceControlMode } from '../../core/types';
 
 /** Atlas cells of the panel texture (left → right). */
 export const PANEL_CELL = { dark: 0, yellow: 1, vsc: 2, sc: 3, red: 4, green: 5 } as const;
 export const PANEL_CELL_COUNT = 6;
-/** Seconds the panels show green after the caution ends. */
+/** Seconds the panels show green after the caution ends, and after a VSC (56.7). */
 export const GREEN_HOLD_S = 4;
+export const VSC_GREEN_S = 30;
 /** Flash rate (Hz) of double-yellow and of VSC / SC lettering (on for half of each cycle). */
 export const PANEL_FLASH_HZ = 1.5;
 /** Time jump (s) backwards that counts as a replay seek / flashback (state restarts without a green phase). */
@@ -74,11 +75,11 @@ export class FlagPanelState {
     let changed = false;
     for (let i = 0; i < this.sectors; i++) {
       const c = cautionOf(rc, i);
-      const wasActive = this.active[i] === 1;
+      const was = this.active[i];
       if (!this.primed) this.greenUntil[i] = Number.NEGATIVE_INFINITY;
-      else if (wasActive && c === 0) this.greenUntil[i] = t + GREEN_HOLD_S;
+      else if (was !== 0 && c === 0) this.greenUntil[i] = t + (was === 3 ? VSC_GREEN_S : GREEN_HOLD_S);
       else if (c !== 0) this.greenUntil[i] = Number.NEGATIVE_INFINITY;
-      this.active[i] = c !== 0 ? 1 : 0;
+      this.active[i] = c;
       let cell: number = PANEL_CELL.dark;
       switch (c) {
         case 1:

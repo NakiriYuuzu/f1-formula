@@ -29,6 +29,7 @@ import { SC_CENTRE_ON, SC_HEAD_GAIN, SC_POD_OFF, SC_POD_ON, lightBarPhase, wheel
 /** Livery colours (sRGB hex). */
 export const SC_LIVERY = { vermilion: '#e8431f', teal: '#1fb5a6', text: '#f4f6f8', dark: '#0b0c0e' } as const;
 const AMBER = new THREE.Color('#ffa012');
+const GREEN = new THREE.Color('#12ff50');
 
 /** Paint the livery atlas (transparent background; decal meshes project it onto the body). */
 export function paintSafetyCarLivery(ctx: CanvasRenderingContext2D): void {
@@ -180,14 +181,14 @@ export function createSafetyCar(opts: SafetyCarOptions = {}): SafetyCarModel {
   }
 
   let lastLevel = -1;
-  const setLevels = (phase: 0 | 1 | null): void => {
-    const code = phase === null ? 2 : phase;
+  const setLevels = (phase: 0 | 1 | null, green = false): void => {
+    const code = phase === null ? 4 : phase + (green ? 2 : 0);
     if (code === lastLevel) return;
     lastLevel = code;
     const l = phase === 0 ? SC_POD_ON : SC_POD_OFF;
     const r = phase === 1 ? SC_POD_ON : SC_POD_OFF;
-    podMatL.color.copy(AMBER).multiplyScalar(l);
-    podMatR.color.copy(AMBER).multiplyScalar(r);
+    podMatL.color.copy(green ? GREEN : AMBER).multiplyScalar(l);
+    podMatR.color.copy(green ? GREEN : AMBER).multiplyScalar(r);
     centreMat.color.setScalar(phase === null ? SC_POD_OFF : SC_CENTRE_ON);
   };
   setLevels(null);
@@ -206,7 +207,7 @@ export function createSafetyCar(opts: SafetyCarOptions = {}): SafetyCarModel {
       root.rotation.set(-(Number.isFinite(state.pitch) ? (state.pitch as number) : 0), state.yaw, 0, 'YXZ');
       const spin = wheelSpinAngle(state.wheelSpin);
       for (const s of spinners) s.rotation.x = spin;
-      setLevels(lightBarPhase(time, state.lightsOn === true));
+      setLevels(lightBarPhase(time, state.lightsOn === true), state.greenLight);
     },
     hide() {
       root.visible = false;

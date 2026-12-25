@@ -113,8 +113,8 @@ export function rolling(plan: Plan, from: number, to: number): Curve {
   return new Curve(keys.map(([t, a]) => [t, a - way / RADIUS]));
 }
 
-/** Where a man on his way is, and the wheel he may roll or the jack he pulls (none: NaN), every TICK from FIRST on: x, z, x, z. */
-type Way = Float32Array;
+/** Where a man on his way is, and the wheel he may roll or the jack he pulls (none: NaN), every TICK from FIRST on: x, z, x, z. Up to tick `from` and after tick `to` nothing of it moves. */
+interface Way { at: Float32Array; from: number; to: number }
 const FIRST = -14, TICK = .1, TICKS = 300;
 /** What somebody has with him instead of a wheel: a jack, always before him. */
 export const JACK = 2;
@@ -125,7 +125,9 @@ const MAN = .34, WHEEL = .5, TROLLEY = .45;
 /** He sets out at `a` and is there at `b`. wheel: one beside him, on his left or right (-1). yaw: he has turned this way at `end`, with that before him. With a jack he begins to turn from yaw0 at `begin`. bow: see Plan.go. */
 function way(a: number, b: number, x0: number, z0: number, x1: number, z1: number, wheel: number, yaw?: number, end = b, yaw0 = 0, begin = a, bow = 0): Way {
   const out = new Float32Array(TICKS * 4), d = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / d, dz = (z1 - z0) / d;
+  const tick = (t: number) => Math.round((t - FIRST) / TICK), from = tick(Math.min(a - .6, begin, end - 1.1)) - 1, to = tick(Math.max(b, end)) + 1;
   for (let n = 0, o = 0, i = 1; n < TICKS; n++, o += 4) {
+    if (n && (n <= from || n > to)) { for (let c = o; c < o + 4; c++) out[c] = out[c - 4]; continue; }
     const s = Math.max(0, Math.min(1, (FIRST + n * TICK - a) / (b - a)));
     while (s > PACE[i][0]) i++;
     const [u, v] = PACE[i - 1], [w, y] = PACE[i], share = v + (y - v) * (s - u) / (w - u);
@@ -137,14 +139,19 @@ function way(a: number, b: number, x0: number, z0: number, x1: number, z1: numbe
     const before = yaw === undefined ? 0 : span(t, end - 1.1, end - .3), ahead = ROLL + (AHEAD - ROLL) * before, beside = BESIDE * wheel * (1 - before);
     out[o + 2] = out[o] + ahead * Math.sin(facing) + beside * Math.cos(facing); out[o + 3] = out[o + 1] + ahead * Math.cos(facing) - beside * Math.sin(facing);
   }
-  return out;
+  return { at: out, from, to };
 }
 /** How far two of them get into each other (m), with what they have. It does not go on beyond `most`. */
 function clash({ way: p, has: a }: Went, { way: q, has: b }: Went, most: number): number {
   let worst = 0;
-  for (let o = 0; o < p.length; o += 4) for (let i = 0; i < 4; i += 2) for (let j = 0; j < 4; j += 2) {
-    const dx = p[o + i] - q[o + j], dz = p[o + i + 1] - q[o + j + 1], room = Math.min(.84, (i ? a : MAN) + (j ? b : MAN)), d = dx * dx + dz * dz;
-    if (d < room * room && (worst = Math.max(worst, room - Math.sqrt(d))) >= most) return worst;
+  for (let n = 0; n < TICKS; n++) {
+    // While both stand it is as it was a tick ago.
+    if (n && (n <= p.from || n > p.to) && (n <= q.from || n > q.to)) continue;
+    const o = 4 * n;
+    for (let i = 0; i < 4; i += 2) for (let j = 0; j < 4; j += 2) {
+      const dx = p.at[o + i] - q.at[o + j], dz = p.at[o + i + 1] - q.at[o + j + 1], room = Math.min(.84, (i ? a : MAN) + (j ? b : MAN)), d = dx * dx + dz * dz;
+      if (d < room * room && (worst = Math.max(worst, room - Math.sqrt(d))) >= most) return worst;
+    }
   }
   return worst;
 }
@@ -213,6 +220,7 @@ export class PitCrew {
     this.person(21, 1, 4, true);
     this.jobs = new Jobs(this);
     for (const { plan, group } of this.people) plan.settle(u => { this.set({ u, length: SCRIPT, live: 0 }); return this.groups[group]; });
+    this.jobs.exchanges();
   }
   private readonly jobs: Jobs;
   /** what the men do who have other work than the wheels, by their number */

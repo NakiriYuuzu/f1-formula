@@ -37,6 +37,8 @@ export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRaci
   dash?(read: (carId: number) => DashReading | undefined): void;
   /** Only the WebGPU view has this. */
   stats?(): RaceViewStats;
+  /** The camera a view was last drawn with (the play recorder). */
+  getCamera?(viewIndex: number): { matrixWorld: { elements: ArrayLike<number> } } | null;
 };
 export interface RaceViewOptions extends RaceSceneOptions {
   /** the race stays too slow even at the renderer's lowest resolution (or crawls): the owner may step the quality tier down */

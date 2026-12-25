@@ -151,7 +151,7 @@ test('dirty air: the lateral limit planned with is the one the wheels reach', ()
   const [a, b] = world.cars;
   for (const c of world.cars) c.phys.s = 3000;
   Object.assign(a!.phys, { s: 1000, lateral: 0, speed: 60 });
-  Object.assign(b!.phys, { s: 1010, lateral: 0, speed: 60 });
+  Object.assign(b!.phys, { s: 1008, lateral: 0, speed: 60 });
   a!.status = b!.status = 'running';
   const wake = aeroWake(world, track, a!);
   expect(wake.rearDownforce).toBeLessThan(0.9);

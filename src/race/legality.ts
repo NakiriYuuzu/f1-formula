@@ -1,28 +1,40 @@
 /**
  * Overtaking legality under race control: a pass during the formation lap, under the (virtual) safety car or inside
  * a yellow-flag sector must be undone within GIVE_BACK_SEC (car.flags.giveBack + 'controlWarning'), otherwise the
- * passer gets a time penalty. Passes of cars in the pit lane, retired / stopped cars or much slower cars are legal, and
- * so is taking back a place from a car that still owes it.
+ * passer gets a time penalty. Behind the safety car the ban is each car's own (CarFlagState.duty): from the order until the
+ * car has crossed the Line after the safety car has gone in. Passes of cars in the pit lane, retired / stopped cars or much
+ * slower cars are legal, and so is passing a car that has to let us by (letsPass).
  */
 import type { BuiltTrack, CarEntry, RaceControlMode, WorldState } from '../core/types';
 import { RULEBOOK } from '../data/rulebook';
+import { signedDeltaS } from '../track/track';
 import { fin, emit } from './events';
 import { radioPenalty } from './radio';
 
 /** Seconds to give an illegally gained position back, and the time penalty (s) for not doing it. */
 export const { giveBackSec: GIVE_BACK_SEC, seconds: ILLEGAL_PASS_PENALTY } = RULEBOOK.penalties.illegalPass.value;
 
-const NO_PASS_MODES: readonly RaceControlMode[] = ['formation', 'sc', 'scEnding', 'vsc', 'vscEnding', 'red'];
+const NO_PASS_MODES: readonly RaceControlMode[] = ['formation', 'vsc', 'vscEnding', 'red'];
+/** A car this far (m) ahead on the road has passed, this far behind has dropped back. */
+const PASSED = 4;
+/** Below this speed (m/s) a car stands: no place can be given back to it. */
+const STANDS = 1;
 
 export function sectorOf(track: BuiltTrack, s: number): number {
   const st = track.sectorStarts;
   return s >= st[2] ? 2 : s >= st[1] ? 1 : 0;
 }
 
+/** The car runs behind the safety car or under the virtual one. */
+export function isNeutralised(world: WorldState, car: CarEntry): boolean {
+  const { mode } = world.session.control;
+  return car.flags.duty !== null || mode === 'vsc' || mode === 'vscEnding';
+}
+
 /** Overtaking is not allowed for this car right now (neutralisation or yellow flag in its sector). */
 export function overtakingBanned(world: WorldState, track: BuiltTrack, car: CarEntry): boolean {
   const c = world.session.control;
-  if (NO_PASS_MODES.includes(c.mode)) return true;
+  if (car.flags.duty || NO_PASS_MODES.includes(c.mode)) return true;
   return (c.sectorFlags[sectorOf(track, car.phys.s)] ?? 0) > 0;
 }
 
@@ -33,15 +45,20 @@ export function applyTimePenalty(world: WorldState, car: CarEntry, seconds: numb
   radioPenalty(world, car, seconds, reason);
 }
 
-/** Called for every classification swap (passer moved ahead of passed). */
+/** `other` may be passed where overtaking is banned: it owes `car` the place, or `car` unlaps itself (55.13). */
+export const letsPass = (car: CarEntry, other: CarEntry): boolean =>
+  other.flags.giveBack?.carId === car.id || (car.flags.duty === 'unlap' && other.flags.duty !== 'unlap');
+
 /** Much slower than the car behind, pulling over with a failure or spinning: it may be passed. */
 const inTrouble = (behind: CarEntry, car: CarEntry): boolean =>
   fin(car.phys.speed) < Math.max(0, fin(behind.phys.speed)) * 0.5 || car.ai.failing || car.ai.crashTimer > 0;
 
+/** Called for every pass: a classification swap (passer moved ahead of passed), or one of a car on another lap. */
 export function notePass(world: WorldState, track: BuiltTrack, passer: CarEntry, passed: CarEntry): void {
   if (world.config.kind !== 'race' || passer.flags.giveBack) return;
-  // taking back a place the other car owes us (it passed illegally) restores the order
-  if (passed.flags.giveBack?.carId === passer.id) return;
+  if (letsPass(passer, passed)) return;
+  // (a car of the line keeps its pace: one on its way past that drops back beside it has not been overtaken)
+  if (passed.flags.duty === 'unlap' && passer.flags.duty !== 'unlap') return;
   if (!overtakingBanned(world, track, passer)) return;
   if (passed.pit.phase !== 'none' || passed.status === 'retired' || passed.status === 'finished') return;
   if (inTrouble(passer, passed)) return;
@@ -49,8 +66,37 @@ export function notePass(world: WorldState, track: BuiltTrack, passer: CarEntry,
   emit(world, { type: 'controlWarning', carId: passer.id, reason: `請讓回位置給 ${passed.abbr}` });
 }
 
+const lapsApart = (track: BuiltTrack, a: CarEntry, b: CarEntry): boolean => Math.abs(a.timing.progress - b.timing.progress) > track.length / 2;
+
+/**
+ * Behind the safety car and under the virtual one, cars on different laps may not pass each other either, and the order
+ * does not show it: `car.race.passing` holds the cars it has drawn level with, until it is past them or behind again.
+ */
+export function noteLappedPasses(world: WorldState, track: BuiltTrack): void {
+  const onTrack = (car: CarEntry): boolean => car.status === 'running' && car.pit.phase === 'none';
+  for (const car of world.cars) {
+    const r = car.race;
+    const watched = onTrack(car) && isNeutralised(world, car);
+    r.passing = r.passing.filter((id) => watched && onTrack(world.cars[id]) && signedDeltaS(track, world.cars[id].phys.s, car.phys.s) > -PASSED);
+    if (!watched) continue;
+    for (const o of world.cars) {
+      if (o === car || !onTrack(o) || !lapsApart(track, car, o)) continue;
+      const lead = signedDeltaS(track, o.phys.s, car.phys.s);
+      if (lead > 0 && lead < track.length / 4 && signedDeltaS(track, o.race.ctlS, r.ctlS) <= 0) {
+        // (one that takes its place back does not pass)
+        if (o.race.passing.includes(car.id)) o.race.passing = o.race.passing.filter((id) => id !== car.id);
+        else r.passing.push(o.id);
+      }
+      if (lead > PASSED && r.passing.includes(o.id)) {
+        r.passing = r.passing.filter((id) => id !== o.id);
+        notePass(world, track, car, o);
+      }
+    }
+  }
+}
+
 /** Count down / resolve pending give-backs (race running). */
-export function stepGiveBack(world: WorldState, dt: number): void {
+export function stepGiveBack(world: WorldState, track: BuiltTrack, dt: number): void {
   for (const car of world.cars) {
     const gb = car.flags.giveBack;
     if (!gb) continue;
@@ -60,10 +106,11 @@ export function stepGiveBack(world: WorldState, dt: number): void {
       other.status === 'retired' ||
       other.status === 'finished' ||
       other.pit.phase !== 'none' ||
+      other.phys.speed < STANDS ||
       car.status === 'retired' ||
       car.status === 'finished' ||
       // behind again in the classification (its hysteresis), so the pass back is still seen as owed by notePass
-      car.timing.position > other.timing.position;
+      (lapsApart(track, car, other) ? signedDeltaS(track, other.phys.s, car.phys.s) < -PASSED : car.timing.position > other.timing.position);
     if (done) {
       car.flags.giveBack = null;
       continue;

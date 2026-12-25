@@ -78,7 +78,7 @@ export {
 } from './strategy';
 export { aiPlan, planStopMade, planText, windowText, type PlanStop, type StopPlan } from './plans';
 export { alongSpeed, isObstacle, paceOf } from './traffic';
-export { safetyCarCap } from './neutral';
+export { limiterTarget, safetyCarCap, type LineTarget } from './neutral';
 
 const fin = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 

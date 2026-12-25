@@ -161,18 +161,26 @@ export interface CarRaceInternal {
   brokenStill: number;
   /** black-and-orange flag: completed laps when it was shown (-1 = not shown) */
   blackOrangeLaps: number;
-  /** s at the previous race-control step (VSC delta / formation distance) */
+  /** s at the previous race-control step (minimum time, line crossings, formation distance) */
   ctlS: number;
-  /** VSC: penalty already given this period; cooldown of the next 'controlWarning' */
-  vscPenalised: boolean;
+  /** minimum time: its best value (s) since the last marshal post, and whether this neutralisation has cost a penalty yet */
+  deltaBest: number;
+  deltaPenalised: boolean;
+  /** seconds until the next 'controlWarning' */
   warnCooldown: number;
+  /** safety car: how often the car has crossed the first safety car line since the order (55.7), and whether it was a lap
+   * down at the Line after the second time (55.13; null: not there yet) */
+  scLines: number;
+  scLapped: boolean | null;
   /** blue flag: id of the car lapping us (-1 none) and seconds since it was last close */
   blueFor: number;
   blueTimer: number;
   /** marshal sector the car is in, and whether it entered it in this step */
   post: number;
   atPost: boolean;
-  /** safety car: seconds the race leader has been ahead of it after it picked the leader up (0 = behind) */
+  /** neutralised: cars on another lap it has drawn level with (legality.ts noteLappedPasses) */
+  passing: number[];
+  /** seconds since the car went past the safety car without being told to (0 = it has not, or it has dropped back) */
   scAheadTime: number;
   /** aero wake the car ran in at its last physics step (HUD) */
   wake: AeroWake;
@@ -256,19 +264,10 @@ export interface WorldRaceInternal {
   /** leader lap of the latest random-incident draw and the world time a drawn incident happens (null = none) */
   incidentDrawLap: number;
   incidentDueAt: number | null;
-  /** leader's completed laps when the safety car was deployed / when it left the track (-1 = n/a) */
-  scDeployLaps: number;
-  scGoneLaps: number;
-  /** distance (m) the safety car has driven down the pit lane after coming in (-1 = on track) */
-  scPitDist: number;
-  /** the safety car waits in the pit lane (not on the scene) to be released in front of the leader */
-  scHeld: boolean;
-  /** distance (m) the safety car still drives down the pit lane before it rejoins at pit.exit (-1 = on track) */
-  scExitDist: number;
-  /** the safety car has picked up the race leader (until then the cars in between are waved past) */
-  scPickedUp: boolean;
-  /** world time the safety car was due in but the leader had not closed up (null = n/a) */
+  /** safety car: world time since when nothing but the line has kept it out (null: something has), and the lap of the
+   * leader it comes in at the end of, once the lapped cars have been let go */
   scDueSince: number | null;
+  scInLap: number;
   /** red flag: world time the last player's car came to rest in the pit lane (null = one is still out) */
   redPlayersIn: number | null;
   /** world time a neutralisation ended / each sector flag cleared (green flag display) */

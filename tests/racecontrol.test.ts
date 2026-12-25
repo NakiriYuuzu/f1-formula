@@ -103,34 +103,38 @@ const finite = (w: WorldState): boolean => w.cars.every((c) => Number.isFinite(c
 beforeEach(useFictionalRoster);
 
 describe('safety car', () => {
-  test('leaves the pit lane in front of the leader, queues the field without position changes, comes in with a lap of notice, restarts green with DRS locked for two laps', () => {
+  test('leaves the pit lane at once, queues the field without position changes, comes in with a lap of notice, restarts green with DRS locked for two laps', () => {
     const { world, track } = race({ layout: 'highland-ridge', laps: 6 });
     run(world, track, 40);
     expect(world.session.phase).toBe('running');
     expect(forceIncident(world, track, 'sc')).toBe(true);
     const c = world.session.control;
     expect(c.mode).toBe('sc');
-    // waits in the pit lane, then rejoins at the pit exit as the leader approaches and picks it up
-    expect(c.safetyCar.onTrack).toBe(false);
-    expect(world.race.scHeld).toBe(true);
-    run(world, track, track.referenceLapTime * 1.5, (w) => w.session.control.safetyCar.onTrack);
-    expect(c.safetyCar.onTrack).toBe(true);
-    expect(world.race.scExitDist).toBeGreaterThan(0);
+    // down the pit lane and out, wherever the leader is; then the leader catches up with it
+    expect(c.safetyCar).toMatchObject({ onTrack: true, stage: 'joining' });
     expect(c.safetyCar.lateral * track.pit.side).toBeGreaterThan(sampleAt(track, track.halfWidth, c.safetyCar.s));
     expect(buildRenderFrame(world, track).safetyCar).toBeTruthy();
-    run(world, track, 40, (w) => w.race.scPickedUp);
-    expect(world.race.scPickedUp).toBe(true);
+    run(world, track, 15, () => c.safetyCar.stage === 'out');
+    expect(c.safetyCar.stage).toBe('out');
+    run(world, track, track.referenceLapTime * 3, () => forwardDistance(track, world.cars[world.race.order[0]].phys.s, c.safetyCar.s) < 60);
+    expect(forwardDistance(track, world.cars[world.race.order[0]].phys.s, c.safetyCar.s)).toBeLessThan(60);
 
-    // let the queue form, then no running car may gain a place on track (pit stops / the stricken car aside)
-    run(world, track, 25);
+    // "in this lap": how much of the lap is left then, and its lights
+    let called: { left: number; lightsOn: boolean } | null = null;
+    const listen = (): void => {
+      if (c.mode === 'scEnding') called ??= { left: forwardDistance(track, c.safetyCar.s, track.pit.entry), lightsOn: c.safetyCar.lightsOn };
+    };
+    // let the queue form, then no running car may gain a place on track until the race is on again (pit stops / the stricken car aside)
+    run(world, track, 25, () => (listen(), false));
     const orderAt = (w: WorldState): number[] =>
       w.race.order.filter((id) => w.cars[id].status === 'running' && w.cars[id].pit.phase === 'none' && !w.cars[id].ai.failing);
     let illegalGains = 0;
     let prev = orderAt(world);
     // and no car drives through the safety car (it passes slower cars / hazards on the other side)
     let minGap = Infinity;
-    run(world, track, 400, (w) => {
-      if (w.session.control.mode !== 'sc') return true;
+    run(world, track, 800, (w) => {
+      listen();
+      if (c.mode === 'green') return true;
       for (const o of w.cars) {
         if (o.status === 'retired' || o.pit.phase !== 'none') continue;
         minGap = Math.min(minGap, Math.hypot(o.phys.x - c.safetyCar.x, o.phys.z - c.safetyCar.z));
@@ -145,15 +149,12 @@ describe('safety car', () => {
     });
     expect(illegalGains).toBe(0);
     expect(minGap).toBeGreaterThan(3);
-    expect(world.session.control.mode).toBe('scEnding');
-    // "in this lap" with most of the lap still to go
-    expect(forwardDistance(track, c.safetyCar.s, track.pit.entry)).toBeGreaterThan(track.length * 0.4);
-    expect(world.session.control.safetyCar.lightsOn).toBe(false);
-
-    run(world, track, 400, (w) => w.session.control.mode === 'green');
+    // called in with most of the lap still to go
+    expect(called!.left).toBeGreaterThan(track.length * 0.4);
+    expect(called!.lightsOn).toBe(false);
     expect(world.session.control.mode).toBe('green');
     // the safety car is in the pit lane (or already gone) and leaves the scene shortly after
-    expect(!world.session.control.safetyCar.onTrack || world.race.scPitDist >= 0).toBe(true);
+    expect(c.safetyCar.stage).toBe('in');
     expect(world.session.control.drsLockUntilLap).toBe(world.session.leaderLap + 2);
     expect(world.session.drsEnabled).toBe(false);
     run(world, track, 20);
@@ -245,7 +246,7 @@ describe('flags and give-backs', () => {
     swap();
     expect(b.flags.giveBack?.carId).toBe(a.id);
     // stays ahead → penalty when the time runs out
-    for (let t = 0; t < 11; t += 0.5) stepGiveBack(world, 0.5);
+    for (let t = 0; t < 11; t += 0.5) stepGiveBack(world, track, 0.5);
     expect(b.flags.giveBack).toBeNull();
     expect(b.penalties.timeSec).toBe(5);
     // dropping back (in the classification) clears it without a penalty
@@ -253,7 +254,7 @@ describe('flags and give-backs', () => {
     swap();
     expect(a.flags.giveBack?.carId).toBe(b.id);
     swap();
-    stepGiveBack(world, 0.5);
+    stepGiveBack(world, track, 0.5);
     expect(a.flags.giveBack).toBeNull();
     expect(a.penalties.timeSec).toBe(0);
   });
@@ -270,7 +271,7 @@ describe('flags and give-backs', () => {
     notePass(world, track, a, b);
     expect(a.flags.giveBack).toBeNull();
     [a.timing.position, b.timing.position] = [b.timing.position, a.timing.position];
-    stepGiveBack(world, 0.5);
+    stepGiveBack(world, track, 0.5);
     expect(b.flags.giveBack).toBeNull();
     expect(a.penalties.timeSec + b.penalties.timeSec).toBe(0);
   });
@@ -318,10 +319,13 @@ describe('flags and give-backs', () => {
       const d: Drive = { passes: 0, penalties: 0, scPenalties: 0, aheadOfSc: 0, green: false };
       for (let i = 0; i < Math.round(600 / SIM_DT) && (c.mode === 'sc' || c.mode === 'scEnding'); i++) {
         // the human ignores the safety car: the AI's racing input as if the race were green
-        const mode = c.mode;
+        const { mode } = c;
+        const { duty, delta } = me.flags;
         c.mode = 'green';
+        Object.assign(me.flags, { duty: null, delta: null });
         const input = computeAIInput(world, me, track, SIM_DT);
         c.mode = mode;
+        Object.assign(me.flags, { duty, delta });
         stepWorld(world, track, [input, null], SIM_DT);
         for (const e of world.events) {
           if (e.type === 'overtake' && e.carId === me.id) d.passes++;
@@ -331,7 +335,7 @@ describe('flags and give-backs', () => {
           }
         }
         world.events.length = 0;
-        if (c.safetyCar.onTrack && world.race.scPitDist < 0 && world.race.scExitDist < 0) {
+        if (c.safetyCar.stage === 'out' || c.safetyCar.stage === 'inThisLap') {
           const ahead = forwardDistance(track, c.safetyCar.s, me.phys.s);
           if (ahead > 0 && ahead < 100) d.aheadOfSc++;
         }
@@ -396,13 +400,14 @@ describe('flags and give-backs', () => {
 
   for (const layout of ['monaco', 'spa']) test(`the field drives past a car that never leaves the grid: ${layout}`, () => {
     const { world, track } = race({ layout, laps: 1, safetyCar: 'reduced', seed: 3, start: 20 });
+    const stands = world.cars.find((c) => c.playerIndex === 0)!.phys;
     let jumps = 0;
     for (let i = 0; i < Math.round(400 / SIM_DT) && !isSessionOver(world); i++) {
       const at = world.cars.map(({ phys }) => [phys.x, phys.z]);
       stepWorld(world, track, [null, null], SIM_DT);
       world.events.length = 0;
-      // a car that finds no way is put back on the road (stuckWatchdog)
-      jumps += world.cars.filter(({ phys }, c) => Math.hypot(phys.x - at[c][0], phys.z - at[c][1]) > 2).length;
+      // a car that finds no way past it is put back on the road (stuckWatchdog), as is one that spun into a wall somewhere else
+      jumps += world.cars.filter(({ phys }, c) => Math.hypot(phys.x - at[c][0], phys.z - at[c][1]) > 2 && Math.hypot(stands.x - at[c][0], stands.z - at[c][1]) < 200).length;
     }
     const laps = world.cars.filter((c) => c.playerIndex !== 0).map((c) => c.timing.bestLap ?? Infinity);
     expect(laps).toHaveLength(19);

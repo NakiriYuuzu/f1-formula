@@ -101,11 +101,11 @@ function holdStep(car: CarPhysicsState, spec: CarSpec, input: ControlInput, env:
   car.internal.accelLat = 0;
   const state = car.internal.suspension ??= initialSuspension(car, spec, env.wheelRoad, 0);
   for (let i = 0; i < 4; i++) state.wheels[i].water = env.wheelRoad.patches[i].water;
-  stepHeat(car, spec, surroundings(env, 0, 1), dt);
+  stepHeat(car, spec, surroundings(env, 0), dt);
 }
 
-const surroundings = (env: PhysicsEnv, speed: number, wake: number): Surroundings =>
-  ({ trackTemp: env.trackTemp, airTemp: num(env.airTemp ?? NaN, env.trackTemp - 10), speed, airflow: speed * wake });
+const surroundings = (env: PhysicsEnv, speed: number): Surroundings =>
+  ({ trackTemp: env.trackTemp, airTemp: num(env.airTemp ?? NaN, env.trackTemp - 10), speed, airflow: speed * clamp(num(env.wake?.air ?? 1, 1), 0.5, 1) });
 
 function decayImpact(impact: number, dt: number): number {
   const v = num(impact) * Math.exp(-5 * dt);
@@ -199,7 +199,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
 
   const mass = spec.mass + car.fuelKg;
   const performance = clamp(num(env.performanceScale, 1), 0.5, 1.5);
-  const wakeDrag = env.wake ? clamp(num(env.wake.drag, 1), 0.5, 1) : 1;
+  const wakeDrag = env.wake ? clamp(num(env.wake.drag, 1), 0.5, 1.2) : 1;
   const drive = computeDrive(car, spec, inp.throttle, u, input.overtakeHeld, performance, mass, h);
   const brake = inp.brake * spec.maxBrakeForce;
   const harvest = harvestPower(car, spec, { throttle: inp.throttle, brake: inp.brake, brakeForce: brake, u });
@@ -265,7 +265,7 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   // and what it cost
   const rolled = Math.abs(motion.u);
   for (const wheel of wheels) wheel.spray = sprayOf(wheel, motion.u);
-  stepHeat(car, spec, surroundings(env, rolled, wakeDrag), h, { rubbed: work.rubbed, braked: work.braked, wheels });
+  stepHeat(car, spec, surroundings(env, rolled), h, { rubbed: work.rubbed, braked: work.braked, wheels });
   const depth = (wheels[0].water + wheels[1].water + wheels[2].water + wheels[3].water) / 4;
   updateTyre(car.tire, work.rubbed, rolled, depth, spec.tyreWearScale, env.wearMultiplier, h);
   const fuelUse = FUEL_PER_JOULE * drive.iceW * h * Math.max(0, num(env.fuelMultiplier, 1));
