@@ -134,6 +134,8 @@ fn emission(in: Fragment) -> vec3f {
     case BRAKE: { return glowing(in.car.y); }
     case RAIN_LIGHT: { return RAIN_LIGHT_COLOUR * (RAIN_LIGHT_LUMINANCE * f.candela * lampNow(in.signals.x)); }
     case LINE: { return in.color * 1.5; }
+    // In a room whose lamps are on by day as well. At night pits.wgsl lights it.
+    case INDOOR: { return in.color * vec3f(.68, .64, .6) * (1 - f.night); }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
     case POD_LEFT, POD_RIGHT: {
       let lit = u32(in.signals.z); // 1, 2: left and right in orange; 3, 4: in green, for the cars it lets by

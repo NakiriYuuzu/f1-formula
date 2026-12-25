@@ -11,7 +11,7 @@ import { DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } from '../src/co
 import { DRIVERS, TEAMS } from '../src/data/teams';
 import { getLayout } from '../src/data/tracks/index';
 import { computeAIInput } from '../src/ai/index';
-import { createWorld, getPlayerCarId, stepWorld } from '../src/race/index';
+import { boxRelease, createWorld, getPlayerCarId, stepWorld } from '../src/race/index';
 import { forwardDistance } from '../src/track/track';
 import { HostSession } from '../src/net/host';
 import { ClientSession } from '../src/net/client';
@@ -19,9 +19,8 @@ import { LoopbackNetwork } from '../src/net/loopback';
 
 const RACERS = DRIVERS.filter((d) => d.teamId !== '');
 
-function config(cars: number, pitAssist: boolean): SessionConfig {
+function config(cars: number, pitAssist: boolean, seats: PlayerIndex[] = [0, 1]): SessionConfig {
   const ids = RACERS.slice(0, cars);
-  const seats: PlayerIndex[] = [0, 1];
   return {
     mode: 'splitScreen',
     kind: 'race',
@@ -150,7 +149,128 @@ function requestWithdrawn() {
   return { at, stood, worst };
 }
 
+/**
+ * Two guests come in on the same lap, take their foot off the throttle in the box and press it again WAIT s after the stop. For each:
+ * the seconds without its light meanwhile, and with another one than on the host; from its foot on the throttle to the car
+ * moving on the host, and from there to it moving in its own picture; and the drawn car's worst frame.
+ */
+const WAIT = 4;
+function waitInBox(pitAssist: boolean) {
+  const track = getLayout('monza');
+  const cfg = config(12, pitAssist, [0, 1, 2]);
+  const net = new LoopbackNetwork({ delayMs: 50, jitterMs: 30, loss: 0.03, retransmitMs: 260, seed: 9 });
+  const links = [1, 2].map((seat) => ({ seat: seat as PlayerIndex, pair: net.pair() }));
+  const world = createWorld(cfg, track);
+  const host = new HostSession(world, track, 1, links.map(({ seat, pair: [h] }) => ({ playerIndex: seat, name: `P${seat}`, transport: h })), { now: () => net.now });
+  const seats = links.map(({ seat, pair: [, c] }) => {
+    const guest = new ClientSession(cfg, track, 1, seat, c);
+    return {
+      guest, car: world.cars[guest.carId]!, servedAt: Infinity, movedAt: Infinity, seenAt: Infinity, outAt: Infinity,
+      dark: 0, wrong: 0, worst: 0, last: null as { x: number; z: number; speed: number } | null,
+    };
+  });
+  let asked = false;
+  let steps = 0;
+  while (world.time < 200 && seats.some((x) => world.time < x.outAt + 3)) {
+    const inputs: (ControlInput | null)[] = [null, null, null, null];
+    inputs[0] = computeAIInput(world, world.cars[getPlayerCarId(world, 0)]!, track, SIM_DT);
+    host.fillInputs(inputs);
+    const before = seats.map((x) => x.car.pit.phase);
+    stepWorld(world, track, inputs, SIM_DT);
+    world.events.length = 0;
+    host.afterStep();
+    if (!asked && world.time >= 15) {
+      asked = true;
+      for (const x of seats) x.guest.requestPit('hard');
+    }
+    steps++;
+    seats.forEach((x, i) => {
+      const { guest, car } = x;
+      if (before[i] === 'stopped' && car.pit.phase === 'lane') x.servedAt = world.time;
+      if (x.servedAt < Infinity && x.movedAt === Infinity && car.phys.speed > 0) x.movedAt = world.time;
+      if (x.movedAt < Infinity && x.outAt === Infinity && car.pit.phase === 'none') x.outAt = world.time;
+      const input = computeAIInput(guest.world, guest.car!, track, SIM_DT);
+      if (car.pit.phase === 'stopped' || world.time < x.servedAt + WAIT && x.servedAt < Infinity) input.throttle = 0;
+      guest.step(input);
+      guest.takeEvents();
+      // (the word that the stop is over comes with the 5 Hz mirror)
+      const waiting = world.time > x.servedAt + 0.6 && world.time < x.servedAt + WAIT;
+      const [light, there] = [boxRelease(guest.world, track, guest.car!), boxRelease(world, track, car)];
+      if (waiting && !light) x.dark += SIM_DT;
+      if (waiting && light !== there) x.wrong += SIM_DT;
+      if (steps % 2 !== 0) return;
+      const own = guest.renderFrame(2 * SIM_DT).cars.find((c) => c.carId === guest.carId)!;
+      if (x.servedAt < Infinity && x.seenAt === Infinity && own.speed > 0.05) x.seenAt = world.time;
+      if (x.last && world.time > 12) x.worst = Math.max(x.worst, Math.abs(Math.hypot(own.x - x.last.x, own.z - x.last.z) - ((own.speed + x.last.speed) / 2) * 2 * SIM_DT));
+      x.last = { x: own.x, z: own.z, speed: own.speed };
+    });
+    net.advance(SIM_DT * 1000);
+  }
+  return seats.map((x) => ({ out: x.outAt < Infinity, dark: x.dark, wrong: x.wrong, host: x.movedAt - x.servedAt - WAIT, seen: x.seenAt - x.movedAt, worst: x.worst }));
+}
+
+/** A guest comes in and his page falls silent as the car stops, the line still open. Seconds from there to his car moving, and to it being out of the pits. */
+function goesQuiet(pitAssist: boolean): { moved: number; out: number } {
+  const track = getLayout('monza');
+  const cfg = config(12, pitAssist);
+  const net = new LoopbackNetwork({ delayMs: 50, jitterMs: 30, loss: 0.03, retransmitMs: 260, seed: 9 });
+  const [h, c] = net.pair();
+  const world = createWorld(cfg, track);
+  const host = new HostSession(world, track, 1, [{ playerIndex: 1, name: 'Ann', transport: h }], { now: () => net.now });
+  const guest = new ClientSession(cfg, track, 1, 1, c);
+  const car = world.cars[guest.carId]!;
+  let quietAt = Infinity;
+  let moved = Infinity;
+  while (world.time < 200) {
+    const inputs: (ControlInput | null)[] = [null, null, null, null];
+    inputs[0] = computeAIInput(world, world.cars[getPlayerCarId(world, 0)]!, track, SIM_DT);
+    host.fillInputs(inputs);
+    stepWorld(world, track, inputs, SIM_DT);
+    world.events.length = 0;
+    host.afterStep();
+    if (world.tick === Math.round(15 / SIM_DT)) guest.requestPit('hard');
+    if (car.pit.phase === 'stopped') quietAt = Math.min(quietAt, world.time);
+    if (quietAt < Infinity && car.phys.speed > 0) moved = Math.min(moved, world.time - quietAt);
+    if (quietAt < Infinity && car.pit.phase === 'none') return { moved, out: world.time - quietAt };
+    if (quietAt === Infinity) {
+      const input = computeAIInput(guest.world, guest.car!, track, SIM_DT);
+      // (his foot is off as the autopilot stops the car)
+      if (car.pit.phase === 'lane' && (pitAssist || car.race.pitAuto)) input.throttle = 0;
+      guest.step(input);
+      guest.takeEvents();
+    }
+    net.advance(SIM_DT * 1000);
+  }
+  return { moved, out: Infinity };
+}
+
 describe('online: the own car between the guest and the host', () => {
+  test('a guest nothing is heard from in his box: the car leaves by itself after five seconds and drives out, in nobody\'s way', () => {
+    for (const pitAssist of [true, false]) {
+      const { moved, out } = goesQuiet(pitAssist);
+      expect(moved).toBeWithin(5, 6);
+      expect(out).toBeLessThan(40);
+    }
+  }, 120_000);
+
+  for (const pitAssist of [true, false]) {
+    test(`two guests wait in their boxes: each sees its light, leaves on its own throttle and nothing jumps (pit assist ${pitAssist ? 'on' : 'off'})`, () => {
+      for (const r of waitInBox(pitAssist)) {
+        expect(r.out).toBe(true);
+        // (the throttle takes one way over the link: 50-80 ms, more behind a lost datagram)
+        expect(r.host).toBeGreaterThan(0);
+        expect(r.host).toBeLessThan(0.3);
+        expect(r.dark).toBe(0);
+        // red and green (the other guest drives past on its way in) as on the host, a link's delay later
+        expect(r.wrong).toBeLessThan(0.5);
+        // the guest does not drive off before the host does
+        expect(r.seen).toBeGreaterThan(0);
+        expect(r.seen).toBeLessThan(0.4);
+        expect(r.worst).toBeLessThan(0.3);
+      }
+    }, 120_000);
+  }
+
   test(
     'a pit stop with pit assist: into the lane, through the stop and back out the drawn car never jumps',
     () => {

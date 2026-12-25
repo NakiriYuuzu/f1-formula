@@ -20,7 +20,7 @@ import { TelemetryPanel, type FuelEstimator } from './telemetry';
 import { TimingPanel } from './timing';
 import { pitGuide, type PitGuide } from './pitGuide';
 import { pitWork } from '../../race/pitWork';
-import { drivesOwnPitVisit } from '../../race/index';
+import { boxRelease, drivesOwnPitVisit } from '../../race/index';
 import { forwardDistance } from '../../track/loop';
 import { pitRampLength } from '../../track/pit';
 
@@ -178,7 +178,7 @@ export class ViewHud {
     const delta = this.delta.update(car.timing, world.time, car.phys.s);
     this.teleShow.set(frame.telemetry);
     if (frame.telemetry) this.telemetry.update(car, world, frame.units, this.track);
-    const pit = this.pitGuide(car);
+    const pit = this.pitGuide(car, world);
     if (pit.kind === 'missed' && this.pitKind !== 'missed' && this.watched === null) {
       this.toast('錯過進站口', '進站指令保留 · 下圈再進站', 'warn');
     }
@@ -196,7 +196,7 @@ export class ViewHud {
     this.flags.update(car, world);
   }
 
-  private pitGuide(car: CarEntry): PitGuide {
+  private pitGuide(car: CarEntry, world: WorldState): PitGuide {
     const track = this.track;
     const s = car.phys.s;
     return pitGuide({
@@ -218,6 +218,8 @@ export class ViewHud {
       repair: car.race.pitRepair === true,
       work: pitWork(car),
       fuel: fin(car.race.pitFuel),
+      // (whoever watches cannot give throttle)
+      release: this.watched === null ? boxRelease(world, track, car) : null,
       compound: car.pit.nextCompound,
     });
   }

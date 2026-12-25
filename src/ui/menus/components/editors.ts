@@ -104,7 +104,7 @@ export function assistsEditor(initial: Assists, onChange: (a: Assists) => void, 
     add('ersAssist', toggle(ASSIST_LABEL.ersAssist, value.ersAssist, set('ersAssist'), '自動管理電池釋放模式')),
     add('drsAssist', toggle(ASSIST_LABEL.drsAssist, value.drsAssist, set('drsAssist'), '可用時自動開啟 DRS')),
     add('scLimiter', toggle(ASSIST_LABEL.scLimiter, value.scLimiter, set('scLimiter'), '安全車期間自動控制車速（收油、必要時輕踩煞車）：不會超過前車或安全車，落後時仍可加速追上')),
-    add('pitAssist', toggle(ASSIST_LABEL.pitAssist, value.pitAssist, set('pitAssist'), '開啟：整段進站自動駕駛。關閉（真實 F1）：自己開進、開出維修道，在限速線前按限速器，維修道超速會被罰時；只有停進維修區換胎自動')),
+    add('pitAssist', toggle(ASSIST_LABEL.pitAssist, value.pitAssist, set('pitAssist'), '開啟：進出維修道都自動駕駛。關閉（真實 F1）：自己開進、開出維修道，在限速線前按限速器，維修道超速會被罰時；只有停進維修區換胎自動。兩者換完胎都要踩油門才出站')),
   );
 }
 

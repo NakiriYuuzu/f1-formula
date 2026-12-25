@@ -11,8 +11,15 @@ import { FILM_GRID } from '../../src/data/filmGrid';
 import { axleGeometry, createCarSpec } from '../../src/physics/spec';
 import { DEFAULT_SETUP } from '../../src/core/defaults';
 import { poseAt, projectToTrack } from '../../src/track/project';
+import { sampleAt } from '../../src/track/track';
+import { CELLS } from '../../src/supernova/people/letters';
 import { buildLayout } from '../../src/supernova/circuit/catalog';
-import { raceCars, viewportRect } from '../../src/supernova/racing';
+import { raceDetails, SET_BACK } from '../../src/supernova/circuit/racing';
+import { siteOf } from '../../src/supernova/circuit/site';
+import { PitCrew, NEW, OLD, FRONT_BASE, REAR_BASE, SPARES } from '../../src/supernova/people/motion/stop';
+import { THING_FLOATS } from '../../src/supernova/people/motion/body';
+import { engineers } from '../../src/supernova/people/garage';
+import { garages, raceCars, viewportRect } from '../../src/supernova/racing';
 import { plainSky } from '../../src/supernova/daylight';
 import { RACE_CAPACITY, SAFETY_CAR, SceneData, type DrawCar, type RaceView } from '../../src/supernova/pose';
 import { FRAME } from '../../src/supernova/render/frame';
@@ -123,6 +130,83 @@ test('scene meshes follow id, custom livery, driver number and helmet rather tha
     expect(mesh.indices.length).toBeGreaterThan(3000);
     expect(mesh.vertices.every(Number.isFinite)).toBe(true);
   }
+});
+
+/** The grid of the film with APXGP in garage `bay`, with `count` of its cars. */
+function gridWith(bay: number, count = 2) {
+  const teams = FILM_GRID.teams.filter(({ id }) => id !== 'apxgp');
+  teams.splice(bay, 0, FILM_GRID.teams.find(({ id }) => id === 'apxgp')!);
+  const cars = teams.flatMap((team, pitBox) => [0, 1].slice(0, pitBox === bay ? count : 2).map(n => ({ carId: 2 * pitBox + n, teamId: team.id, teamShort: team.shortName, number: 10 + 2 * pitBox + n, livery: team.livery, helmet: team.livery, pitBox })));
+  return { cars, teamColors: teams.map(({ livery }) => livery.primary) };
+}
+
+test('the garage of APXGP is white and has its own console, wherever it stands and with one car too; the others stay as they are', () => {
+  for (const id of ['silverstone', 'zandvoort']) {
+    const lap = buildLayout(id), build = (crews: ReturnType<typeof garages>) => Map.groupBy(raceDetails(siteOf(lap).ctx, crews), ({ assembly }) => assembly!);
+    const bytes = (parts: ReturnType<typeof raceDetails>) => parts.map(({ name, color, finish, geometry }) => [name, color, finish, Bun.hash(new Uint8Array(geometry.getAttribute('position').array.slice().buffer))].join());
+    for (const [bay, count] of [[0, 2], [4, 1], [10, 2]]) {
+      const crews = garages(gridWith(bay, count)), film = build(crews), plain = build(crews.map(crew => ({ ...crew, team: 'another' })));
+      expect([...film.keys()].sort()).toEqual([...plain.keys()].sort());
+      for (const [name, parts] of plain) if (name === `Pit-bay-${bay + 1}`) expect(bytes(film.get(name)!)).not.toEqual(bytes(parts)); else expect(bytes(film.get(name)!), name).toEqual(bytes(parts));
+      // What the eye meets inside, between the skirting and the lamp over the door: how light it is on average, by area.
+      const { side } = lap.pit, whiteness = (parts: ReturnType<typeof raceDetails>) => {
+        let area = 0, light = 0;
+        for (const { geometry, color } of parts) {
+          const p = geometry.toNonIndexed().getAttribute('position'), v = [0, 1, 2].map(() => new Vector3());
+          for (let i = 0; i < p.count; i += 3) {
+            v.forEach((point, k) => point.fromBufferAttribute(p, i + k));
+            const [a, b, c] = v, middle = a.clone().add(b).add(c).divideScalar(3), spot = projectToTrack(lap, middle.x, middle.z, undefined, middle.y), up = middle.y - spot.height, size = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+            if (up < .1 || up > 3.15 || side * spot.lateral < Math.abs(lap.pit.laneOffset) + 5) continue;
+            area += size; light += size * (.2126 * (color >> 16) + .7152 * (color >> 8 & 255) + .0722 * (color & 255)) / 255;
+          }
+        }
+        return light / area;
+      }, name = `Pit-bay-${bay + 1}`;
+      expect(whiteness(film.get(name)!), `${id} ${name}`).toBeGreaterThan(.7);
+      expect(whiteness(plain.get(name)!)).toBeLessThan(.55);
+    }
+  }
+}, 120000);
+
+test('nobody of the crew, no wheel, no jack and no engineer gets into the console of APXGP, on either side of the lap', () => {
+  // The front of the counter where the garage is as shallow as they get (6 m) and everywhere else: people/garage.ts has the same.
+  const front = Math.min(3.1, 6 - 1.2) + SET_BACK - .475;
+  const at = new Float64Array(2);
+  let man = 0, thing = 0;
+  for (const seed of [.05, .23, .37, .68, .97]) for (const lane of [1, -1] as const) for (const job of [{}, { nose: 0 }, { tail: 0 }]) {
+    const door = 7, crew = new PitCrew(seed, lane, door), inside = (x: number) => -lane * x - door;
+    for (let u = -15.5; u < 17; u += .1) {
+      crew.set({ u, length: 2, live: 0, ...('nose' in job ? { nose: u + 2 } : 'tail' in job ? { tail: u + 2 } : {}) });
+      crew.people.forEach((_, i) => { crew.root(i, at); man = Math.max(man, inside(at[0])); });
+      for (let q = 0; q < 4; q++) for (const i of [OLD, NEW]) thing = Math.max(thing, inside((q % 2 ? -1 : 1) * crew.groups[q][i * THING_FLOATS]));
+      for (const i of [FRONT_BASE, REAR_BASE, ...SPARES]) thing = Math.max(thing, inside(crew.groups[4][i * THING_FLOATS]));
+    }
+  }
+  expect(man).toBeGreaterThan(1.5);
+  expect(man + .3).toBeLessThan(front);
+  expect(thing).toBeGreaterThan(1.5);
+  // A wheel has a radius of .36 m.
+  expect(thing + .36).toBeLessThan(front);
+  for (const id of ['silverstone', 'zandvoort']) {
+    const lap = buildLayout(id), teams = garages(gridWith(4)), kits = teams.map(({ kit }) => kit), view = { view: { time: 12 }, cars: [] } as never;
+    const frame = new TrackFrame(lap), barrier = frame.pitSign > 0 ? frame.barrierR : frame.barrierL, inwards = (film?: number) => engineers(lap, kits, film)(view).filter(({ kit }) => kit === kits[4]).map(({ x, y, z }) => { const p = projectToTrack(lap, x, z, undefined, y); return frame.pitSign * p.lateral - Math.abs(sampleAt(lap, barrier, p.s)); });
+    const [own, others] = [inwards(4), inwards()], moved = own.map((inward, i) => inward - others[i]).filter(step => Math.abs(step) > .01);
+    expect(Math.max(...own)).toBeLessThan(front);
+    // The three at the counter went back with it; the others stand where they stood.
+    expect(moved.length).toBe(3);
+    for (const step of moved) expect(step).toBeCloseTo(SET_BACK, 1);
+  }
+}, 60000);
+
+test('mechanics and engineers have the letters of their team and the number of neither car', () => {
+  const grid = gridWith(9);
+  for (const [i, { kit, numbers, cars }] of garages(grid).entries()) {
+    expect(kit.name).toBe(grid.cars[2 * i].teamShort);
+    expect(kit.number ?? '').toBe('');
+    expect([numbers.length, cars.length]).toEqual([2, 2]);
+  }
+  // Two kits for each team's drivers and one for its crew fit in the picture of the letters.
+  expect(3 * 12).toBeLessThanOrEqual(CELLS ** 2);
 });
 
 test('odd-sized split views share a pixel edge, with a top-left origin', () => {

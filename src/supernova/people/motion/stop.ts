@@ -6,7 +6,8 @@
 import type { Figure } from '../skeleton';
 import { THING_FLOATS, type Goal } from './body';
 import { chance, Curve, excess, qBody, qMix, qMul, qVector, span } from './math';
-import type { PitWork } from '../../../core/types';
+import type { PitFault, PitWork } from '../../../core/types';
+import { Faults, OUT } from './faults';
 import { Jobs } from './jobs';
 import { FOLDED, grip, HANDS, legs, nearest, PACE, Plan, press, stance, swapped, type More, type Stance } from './plan';
 import { gaze } from './watch';
@@ -14,7 +15,7 @@ import { gaze } from './watch';
 /** Length of the script (s); the rules allow no shorter change of tyres. */
 export const SCRIPT = 2;
 /** All done, before the jacks go: here everybody holds still, as at 0, when the car just stands and hands are ready. */
-const DONE = 1.7;
+export const DONE = 1.7;
 /** The jacks go this long before the car does: the rules ask for 0.2 s. */
 const DROP = 1.8;
 /** Moments at which a corner may be stuck, the gun on the nut: it does not come loose, or does not bite. Front; the rear is a little later. */
@@ -39,6 +40,8 @@ const TREAD = [[-.2075, .1525], [-.2025, .2025]];
 
 /** The things a group handles, in the order of its array. */
 export const CAR = 0, HUB = 1, OLD = 2, NEW = 3, GUN = 4, TOOL = 5;
+/** Of a corner: the gun that has jammed there. GUN is the one that its gunner has instead. */
+export const SPENT = 5;
 export const FRONT_BASE = 1, FRONT_HANDLE = 2, REAR_BASE = 3, REAR_HANDLE = 4, FRONT_ARM = 5, REAR_ARM = 6;
 /** What is exchanged or worked with besides: the old nose or rear wing, the new one, and a point that a hand works at. */
 export const NOSE_OLD = 7, NOSE_NEW = 8, TAIL_OLD = 9, TAIL_NEW = 10, WORK = 11;
@@ -55,6 +58,10 @@ export interface Clock {
   job?: { kind: PitWork['kind']; t: number; seconds: number; corner: number };
   /** the second of the exchange of a nose, of a rear wing: negative before it begins, running on after it */
   nose?: number; tail?: number;
+  /** what goes wrong with the change of tyres */
+  fault?: PitFault;
+  /** how long the car has stood on in its box after its stop, and how long it has been gone: without them it goes at once */
+  stood?: number; gone?: number;
 }
 /** Somebody who does something else than the change of wheels asks of him, and where on that plan he is. */
 export interface Act { plan: Plan; time: number }
@@ -68,6 +75,19 @@ export function raised(t: number, rear: boolean): number {
   if (fall < down) return LIFT - G / 2 * fall * fall;
   const s = fall - down, w = 38;
   return -G * down / w * Math.exp(-.42 * w * s) * Math.sin(w * s);
+}
+/** A car may stand on after its stop, for as long as its driver likes: nobody goes home before it has gone. The clock of the crew slows down from this long after the stop on, and stands still at a moment at which all of them
+ *  are clear of the car and have both feet on the ground. Once the car goes it gathers way again, within about so many seconds. */
+const SLOWS = .25, HOLDS = .96, GATHERS = .25;
+/** The man at the rear jack would stand between that car and the camera behind it, and the two who have put the wheels on stand where others drive past: so long after the stop they make room, which takes so long, and go home from there. */
+const YIELDS = 1.7, ASIDE = 1.9;
+/** Those on the side of the lane stand so far from the middle of a car that stands on (m): one on the lane begins at 3, the car itself comes as far as 2.1 when it goes. */
+export const CLEAR = 2.5;
+/** How far the script has gone on after the stop: `since` seconds after it, for a car that stood on for `stood` seconds. */
+export function onward(since: number, stood: number): number {
+  if (Math.min(since, stood) <= SLOWS) return since;
+  const t = Math.min(since, stood), ahead = Math.max(0, 2 * HOLDS - SLOWS - t), rate = ahead / (2 * (HOLDS - SLOWS)), gone = since - t;
+  return HOLDS - ahead * rate / 2 + gone - (1 - rate) * GATHERS * (1 - Math.exp(-gone / GATHERS));
 }
 /** Where on the script a stop is that has waited `wait` seconds with everything done, after `stuck` seconds at `at`. */
 export function scripted(u: number, length: number, at = 0, stuck = 0): number {
@@ -97,6 +117,9 @@ export function carried(things: Float64Array, at: number, plan: Plan, t: number,
   things[o] = a + (things[o] - a) * s; things[o + 1] = b + (things[o + 1] - b) * s; things[o + 2] = c + (things[o + 2] - c) * s;
   qMix(things, o + 3, things, THINGS * THING_FLOATS + 3, things, o + 3, s);
 }
+
+/** The same for a gun that he has before him in both hands. */
+export const armed = (things: Float64Array, at: number, plan: Plan, t: number, s: number) => carried(things, at, plan, t, .13, 1.08, .71, -.08, -.335, .05, s);
 
 /** The way a wheel rolls before a man, as its turn (rad). */
 export function rolling(plan: Plan, from: number, to: number): Curve {
@@ -161,6 +184,8 @@ const HALF = Math.PI / 2, ROLLED = -.55;
 const PULL = [1.04, 1.16];
 /** The handle of the front jack turns so far to the garage while the car is up (rad). */
 const SWIVEL = .85;
+/** Where he waits with it before the nose, and how he leans on its bar to lift the car. */
+export const AT_NOSE = stance('ready', 0, 3.33 + PULL[0], Math.PI, { y: .88, lean: .16 }), PUSHES: Partial<Stance> = { y: .76, lean: .46, z: 3.27 + PULL[0], bend: .3 };
 /** A spot of the tread: `a` from the top towards the front (rad), `x` across. The palm on it, the fingers `turned` from straight across to around it (rad; none: as the arm likes it, and so it may turn there). */
 const tread = (on: number, a: number, x: number, out: number, turned?: number) => {
   const across = Math.cos(turned ?? 0), around = Math.sin(turned ?? 0), cos = Math.cos(a), sin = Math.sin(a);
@@ -170,6 +195,9 @@ const tread = (on: number, a: number, x: number, out: number, turned?: number) =
 /** The hand that rolls the new wheel beside him; the two that hold it and put it on; those that take the old one off and lay it down, and the one that rolls it home. */
 const BY = tread(NEW, -.2, .09, .4, 4.55), PUT = [tread(NEW, 1.97, -.02, .24, 2.04), tread(NEW, -.17, .09, .56, 3.64)] as const;
 const TAKE = [tread(OLD, -.5, .08, 0), tread(OLD, -1.79, -.09, 0)] as const, HOMEWARD = tread(OLD, -.88, .05, .75, 6.05);
+/** The hands at a gun: the right one on its pistol, the other on its body, from above. */
+export const pistol = (on: number) => grip(on, 0, -.135, -.274, 0, .97, .24, { close: .87, fx: .12, fy: -.24, fz: .96 });
+export const cradle = (on: number) => press(on, .008, .049, -.185, -.16, -.99, 0, { close: .125, fx: -.4, fy: .065, fz: .914, out: .1 });
 /** Where a man has the wheel: before him, ready to take it up; and beside and a little before him while it rolls. */
 export const AHEAD = .8;
 const BESIDE = .53, ROLL = .45;
@@ -203,6 +231,7 @@ export class PitCrew {
   private readonly corners: Corner[] = [];
   private waits = false;
   private clock: Clock = { u: -100, length: SCRIPT, live: 0 };
+  get now(): Clock { return this.clock; }
 
   /** lane: the side (x) on which the pit lane runs; garage: from the middle of the box to the door (m). */
   constructor(readonly seed: number, readonly lane: 1 | -1, readonly garage: number) {
@@ -219,10 +248,26 @@ export class PitCrew {
     for (const go of home) go();
     this.person(21, 1, 4, true);
     this.jobs = new Jobs(this);
+    this.faults = new Faults(this);
     for (const { plan, group } of this.people) plan.settle(u => { this.set({ u, length: SCRIPT, live: 0 }); return this.groups[group]; });
     this.jobs.exchanges();
+    this.faults.write();
+    const { plan } = this.people[13], s = -this.lane;
+    const aside = plan.branch(SCRIPT + HOLDS).go(.2, .9, stance('ready', s * .3, -5.2, s * .1, { y: .9, lean: .06 }), true).go(.9, ASIDE, stance('ready', s * 1.9, -5.2, s * .55, { y: .9, lean: .06 }), true);
+    this.asides = [{ who: 13, plan: aside, leaves: 3.4 }, ...(this.lane > 0 ? [2, 8] : [5, 11]).map(who => {
+      const { plan: { first, end }, plan } = this.people[who], closer = plan.branch(SCRIPT + HOLDS), { here } = closer.go(.2, .9, { ...closer.here, x: CLEAR }, true);
+      // Home by when he would be in any case: that way is free.
+      return { who, plan: closer, leaves: end - 1.2 - Math.hypot(first.x - here.x, first.z - here.z) / 1.7 };
+    })];
+    for (const { who, plan, leaves } of this.asides) {
+      this.other = { job: 'aside', out: [], home: [13, who] };
+      this.back(plan, leaves, who === 13 ? JACK : 0, ASIDE - leaves, this.people[who].plan.first);
+    }
   }
-  private readonly jobs: Jobs;
+  /** What some of them do while a car stands on, and when on the script they go home from there. */
+  private readonly asides: readonly { who: number; plan: Plan; leaves: number }[];
+  readonly jobs: Jobs;
+  readonly faults: Faults;
   /** what the men do who have other work than the wheels, by their number */
   acts: readonly (Act | undefined)[] = [];
 
@@ -245,10 +290,10 @@ export class PitCrew {
     if (this.restOf(plan)) plan.hand(0, a - .6, a, HANDS.hang).hand(1, a - .6, a, wheel < 0 ? BY : HANDS.hang);
     return plan.go(a, b, to, false, bow);
   }
-  /** Back to where he came from, at a walk from `t` on or a little later. A plan that began `shift` earlier than the change of wheels has its own clock. */
-  back(plan: Plan, t: number, wheel = 0, shift = 0): number {
+  /** Back to where he came from, at a walk from `t` on or a little later. A plan that began `shift` earlier than the change of wheels has its own clock, and one that began at his post a home that is not its first place. */
+  back(plan: Plan, t: number, wheel = 0, shift = 0, first = plan.first, speed = 1.7): number {
     // A wheel stays where it has rolled to, and he turns round without it.
-    const { first, here } = plan, rolls = wheel === 1, to = rolls ? { ...first, yaw: Math.atan2(first.x - here.x, first.z - here.z) } : first, time = 1.2 + Math.hypot(to.x - here.x, to.z - here.z) / 1.7;
+    const { here } = plan, rolls = wheel === 1, to = rolls ? { ...first, yaw: Math.atan2(first.x - here.x, first.z - here.z) } : first, time = 1.2 + Math.hypot(to.x - here.x, to.z - here.z) / speed;
     const [leave, there, bow] = this.free(this.homeward, plan, to, time, t + time, .15, wheel, Math.max(2.85, plan.end - shift + .02)), a = leave + shift, b = there + shift;
     plan.go(a, b, to, false, bow);
     if (rolls) plan.hands(b, b + .5, HANDS.hang).go(b + .1, b + 1, first);
@@ -264,9 +309,9 @@ export class PitCrew {
     plan.go(a, b, to, false, bow);
     return b;
   }
-  /** The exchange that is planned at the moment, and who has other ways out and home in it than for the wheels alone. */
+  /** The exchange that is planned at the moment, and who has other ways out and home in it than for the wheels alone. Whoever goes aside does so in every one of them. */
   other: { job?: string; out: readonly number[]; home: readonly number[] } = { out: [], home: [] };
-  private meets(ways: Went[], who: number, { who: him, job }: Went): boolean { return him !== who && (job ? job === this.other.job : !this.other[ways === this.ways ? 'out' : 'home'].includes(him)); }
+  private meets(ways: Went[], who: number, { who: him, job }: Went): boolean { return him !== who && (job ? job === this.other.job || this.other.job === 'aside' : !this.other[ways === this.ways ? 'out' : 'home'].includes(him)); }
   private readonly ways: Went[] = [];
   private readonly homeward: Went[] = [];
   /** When to go so as to run into nobody who goes already, from the moment asked for in small steps to another, and how far round (m). */
@@ -310,11 +355,8 @@ export class PitCrew {
     gunner.look(1.5, 1.7, CAR, .3, .5, -2.4 * -1).look(2.3, 2.8, -1, 0, -.1, 3);
     const gunKeys = [[-1.7, rear && !lane ? 1.46 : 1.34, rear && !lane ? .08 : 0, .05], [rear ? -.02 : -.32, 1.30, 0, 0], [rear ? .02 : -.03, rear ? 1.24 : 1.04, 0, 0], [g + .075, .93, 0, 0], [g + .30, .93, 0, 0], [g + .50, 1.49, .08, -.02], [g + .84, 1.49, .08, -.02],
       [g + 1.07, .93, 0, 0], [g + 1.38, .93, 0, 0], [g + 1.6, 1.44, .09, -.07]];
-    const pistol = grip(GUN, 0, -.135, -.274, 0, .97, .24, { close: .87, fx: .12, fy: -.24, fz: .96 });
-    // the other hand on its body, from above
-    const cradle = press(GUN, .008, .049, -.185, -.16, -.99, 0, { close: .125, fx: -.4, fy: .065, fz: .914, out: .1 });
-    gunner.hand(1, -100, -99, pistol).hand(0, -100, -99, cradle);
-    gunner.hand(0, g + 1.33, DONE - .015, HANDS.done).hand(0, 2.4 + j(7, .08), 2.9 + j(7, .08), cradle, [0, .12, .04]);
+    gunner.hand(1, -100, -99, pistol(GUN)).hand(0, -100, -99, cradle(GUN));
+    gunner.hand(0, g + 1.33, DONE - .015, HANDS.done).hand(0, 2.4 + j(7, .08), 2.9 + j(7, .08), cradle(GUN), [0, .12, .04]);
 
     const off = this.person(place + 1, side, c, true), wait = stance('stoop', rear && !lane ? 1.76 : 1.62, z - 1.14 + j(8, .04), -.5, { y: .84, lean: .5, bend: .36, idle: .5 });
     this.out(off, -2.4 + j(9, .1), wait).look(-3, -2.4, HUB)
@@ -365,15 +407,19 @@ export class PitCrew {
 
   /** Both hands on the bar of a jack. */
   pulls(on: number, at = 1.15) { return [grip(on, -.2, 0, at, 1, 0, 0), grip(on, .2, 0, at, -1, 0, 0)] as const; }
+  /** What the man at the front jack does from the moment that the car stands: `t` on his plan. */
+  lifts(plan: Plan, t: number): Plan {
+    const s = -this.lane;
+    return plan.shift(t + .02, t + .29, PUSHES).shift(t + .42, t + .7, { y: .8, lean: .4 })
+      .go(t + .8, t + 1.36, stance('ready', s * Math.sin(SWIVEL) * PULL[0], 3.33 + Math.cos(SWIVEL) * PULL[0], Math.PI + s * SWIVEL, { y: .86, lean: .26 }))
+      .go(t + 1.8, t + 2.9, stance('ready', s * 2.24, 4.45, Math.PI + s * 1.15, { y: .84, lean: .14 }), true)
+      .look(t + 2.3, t + 2.8, -1, 0, -.1, 5);
+  }
   /** The men at the jacks, the two who stand by with another jack, and the one who lets the car go. */
   private jacks(): void {
     const s = -this.lane as 1 | -1;
     const front = this.person(12, 1, 4), [l, r] = this.pulls(FRONT_HANDLE);
-    this.out(front, -2.6, stance('ready', 0, 3.33 + PULL[0], Math.PI, { y: .88, lean: .16 }), JACK).hand(0, -100, -99, l).hand(1, -100, -99, r)
-      .look(-3, -2, CAR, 0, .3, 3).shift(.02, .29, { y: .76, lean: .46, z: 3.27 + PULL[0], bend: .3 }).shift(.42, .7, { y: .8, lean: .4 })
-      .go(.8, 1.36, stance('ready', s * Math.sin(SWIVEL) * PULL[0], 3.33 + Math.cos(SWIVEL) * PULL[0], Math.PI + s * SWIVEL, { y: .86, lean: .26 }))
-      .go(1.8, 2.9, stance('ready', s * 2.24, 4.45, Math.PI + s * 1.15, { y: .84, lean: .14 }), true)
-      .look(2.3, 2.8, -1, 0, -.1, 5);
+    this.lifts(this.out(front, -2.6, AT_NOSE, JACK).hand(0, -100, -99, l).hand(1, -100, -99, r).look(-3, -2, CAR, 0, .3, 3), 0);
     this.back(front, 3.5, JACK);
     const rear = this.person(13, 1, 4), [a, b] = this.pulls(REAR_HANDLE, 1.3);
     this.out(rear, -2.8, stance('ready', s * 1.24, -4.3, 0, { y: .87, lean: .14 }), JACK).hand(0, -100, -99, a).hand(1, -100, -99, b)
@@ -419,24 +465,30 @@ export class PitCrew {
     const { u, length } = clock, slack = Math.max(0, length - SCRIPT);
     const centre = scripted(u, length);
     this.times.fill(centre);
-    // One corner has the trouble that makes a stop long.
-    const bad = Math.floor(chance(this.seed + length, 5) * 4), which = chance(this.seed + length, 6) < .45 ? 0 : 1, stuck = slack * (.55 + .4 * chance(this.seed + length, 7));
     this.front = raised(centre, false); this.rear = raised(centre, true);
     this.jobs.choose(clock, centre);
+    const { faults } = this, fault = faults.choose(clock);
+    if (fault === 'jack') this.front = faults.nose();
+    const { stood = 0, gone = 0 } = clock, since = stood + gone - YIELDS, yields = u > length && stood > YIELDS;
+    if (yields) for (const { who, plan, leaves } of this.asides) if (!this.acts[who]) this.jobs.use(who, plan, Math.min(since, ASIDE) + Math.max(0, Math.min(since - ASIDE, centre - leaves)));
+    // One corner has the trouble that makes a stop long, if nobody knows of another.
+    const bad = fault ? -1 : Math.floor(chance(this.seed + length, 5) * 4), which = chance(this.seed + length, 6) < .45 ? 0 : 1, stuck = slack * (.55 + .4 * chance(this.seed + length, 7));
     for (let c = 0; c < 4; c++) {
-      const late = c > 1 ? LATE : 0, t = this.times[c] = c === bad ? scripted(u, length, STUCK[which] + late, stuck) : centre;
-      this.setCorner(c, t);
+      const late = c > 1 ? LATE : 0, t = this.times[c] = c === bad ? scripted(u, length, STUCK[which] + late, stuck) : fault === 'jack' && c < 2 ? scripted(u, length, STUCK[0], slack) : centre;
+      this.setCorner(c, t, fault === 'gun' && c === faults.corner ? faults.script : t);
     }
+    if (fault === 'gun') faults.guns();
     const middle = (this.front + this.rear) / 2, pitch = -(this.front - this.rear) / (AXLES[0].z - AXLES[1].z);
     for (const g of this.groups) { g[0] = 0; g[1] = middle; g[2] = 0; qBody(g, 3, 0, pitch, 0); }
-    this.setJacks(centre);
+    this.setJacks(centre, yields ? this.acts[13] : undefined);
     for (const side of [1, -1] as const) this.setFlank(side, centre);
     this.jobs.set(clock);
   }
   /** height of a hub, the wheel standing or hanging */
   private hub(rear: boolean): number { return RADIUS + excess((rear ? this.rear : this.front) - DROOP, .012); }
 
-  private setCorner(c: number, t: number): void {
+  /** `g`: where its gunner is on the script. */
+  private setCorner(c: number, t: number, g: number): void {
     const { gun, old, fresh, on, off, gunner, coming, going, axle, home } = this.corners[c], things = this.groups[c], rear = c > 1, y = this.hub(rear), high = RADIUS + LIFT - DROOP;
     const hubX = axle.x - Math.sin(axle.camber) * RADIUS;
     put(things, HUB, hubX, y, axle.z, 0, axle.camber, 0);
@@ -453,21 +505,22 @@ export class PitCrew {
     if (t >= fresh.end) row[1] = y;
     coming.read(t, v);
     put(things, NEW, row[0], row[1], row[2], row[3], row[4], row[5]);
-    if (t < -1.9 || this.acts[c * 3 + 2]) this.roll(c, on, t, things);
-    if (t > 2.6) carried(things, OLD, off, Math.min(t, home), BESIDE, RADIUS, ROLL, 0, 0, 0, span(t, 2.6, 3.3));
+    if (t < (this.acts[c * 3 + 2] ? 0 : -1.9)) this.roll(c, on, t, things);
+    // While the car stands on he has the time to stand it up.
+    if (t > 2.6) carried(things, OLD, off, Math.min(t, home), BESIDE, RADIUS, ROLL, 0, 0, 0, span(t + .34 * span(this.clock.stood ?? 0, 1, 2.2), 2.6, 3.3));
     this.rolls[c] = t < 0 && !this.acts[c * 3 + 2] ? v[0] : 0;
     going.read(t, v);
     this.rolls[c + 4] = t > 3 ? v[0] : 0;
-    gun.read(t, row);
+    gun.read(g, row);
     // on the nut it goes up and down with the car, and trembles while it works
-    const working = t > gun.start && row[0] < .935 ? Math.sin(this.clock.live * 190) * .0012 : 0;
+    const working = g > gun.start && row[0] < .935 ? Math.sin(this.clock.live * 190) * .0012 : 0;
     const o = GUN * THING_FLOATS;
     things[o] = row[0]; things[o + 1] = high + (y - high) * (1 - span(row[0], .95, 1.2)) + row[1] + working; things[o + 2] = axle.z + row[2];
     // the handle to the right, where his elbow is
     qBody(things, o + 3, -HALF, 0, ROLLED);
-    if (t < -1.6) carried(things, GUN, gunner, t, .13, 1.08, .71, -.08, -.335, .05, 1 - span(t, -2.4, -1.6));
-    if (t > 1.95) carried(things, GUN, gunner, t, .13, 1.08, .71, -.08, -.335, .05, span(t, 1.95, 2.7));
-    this.sockets[c] = -40 * span(t, STUCK[0] - .15 + LATE * +rear, STUCK[0] + .06 + LATE * +rear) + 40 * span(t, 1.08 + LATE * +rear, 1.37 + LATE * +rear);
+    if (g < -1.6) armed(things, GUN, gunner, g, 1 - span(g, -2.4, -1.6));
+    if (g > 1.95) armed(things, GUN, gunner, g, span(g, 1.95, 2.7));
+    this.sockets[c] = -40 * span(g, STUCK[0] - .15 + LATE * +rear, STUCK[0] + .06 + LATE * +rear) + 40 * span(g, 1.08 + LATE * +rear, 1.37 + LATE * +rear);
   }
   /** A new wheel is beside its man while he runs, before him to take it up. */
   private roll(c: number, on: Plan, t: number, things: Float64Array): void {
@@ -477,12 +530,13 @@ export class PitCrew {
   /** how far each wheel has rolled besides its own turn on the car (rad): the new ones, then the old ones */
   readonly rolls = new Float64Array(8);
 
-  private setJacks(t: number): void {
-    const things = this.groups[4], s = -this.lane, [, , , , , , , , , , , , { plan: front }, { plan: rear }] = this.people, act = this.acts[12];
-    // Before and after the stop a jack is where its man pulls it.
-    const jack = (plan: Plan, pull: number, base: number, handle: number, arm: number, still: boolean, x: number, z: number, yaw: number, swing: number, pad: number, down: number) => {
+  /** `aside`: what the man at the rear jack does instead while a car stands on. */
+  private setJacks(t: number, aside?: Act): void {
+    const things = this.groups[4], s = -this.lane, [, , , , , , , , , , , , { plan: front }, { plan: rear }] = this.people, act = this.acts[12], { failing, first, second, jacks: script, push } = this.faults;
+    // Before and after the stop a jack is where its man pulls it: `time` on his plan.
+    const jack = (plan: Plan, time: number, t: number, pull: number, base: number, handle: number, arm: number, still: boolean, x: number, z: number, yaw: number, swing: number, pad: number, down: number) => {
       if (!still) {
-        plan.root(t, root);
+        plan.root(time, root);
         x = root[0] + pull * Math.sin(root[2]); z = root[1] + pull * Math.cos(root[2]);
         swing = root[2] + Math.PI - yaw;
         yaw += swing * span(t, DROP, 2.3) * +(t > 0);
@@ -493,30 +547,43 @@ export class PitCrew {
       put(things, handle, x, .09, z, yaw + swing, 0, -down);
     };
     let under = .197 + this.front + (this.front - this.rear) / 3.6 * 1.18;
-    let pad = Math.min(under - .004, .185 + (LIFT + .02) * span(t, .02, .28)) - .12 * span(t, DROP, DROP + .1);
+    const nose = (plan: Plan, time: number, t: number, base: number, handle: number, arm: number, push = span(t, .02, .28)) => jack(plan, time, t, PULL[0], base, handle, arm, t > -2.6 && t < 1.82, 0, 3.33, 0, s * SWIVEL * span(t, .8, 1.36),
+      Math.min(under - .004, .185 + (LIFT + .02) * push) - .12 * span(t, DROP, DROP + .1), .84 - .24 * push + .24 * span(t, 1.9, 2.5));
     const behind = (plan: Plan, time: number, base: number, handle: number, arm: number, pad: number) => {
       plan.root(time, root);
       const x = root[0] + PULL[0] * Math.sin(root[2]), z = root[1] + PULL[0] * Math.cos(root[2]), yaw = root[2] + Math.PI;
       put(things, base, x, .09, z, yaw, 0, 0); put(things, arm, x, .09, z, yaw, 0, Math.asin((pad - .09) / .36)); put(things, handle, x, .09, z, yaw, 0, -.84);
     };
     // Whoever has something else to carry leaves his in the garage.
-    SPARES.forEach((base, i) => behind(this.people[14 + i].plan, this.acts[14 + i] ? -100 : t, base, base + 1, base + 2, .185));
-    if (act) behind(act.plan, act.time, FRONT_BASE, FRONT_HANDLE, FRONT_ARM, pad);
-    else jack(front, PULL[0], FRONT_BASE, FRONT_HANDLE, FRONT_ARM, t > -2.6 && t < 1.82, 0, 3.33, 0, s * SWIVEL * span(t, .8, 1.36), pad, .84 - .24 * span(t, .02, .28) + .24 * span(t, 1.9, 2.5));
+    SPARES.forEach((base, i) => { if (!(failing && second) || i) behind(this.people[14 + i].plan, this.acts[14 + i] ? -100 : t, base, base + 1, base + 2, .185); });
+    if (failing) {
+      // The first jack stands under the nose in vain until its man draws it out, the second is before its man until it stands there.
+      if (!second) nose(first.plan, first.time, first.time, FRONT_BASE, FRONT_HANDLE, FRONT_ARM, push);
+      else {
+        if (first.time < OUT) nose(first.plan, 0, 0, FRONT_BASE, FRONT_HANDLE, FRONT_ARM, push);
+        else behind(first.plan, first.time, FRONT_BASE, FRONT_HANDLE, FRONT_ARM, .185);
+        if (script < 0) behind(second.plan, second.time, SPARES[0], SPARES[0] + 1, SPARES[0] + 2, .185);
+        else nose(second.plan, second.time, script, SPARES[0], SPARES[0] + 1, SPARES[0] + 2);
+      }
+    } else if (act) behind(act.plan, act.time, FRONT_BASE, FRONT_HANDLE, FRONT_ARM, .185);
+    else nose(front, t, t, FRONT_BASE, FRONT_HANDLE, FRONT_ARM);
     under = .284 + this.rear - (this.front - this.rear) / 3.6 * .6;
-    pad = Math.min(under - .004, .272 + (LIFT + .015) * span(t, .12, .42)) - .14 * span(t, DROP, DROP + .1);
-    jack(rear, PULL[1], REAR_BASE, REAR_HANDLE, REAR_ARM, t > .06 && t < 1.84, 0, -2.72, Math.PI, 0, pad, 1.0 - .26 * span(t, .12, .42) + .26 * span(t, 1.9, 2.4));
+    const pad = Math.min(under - .004, .272 + (LIFT + .015) * span(t, .12, .42)) - .14 * span(t, DROP, DROP + .1);
+    jack(aside?.plan ?? rear, aside?.time ?? t, t, PULL[1], REAR_BASE, REAR_HANDLE, REAR_ARM, t > .06 && t < 1.84, 0, -2.72, Math.PI, 0, pad, 1.0 - .26 * span(t, .12, .42) + .26 * span(t, 1.9, 2.4));
   }
 
   private setFlank(side: 1 | -1, t: number): void {
     const things = this.groups[side > 0 ? 5 : 6], wing = this.people[side > 0 ? 18 : 20].plan;
     // the tip in the adjuster of the flap, the handle towards his shoulder
-    const on = span(t, -.05, .2) - span(t, .86, 1.06), x = .5 + .16 * (1 - on), y = .335 + .16 * (1 - on), z = 2.55 + .16 * (1 - on);
+    const on = span(t, -.05, .2) - span(t, .86, 1.06), x = .5 + .16 * (1 - on), z = 2.55 + .16 * (1 - on);
+    // lower while the nose is
+    const y = .335 + .16 * (1 - on) - 1.2 * on * (raised(t, false) - this.front);
     const o = TOOL * THING_FLOATS;
     things[o] = x; things[o + 1] = y; things[o + 2] = z;
     qBody(things, o + 3, Math.PI + .45, .52, 0);
     if (t < -1.6) carried(things, TOOL, wing, t, -.12, .98, .84, 0, -.2, .2, 1 - span(t, -2.6, -1.8));
-    if (t > 1.06) carried(things, TOOL, wing, t, -.12, .98, .84, 0, -.2, .2, span(t, 1.06, DONE - .02));
+    const own = side === this.lane ? this.faults.ducking : undefined;
+    if (t > 1.06) carried(things, TOOL, own?.plan ?? wing, own?.time ?? t, -.12, own ? .98 - .38 * this.faults.low : .98, .84, 0, -.2, .2, span(t, 1.06, DONE - .02));
   }
 
   /** Who waits in the garage looks at this and that. */
@@ -539,7 +606,7 @@ export class PitCrew {
   pose(i: number, figure: Figure, at: Float64Array): void {
     const { plan, group, side } = this.people[i], act = this.acts[i];
     const time = act?.time ?? this.times[group];
-    (act?.plan ?? plan).pose(time, this.clock.live, this.groups[group], figure, at, act ? undefined : this.glance(plan, time));
+    (act?.plan ?? plan).pose(time, this.clock.live, this.groups[group], figure, at, act && !this.faults.stands(act.plan) ? undefined : this.glance(plan, time) ?? this.faults.watched(i, this.clock));
     if (side < 0) { mirror(figure); at[0] = -at[0]; }
   }
 }

@@ -63,7 +63,7 @@ export interface Part {
   metalness?: number;
   finish?: 'paint' | 'asphalt' | 'gravelBed' | 'grass' | 'kerb' | 'lamp' | 'rubber' | 'brake' | 'rainLight' | 'glass'
     | 'line' | 'start' | 'podLeft' | 'podRight' | 'centre' | 'headlight' | 'compound' | 'flap' | 'frontWing' | 'rearWing' | 'terrain' | 'barrier' | 'meshFence' | 'crew' | 'steering' | 'sand'
-    | 'carbon' | 'visor' | 'roadPaint' | 'tyreWall' | 'guardRail' | 'panel' | 'cloth' | 'display' | 'hoarding' | 'belt';
+    | 'carbon' | 'visor' | 'roadPaint' | 'tyreWall' | 'guardRail' | 'panel' | 'cloth' | 'display' | 'hoarding' | 'belt' | 'indoor';
   startLight?: number; // 1..5, left to right from the grid
   group?: 'body' | 'wheel' | 'hub'; // wheel rotates, hub only steers/compresses
   corner?: 0 | 1 | 2 | 3;

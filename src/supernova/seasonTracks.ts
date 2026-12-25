@@ -197,15 +197,17 @@ export function installSeasonTracks(): void {
       real: { length, turns, direction, firstGrandPrix, source: '中心線：Tomislav Bacinger（MIT）；高程：NASA SRTM via OpenTopoData' },
     });
   }
-  // Monaco Race Director's Event Notes v2 §15 overrides Article 34.7 for every session.
-  const monaco = getTrackDef('monaco');
-  defs.set('monaco', { ...monaco, pit: { ...monaco.pit, speedLimitKmh: 60 } });
   // The legacy pack merged the two short straights either side of turn 14.
   const singapore = getTrackDef('singapore');
   defs.set('singapore', { ...singapore, real: { ...singapore.real!, length: 4927 }, drsZones: [
     singapore.drsZones[0], { detection: .678, activation: .712, end: .744 },
     { detection: .746, activation: .768, end: .834 }, singapore.drsZones[2],
   ] });
+  // Article 34.7 sets 80 km/h; the Race Director's Event Notes of 2023 amend it for every session in Monaco (V3 §13), at Zandvoort (§16) and in Singapore (§15).
+  for (const id of ['monaco', 'zandvoort', 'singapore']) {
+    const def = defs.get(id)!;
+    defs.set(id, { ...def, pit: { ...def.pit, speedLimitKmh: 60 } });
+  }
   // This survey puts the timing line on Koval Lane. The first DRS zone wraps across it.
   const vegas = getTrackDef('las-vegas');
   defs.set('las-vegas', { ...vegas, drsZones: [{ detection: .866, activation: .922, end: .037 }, vegas.drsZones[1]] });

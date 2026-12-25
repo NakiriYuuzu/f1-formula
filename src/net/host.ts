@@ -42,7 +42,7 @@ import { angleDiff, damp, forwardX, forwardZ, rightX, rightZ } from '../core/mat
 import { computeAIInput, limiterTarget, type LineTarget } from '../ai/index';
 import { isCarHeld } from '../physics/index';
 import { signedDeltaS } from '../track/track';
-import { COAST_INPUT, RETIRE_BY_CHOICE, bluffPit, buildRenderFrame, cancelPit, getPlayerCarId, orderMate, predictHumanStep, requestPit, retireCar, setErsMode, setPlan } from '../race/index';
+import { COAST_INPUT, RETIRE_BY_CHOICE, bluffPit, buildRenderFrame, cancelPit, finishVisit, getPlayerCarId, orderMate, predictHumanStep, requestPit, retireCar, setErsMode, setPlan } from '../race/index';
 import { assignDeep, diffMirror, mirrorView } from './mirror';
 import {
   ONE_SHOTS,
@@ -93,6 +93,8 @@ const DRAW_SMOOTH = 0.1;
 export const REWIND_STEPS = 90;
 /** Guessed steps in a row after which the car is a ghost on the host (race netGhost) until a real input is back. */
 const GHOST_AFTER = 6;
+/** A guest nothing is heard from for this long (s) in the pits is not there to give throttle in his box or to drive out: the game's driver does. */
+const AWAY = 5;
 /** Off the open road: steps the delay may grow by holding the last input; the sender further behind what was played
  * is re-anchored at once (it lost time: the guesses so far final). */
 const HOLD_STEPS = 2;
@@ -589,6 +591,10 @@ export class HostSession {
     if (car) {
       car.race.netGuess = false;
       car.race.netGhost = false;
+      if (r.guessRun * SIM_DT > AWAY && car.pit.phase !== 'none') {
+        finishVisit(this.track, car);
+        return computeAIInput(this.world, car, this.track, SIM_DT);
+      }
     }
     return this.play(r, rec);
   }

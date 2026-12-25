@@ -86,6 +86,9 @@ function carView(c: CarEntry, own: boolean): { [k: string]: Json } {
       pitAuto: c.race.pitAuto,
       pitSpeeding: c.race.pitSpeeding,
       pitStopTotal: c.race.pitStopTotal,
+      // (what the light in his box goes by: which cars in the lane are about to drive past)
+      pitStopS: c.race.pitStopS,
+      pitQueued: c.race.pitQueued,
       pitHold: c.race.pitHold,
       pitFuel: c.race.pitFuel,
       pitRepair: c.race.pitRepair,

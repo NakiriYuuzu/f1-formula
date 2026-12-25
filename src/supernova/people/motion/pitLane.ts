@@ -2,7 +2,7 @@
  * The crews of the whole pit lane: which stop each of them is in, where that is in the world, and what it does to the car. A picture follows
  * from the race time and the cars alone; what the past adds (the wheels a car has left behind) is looked up again after a jump.
  */
-import type { BuiltTrack, CarRenderState, TireCompound } from '../../../core/types';
+import type { BuiltTrack, CarRenderState, PitFault, TireCompound } from '../../../core/types';
 import { PIT_BOX_COUNT, PIT_BOX_LATERAL, PIT_BOX_SPACING, type TrackFrame } from '../../../render/track/trackFrame';
 import { poseAt, projectToTrack } from '../../../track/project';
 import { signedDeltaS, wrapS } from '../../../track/loop';
@@ -11,8 +11,8 @@ import type { Kit, Person } from '../person';
 import { createFigure } from '../skeleton';
 import { THING_FLOATS } from './body';
 import { EXCHANGED, NOSE, OFF, ON, PART_AT } from './jobs';
-import { chance, qBody, qMul, qVector, span, turn } from './math';
-import { AWAY, CALL, FRONT_ARM, FRONT_BASE, FRONT_HANDLE, GUN, HELD, IDLE, NEW, NOSE_NEW, NOSE_OLD, OLD, PitCrew, REAR_ARM, REAR_BASE, REAR_HANDLE, SCRIPT, SPARES, TAIL_NEW, TAIL_OLD, TOOL, type Clock } from './stop';
+import { chance, glide, qBody, qMul, qVector, span, turn } from './math';
+import { AWAY, CALL, FRONT_ARM, FRONT_BASE, FRONT_HANDLE, GUN, HELD, IDLE, NEW, NOSE_NEW, NOSE_OLD, OLD, onward, PitCrew, REAR_ARM, REAR_BASE, REAR_HANDLE, SCRIPT, SPARES, SPENT, TAIL_NEW, TAIL_OLD, TOOL, type Clock } from './stop';
 
 export interface Bay { /** the cars that stop here */ cars: readonly number[]; kit?: Kit }
 /** The part of a frame the crews look at, and the same of an earlier time. */
@@ -48,6 +48,10 @@ const PACE = 7;
 const HASTE = [.5, 1.4];
 /** A box whose crew waits is drawn from this near, one at work from this far (m). */
 const NEAR = 95, FAR = 420;
+/** A crew that has come in for the wheels steps back in so many seconds if the fill takes longer than they do (s). */
+const BACK = 1.9;
+/** A car that is no further than this from where it stood has only just gone (m). */
+const LEAVING = 1.5;
 /** The middle between the axles is so far ahead of where a car is (m). */
 export const AHEAD = .18;
 /** Waiting people move so slowly that at a distance most frames change nothing: they are posed again after so many seconds for each metre. */
@@ -62,9 +66,13 @@ interface Box {
   /** when the car that comes will stand, by the clock of the crew at race time `seen` */
   coming: number;
   /** race time at which the car served last goes, how long its tyres took, and what it wore before and wears after */
-  end: number; length: number; worn: TireCompound; next: TireCompound; used: WheelSet['used'];
+  end: number; length: number; fault?: PitFault; worn: TireCompound; next: TireCompound; used: WheelSet['used'];
+  /** when it left the box: it may stand on after its service */
+  left: number;
   spins: Float64Array;
   u: number;
+  /** it knew that there is something to do before the wheels, and has not come in for them */
+  held: boolean;
   /** what the crew does before the wheels, and the seconds of its exchanges at race time `seen` */
   job?: Clock['job']; nose?: number; tail?: number; seen: number;
   /** the car stands, or has just gone */
@@ -110,8 +118,8 @@ export class PitLane {
         const figure = createFigure();
         return { get figure() { if (due[i]) { due[i] = false; crew.pose(i, figure, at); place(box, this); } return figure; }, x, y, z, yaw, scale: plan.scale, outfit: 'crew', seed: chance(b * 32 + i, 43), kit: bay.kit };
       });
-      const box: Box = { bay, crew, people, due, away: 0, x: x + AHEAD * sin, y: y + AHEAD * slope, z: z + AHEAD * cos, yaw, cos, sin, slope, s, carId: -99, end: -Infinity, length: SCRIPT, worn: 'medium', next: 'medium', used: UNUSED,
-        spins: new Float64Array(4), u: -Infinity, coming: -Infinity, seen: 0, standing: false, harm: WHOLE, tick: NaN, shown: false, old: wheelSet(bay.cars[0]), fresh: wheelSet(bay.cars[0]),
+      const box: Box = { bay, crew, people, due, away: 0, x: x + AHEAD * sin, y: y + AHEAD * slope, z: z + AHEAD * cos, yaw, cos, sin, slope, s, carId: -99, end: -Infinity, left: -Infinity, length: SCRIPT, worn: 'medium', next: 'medium', used: UNUSED,
+        spins: new Float64Array(4), held: false, u: -Infinity, coming: -Infinity, seen: 0, standing: false, harm: WHOLE, tick: NaN, shown: false, old: wheelSet(bay.cars[0]), fresh: wheelSet(bay.cars[0]),
         parts: { nose: { old: wheelSet(bay.cars[0], 'nose'), fresh: wheelSet(bay.cars[0], 'nose') }, tail: { old: wheelSet(bay.cars[0], 'tail'), fresh: wheelSet(bay.cars[0], 'tail') } } };
       this.boxes.push(box);
       this.middle.x += x / bays.length; this.middle.y += y / bays.length; this.middle.z += z / bays.length;
@@ -136,7 +144,7 @@ export class PitLane {
     let first = Infinity, crews = 0;
     for (const box of this.boxes) {
       if (past || time < box.end - 60) this.recall(box, time, past);
-      this.follow(box, cars, time);
+      this.follow(box, cars, time, past);
       box.away = Math.sqrt(eyes.reduce((least, eye) => Math.min(least, (eye.x - box.x) ** 2 + (eye.y - box.y) ** 2 + (eye.z - box.z) ** 2), eyes.length ? Infinity : 0));
       if (working(box)) { first = Math.min(first, box.away); crews++; }
     }
@@ -147,7 +155,7 @@ export class PitLane {
       const { standing } = box, run = time - box.seen;
       if (!shown && !standing) { box.shown = false; continue; }
       const { crew } = box;
-      crew.set({ u: Math.max(IDLE, Math.min(100, box.u)), length: box.length, live: time, job: box.job, nose: box.nose === undefined ? undefined : box.nose + run, tail: box.tail === undefined ? undefined : box.tail + run });
+      crew.set({ u: Math.max(IDLE, Math.min(100, box.u)), length: box.length, live: time, fault: box.fault, stood: box.left - box.end, gone: time - box.left, job: box.job, nose: box.nose === undefined ? undefined : box.nose + run, tail: box.tail === undefined ? undefined : box.tail + run });
       const { front, rear, fitted } = crew;
       if (standing) {
         let gone = 0;
@@ -175,25 +183,41 @@ export class PitLane {
 
   /** After a jump in time: which car has left the box lately, and on which tyres it had come. */
   private recall(box: Box, time: number, past?: Past): void {
-    box.carId = -99; box.end = box.coming = -Infinity; box.shown = false;
-    for (let t = time - .25; past && t > time - AWAY && box.carId < 0; t -= .5) {
-      const then = past(t), car = then?.cars.find(c => box.bay.cars.includes(c.carId) && c.pitService !== undefined);
-      if (then && car) this.serve(box, car, then.time);
+    box.carId = -99; box.end = box.coming = box.left = -Infinity; box.shown = false;
+    // One that stood on after its service may have come long ago.
+    let left: number | undefined;
+    for (let t = time - .25, since = time - AWAY, step = .5; past && t > since && box.carId < 0; t -= step) {
+      const then = past(t), car = then?.cars.find(c => box.bay.cars.includes(c.carId) && (c.pitService !== undefined || this.stayed(box, c, then.time) !== undefined));
+      if (!then || !car) continue;
+      if (car.pitService !== undefined) this.serve(box, car, then.time);
+      else { left ??= this.stayed(box, car, then.time); since = then.time - AWAY; step = 1.5; }
     }
+    if (left !== undefined) box.left = Math.max(box.end, left);
   }
-  private serve(box: Box, car: CarRenderState, time: number): void {
+  /** Until when a car has stood in its box, if it stands there or has only just gone: it leaves with a steady push. */
+  private stayed(box: Box, car: CarRenderState, time: number): number | undefined {
+    const way = Math.hypot(car.x - box.x + AHEAD * box.sin, car.z - box.z + AHEAD * box.cos);
+    return car.speed < .05 ? way < .2 ? time : undefined : way < LEAVING ? time - 2 * way / car.speed : undefined;
+  }
+  private serve(box: Box, car: CarRenderState, time: number, past?: Past): void {
     const { pitService = 0, pitWork: work } = car;
+    // In the very last instant of a stop there is no work any more: what is known of it stays.
+    if (work || box.carId !== car.carId) { box.length = Math.max(SCRIPT, work?.tyres ?? 2.7); box.fault = work?.trouble; box.next = work?.compound ?? car.compound; }
     box.carId = car.carId;
-    box.length = Math.max(SCRIPT, work?.tyres ?? 2.7);
-    box.end = time + (1 - pitService) * box.length;
+    box.left = box.end = time + (1 - pitService) * box.length;
     const wait = Math.max(0, -pitService) * box.length, t = work ? work.seconds * work.progress : 0;
-    box.u = wait > 0 ? Math.max(HELD, -wait) : pitService * box.length;
-    box.job = work && wait > 0 ? { kind: work.kind, t, seconds: Math.min(work.seconds, t + wait), corner: work.corner } : undefined;
+    // Nobody knows beforehand whether the fill takes longer than the wheels will: only a penalty or a repair before it says so.
+    if (work && wait > 0) {
+      if (work.kind !== 'fuel' || work.activeSeconds > t + .01) box.held = true;
+      else if (past) box.held = past(time - t - .1)?.cars.find(c => c.carId === car.carId)?.pitWork?.kind === 'penalty';
+    }
+    const back = box.held ? 0 : BACK;
+    box.u = wait > 0 ? Math.max(HELD, -wait) * (box.held ? 1 : glide(t / BACK)) : pitService * box.length;
+    box.job = work && wait > 0 && t >= back ? { kind: work.kind, t: t - back, seconds: Math.min(work.seconds, t + wait) - back, corner: work.corner } : undefined;
     box.harm = { ...WHOLE, ...car.damage };
     this.plan(box, work && work.kind !== 'penalty' ? work.activeSeconds : 0, time);
     box.worn = car.compound;
     box.used = car.tyre ?? UNUSED;
-    box.next = work?.compound ?? car.compound;
     for (let w = 0; w < 4; w++) box.spins[w] = car.wheels?.[w].spin ?? car.wheelSpin;
   }
   /** Which exchanges a car needs, the first of them `second` seconds old. */
@@ -204,35 +228,39 @@ export class PitLane {
     box.seen = time;
   }
   /** The clock of a box: seconds since its car stands with all else done. */
-  private follow(box: Box, cars: Cars, time: number): void {
+  private follow(box: Box, cars: Cars, time: number, past?: Past): void {
     let coming = -Infinity, next: CarRenderState | undefined;
     for (const car of cars) {
       if (!car.visible || car.ghost || !box.bay.cars.includes(car.carId)) continue;
       if (car.pitService !== undefined) {
-        this.serve(box, car, time);
+        this.serve(box, car, time, past);
         box.standing = true; box.coming = -Infinity;
         return;
       }
+      if (car.carId === box.carId) box.left = Math.max(box.end, this.stayed(box, car, time) ?? box.left);
       if (!car.pitNext) continue;
       const u = this.expected(box, car);
       if (u > coming) { coming = u; next = car; }
     }
-    const since = time - box.end;
+    const since = time - box.end, gone = time - box.left;
     box.standing = box.carId >= 0 && since < .7;
     box.job = undefined;
     // The second car of a team may wait behind the first: the crew turns to it once the first is out of the way.
-    if (next && (coming > -CALL || since > AWAY) && since > 3) {
+    if (next && (coming > -CALL || gone > AWAY) && gone > 3) {
       const run = time - box.seen, ahead = box.coming + run;
       if (box.coming > -CALL && run >= 0 && run < .5) coming = Math.max(box.coming + run * HASTE[0], Math.min(box.coming + run * HASTE[1], ahead + (coming - ahead) * Math.min(1, run * 3)));
       box.coming = coming;
-      box.u = next.pitNext!.held ? Math.min(coming, HELD) : coming; box.length = SCRIPT; box.next = next.pitNext!.compound;
+      box.held = next.pitNext!.held;
+      box.u = box.held ? Math.min(coming, HELD) : coming; box.length = SCRIPT; box.next = next.pitNext!.compound;
       box.harm = { ...WHOLE, ...next.damage };
       this.plan(box, coming, time);
+      box.fault = undefined; box.left = box.end;
       if (coming > -CALL) box.carId = -99;
       return;
     }
     box.coming = -Infinity;
-    if (since < AWAY - SCRIPT) box.u = box.length + since;
+    const on = onward(since, box.left - box.end);
+    if (on < AWAY - SCRIPT) box.u = box.length + on;
     else { box.u = -Infinity; box.nose = box.tail = undefined; }
   }
   /** When a car that comes will stand (negative, s), from the way it still has. */
@@ -296,7 +324,7 @@ export class PitLane {
       const tool = this.tools[name];
       this.write(box, group, thing, side, tool.matrices, 16 * tool.count++, spin, 2);
     };
-    for (let c = 0; c < 4; c++) { const side = c % 2 ? -1 : 1; put('gun', c, GUN, side); put('socket', c, GUN, side, box.crew.sockets[c]); }
+    for (let c = 0; c < 4; c++) { const side = c % 2 ? -1 : 1, gun = c === box.crew.faults.spent ? SPENT : GUN; put('gun', c, gun, side); put('socket', c, gun, side, box.crew.sockets[c]); }
     put('jack', 4, FRONT_BASE); put('jack', 4, REAR_BASE); put('jackArm', 4, FRONT_ARM); put('jackArm', 4, REAR_ARM); put('jackHandle', 4, FRONT_HANDLE); put('jackHandle', 4, REAR_HANDLE);
     for (const base of SPARES) { put('jack', 4, base); put('jackHandle', 4, base + 1); put('jackArm', 4, base + 2); }
     put('driver', 5, TOOL); put('driver', 6, TOOL, -1);

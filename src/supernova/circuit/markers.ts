@@ -1,5 +1,6 @@
 import { blockedAt, type SceneryContext } from '../../render/track/context';
 import { indexAtS, inRangeS, sampleAt } from '../../track/loop';
+import { pitWallRange } from '../../track/pit';
 import { poseAt } from '../../track/project';
 import type { Part } from '../contract';
 import { foamBoards } from './furniture';
@@ -29,7 +30,22 @@ export function markerBoards(ctx: SceneryContext): Part[] {
     for (const m of all) m.flush(name);
   }
 
+  /** A round speed-limit sign on a pole, towards the cars that come. */
+  function limitSign(s: number, lat: number) {
+    const { x, y, z, yaw } = poseAt(t, s, lat), at = frame(x, z, yaw);
+    steel.beam(at(0, y - .5, 0), at(0, y + 2, 0), .09);
+    for (const [ink, radius, out] of [[red, .6, .06], [white, .47, .07]] as const) for (let i = 0; i < 32; i++) {
+      const rim = (k: number) => at(radius * Math.cos(k * Math.PI / 16), y + 2 + radius * Math.sin(k * Math.PI / 16), -out);
+      ink.tri(at(0, y + 2, -out), rim(i + 1), rim(i));
+    }
+    inscribe(dark, String(Math.round(t.pit.speedLimit * 3.6)), .46, (right, up) => at(-right, y + 1.77 + up, -.08), .7);
+  }
+
   board('Pit-entry', 'PIT', t.pit.entry - 70, f.pitSign, red, white);
+  // Where the pit lane's speed limit begins: on the end of the pit wall, and on the barrier across the lane from it.
+  const { start } = pitWallRange(t), line = indexAtS(t, start);
+  for (const lat of [t.pit.wallOffset, f.pitSign * (f.barrierAt(line, f.pitSign) - .2)]) limitSign(start - .5, lat);
+  for (const m of all) m.flush('Pit-limit-sign');
   const detections = new Set<number>();
   for (const [i, zone] of t.drsZones.entries()) {
     if (!detections.has(zone.detection)) {

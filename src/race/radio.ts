@@ -203,6 +203,11 @@ export function radioPitStart(world: WorldState, car: CarEntry, when: 'warn' | '
   else say(world, car, when === 'sent' ? '落後太多了，這圈直接回維修道，等全場通過才放行。' : '出口開放，出發！', true);
 }
 
+/** The crew sends a player out of the box, which the team-mate needs. */
+export function radioBoxNeeded(world: WorldState, car: CarEntry, mate: CarEntry): void {
+  say(world, car, `${mate.abbr} 要進站，維修格得讓出來，先放你出站。`, true);
+}
+
 export function radioPitExit(world: WorldState, car: CarEntry): void {
   say(world, car, '出站完成，注意出口白線與後方來車。', true);
 }

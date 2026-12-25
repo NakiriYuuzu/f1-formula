@@ -14,7 +14,7 @@ import { InputCore } from '../src/input/core';
 import { LoopbackNetwork } from '../src/net/loopback';
 import { ClientSession } from '../src/net/client';
 import { HostSession, REWIND_STEPS } from '../src/net/host';
-import { Unseen } from '../src/net/standIn';
+import { standIn, Unseen } from '../src/net/standIn';
 import { FixedStepClock, MAX_FRAME_DT, ONLINE_MAX_BACKLOG, ONLINE_MAX_FRAME_DT, ONLINE_MAX_SUBSTEPS } from '../src/app/clock';
 import { SessionRuntime, type SessionDeps } from '../src/app/SessionRuntime';
 import type { RaceView } from '../src/app/sceneCars';
@@ -286,6 +286,17 @@ describe('the car of a player whose page stood still', () => {
     }
     expect(places).toBeGreaterThan(10);
   }, 240_000);
+
+  test('a car that stands, as in its box after a stop, is not driven off for him', () => {
+    const track = getLayout('monza');
+    const world = createWorld(config('monza', 2), track);
+    const car = world.cars[getPlayerCarId(world, 0)]!;
+    world.session.phase = 'running';
+    car.status = 'running';
+    car.phys.speed = 0;
+    // (he was driving when the game's driver was made ready)
+    expect(standIn(world, car, track, COAST_INPUT, 0.3)).toEqual(COAST_INPUT);
+  });
 
   test('at the start he waits for the lights and gets away as he would have', () => {
     /** How far he is 5 s after the lights with the throttle down, his page standing for `stop` s until `ends` s after them. */

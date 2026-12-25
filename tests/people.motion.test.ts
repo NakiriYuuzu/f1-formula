@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { PerspectiveCamera } from 'three';
-import type { CarRenderState, PitWork } from '../src/core/types';
+import type { CarRenderState, PitFault, PitWork } from '../src/core/types';
 import { PIT_BOX_COUNT, PIT_BOX_LATERAL, PIT_BOX_SPACING, TrackFrame } from '../src/render/track/trackFrame';
 import { axleGeometry } from '../src/physics/spec';
 import { signedDeltaS, wrapS } from '../src/track/loop';
@@ -20,7 +20,7 @@ import { Recovery } from '../src/supernova/effects/recovery';
 import { OFF, ON } from '../src/supernova/people/motion/jobs';
 import { PitLane } from '../src/supernova/people/motion/pitLane';
 import { POSE_FLOATS, SceneData, type RaceView } from '../src/supernova/pose';
-import { GUN, HELD, HUB, NEW, OLD, PitCrew, RADIUS, SCRIPT, type Clock } from '../src/supernova/people/motion/stop';
+import { FRONT_BASE, FRONT_HANDLE, GUN, HELD, HUB, NEW, OLD, onward, PitCrew, RADIUS, REAR_BASE, REAR_HANDLE, SCRIPT, SPARES, SPENT, type Clock } from '../src/supernova/people/motion/stop';
 import { THING_FLOATS } from '../src/supernova/people/motion/body';
 import { handsUp } from '../src/supernova/people/motion/driver';
 import { PERIOD, Standing } from '../src/supernova/people/motion/standing';
@@ -80,13 +80,20 @@ const LIMITS = {
   'people in people': .1, 'arms in people': .16, 'people in the car': .085, 'arms in the car': .085, 'people in wheels': .13, 'arms in wheels': .1,
   // the fist along the bar that it holds, the palm along the surface; the bones of a hand in the rubber: the glove is a centimetre around them
   askew: 45, tilt: 25, 'hand in a tyre': .015,
+  // the gun that has jammed: its body, 5 cm thick, and those who do not hold it; and wheels
+  'gun in people': .01, 'gun in arms': .05, 'gun in wheels': .01, 'gun in the ground': .004, 'gun moves by itself': .05, "change of a gun's speed in a frame": 3.5,
+  // while the car stands, the frames of the jacks on the ground, their long handles, and those who do not hold them
+  'jack in people': .03, 'jack in jack': .01,
+  // while one stands, and longer than anybody needs to get out of the way: a car that drives past on the middle of the lane, less than a tenth of a metre from them
+  'near a car that goes by': -.1,
   'wheel in wheel': .01, 'wheel in the ground': .012, 'wheel moves by itself': .05, "change of a wheel's speed in a frame": .5,
 };
-interface Stop { length: number; seed: number; lane: 1 | -1; job?: { kind: NonNullable<Clock['job']>['kind']; seconds: number; corner?: number }; swap?: 'nose' | 'tail'; from?: number; to?: number }
+interface Stop { length: number; seed: number; lane: 1 | -1; fault?: PitFault; stood?: number; job?: { kind: NonNullable<Clock['job']>['kind']; seconds: number; corner?: number }; swap?: 'nose' | 'tail'; from?: number; to?: number }
 /** A stop, second by second since the car stands: first the job, then the wheels. */
-function clockOf({ length, job, swap }: Stop, t: number): Clock {
-  const seconds = job?.seconds ?? 0, u = t < 0 ? (job ? Math.min(t, HELD) : t) : t < seconds ? Math.max(HELD, t - seconds) : t - seconds;
-  return { u, length, live: t + 20, ...(job && t >= 0 && t < seconds && { job: { kind: job.kind, t, seconds, corner: job.corner ?? 0 } }), ...(swap && { [swap]: t }) };
+function clockOf({ length, job, swap, fault, stood }: Stop, t: number): Clock {
+  const seconds = job?.seconds ?? 0, since = t - seconds - length, stands = Math.max(0, Math.min(since, stood ?? 0));
+  const u = t < 0 ? (job ? Math.min(t, HELD) : t) : t < seconds ? Math.max(HELD, t - seconds) : stood ? length + onward(since, stands) : t - seconds;
+  return { u, length, live: t + 20, ...(fault && { fault }), ...(stood && { stood: stands, gone: since - stands }), ...(job && t >= 0 && t < seconds && { job: { kind: job.kind, t, seconds, corner: job.corner ?? 0 } }), ...(swap && { [swap]: t }) };
 }
 
 /** The worst of each kind for everyone, and when. */
@@ -117,9 +124,9 @@ function measure(stop: Stop): Worst {
   const h = 1 / 120, crew = new PitCrew(stop.seed, stop.lane, 7), n = crew.people.length, worst = new Worst(), { length } = stop, seconds = stop.job?.seconds ?? 0;
   const figures = Array.from({ length: n }, createFigure), places = Array.from({ length: n }, () => new Float64Array(2));
   const before: V[][] = figures.map(() => []), speeds: V[][] = figures.map(() => []), turns = figures.map(createFigure), stood: ([V, string] | undefined)[][] = figures.map(() => []);
-  const wheels: V[] = [], pace: number[] = [];
+  const wheels: V[] = [], pace: number[] = [], guns: V[] = [], swing: number[] = [];
   let step = 0;
-  for (let t = stop.from ?? -15.6; t < (stop.to ?? seconds + length + 11); t += h, step++) {
+  for (let t = stop.from ?? -15.6; t < (stop.to ?? seconds + length + (stop.stood ?? 0) + 11); t += h, step++) {
     const clock = clockOf(stop, t);
     crew.set(clock);
     const bodies: Capsule[][] = [], fingers: V[][] = [], gripped = new Set<string>();
@@ -173,15 +180,50 @@ function measure(stop: Stop): Worst {
       if (step > 1) worst.note('change of a wheel\'s speed in a frame', Math.abs(v - pace[w]), `${thing === NEW ? 'new' : 'old'} ${c}`, t);
       wheels[w] = now; pace[w] = v;
     }
+    // The gun that has jammed, and every one that is in use: in somebody's hands. How each lies, from the socket to the handle.
+    const { spent } = crew.faults, lies: { c: number; a: V; b: V; on: string }[] = [];
+    for (let c = 0; c < 4; c++) {
+      const thing = c === spent ? SPENT : GUN, things = crew.groups[c], o = thing * THING_FLOATS, side = c % 2 ? -1 : 1, world = (v: V): V => { const p = add([things[o], things[o + 1], things[o + 2]], turned(things, o + 3, v)); return [p[0] * side, p[1], p[2]]; };
+      const middle = world([0, 0, -.17]), then = guns[c], v = then ? size(sub(middle, then)) / h : 0, on = `${c}:${thing}`;
+      if (then && thing === GUN && !gripped.has(on) && !(spent >= 0 && c % 2 === spent % 2 && [spent, spent + 2].some(at => gripped.has(`${at}:${GUN}`)))) worst.note('gun moves by itself', v, `${c}`, t);
+      if (swing[c] !== undefined) worst.note("change of a gun's speed in a frame", Math.abs(v - swing[c]), `${c}`, t);
+      if (then) swing[c] = v;
+      guns[c] = middle;
+      // Once the car has gone it is carried home like every other gun.
+      if (thing === SPENT && !(clock.u > length && gripped.has(on))) for (const [a, b] of [[[0, 0, -.02], [0, 0, -.31]], [[0, -.05, -.25], [0, -.2, -.29]]] as [V, V][]) lies.push({ c, a: world(a), b: world(b), on });
+    }
     if (step % 4) continue;
+    for (const { c, a, b, on } of lies) {
+      const r = lies[0].a === a ? .05 : .018;
+      worst.note('gun in the ground', r - Math.min(a[1], b[1]), `${c}`, t);
+      for (let i = 0; i < n; i++) if (![0, 1].some(k => crew.people[i].group === c && (crew.acts[i]?.plan ?? crew.people[i].plan).held(k, crew.acts[i]?.time ?? crew.times[c])?.on === SPENT) && Math.hypot(places[i][0] - a[0], places[i][1] - a[2]) < 1.5)
+        for (const q of bodies[i]) worst.note(q.arm ? 'gun in arms' : 'gun in people', r + q.r - apart({ a, b, r, arm: false, name: on }, q), `${NAMES[i]} ${q.name}`, t);
+      for (let k = 0; k < 4; k++) for (const thing of clock.u > length ? [OLD] : [OLD, NEW]) for (const s of [0, .5, 1]) {
+        const things = crew.groups[k], o = thing * THING_FLOATS, p = add(a, sub(b, a), s), q = turned(things, o + 3, [p[0] * (k % 2 ? -1 : 1) - things[o], p[1] - things[o + 1], p[2] - things[o + 2]], true), [near, far] = tread(k);
+        if (a[1] < .2) worst.note('gun in wheels', Math.min(RADIUS + r - Math.hypot(q[1], q[2]), far + r - q[0], q[0] - near + r), `${thing === NEW ? 'new' : 'old'} ${k}`, t);
+      }
+    }
+    // Jacks: the frame, .4 by .4 m, and the handle.
+    const jacks = [[FRONT_BASE, FRONT_HANDLE], [REAR_BASE, REAR_HANDLE], ...SPARES.map(base => [base, base + 1])], frame = crew.groups[4];
+    if (clock.u > 0 && clock.u < length + 1) jacks.forEach(([base, handle], j) => {
+      const o = base * THING_FLOATS, within = (p: V) => { const q = turned(frame, o + 3, [p[0] - frame[o], 0, p[2] - frame[o + 2]], true); return Math.min(.22 - Math.abs(q[0]), .08 - q[2], q[2] + .36); };
+      for (let i = 0; i < n; i++) if (Math.hypot(places[i][0] - frame[o], places[i][1] - frame[o + 2]) < 1.6) {
+        for (const { a, b, name } of bodies[i]) if (name === 'footL' || name === 'footR') for (const p of [a, b]) if (p[1] < .15) worst.note('jack in people', within(p), `${NAMES[i]} ${name} ${j}`, t);
+        const top = add([frame[o], frame[o + 1], frame[o + 2]], turned(frame, handle * THING_FLOATS + 3, [0, 0, .95]));
+        if (!gripped.has(`4:${handle}`) || ![12, 13, 14, 15].includes(i)) for (const q of bodies[i]) worst.note('jack in people', .018 + q.r - apart({ a: [frame[o], frame[o + 1], frame[o + 2]], b: top, r: .018, arm: false, name: 'handle' }, q), `${NAMES[i]} ${q.name} handle ${j}`, t);
+      }
+      jacks.forEach(([other], k) => { if (k !== j) for (const x of [-.22, 0, .22]) for (const z of [-.34, -.15, .05]) { const at = other * THING_FLOATS; worst.note('jack in jack', within(add([frame[at], 0, frame[at + 2]], turned(frame, at + 3, [x, 0, z]))), `${j} ${k}`, t); } });
+    });
     for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) {
       if (Math.hypot(places[i][0] - places[k][0], places[i][1] - places[k][1]) > 1.8) continue;
       for (const p of bodies[i]) for (const q of bodies[k]) if (Math.abs(p.a[0] - q.a[0]) + Math.abs(p.a[2] - q.a[2]) < 1.6) worst.note(p.arm || q.arm ? 'arms in people' : 'people in people', p.r + q.r - apart(p, q), `${NAMES[i]} ${p.name} ${NAMES[k]} ${q.name}`, t);
     }
     // The car brakes to its place with 7 m/s^2 and leaves with that.
-    const drive = t < 0 ? -3.5 * t * t : clock.u > length ? 3.5 * (clock.u - length) ** 2 : 0;
+    const drive = t < 0 ? -3.5 * t * t : 3.5 * Math.max(0, clock.gone ?? clock.u - length) ** 2;
+    const works = clock.u > 0 && clock.u < length, waits = stop.stood && t > seconds + length + 2.6;
     for (let i = 0; i < n; i++) for (const { a, b, r, arm, name } of bodies[i]) for (const s of [0, .5, 1]) {
       const p = add(a, sub(b, a), s), z = p[2] - drive;
+      if (works || waits) worst.note('near a car that goes by', p[0] * stop.lane + r - (PIT_BOX_LATERAL - 1), `${NAMES[i]} ${name}`, t);
       if (r > .031) for (const [x, low, high, back, front] of CAR) worst.note(arm ? 'arms in the car' : 'people in the car', Math.min(x + r - Math.abs(p[0]), high + r - p[1], p[1] + r - low, front + r - z, z + r - back), `${NAMES[i]} ${name}`, t);
       for (let c = 0; c < 4; c++) for (const thing of [OLD, NEW]) {
         const things = crew.groups[c], o = thing * THING_FLOATS, on = thing === OLD ? t < 0 : clock.u > length, [near, far] = tread(c);
@@ -211,6 +253,10 @@ function stops(): Record<string, Stop> {
     'the shortest change of wheels': { length: SCRIPT, seed: .37, lane: 1 }, 'a slow one on the other side': { length: 3.4, seed: .81, lane: -1 },
     'a new nose': { length: 2.6, seed: .37, lane: 1, job: { kind: 'frontWing', seconds: 6 }, swap: 'nose' }, 'a new rear wing': { length: 2.6, seed: .81, lane: 1, job: { kind: 'rearWing', seconds: 8 }, swap: 'tail' },
     'work at the floor': { length: 2.6, seed: .37, lane: -1, job: { kind: 'floor', seconds: 7 } }, 'work at a wheel': { length: 2.6, seed: .37, lane: 1, job: { kind: 'suspension', seconds: 7, corner: 2 } }, fuel: { length: 2.6, seed: .37, lane: 1, job: { kind: 'fuel', seconds: 8 } },
+    'a front jack that fails': { length: 8.4, seed: .37, lane: 1, fault: 'jack' }, 'the same for longer on the other side': { length: 9.6, seed: .81, lane: -1, fault: 'jack' },
+    'one that stands on when all is done': { length: 2.6, seed: .37, lane: 1, stood: 6 }, 'one that stands on after a front jack that failed': { length: 8.6, seed: .81, lane: -1, fault: 'jack', stood: 5 }, 'one with a gun in its way that stands on': { length: 7, seed: .81, lane: 1, fault: 'gun', stood: 5 },
+    'a new nose, and a front jack that fails': { length: 9, seed: .5, lane: -1, fault: 'jack', job: { kind: 'frontWing', seconds: 6 }, swap: 'nose', from: -1 },
+    'a gun that jams': { length: 6.4, seed: .37, lane: 1, fault: 'gun' }, 'that for longer on the other side': { length: 7.6, seed: .81, lane: -1, fault: 'gun' },
   };
 }
 
@@ -260,24 +306,26 @@ describe('a pit lane', () => {
   const slope = Math.atan((poseAt(track, s + 3, 0).y - poseAt(track, s - 3, 0).y) / 6);
   const idle = { ...box, pitch: slope, groundPitch: slope, roll: 0, speed: 0, steerAngle: 0, wheelSpin: 0, throttle: 0, brake: 0, rpm: 4000, gear: 1, drsOpen: false, rainLight: false, limiter: true, slip: 0, lockup: 0, impact: 0, surface: 'asphalt' as const, boost: false, visible: true, ghost: false };
   const whole = { frontWing: 0, rearWing: 0, floor: 0, suspension: 0, corner: 0 };
-  /** The two cars of a team, `t` seconds after the first stands: that has a job done, gets hard tyres and goes, the other waits in the garage. */
-  function cars(t: number, kind?: PitWork['kind'], seconds = 0, damage: Partial<typeof whole> = {}): CarRenderState[] {
-    const end = seconds + LENGTH, limit = track.pit.speedLimit, brakes = limit / 7;
-    const drive = t < -brakes ? -limit * (-t - brakes / 2) : t < 0 ? -3.5 * t * t : t > end ? 3.5 * (t - end) ** 2 : 0, x = box.x + drive * Math.sin(box.yaw), z = box.z + drive * Math.cos(box.yaw);
-    const tyres = t >= seconds, work = { corner: 0, compound: 'hard' as const, tyres: LENGTH, activeSeconds: t };
-    const car: CarRenderState = { ...idle, x, z, carId: 3, compound: t < end ? 'medium' : 'hard', damage: { ...whole, ...(t < end && damage) } };
+  interface Slow { length?: number; trouble?: PitFault; stays?: number }
+  /** The two cars of a team, `t` seconds after the first stands: that has a job done, gets hard tyres and goes, the other waits in the garage. `stays`: so long it stands on after that. */
+  function cars(t: number, kind?: PitWork['kind'], seconds = 0, damage: Partial<typeof whole> = {}, { length = LENGTH, trouble, stays = 0 }: Slow = {}): CarRenderState[] {
+    const end = seconds + length, gone = Math.max(0, t - end - stays), limit = track.pit.speedLimit, brakes = limit / 7;
+    const drive = t < -brakes ? -limit * (-t - brakes / 2) : t < 0 ? -3.5 * t * t : 3.5 * gone ** 2, x = box.x + drive * Math.sin(box.yaw), z = box.z + drive * Math.cos(box.yaw);
+    const tyres = t >= seconds, work = { corner: 0, compound: 'hard' as const, tyres: length, activeSeconds: t };
+    const car: CarRenderState = { ...idle, x, z, speed: 7 * gone, carId: 3, compound: t < end ? 'medium' : 'hard', damage: { ...whole, ...(t < end && damage) } };
     if (t < 0) car.pitNext = { compound: 'hard', held: seconds > 0 };
     else if (t < end) {
-      car.pitService = (t - seconds) / LENGTH;
-      car.pitWork = tyres ? { ...work, kind: 'tyres', seconds: LENGTH, progress: (t - seconds) / LENGTH, left: end - t } : { ...work, kind: kind!, seconds, progress: t / seconds, left: seconds - t };
+      car.pitService = (t - seconds) / length;
+      car.pitWork = tyres ? { ...work, kind: 'tyres', seconds: length, progress: (t - seconds) / length, left: end - t, trouble } : { ...work, kind: kind!, seconds, progress: t / seconds, left: seconds - t };
     }
     return [car, { ...idle, carId: 4, compound: 'soft', damage: whole, x: box.x + 300 }];
   }
 
+  const FAULTS: Slow[] = [{ length: 9, trouble: 'jack' }, { length: 7, trouble: 'gun' }];
+
   test('each corner has two wheels at every moment, the car\'s and the other', () => {
-    const lane = make();
-    for (let t = -1; t < LENGTH + 2; t += 1 / 60) {
-      lane.update(cars(t), 100 + t, eyes);
+    for (const slow of [{}, ...FAULTS]) for (let t = -1, lane = make(); t < (slow.length ?? LENGTH) + 2; t += 1 / 60) {
+      lane.update(cars(t, undefined, 0, {}, slow), 100 + t, eyes);
       const { off = 0 } = lane.service(3) ?? {}, sets = lane.sets.filter(set => set.carId === 3 || set.shown);
       for (let c = 0; c < 4; c++) expect(+!(off >> c & 1) + sets.filter(set => set.x === sets[0].x && set.shown >> c & 1).length).toBe(2);
       expect(lane.service(4)).toBeUndefined();
@@ -316,12 +364,60 @@ describe('a pit lane', () => {
     }
   });
 
+  test('while the front jack fails the nose is down and the front wheels stay on, and another jack brings both about in time', () => {
+    const lane = make(), [slow] = FAULTS;
+    let up = Infinity, off = 0, rear = 0;
+    for (let t = 0; t < slow.length! + .5; t += 1 / 60) {
+      lane.update(cars(t, undefined, 0, {}, slow), 100 + t, eyes);
+      const service = lane.service(3)!;
+      if (service.front > .015) up = Math.min(up, t);
+      if (t < 6.5) expect(service.front).toBeLessThan(.015);
+      if (t < up) expect(service.off & 3).toBe(0);
+      if (t < 2.5) rear = Math.max(rear, service.rear);
+      off |= service.off;
+      if (t >= slow.length!) expect(service.off).toBe(0);
+    }
+    expect(up).toBeWithin(6.5, 7.2);
+    expect(off).toBe(15);
+    expect(rear).toBeGreaterThan(.05);
+    expect(lane.service(3)!.front).toBeCloseTo(0, 3);
+  });
+
+  test('a crew stays where it is as long as the car stands on after its stop, its release man looks up the lane, and it goes home when that has gone', () => {
+    const lane = make(), stays = 25, places = (t: number) => { lane.update(cars(t, undefined, 0, {}, { stays }), 100 + t, eyes); return lane.people.slice(0, 22).map(({ x, z }) => [x, z]); };
+    let first: number[][] = [], early: number[][] = [], late: number[][] = [];
+    for (let t = -1; t < LENGTH + stays + 14; t += 1 / 30) {
+      const now = places(t);
+      if (t < LENGTH + 1.6) first = now;
+      if (t < LENGTH + 4) early = now;
+      if (t < LENGTH + stays) late = now;
+      // His head is turned to where others would come from, not only his eyes; he faces across the lane.
+      const { figure, yaw } = lane.people[16], [x, , z] = from(figure, 'head', [0, 0, 1]), back = Math.sin(yaw - box.yaw) * x - Math.cos(yaw - box.yaw) * z;
+      if (t > LENGTH + 1.5 && t < LENGTH + stays) expect(back).toBeGreaterThan(.5);
+      if (t > 0 && t < LENGTH) expect(back).toBeLessThan(.25);
+    }
+    const moved = (a: number[][], b: number[][]) => a.map(([x, z], i) => Math.hypot(x - b[i][0], z - b[i][1]));
+    // The man at the rear jack goes out of the way: he would be all that is seen from behind the car. And two on the side of the lane make room for those who drive past.
+    expect(moved(first, early).flatMap((way, i) => way > .06 ? [NAMES[i]] : [])).toEqual(['onFL', 'onRL', 'jackR']);
+    expect(Math.max(...moved(early, late))).toBeLessThan(.06);
+    // but for the one who stays in the garage
+    expect(moved(late, places(LENGTH + stays + 14)).flatMap((way, i) => way > 1 ? [] : [NAMES[i]])).toEqual(['garage']);
+  });
+
   test('a jump in time, a pause and a second look show the same', () => {
-    const at = (t: number) => cars(t, 'frontWing', 6, { frontWing: .6 }), round = (list: Iterable<number>) => Array.from(list, v => +v.toFixed(5) + 0), picture = (lane: PitLane) => ({
+    for (const slow of [...FAULTS, { stays: 40 }] as Slow[]) {
+      const end = (slow.length ?? LENGTH) + (slow.stays ?? 0);
+      same(t => cars(t, undefined, 0, {}, slow), [...slow.stays ? [LENGTH + .8, 30] : [1.4, 3, 5.5], end + .3, end + 1.3, end + 4, end + 9]);
+    }
+  });
+  test('the same with a new nose', () => same(t => cars(t, 'frontWing', 6, { frontWing: .6 }), [1.6, 5.4, 7.1, 9.4, 12]));
+  /** Plays a stop up to some moments, and jumps to each of them. */
+  function same(at: (t: number) => CarRenderState[], moments: number[]): void {
+    const round = (list: Iterable<number>) => Array.from(list, v => +v.toFixed(5) + 0), picture = (lane: PitLane) => ({
       people: lane.people.slice(0, 22).map(({ figure, x, z }) => round([...figure, x, z])), sets: lane.sets.map(({ matrices, shown, seated, part }) => [...round(matrices), shown, seated, part]), tools: Object.values(lane.tools).map(({ count, matrices }) => round(matrices.subarray(0, 32 * +!!count))),
     });
     const played = make();
-    for (const stop of [1.6, 5.4, 7.1, 9.4, 12]) {
+    for (const stop of moments) {
       for (let t = -12; t < stop; t += 1 / 30) played.update(at(t), 100 + t, eyes);
       played.update(at(stop), 100 + stop, eyes);
       const seen = picture(played), jumped = make();
@@ -330,7 +426,7 @@ describe('a pit lane', () => {
       jumped.update(at(stop), 100 + stop, eyes, time => ({ time, cars: at(time - 100) }));
       expect(picture(jumped)).toEqual(seen);
     }
-  });
+  }
 });
 
 describe('everybody else', () => {

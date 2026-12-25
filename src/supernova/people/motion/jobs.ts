@@ -163,7 +163,7 @@ export class Jobs {
     return made;
   }
 
-  private use(who: number, plan: Plan, time: number): void { const act = this.pool[who]; act.plan = plan; act.time = time; this.acts[who] = act; }
+  use(who: number, plan: Plan, time: number): void { const act = this.pool[who]; act.plan = plan; act.time = time; this.acts[who] = act; }
   /** Writes the exchanges. That takes several milliseconds, for which a frame of the race has no time. */
   exchanges(): void {
     const { crew } = this;

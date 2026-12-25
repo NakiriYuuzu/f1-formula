@@ -655,6 +655,8 @@ export interface PitWork {
   kind: 'penalty' | keyof DamageState | 'fuel' | 'tyres';
   /** the tyre change has gone wrong (absent until it shows) */
   fault?: PitFault;
+  /** the same from the first moment of the change: for the picture of the crew alone, nobody is told of it */
+  trouble?: PitFault;
   activeSeconds: number;
   progress: number;
   left: number;

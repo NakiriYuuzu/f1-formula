@@ -160,6 +160,7 @@ export const RULEBOOK = {
       (v) => `偶爾輪槍卡住（約 7 秒，平均 ${percent(v.gun.chance)}）或千斤頂失靈（約 9 秒，平均 ${percent(v.jack.chance)}）。`,
     ),
     crew: rule('game', '維修組實力', { best: 0.4, worst: 1.6 }, (v) => `失誤機率依車隊實力是平均的 ${v.best} 到 ${v.worst} 倍，強隊較少。車一停下就決定，與名次無關。`),
+    release: rule('film', '出站', true, () => '換完胎由車手決定何時出站：踩油門才走，想停多久都可以。車道有車經過時要等。隊友要用同一格時，車組會先放行。'),
   },
   plans: {
     abc: rule('film', 'A、B、C 計畫', { slack: 2, reach: 0.05, gamble: 4 }, () => '每台車賽前都有三套計畫：A 最快；B 停站次數或用胎不同；C 等安全車，等不到就拉長第一段，最後以較新較軟的胎進攻。每圈依實際磨耗更新。'),

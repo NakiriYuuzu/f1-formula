@@ -1,8 +1,8 @@
-/** The three letters of a team and the number of its car as they are sewn on suits and printed on helmets: a picture made here, for 25 kits at most. */
+/** The three letters of a team and the number of its car as they are sewn on suits and printed on helmets: a picture made here, for 36 kits at most: 24 drivers and 12 crews. */
 import { GLYPHS } from '../glyphs';
 
 /** Kits in a row of the picture. The upper half of a cell holds the letters, the lower the number. */
-export const CELLS = 5;
+export const CELLS = 6;
 /** Half the width of a stroke, and the margin that goes with it. */
 const PEN = .62;
 

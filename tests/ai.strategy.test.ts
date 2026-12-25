@@ -467,6 +467,21 @@ describe('C3 safety car / VSC', () => {
     expect(run(0.45, true)).toBeNull();
     expect(run(0.62, true)).not.toBeNull();
   });
+
+  test('team-mates: a player still being served is waited for, one who stays standing in the box afterwards is not', () => {
+    const run = (served: boolean): TireCompound | null => {
+      const { world, track } = frozenRace('silverstone', 14, [{ driver: 'varga' }, { driver: 'morioka', human: true }, { driver: 'marchand' }]);
+      const [car, mate] = world.cars;
+      setup(world, track, car, { lap: 8, wear: 0.45, rate: 0.03, position: 1, interval: 0, compound: 'medium' });
+      world.session.control.mode = 'sc';
+      mate.status = 'pitting';
+      mate.pit.phase = served ? 'lane' : 'stopped';
+      mate.race.pitStopTotal = 2.4;
+      return decide(world, track, car);
+    };
+    expect(run(false)).toBeNull();
+    expect(run(true)).not.toBeNull();
+  });
 });
 
 describe('C4 weather forecast', () => {

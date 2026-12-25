@@ -11,8 +11,9 @@ import { PNG } from 'pngjs';
 import * as sceneCars from '../../../src/app/sceneCars';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, SIM_DT } from '../../../src/core/defaults';
 import { itemsOf, levelOf, type GraphicsTable } from '../../../src/core/graphics';
-import type { CameraMode, ControlInput, GraphicsItemId, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
+import type { CameraMode, ControlInput, GraphicsItemId, PitFault, RenderFrame, SessionConfig, Settings, TimeOfDay, ViewSpec, WeatherKind } from '../../../src/core/types';
 import { FILM_GRID } from '../../../src/data/filmGrid';
+import { RULEBOOK } from '../../../src/data/rulebook';
 import { getLayout, hasLayout } from '../../../src/data/tracks';
 import { buildRenderFrame, createWorld, requestPit, stepWorld } from '../../../src/race/index';
 import { climbed } from '../../../src/race/wreck';
@@ -75,17 +76,18 @@ function session(layoutId: string, timeOfDay: TimeOfDay, weather: keyof typeof S
 const { values: flags, positionals: [dir, ...wanted] } = parseArgs({ allowPositionals: true, options: {
   size: { type: 'string', default: '2560x1440' }, cars: { type: 'string', default: String(racers.length) }, follow: { type: 'string', default: 'hayes' },
   views: { type: 'string', default: '1' }, settings: { type: 'string', default: '{}' }, guests: { type: 'boolean', default: false }, wetness: { type: 'string' }, control: { type: 'string', default: '{}' }, damage: { type: 'string', default: '{}' }, sweep: { type: 'string' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' },
-  strip: { type: 'string', default: '0' }, linear: { type: 'boolean', default: false },
+  fault: { type: 'string' }, stay: { type: 'string', default: '0' }, strip: { type: 'string', default: '0' }, every: { type: 'string', default: '1' }, linear: { type: 'boolean', default: false },
 } });
 const [width, height] = flags.size.split('x').map(Number);
-const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames), strip = Number(flags.strip);
+const cars = Number(flags.cars), views = Number(flags.views), runs = Number(flags.runs), frames = Number(flags.frames), strip = Number(flags.strip), every = Number(flags.every), stay = Number(flags.stay);
 const settings: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(flags.settings) };
 assert(width > 0 && height > 0, '--size is WIDTHxHEIGHT');
 assert(cars >= 1 && cars <= racers.length, `--cars is 1 to ${racers.length}`);
 assert(racers.some(d => d.id === flags.follow), `--follow is one of ${racers.map(d => d.id)}`);
 assert([1, 2, 4].includes(views) && cars >= views, '--views is 1, 2 or 4, with at least as many cars');
 assert(runs >= 1 && frames >= 1, '--runs and --frames are at least 1');
-assert(strip >= 0 && strip <= frames + 1, '--strip is at most one more than --frames');
+assert(strip >= 0 && (strip - 1) * every <= frames, '--strip, times --every, is at most one more than --frames');
+assert(!flags.fault || flags.fault in RULEBOOK.pitStop.slips.value, `--fault is one of ${Object.keys(RULEBOOK.pitStop.slips.value)}`);
 
 const jobs = wanted.flatMap(job => job === 'baseline' ? BASELINE : [job]).map(name => {
   const [id, time, weather = 'clear', camera = 'chase', moment = '28s'] = name.split(':');
@@ -270,10 +272,14 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     return frame;
   };
   const recorded: RenderFrame[] = [];
-  let steps = 0, most = 2 * PAST;
+  let steps = 0, most = 2 * PAST, stood = 0, parked: Record<'phys' | 'race', object> | undefined;
   const step = () => {
     stepWorld(world, track, [input], SIM_DT);
     world.events.length = 0;
+    // With --stay its driver leaves it where it is after the service.
+    const own = world.cars.find(c => c.id === target)!;
+    if (own.pit.phase === 'stopped') { const { pitSpeed, pitLat, pitSlope } = own.race; parked = structuredClone({ phys: own.phys, race: { pitSpeed, pitLat, pitSlope } }); }
+    else if (parked && stood < stay) { stood += SIM_DT; Object.assign(own.phys, structuredClone(parked.phys)); Object.assign(own.race, parked.race); }
     if (++steps % 2 === 0) recorded.push(shot());
     if (recorded.length > most) recorded.splice(0, PAST);
   };
@@ -321,6 +327,14 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
     car.assists = { ...car.assists, braking: 'off', abs: false, traction: 'off', gearbox: 'auto' };
     if (!crash) for (let i = Math.round(STUNT / SIM_DT); i > 0; i--) step();
   }
+  /** The change of tyres goes wrong as --fault has it, in the middle of the time that this takes. */
+  const slip = () => {
+    if (!flags.fault) return;
+    const { race, pit } = world.cars.find(c => c.id === target)!, work = race.pitJobs.at(-1)!, [least, longest] = RULEBOOK.pitStop.slips.value[flags.fault as PitFault].seconds, more = (least + longest) / 2 - work.seconds;
+    work.fault = flags.fault as PitFault; work.seconds += more; race.pitStopTotal += more; pit.timer += more;
+    recorded[recorded.length - 1] = shot();
+  };
+  if (moment === 'pit') slip();
   const begun = steps;
   if (crash) {
     const hit = () => recorded.at(-1)!.cars.find(c => c.carId === target)!.impact > HIT;
@@ -336,10 +350,12 @@ function record({ id, timeOfDay, weather, moment: when }: typeof jobs[number]) {
   let known = recorded.length - before;
   if (stop) {
     while (recorded.at(-1)!.cars.find(c => c.carId === target)!.pitService === undefined) { step(); step(); }
+    slip();
     known = recorded.length + Math.round(value * 60) - WARM;
     while (recorded.length < known) { step(); step(); }
   }
-  const dropped = Math.max(0, known - PAST);
+  // The crew looks up what it has done to a car that stands on.
+  const dropped = stay ? 0 : Math.max(0, known - PAST);
   recorded.splice(0, dropped);
   known -= dropped;
   const warm = known + (crash ? before + Math.round(Number(after) * 60) : WARM);
@@ -375,7 +391,7 @@ async function measure(job: typeof jobs[number], first: boolean) {
   const { cpu, samples, image } = await play(scene, race, list, display, async (shown, frame) => {
     if (!first) return;
     if (flags.linear && shown === 0) await writeLinear(join(dir, job.name.replaceAll(':', '-')), frame.cars.find(c => c.carId === race.followed[0])!, job.weather);
-    if (shown < strip) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.f${String(shown).padStart(2, '0')}.png`), PNG.sync.write(await display.read()));
+    if (shown % every === 0 && shown / every < strip) writeFileSync(join(dir, `${job.name.replaceAll(':', '-')}.f${String(shown / every).padStart(2, '0')}.png`), PNG.sync.write(await display.read()));
   });
   const memory = gpu.memory();
   scene.dispose();
@@ -449,7 +465,7 @@ async function sweep(job: typeof jobs[number], items: GraphicsItemId[]) {
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const report = {
   commit: git('rev-parse', '--short', 'HEAD'), modified: git('status', '--porcelain') !== '', date: new Date().toISOString(),
-  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, runs, frames,
+  gpu: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(), size: flags.size, cars, follow: flags.follow, views, settings: flags.settings, guests: flags.guests, wetness: flags.wetness, control: flags.control, damage: flags.damage, fault: flags.fault, stay, runs, frames,
   machineLoad: [loadavg()[0]] as number[], jobs: [] as unknown[],
 };
 if (flags.sweep !== undefined) {

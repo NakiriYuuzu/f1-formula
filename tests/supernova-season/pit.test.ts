@@ -3,6 +3,8 @@ import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { pitLaneOffsetAt, pitWallRange, pitZoneLength } from '../../src/track/pit';
 import { poseAt, projectToTrack } from '../../src/track/project';
 import { indexAtS } from '../../src/track/loop';
+import { TrackFrame } from '../../src/render/track/trackFrame';
+import { strokesOf } from '../../src/supernova/glyphs';
 
 const { buildLayout } = await import('../../src/supernova/circuit/catalog');
 const { buildWorld } = await import('../../src/supernova/circuit/world');
@@ -22,6 +24,16 @@ test('practice retains its original grid and garages without the race-only pit d
   expect(assemblies.has('Grid-23')).toBe(false);
   expect(assemblies.has('Pit-wall')).toBe(false);
   expect(parts.some(p => p.assembly?.startsWith('Pit-bay-'))).toBe(true);
+});
+
+test('both signs where the speed limit begins say the limit of this pit lane', async () => {
+  const layout = buildLayout('monaco'), ground = await groundFor(layout);
+  for (const limit of [60, 80]) {
+    const parts = buildWorld({ ...layout, pit: { ...layout.pit, speedLimit: limit / 3.6 } }, 'race', ground);
+    const figures = parts.find(p => p.assembly === 'Pit-limit-sign' && p.name.endsWith('Ink'))!;
+    // (four corners to every stroke of its figures)
+    expect(figures.geometry.getAttribute('position').count).toBe(2 * 4 * strokesOf(String(limit)).strokes.length);
+  }
 });
 
 for (const id of ['monaco', 'suzuka', 'baku', 'singapore']) {
@@ -65,6 +77,12 @@ for (const id of ['monaco', 'suzuka', 'baku', 'singapore']) {
     const limits = pitWallRange(t);
     if (id === 'monaco') check(0, side * (t.halfWidth[0] + 2));
     for (const s of [limits.start, limits.end]) expect(cast(s, laneOffset).object.name).toContain('Pit-limit');
+    // Beside the first of them, a sign on both sides that a driver coming in sees.
+    for (const lat of [wallOffset, side * new TrackFrame(t).barrierAt(indexAtS(t, limits.start), side)]) {
+      const from = poseAt(t, limits.start - 12, laneOffset), to = poseAt(t, limits.start - .5, lat - Math.sign(lat) * (lat === wallOffset ? 0 : .2));
+      const eye = new Vector3(from.x, from.y + 1.2, from.z), way = new Vector3(to.x, to.y + 2, to.z).sub(eye).normalize();
+      expect(new Raycaster(eye, way, 0, 40).intersectObjects(meshes, false)[0].object.name).toContain('Pit-limit-sign');
+    }
     expect(cast(box, wallOffset).distance).toBeLessThan(1.3);
     for (const s of [limits.start - 5, limits.end + 5]) check(s, wallOffset);
     const pole = gridSlot(t, 0);

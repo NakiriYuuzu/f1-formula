@@ -482,14 +482,18 @@ function neighbour(world: WorldState, car: CarEntry, offset: -1 | 1): CarEntry |
   return o && o.status !== 'retired' && o.timing.lapsDown === car.timing.lapsDown ? o : null;
 }
 
+/** A stop requested or under way. A player's that is over is not: the car may stand in the box for as long as its driver likes. */
+const stopping = (o: CarEntry): boolean =>
+  o.pit.requested || (o.pit.phase !== 'none' && !(o.playerIndex >= 0 && o.pit.phase === 'lane' && o.race.pitStopTotal > 0));
+
 /** Stops made, counting one requested or under way. */
-const stopsOf = (o: CarEntry): number => o.pit.stops + (o.pit.requested || o.pit.phase !== 'none' ? 1 : 0);
+const stopsOf = (o: CarEntry): number => o.pit.stops + (stopping(o) ? 1 : 0);
 
 /** Compound a car that is stopping (or just stopped) leaves on. */
 const newSet = (o: CarEntry): TireCompound => (o.pit.requested || o.pit.phase !== 'none' ? o.pit.nextCompound : o.phys.tire.compound);
 
 const teammateBusy = (world: WorldState, car: CarEntry): boolean =>
-  world.cars.some((o) => o !== car && o.teamId === car.teamId && (o.pit.requested || o.pit.phase !== 'none'));
+  world.cars.some((o) => o !== car && o.teamId === car.teamId && stopping(o));
 
 /** Time (s) a `fresh` set (from `freshWear`) gains over the worn `old` one in the next UNDERCUT_LAPS laps. */
 function freshGain(base: number, old: TireCompound, oldWear: number, oldRate: number, fresh: TireCompound, freshWear: number, freshRate: number): number {

@@ -118,9 +118,17 @@ export function raceCars(opts: Pick<RaceSceneOptions, 'cars' | 'ghost'>): RaceMe
   return cars;
 }
 
+/** Who has which garage: the cars, whose team it is, and what its mechanics and engineers wear. One crew serves both cars, so it has the number of neither. */
+export function garages({ cars: all, teamColors = [] }: Pick<RaceSceneOptions, 'cars' | 'teamColors'>) {
+  return teamColors.map((colour, i) => {
+    const cars = all.filter(({ pitBox }) => pitBox === i), [first] = cars;
+    return { cars: cars.map(({ carId }) => carId), team: first?.teamId, name: first?.teamShort ?? '', numbers: cars.map(({ number }) => number),
+      kit: first ? kitOf(first.livery, first.teamShort) : kitOf({ primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
+  });
+}
+
 function trackMesh(track: BuiltTrack, land: Land, lamps: number[], seats: Seat[], opts: RaceSceneOptions, floodlit: boolean, bays: readonly Place[]): Mesh {
-  const crews = (opts.teamColors ?? []).map((_, i) => { const cars = opts.cars.filter(({ pitBox }) => pitBox === i); return { name: cars[0]?.teamShort ?? '', numbers: cars.map(({ number }) => number) }; });
-  const parts = buildWorld(track, 'race', groundOf(land.data), lamps, seats, opts.teamColors, floodlit, { crews, bays }).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
+  const parts = buildWorld(track, 'race', groundOf(land.data), lamps, seats, opts.teamColors, floodlit, { crews: garages(opts), bays }).filter(p => !(p.assembly === 'Timing-gantry' && p.finish === 'lamp'));
   const home = poseAt(track, 0, 0);
   for (const light of startLights()) {
     light.geometry.rotateY(home.yaw).translate(home.x, home.y, home.z);
@@ -173,11 +181,8 @@ function prepare(track: BuiltTrack, opts: RaceSceneOptions, land: Land, floodlit
     race: { full, corners, cars: raceCars(opts) }, furniture, signs: sheetOf(signsOf(track.def.id, track.spacing)),
   };
   // Who belongs to which team: drivers by car, mechanics and engineers by bay.
-  const liveries = new Map(opts.cars.map(({ carId, livery, teamShort, number }) => [carId, kitOf(livery, teamShort, number)])), bays = (opts.teamColors ?? []).map((colour, i) => {
-    const cars = opts.cars.filter(({ pitBox }) => pitBox === i).map(({ carId }) => carId);
-    return { cars, kit: liveries.get(cars[0]) ?? kitOf({ primary: colour, secondary: '#20242c', accent: '#d8dade' }) };
-  });
-  const lane = new PitLane(track, frame, bays), gather: Gather[] = [() => lane.people, engineers(track, bays.map(({ kit }) => kit))], people = { kits: liveries, gather, stands: new Stands(track, seats) };
+  const liveries = new Map(opts.cars.map(({ carId, livery, teamShort, number }) => [carId, kitOf(livery, teamShort, number)])), bays = garages(opts);
+  const lane = new PitLane(track, frame, bays), gather: Gather[] = [() => lane.people, engineers(track, bays.map(({ kit }) => kit), bays.findIndex(({ team }) => team === 'apxgp'))], people = { kits: liveries, teams: bays.map(({ kit }) => kit), gather, stands: new Stands(track, seats) };
   return { models, rig, axles, lane, people, tools: crewInstances(lane, blankets(lane, opts.teamColors ?? [])) };
 }
 

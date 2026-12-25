@@ -2,10 +2,12 @@
  * What the pit status pill says, and when (pure: timing.ts draws it). Called in, a driver driving the visit gets the
  * distance to the entry and a brake cue for the speed-limit line, then on the entry road and in the lane the speed
  * against the limit (warned over it), and a missed entry is called out; a stop reads as held (an unserved penalty,
- * repairs), then refuelling (an endurance race) and the tyre change, which end together when the fill is the longer.
+ * repairs), then refuelling (an endurance race) and the tyre change, which end together when the fill is the longer. Then
+ * the car stands until its driver gives throttle: the pill is its light, red while a car in the lane is about to drive past.
  */
 import type { PitFault, PitPhase, PitWork, SpeedUnit, TireCompound } from '../../core/types';
 import { COMPOUND_INFO } from '../../core/defaults';
+import { PIT_SPEED_TOLERANCE } from '../../race/pitlane';
 import { displaySpeed, fin, unitLabel } from './labels';
 
 /** The approach cue shows within this distance (m) of the pit entry. */
@@ -13,8 +15,8 @@ export const PIT_APPROACH_CUE = 500;
 /** Brake cue: braking at PIT_BRAKE_DECEL (m/s²) after PIT_BRAKE_REACTION (s) only just meets the limit at the line. */
 export const PIT_BRAKE_DECEL = 24;
 export const PIT_BRAKE_REACTION = 0.4;
-/** Over the limit by more than this (m/s, ≈ 1 km/h; the penalty comes at 2 km/h): warned. */
-export const PIT_OVER_WARN = 0.3;
+/** This close (m) to the speed-limit line the pill turns red while the limiter is off. */
+export const PIT_LIMITER_CUE = 50;
 /** A missed entry is called out from this share of the entry road (a driver still on the track there stays out) to
  * PIT_MISSED_SHOW m past its end. */
 export const PIT_MISSED_FROM = 0.6;
@@ -45,6 +47,8 @@ export interface PitGuideInput {
   work?: PitWork;
   /** seconds of refuelling in the stop, from the end of the penalty and repairs (0: none) */
   fuel: number;
+  /** the light of a served car standing in its box (race boxRelease); null: any other */
+  release: 'red' | 'green' | null;
   compound: TireCompound;
 }
 
@@ -58,14 +62,16 @@ export type PitGuide =
   | { kind: 'missed' }
   /** a driver on the entry road: metres to the speed-limit line, the speed against the limit */
   | { kind: 'entryRoad'; toLine: number; speed: number; limit: number; brake: boolean; limiter: boolean }
-  /** between the lines: the speed against the limit while the driver drives (over: warned), the limit otherwise */
-  | { kind: 'lane'; speed: number; limit: number; driven: boolean; over: boolean }
+  /** between the lines: the speed against the limit while the driver drives (over it, or without the limiter: warned); else the limit, from the entry on, and whether it holds the car yet */
+  | { kind: 'lane'; speed: number; limit: number; driven: boolean; over: boolean; limiter: boolean }
   /** standing in the box, held before the tyre change: seconds left of the hold */
   | { kind: 'hold'; left: number; repair: boolean; task?: string }
   /** refuelling: seconds left of the fill */
   | { kind: 'fuel'; left: number }
   /** the tyre change: seconds left, and what has gone wrong with it */
   | { kind: 'service'; left: number; fault?: PitFault }
+  /** served and standing in the box: it leaves on the throttle once no car in the lane is about to drive past */
+  | { kind: 'release'; light: 'red' | 'green' }
   | { kind: 'exit' };
 
 /** Would braking now only just meet the limit by `toLine` metres (after the reaction time)? */
@@ -78,11 +84,12 @@ export function pitGuide(g: PitGuideInput): PitGuide {
   const speed = Math.max(0, fin(g.speed));
   switch (g.phase) {
     case 'entry':
-      if (!g.manual || g.auto) return { kind: 'lane', speed, limit: g.limit, driven: false, over: false };
+      if (!g.manual || g.auto) return { kind: 'lane', speed, limit: g.limit, driven: false, over: false, limiter: g.limiter };
       return { kind: 'entryRoad', toLine: Math.max(0, g.ramp - g.sinceEntry), speed, limit: g.limit, brake: brakeNow(speed, g.limit, g.ramp - g.sinceEntry), limiter: g.limiter };
     case 'lane': {
+      if (g.release) return { kind: 'release', light: g.release };
       const driven = g.manual && !g.auto;
-      return { kind: 'lane', speed, limit: g.limit, driven, over: driven && speed > g.limit + PIT_OVER_WARN };
+      return { kind: 'lane', speed, limit: g.limit, driven, over: driven && speed > g.limit + PIT_SPEED_TOLERANCE, limiter: g.limiter };
     }
     case 'stopped': {
       if (g.work) {
@@ -118,8 +125,9 @@ export function pitGuide(g: PitGuideInput): PitGuide {
   return { kind: 'called', compound: g.compound };
 }
 
-/** Pill look: called in, on the pit lane, a warning (brake, over the limit, missed entry), held, the fill or the tyre change. */
-export type PitPillState = 'box' | 'lane' | 'warn' | 'hold' | 'stop';
+/** Pill look: called in, on the pit lane, a warning (brake, over the limit, missed entry, a red light), the crew at work, a
+ * green light. */
+export type PitPillState = 'box' | 'lane' | 'warn' | 'hold' | 'go';
 
 /** The pill's text and look (null: no pill). */
 export function pitGuideLabel(g: PitGuide, units: SpeedUnit): { text: string; state: PitPillState } | null {
@@ -136,19 +144,23 @@ export function pitGuideLabel(g: PitGuide, units: SpeedUnit): { text: string; st
       return { text: '錯過進站口 · 下圈再進站', state: 'warn' };
     case 'entryRoad': {
       const line = `限速線 ${Math.round(g.toLine)} m`;
-      if (g.brake) return { text: `減速 ${speedText(g.speed)}/${speedText(g.limit)} ${unit} · ${line}`, state: 'warn' };
-      return { text: g.limiter ? `限速器已開 · ${line}` : `開啟限速器 · ${line}`, state: 'lane' };
+      if (g.brake) return { text: `減速 ${speedText(g.speed)}/${speedText(g.limit)} · ${line}`, state: 'warn' };
+      return { text: g.limiter ? `限速器已開 · ${line}` : `開啟限速器 · ${line}`, state: g.limiter || g.toLine > PIT_LIMITER_CUE ? 'lane' : 'warn' };
     }
     case 'lane':
-      if (!g.driven) return { text: `維修道限速 ${speedText(g.limit)} ${unit}`, state: 'lane' };
-      return { text: `${g.over ? '超速 ' : ''}${speedText(g.speed)}/${speedText(g.limit)} ${unit}`, state: g.over ? 'warn' : 'lane' };
+      if (!g.driven) return { text: `${g.limiter ? '維修道' : '前方'}限速 ${speedText(g.limit)} ${unit}`, state: 'lane' };
+      // (a tenth over the limit rounds to it: shown as one more)
+      if (g.over) return { text: `超速 ${Math.max(displaySpeed(g.speed, units), displaySpeed(g.limit, units) + 1)}/${speedText(g.limit)} ${unit}`, state: 'warn' };
+      return { text: `${g.limiter ? '' : '開啟限速器 '}${speedText(g.speed)}/${speedText(g.limit)} ${unit}`, state: g.limiter ? 'lane' : 'warn' };
     case 'hold':
       return { text: `${g.task ?? (g.repair ? '維修中' : '執行罰時')} ${g.left.toFixed(1)} 秒`, state: 'hold' };
     case 'fuel':
-      return { text: `加油中 ${g.left.toFixed(1)} 秒`, state: 'stop' };
+      return { text: `加油中 ${g.left.toFixed(1)} 秒`, state: 'hold' };
     case 'service':
       if (g.fault) return { text: `${g.fault === 'gun' ? '輪槍卡住' : '千斤頂失靈'} ${g.left.toFixed(1)} 秒`, state: 'warn' };
-      return { text: `換胎中 ${g.left.toFixed(1)} 秒`, state: 'stop' };
+      return { text: `換胎中 ${g.left.toFixed(1)} 秒`, state: 'hold' };
+    case 'release':
+      return g.light === 'red' ? { text: '等一下 · 車道有車', state: 'warn' } : { text: '踩油門出站', state: 'go' };
     case 'exit':
       return { text: '駛出維修道', state: 'lane' };
     default:

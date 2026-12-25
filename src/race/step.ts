@@ -109,7 +109,7 @@ function stepCar(world: WorldState, track: BuiltTrack, car: CarEntry, inputs: re
   const manualPit = car.pit.phase !== 'none' && r.pitManual && !r.pitAuto;
   if (car.pit.phase !== 'none' && !manualPit) {
     if (p.internal.suspension) delete p.internal.suspension;
-    stepPitLane(world, track, car, dt);
+    stepPitLane(world, track, car, dt, inputs[car.playerIndex]?.throttle);
     coolDown(world, car, dt);
     return;
   }

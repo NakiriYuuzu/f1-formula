@@ -18,6 +18,9 @@
  * lane centre, then hands back with the limiter on. A driver who stays on the track past the entry has not come in (the
  * request stays for the next lap); one who drives back onto it from the entry road cancels the visit.
  *
+ * In both, a player's car stands in its box after the stop until its driver gives throttle, and until the lane behind is
+ * clear (boxRelease); the crew sends it out when the team-mate comes in for the box.
+ *
  * Every step leaves a consistent CarPhysicsState (pose, velocity, gear, rpm, limiter).
  */
 import type { BuiltTrack, CarEntry, CarSpec, DamageState, PitFault, RaceControlMode, WorldState } from '../core/types';
@@ -34,6 +37,7 @@ import {
   poseAt,
   projectToTrack,
   sampleAt,
+  signedDeltaS,
   wrapS,
 } from '../track/track';
 import { PATH_EDGE_MARGIN, PIT_LINE_UP, isDry, lookaheadDistance, pitExitSpeed, planStopMade, rejoinSpeed } from '../ai/index';
@@ -41,10 +45,11 @@ import { linePath, pathSpeeds, pathTime, referenceCar } from '../track/speedProf
 import { applyProjection, emit, fin, inGarage, isHuman, isRacing } from './events';
 import type { CarRaceInternal } from './types';
 import { applyTimePenalty } from './legality';
-import { SLIP_SHOWS } from './pitWork';
-import { radioPitExit, radioPitFault, radioPitSpeeding } from './radio';
+import { CALLED, SLIP_SHOWS } from './pitWork';
+import { radioBoxNeeded, radioPitExit, radioPitFault, radioPitSpeeding } from './radio';
 import { FULL_FILL, fuelTank, stopFill } from './endurance';
 import { RACE_PACE } from './neutralPace';
+import { finishCar } from './session';
 import { changeSet } from './tyreSets';
 
 /** Kinematic decelerations / accelerations (m/s²). */
@@ -98,6 +103,9 @@ const QUEUE_LATERAL = 3;
 const QUEUE_CROSS = 9;
 const QUEUE_GAP = BOX_SWING_START + QUEUE_CROSS;
 const QUEUE_GAP_LANE = 9;
+/** Throttle (0..1) with which a player leaves the box: more than a finger that only rests on a trigger gives, and a key is
+ * there in 25 ms (input/smoothing.ts PEDAL_RAMP_RATE). */
+const LEAVE_THROTTLE = 0.2;
 /** Manual pit: distance (m) past the box where the car, back on the lane centre, is handed back to the driver. */
 const BOX_HANDBACK = 14;
 /** Kinematic path: lateral gain (1/m; the path closes on its plan within a few times 1/PATH_GAIN metres), steepest
@@ -105,8 +113,8 @@ const BOX_HANDBACK = 14;
 const PATH_GAIN = 0.3;
 const PATH_SLOPE = 0.5;
 const PATH_YAW_RATE = 2;
-/** Speed (m/s) above the pit limit that counts as speeding (0.05 km/h). */
-const PIT_SPEED_TOLERANCE = 0.05 / 3.6;
+/** Speed (m/s) above the pit limit that counts as speeding (0.05 km/h: the FIA measures to a tenth); the pill warns from it too. */
+export const PIT_SPEED_TOLERANCE = 0.05 / 3.6;
 /** Race time penalty (s) for speeding in the pit lane. */
 export const PIT_SPEEDING_PENALTY = RULEBOOK.penalties.speeding.value;
 
@@ -352,6 +360,31 @@ function laneTrafficBehind(world: WorldState, track: BuiltTrack, car: CarEntry, 
   return false;
 }
 
+/** Served and standing in its box, a car whose driver decides when it leaves: a human's, still racing, not on the formation autopilot. */
+function standsServed(track: BuiltTrack, car: CarEntry): boolean {
+  const { phys: p, pit, race: r } = car;
+  if (!isHuman(car) || r.formationAuto || car.status !== 'pitting' || pit.phase !== 'lane' || r.pitStopTotal <= 0 || p.speed > 0) return false;
+  // (a car in the queue at the pit exit is on the lane centre)
+  const centre = pitLaneOffsetAt(track, p.s);
+  return Math.abs(signedDeltaS(track, pit.boxS, p.s)) < 0.5 && centre !== null && Math.abs(p.lateral - centre) > LANE_SHARE;
+}
+
+/**
+ * The light a player's served car has in its box (null: any other car, or on its way): 'red' while a car in the lane is
+ * about to drive past, then 'green' for as long as its driver stays. Also right on an online guest's mirror world.
+ */
+export function boxRelease(world: WorldState, track: BuiltTrack, car: CarEntry): 'red' | 'green' | null {
+  if (!standsServed(track, car)) return null;
+  const laneLat = (dd: number): number => pitLaneOffsetAt(track, wrapS(track, track.pit.entry + dd)) ?? car.phys.lateral;
+  return laneTrafficBehind(world, track, car, forwardDistance(track, track.pit.entry, car.phys.s), laneLat) ? 'red' : 'green';
+}
+
+/** The team-mate the crew needs this car's box for: on its way in, or called in and so close to the entry that the crew comes out. */
+const mateComing = (world: WorldState, track: BuiltTrack, car: CarEntry): CarEntry | undefined =>
+  world.cars.find((o) => o !== car && o.pit.boxS === car.pit.boxS && present(world, o) && !o.race.laneQueue && (o.pit.phase === 'none'
+    ? o.pit.requested && forwardDistance(track, o.phys.s, track.pit.entry) < CALLED
+    : o.pit.phase !== 'exit' && o.race.pitStopTotal <= 0));
+
 /** How far before the box at `boxD` (from the entry) its queue spot is: QUEUE_GAP beside the fast lane where the swing
  * out to it fits past the speed-limit line, else QUEUE_GAP_LANE on the lane centre. */
 function queueGap(track: BuiltTrack, boxD: number): number {
@@ -417,8 +450,8 @@ function stepLaneQueue(world: WorldState, track: BuiltTrack, car: CarEntry, d: n
   moveAlong(track, car, wrapS(track, p.s + step), lat, nv, (nv - v) / dt, dt, r.pitSlope);
 }
 
-/** One kinematic autopilot step. Call instead of input + physics while car.pit.phase !== 'none'. */
-export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number): void {
+/** One kinematic autopilot step. Call instead of input + physics while car.pit.phase !== 'none'. `throttle`: the driver's. */
+export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry, dt: number, throttle = 0): void {
   const p = car.phys;
   const r = car.race;
   const pit = car.pit;
@@ -509,7 +542,20 @@ export function stepPitLane(world: WorldState, track: BuiltTrack, car: CarEntry,
         // served: held in the box until the lane behind is clear
         nv = 0;
       } else {
+        const stays = throttle < LEAVE_THROTTLE && standsServed(track, car);
+        const mate = stays ? mateComing(world, track, car) : undefined;
+        if (stays && !mate) {
+          nv = 0;
+          // the time is up: a car standing in its box has no lap left to finish
+          if (world.config.kind !== 'race' && world.session.phase === 'chequered') finishCar(world, car, world.time);
+          break;
+        }
         nv = nextSpeed(v, dt, LANE_ACCEL, limit, traffic);
+        if (mate && nv > 0) {
+          // (or it would stop in the lane where the driver gets it back)
+          finishVisit(track, car);
+          radioBoxNeeded(world, car, mate);
+        }
         if (d >= zone - ramp) pit.phase = 'exit';
       }
       break;
@@ -661,6 +707,12 @@ function takeOver(track: BuiltTrack, car: CarEntry): void {
   r.pitLat = car.phys.lateral;
   r.pitSlope = headingSlope(track, car);
   r.pitSpeed = Math.max(0, car.phys.speed);
+}
+
+/** Nobody may be at the wheel: the autopilot takes a manual visit all the way to the exit. */
+export function finishVisit(track: BuiltTrack, car: CarEntry): void {
+  if (car.race.pitManual && !car.race.pitAuto) takeOver(track, car);
+  car.race.pitManual = false;
 }
 
 /** The driver stayed on track after a pit request: no visit this lap, the request stays armed for the next one. */

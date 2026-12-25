@@ -120,7 +120,7 @@ test('overalls hang in folds of their own in each of the four poses, and the clo
 }, 60000);
 
 test('a kit has its letters in one cell and its number below them, and nothing runs into the next cell', () => {
-  const size = 320, cell = size / CELLS, ink = letters([{ name: 'APX', number: '7' }, {}, { name: 'RBR' }], size), sum = (x: number, y: number, w: number, h: number) => { let all = 0; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) all += ink[j * size + i]; return all; };
+  const size = 64 * CELLS, cell = size / CELLS, ink = letters([{ name: 'APX', number: '7' }, {}, { name: 'RBR' }], size), sum = (x: number, y: number, w: number, h: number) => { let all = 0; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) all += ink[j * size + i]; return all; };
   expect(sum(0, 0, cell, cell / 2)).toBeGreaterThan(0);
   expect(sum(0, cell / 2, cell, cell / 2)).toBeGreaterThan(0);
   expect(sum(cell, 0, cell, cell)).toBe(0);

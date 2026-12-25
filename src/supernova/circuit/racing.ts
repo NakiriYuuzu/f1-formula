@@ -12,8 +12,11 @@ import { inscribe } from './signs';
 /** How high paint lies on the tarmac (m): the tyres stand on that, and must not sink into it. */
 export const PAINT = .004;
 
-/** Who has which garage: the short name of the team and the numbers of its cars. */
-export interface Crew { name: string; numbers: readonly number[] }
+/** Who has which garage: the id and the short name of the team and the numbers of its cars. */
+export interface Crew { team?: string; name: string; numbers: readonly number[] }
+
+/** APXGP's console stands so much further in than the counters of the others (m): the wheels that come off roll home up to 2.8 m inside the door. */
+export const SET_BACK = .6;
 
 export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): Part[] {
   const { track: t, frame: f } = ctx;
@@ -27,11 +30,14 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
   const steel = new Batch('Steel', 0x303a42, .44, undefined, .52);
   const glass = new Batch('Glazing', 0x284f65, .24, 'glass', .35);
   const light = new Batch('Work lights', 0xfff4de, .2, 'lamp');
+  // The garage of APXGP. Its lamps are seen by day too.
+  const traffic = new Batch('Traffic white', 0xdddcd5, .55, 'indoor'), joint = new Batch('Panel joints', 0x838686, .6, 'indoor'), pale = new Batch('Pale grey', 0xc4c4bd, .55, 'indoor'), ceiling = new Batch('Garage ceiling', 0xeef0f4, .6, 'indoor'), epoxy = new Batch('Garage floor', 0x989893, .55, 'indoor'), gold = new Batch('Gold trim', 0xc9a24b, .4, 'indoor', .3);
+  const glow = new Batch('Garage lamps', 0xf4efe2, .4, 'line'), cyan = new Batch('Screen cyan', 0x1a8f9c, .3, 'line');
   // Lit pictures: timing in rows, a map, a curve.
   const lit = [new Batch('Screen text', 0x7d8a92, .3, 'line'), new Batch('Screen green', 0x15803c, .3, 'line'), new Batch('Screen yellow', 0x8f6c10, .3, 'line'), new Batch('Screen blue', 0x173f80, .3, 'line')];
   // The same colours on tarmac, where they wear.
   const worn = new Map([white, black, yellow, blue].map(m => [m, new Batch(`${m.name} on tarmac`, m.color, m.roughness, 'roadPaint')]));
-  const all = [white, black, yellow, blue, sign, ...worn.values(), concrete, wall, steel, glass, light, ...lit];
+  const all = [white, black, yellow, blue, sign, ...worn.values(), concrete, wall, steel, glass, light, traffic, joint, pale, ceiling, epoxy, gold, glow, cyan, ...lit];
   const teamPanels: Part[] = [];
   function finish(name: string) { for (const material of all) material.flush(name); }
   function point(s: number, lat: number, h: number): Point {
@@ -133,6 +139,89 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
       picture(seed + k, .8, .5, (right, up) => at(x + side * right, .335, 2.12 + up));
     }
   }
+  const apron = (at: number, outward: number, h: number) => point(at, side * (sampleAt(t, barrier, at) + outward), h);
+  /**
+   * APXGP's garage, as the film builds it: all in traffic white, so that the black car and crew stand out, with lines and tiles of light, and
+   * across it a console of drawers and screens under an arch of ribs, after Santiago Calatrava. people/garage.ts knows its counter, and
+   * people/motion/stop.ts keeps the crew before it. `cabinet`: how far inside the door its middle runs.
+   */
+  function filmGarage(s: number, depth: number, cabinet: number, name: string) {
+    const at = (along: number, inward: number, h: number) => apron(s + along, inward, h), half = PIT_BOX_SPACING / 2 - .125;
+    // Behind the console the back wall runs straight from corner to corner.
+    const rear = (along: number, before: number, h: number): Point => {
+      const [p, q] = [-1, 1].map(end => apron(s + end * PIT_BOX_SPACING / 2, depth - .4 - before, h)), k = along / PIT_BOX_SPACING + .5;
+      return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k];
+    };
+    const sheet = (m: Batch, on: (u: number, v: number) => Point, u0: number, v0: number, u1: number, v1: number) => m.quad(on(u0, v0), on(u1, v0), on(u1, v1), on(u0, v1));
+    /** Panels with joints between them, a grey skirting, and tiles of light from `t0` to `t1`. */
+    const panels = (m: Batch, on: (off: number) => (u: number, h: number) => Point, u0: number, u1: number, t0: number, t1: number) => {
+      sheet(m, on(.02), u0, 0, u1, 4.14);
+      sheet(joint, on(.024), u0, 0, u1, .5);
+      sheet(gold, on(.026), u0, .5, u1, .525);
+      for (const h of [1.7, 2.9]) sheet(joint, on(.024), u0, h - .006, u1, h + .006);
+      const count = Math.round((u1 - u0) / 1.6);
+      for (let k = 1; k < count; k++) { const u = u0 + (u1 - u0) * k / count; sheet(joint, on(.024), u - .006, .525, u + .006, 4.14); }
+      const across = Math.round((t1 - t0) / .42);
+      for (let k = 0; k < across; k++) for (let row = 0; row < 7; row++) { const u = t0 + (t1 - t0) * k / across, h = .78 + row * .3; sheet(glow, on(.03), u + .03, h, u + (t1 - t0) / across - .03, h + .25); }
+    };
+    for (const end of [-1, 1]) panels(traffic, off => (u, h) => at(end * (half - off), u, h), .2, depth - .4, depth - 3.2, depth - 1.5);
+    panels(pale, off => (u, h) => rear(u, off, h), -half, half, 0, 0);
+    // The ceiling: fins from the door to the back wall, and a line of light between each two.
+    const top = (along: number, k: number, h: number): Point => { const p = at(along, .3, h), q = rear(along, 0, h); return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k]; };
+    sheet(ceiling, (u, k) => top(u, k, 4.12), -half, 0, half, 1);
+    for (let n = 0; n < 11; n++) {
+      const u = (n - 5) * 1.14, deep = (k: number) => 4.12 - .1 - .3 * Math.sin(Math.PI * k);
+      for (let k = 0; k < 8; k++) for (const side of [-.025, .025]) traffic.quad(top(u + side, k / 8, 4.12), top(u + side, (k + 1) / 8, 4.12), top(u + side, (k + 1) / 8, deep((k + 1) / 8)), top(u + side, k / 8, deep(k / 8)));
+      for (let k = 0; k < 8; k++) traffic.quad(top(u - .025, k / 8, deep(k / 8)), top(u + .025, k / 8, deep(k / 8)), top(u + .025, (k + 1) / 8, deep((k + 1) / 8)), top(u - .025, (k + 1) / 8, deep((k + 1) / 8)));
+      if (n < 10) sheet(glow, (x, k) => top(x, k, 4.1), u + .53, .04, u + .61, .96);
+    }
+
+    const SPAN = 5.5, rise = (x: number) => Math.max(0, 1 - (x / SPAN) ** 2) ** .6, low = (x: number) => 1.12 + 1.38 * rise(x);
+    // The counter in six pieces of drawers.
+    const wide = 2 * SPAN / 6, front = cabinet - .42;
+    for (let k = 0; k < 6; k++) {
+      const x0 = -SPAN + k * wide, x1 = x0 + wide, face = (off: number) => (u: number, h: number) => at(u, front - off, h);
+      black.beam(at(x0, cabinet, .06), at(x1, cabinet, .06), .7, .12);
+      traffic.beam(at(x0, cabinet, .59), at(x1, cabinet, .59), .82, .94);
+      traffic.beam(at(x0, cabinet, 1.09), at(x1, cabinet, 1.09), .95, .064);
+      sheet(gold, face(0), x0, 1.035, x1, 1.055);
+      for (const u of [x0, (x0 + x1) / 2]) sheet(joint, face(0), u - .006, .12, u + .006, 1.03);
+      for (let j = 0; j < 5; j++) for (const u of [x0, (x0 + x1) / 2]) { const h = .12 + j * .182; sheet(joint, face(.004), u, h + .17, u + wide / 2, h + .182); sheet(steel, face(.02), u + .1, h + .135, u + wide / 2 - .1, h + .15); }
+    }
+    // The arch over it: a wall for the screens that rises from the ends of the counter, and a hood that leans out over whoever works there.
+    const wall = cabinet + .2, profile = (x: number): [number, number][] => { const r = rise(x), h = low(x); return [[wall, 1.12], [wall, h], [wall - .55 * r, h + .14 * r], [wall - .57 * r, h + .01 + .2 * r], [wall + .15, h + .01 + .32 * r], [wall + .27, 1.12 + .6 * (h - 1.12)], [wall + .27, 0]]; };
+    const steps = 32, along = (k: number) => SPAN * Math.sin(Math.PI * (k / steps - .5));
+    for (let k = 0; k < steps; k++) {
+      const [x0, x1] = [along(k), along(k + 1)], [p, q] = [profile(x0), profile(x1)];
+      for (let j = 0; j + 1 < p.length; j++) (j === 1 || j === 3 ? pale : traffic).quad(at(x0, ...p[j]), at(x1, ...q[j]), at(x1, ...q[j + 1]), at(x0, ...p[j + 1]));
+      glow.quad(at(x0, wall - .03, low(x0) - .01), at(x1, wall - .03, low(x1) - .01), at(x1, wall - .03 - .1 * rise(x1), low(x1) + .012), at(x0, wall - .03 - .1 * rise(x0), low(x0) + .012));
+      gold.quad(at(x0, p[2][0] - .012, p[2][1] - .004), at(x1, q[2][0] - .012, q[2][1] - .004), at(x1, q[2][0] - .012, q[2][1] + .02), at(x0, p[2][0] - .012, p[2][1] + .02));
+    }
+    // Its ribs spring from the wall under the hood, sweep out before and above it and carry a second, slender arch.
+    const tip = (x: number): Point => { const r = rise(x); return at(1.03 * x, wall - .98 * r, low(x) + .02 + .5 * r); };
+    for (let n = 0; n < 25; n++) {
+      const x = (n - 12) * .42, r = rise(x), h = low(x), bent = (a: number[], b: number[], t: number) => [0, 1].map(i => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * b[i] + t * t * [wall - .98 * r, h + .02 + .5 * r][i]);
+      const under = (t: number) => bent([wall - .01, h - .2 * r], [wall - .42 * r, h - .06 * r], t), over = (t: number) => bent([wall, h + .1 * r], [wall - .5 * r, h + .2 * r], t), thick = (t: number) => .028 - .012 * t;
+      for (let k = 0; k < 6; k++) {
+        const [t0, t1] = [k / 6, (k + 1) / 6], place = ([inward, up]: number[], t: number, o: number) => at(x * (1 + .03 * t) + o * thick(t), inward, up);
+        for (const o of [-1, 1]) traffic.quad(place(under(t0), t0, o), place(under(t1), t1, o), place(over(t1), t1, o), place(over(t0), t0, o));
+        for (const edge of [under, over]) traffic.quad(place(edge(t0), t0, -1), place(edge(t0), t0, 1), place(edge(t1), t1, 1), place(edge(t1), t1, -1));
+      }
+    }
+    for (let k = 0; k < steps; k++) traffic.beam(tip(along(k)), tip(along(k + 1)), .05);
+    // Curves in the middle, tables to both sides.
+    for (const [n, x, h, w, high] of [[2, 0, 1.76, 1.9, .88], [0, -2.06, 1.7, 1.9, .76], [1, 2.06, 1.7, 1.9, .76], [3, -3.86, 1.49, 1.2, .48], [4, 3.86, 1.49, 1.2, .48]]) {
+      const on = (right: number, up: number) => at(x - side * right, wall - .085, h + up);
+      black.beam(at(x - w / 2, wall - .05, h), at(x + w / 2, wall - .05, h), .06, high);
+      if (n > 1) picture(n < 3 ? 2 : 3 * n - 1, w - .08, high - .08, on);
+      else for (let row = 0; row < 13; row++) for (let k = 0; k < 7; k++) {
+        const u = -.89 + k * .256, v = .33 - row * .054, dice = (row * 5 + k * 3 + n * 4) % 11, wide = row ? .13 + .009 * dice : .236;
+        (row ? dice < 4 ? cyan : dice < 6 ? lit[1] : dice === 6 ? lit[2] : lit[0] : cyan).quad(on(u, v), on(u, v + .03), on(u + wide, v + .03), on(u + wide, v));
+      }
+    }
+    for (const x of [-2.2, .4, 2.7]) black.beam(at(x - .13, cabinet - .12, 1.13), at(x + .13, cabinet - .12, 1.13), .19, .014);
+    for (const end of [-1, 1]) inscribe(black, name, .42, (right, up) => at(end * (half - .03), 1.75 + end * side * right, 2.12 + up));
+  }
   for (let i = 0; i < PIT_BOX_COUNT; i++) {
     const s = box + (i - (PIT_BOX_COUNT - 1) / 2) * PIT_BOX_SPACING;
     const lat = laneOffset + side * PIT_BOX_LATERAL;
@@ -149,19 +238,19 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
     const k = indexAtS(t, s);
     const depth = Math.min(10, f.garageDepth[k]);
     const a = s - PIT_BOX_SPACING / 2, b = s + PIT_BOX_SPACING / 2;
-    const apron = (at: number, outward: number, h: number) => point(at, side * (sampleAt(t, barrier, at) + outward), h);
     const bay = (m: Batch, offset: number, y: number, width: number, height: number) =>
       m.beam(apron(a, offset, y), apron(b, offset, y), width, height);
-    bay(concrete, depth / 2 - .25, -.14, depth + .5, .26);
-    bay(steel, depth - .2, 2, .4, 4.5);
-    const team = new Batch('Team trim', new Color(ctx.teamColors[i] ?? '#475261').getHex(), .39, 'paint'), crew = crews[i];
+    const team = new Batch('Team trim', new Color(ctx.teamColors[i] ?? '#475261').getHex(), .39, 'paint'), crew = crews[i], film = crew?.team === 'apxgp';
+    bay(film ? epoxy : concrete, depth / 2 - .25, -.14, depth + .5, .26);
+    bay(film ? traffic : steel, depth - .2, 2, .4, 4.5);
     if (f.pitStraight[k]) stand(team, crew, s, i);
     bay(team, -.08, 3.67, .24, .38);
     bay(black, -.08, 3.38, .25, .18);
-    bay(light, .52, 3.21, .32, .09);
+    if (film) bay(glow, .52, 3.21, .14, .09); else bay(light, .52, 3.21, .32, .09);
     if (depth > 2.4) {
       const cabinet = Math.min(3.1, depth - 1.2);
-      for (const k of [-1, 1]) {
+      if (film) filmGarage(s, depth, cabinet + SET_BACK, crew.name);
+      else for (const k of [-1, 1]) {
         const station = s + k * 3.68;
         const shelf = (m: Batch, at: number, level: number, length: number, width: number, height: number) =>
           m.beam(apron(station - length / 2, at, level), apron(station + length / 2, at, level), width, height);
@@ -176,8 +265,10 @@ export function raceDetails(ctx: SceneryContext, crews: readonly Crew[] = []): P
         picture(2 * i + (k + 1) / 2, 1.99, .89, (right, up) => apron(station - side * right, cabinet - .102, 2.1 + up));
         shelf(light, cabinet, 3.86, 5, .32, .06);
       }
-      bay(team, depth - .48, 1.45, .1, .33);
-      bay(light, depth - .54, 2.9, .1, .056);
+      if (!film) {
+        bay(team, depth - .48, 1.45, .1, .33);
+        bay(light, depth - .54, 2.9, .1, .056);
+      }
     }
     team.flush(`Pit-bay-${i + 1}`);
     teamPanels.push(...team.parts);

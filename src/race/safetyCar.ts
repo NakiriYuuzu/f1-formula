@@ -261,9 +261,11 @@ function setDuties(world: WorldState, track: BuiltTrack, lead: CarEntry | null):
     if (!f.duty) continue;
     const was = f.duty;
     if (sc.stage === 'in') {
-      // 55.8: free once it has crossed the Line itself
-      f.duty = atLine ? null : 'restart';
-      if (atLine) r.drsAfterLap = car.timing.lapsCompleted + drsDelay(world.config);
+      // 55.8: free once it has crossed the Line itself; in the pits under green the restart is over for it (its box may lie past the Line)
+      const free = atLine || (world.session.control.mode === 'green' && car.pit.phase !== 'none');
+      f.duty = free ? null : 'restart';
+      // (its lap is counted at the Line, which it may have yet to cross)
+      if (free) r.drsAfterLap = car.timing.lapsCompleted + drsDelay(world.config) + (!atLine && car.phys.s > track.length / 2 ? 1 : 0);
       continue;
     }
     // 55.13: up to the front of the safety car

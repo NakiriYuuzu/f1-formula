@@ -38,7 +38,7 @@ export interface PeopleSource {
   readonly circuit?: string;
   /** what the driver of each car wears */
   readonly kits: ReadonlyMap<number, Kit>;
-  /** the same in the showroom, by team */
+  /** by team, without a number: the same in the showroom, and what the crews wear in a race */
   readonly teams?: readonly Kit[];
 }
 /** Smallest height on the picture (pixels, sole to crown, at `people` 1 in quality.ts) for which a body is drawn at the first, the second and the third level, and for which somebody in a stand is a body at all. */

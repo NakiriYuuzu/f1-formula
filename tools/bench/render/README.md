@@ -38,9 +38,12 @@ The job `baseline` stands for spa, monaco, monza, silverstone, las-vegas at nigh
 | `--wetness` | a drying road: no rain falls, and this share (0 to 1) of the water is left on it | |
 | `--control` | race control for every frame, as JSON over what the race has: `'{"mode":"vsc"}'`, `'{"blue":[4]}'`, `'{"chequered":24}'` (the flag fell at second 24) | `{}` |
 | `--damage` | damage of the followed car, as JSON: `'{"suspension":0.7,"corner":3}'` | `{}` |
+| `--fault` | what goes wrong with the tyres in a `pit` job: `gun` (the stop takes 7 s) or `jack` (9 s), the middle of what the rules give it | |
+| `--stay` | in a `pit` job, for so many seconds after its service the followed car stands on in its box | `0` |
 | `--runs` | how often the whole list is repeated | `3` |
 | `--frames` | timed frames per run, after 60 untimed ones | `60` |
 | `--strip` | writes so many consecutive frames as `<job>.f00.png`, `.f01.png`..., the first of them the picture itself: to look for flicker. Not together with a timing | `0` |
+| `--every` | `--strip` writes only every so manyth frame: `--frames 551 --strip 30 --every 19` is a whole stop | `1` |
 | `--linear` | also writes what the last pass turns into the picture: `<job>.scene.raw` (rgba16float), `.bloom.raw` (its first level, a quarter of the size), `.depth.raw` (r32float, half size, near / distance), `.openness.raw` (r8unorm, half size), and `<job>.json` with their sizes, the exposure, the Frame uniform and the place of the car. 40 MB a picture at 2560x1440. `look` needs it | |
 
 Dynamic resolution is off, so every frame is drawn at full size.

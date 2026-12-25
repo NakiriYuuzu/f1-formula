@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { SIM_DT } from '../../src/core/defaults';
 import type { WorldState } from '../../src/core/types';
+import { CALENDAR_2023 } from '../../src/data/filmSeason';
 import { getLayout, REAL_TRACK_DEFS, setRealTrackDefs } from '../../src/data/tracks';
 import { buildQuickStart } from '../../src/meta/sessionBuilder';
 import { buildRenderFrame, buildSessionResult, createWorld, forceIncident, requestPit, snapshotWorld, stepWorld } from '../../src/race';
@@ -44,10 +45,13 @@ function cross(w: WorldState, index = 0) {
   updateCarTiming(w, track, c, w.time - SIM_DT, SIM_DT);
 }
 
-test('34.7: Monaco has a 60 km/h override; Zandvoort and Monza stay at 80', () => {
-  for (const id of ['monaco', 'monza', 'zandvoort']) {
-    expect(getLayout(id).pit.speedLimit * 3.6).toBeCloseTo(id === 'monaco' ? 60 : 80);
-  }
+test('34.7: the pit lane limit is 80 km/h, and 60 where the event notes of 2023 say so: Monaco, Zandvoort, Singapore', () => {
+  const slow = CALENDAR_2023.flatMap(({ id }) => [id, `${id}-rev`]).filter(id => {
+    const limit = getLayout(id).pit.speedLimit * 3.6;
+    expect([60, 80]).toContain(Math.round(limit * 1e6) / 1e6);
+    return limit < 70;
+  });
+  expect(slow).toEqual(['monaco', 'monaco-rev', 'zandvoort', 'zandvoort-rev', 'singapore', 'singapore-rev']);
 });
 
 test('Lusail 2023: the 18th lap on a set is legal, the 19th requires another set even under SC', () => {

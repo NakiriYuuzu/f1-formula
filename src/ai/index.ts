@@ -231,5 +231,8 @@ export function applyQualifyingForm(ai: AIState): void {
 
 /** Compute this step's controls for an AI car (racing line following, overtaking, defending, avoidance, DRS/ERS use). */
 export function computeAIInput(world: WorldState, car: CarEntry, track: BuiltTrack, dt: number): ControlInput {
-  return driveAI(world, car, track, dt);
+  const input = driveAI(world, car, track, dt);
+  // a player's car driven by this controller leaves its box on the throttle (race/pitlane.ts); nothing else reads it there
+  if (car.pit.phase === 'lane' && car.race.pitStopTotal > 0 && (car.race.pitAuto || !car.race.pitManual)) input.throttle = 1;
+  return input;
 }

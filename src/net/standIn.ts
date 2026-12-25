@@ -41,7 +41,8 @@ export function ready(car: CarEntry, track: BuiltTrack): number {
 
 /** The game's driver at the pedals and the wheel of a car that was `ready` with `share`; the rest as in `held`. */
 export function standIn(world: WorldState, car: CarEntry, track: BuiltTrack, held: ControlInput, share: number): ControlInput {
-  if (share === 0) return held;
+  // (one that stands is not driven off: in its box it waits for his throttle)
+  if (share === 0 || car.phys.speed === 0) return held;
   const { s, speed } = car.phys;
   // (the line crosses the road on a straight: he goes straight on, but for the last second before a bend, which he has to meet on it)
   if ([0, 0.5, 1].every((t) => Math.abs(sampleAt(track, track.curvature, s + t * speed)) < STRAIGHT)) keepBeside(car, track, s + lookaheadDistance(speed));

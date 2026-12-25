@@ -47,7 +47,7 @@ export { COAST_INPUT, predictHumanStep } from './step';
 export { rideSeen } from './env';
 export { ELIMINATED_REASON, eliminationFormat, eliminationLeft, eliminationRisk } from './elimination';
 export { autoFuel, enduranceFormat, enduranceLeft, fillTime, fuelFor, fuelTank, lapsToGo } from './endurance';
-export { drivesOwnPitVisit, estimatePitLoss, pitLossFactor, PIT_LOSS_FALLBACK, SC_ENDING_PIT_LOSS_FACTOR, SC_PIT_LOSS_FACTOR, VSC_PIT_LOSS_FACTOR } from './pitlane';
+export { boxRelease, finishVisit, drivesOwnPitVisit, estimatePitLoss, pitLossFactor, PIT_LOSS_FALLBACK, SC_ENDING_PIT_LOSS_FACTOR, SC_PIT_LOSS_FACTOR, VSC_PIT_LOSS_FACTOR } from './pitlane';
 
 const ERS_MODES: readonly ErsMode[] = ['none', 'medium', 'hotlap', 'overtake'];
 

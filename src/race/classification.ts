@@ -71,10 +71,15 @@ function gapBetween(world: WorldState, track: BuiltTrack, behind: CarEntry, fron
   if (n > 0) {
     const slot = mod(c, n);
     if (front.race.cpAbs[slot] === c && behind.race.cpAbs[slot] === c) {
-      return Math.max(0, fin(behind.race.cpTimes[slot]) - fin(front.race.cpTimes[slot]));
+      // a player may stay in his box: he falls back for as long as the other has been past his next checkpoint
+      const next = mod(c + 1, n);
+      const stays = behind.playerIndex >= 0 && behind.pit.phase !== 'none' && behind.race.pitStopTotal > 0 && front.race.cpAbs[next] === c + 1;
+      return Math.max(0, fin(behind.race.cpTimes[slot]) - fin(front.race.cpTimes[slot]), stays ? world.time - fin(front.race.cpTimes[next]) : 0);
     }
   }
-  const lapTime = bt.lastLap ?? ft.lastLap ?? track.referenceLapTime * 1.1;
+  // (the quicker of the two laps: one with a long wait in the pits says nothing about the pace)
+  const quicker = Math.min(bt.lastLap ?? Infinity, ft.lastLap ?? Infinity);
+  const lapTime = quicker < Infinity ? quicker : track.referenceLapTime * 1.1;
   const speed = Math.max(15, track.length / Math.max(30, lapTime));
   return Math.max(0, (ft.progress - bt.progress) / speed);
 }
