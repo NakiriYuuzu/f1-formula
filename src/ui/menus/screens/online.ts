@@ -19,6 +19,8 @@ import {
   LAPS_CHOICES,
   RACE_FORMATS,
   WEATHER_CHOICES,
+  AI_DIFFICULTY_MAX,
+  AI_DIFFICULTY_MIN,
   findLayout,
   listLayouts,
   lobbyRaceFormat,
@@ -29,6 +31,7 @@ import {
   type WeatherChoice,
   type WeekendFormat,
 } from '../../../meta/options';
+import { asRecord, bool, int, oneOf, SAFETY_CAR_SETTINGS } from '../../../meta/guards';
 import { loadCareer, loadMyTeam, loadOnlineSetup, loadProfile, saveProfile } from '../../../meta/save';
 import { standardRoster } from '../../../meta/roster';
 import { applyOnlineEntries, onlineEntryOptions, type OnlineEntryOption, type OnlineEntrySource } from '../../../meta/onlineEntry';
@@ -60,21 +63,14 @@ export class OnlineScreen extends Screen {
   constructor(host: Host) {
     super(host, { layout: 'panel', className: 'nvm-online' });
     const hooks = onlineHooks();
-    this.prefs = hooks ? hooks.prefs() : { name: '玩家', mode: 'local', serverUrl: '', relay: false, entry: 'roster' };
-    const save = (): void => hooks?.savePrefs(this.prefs);
-    const name = textField({ label: '玩家名稱', value: this.prefs.name, maxLength: 16, onInput: (v) => {
-      this.prefs.name = v.trim();
-      save();
-    } });
+    this.prefs = hooks ? hooks.prefs() : { name: '玩家', mode: 'local', serverUrl: '', relay: false, entry: 'roster', seat: '', room: defaultLobbySettings(), laps: 'l5' };
+    const name = textField({ label: '玩家名稱', value: this.prefs.name, maxLength: 16, onInput: (v) => hooks?.savePrefs({ name: v.trim() }) });
     const server = textField({
       label: '配對伺服器網址',
       value: this.prefs.serverUrl,
       maxLength: 200,
       placeholder: 'https://formula-nova-signal.<帳號>.workers.dev',
-      onInput: (v) => {
-        this.prefs.serverUrl = v.trim().replace(/\/+$/, '');
-        save();
-      },
+      onInput: (v) => hooks?.savePrefs({ serverUrl: v.trim().replace(/\/+$/, '') }),
     });
     const mode = cycler<OnlinePrefs['mode']>({
       label: '配對方式',
@@ -84,10 +80,9 @@ export class OnlineScreen extends Screen {
       ],
       value: this.prefs.mode,
       onChange: (v) => {
-        this.prefs.mode = v;
         server.setDisabled(v !== 'server');
         relay.setDisabled(v !== 'server');
-        save();
+        hooks?.savePrefs({ mode: v });
       },
     });
     const relay = cycler<boolean>({
@@ -98,10 +93,7 @@ export class OnlineScreen extends Screen {
       ],
       value: this.prefs.relay,
       description: '直連延遲高或常掉封包時（比賽中按 F3 看「網路來回」「快照遺失」），由連線較差的一方改走配對伺服器設定的中繼伺服器（server/turn/README.md）；另一方維持自動（兩邊都選會連不上）。',
-      onChange: (v) => {
-        this.prefs.relay = v;
-        save();
-      },
+      onChange: (v) => hooks?.savePrefs({ relay: v }),
     });
     server.setDisabled(this.prefs.mode !== 'server');
     relay.setDisabled(this.prefs.mode !== 'server');
@@ -213,7 +205,7 @@ export class LobbyScreen extends Screen {
   private readonly mineEl: HTMLElement;
   private readonly mapBox: HTMLElement;
   private readonly actionBtn: HTMLButtonElement;
-  private lapsChoice: LapsChoice = 'l5';
+  private lapsChoice: LapsChoice;
   private assists: Assists;
   private ready = false;
   private built = false;
@@ -222,7 +214,7 @@ export class LobbyScreen extends Screen {
   /** what this player can race as (from their saves) and what they chose (remembered in the online prefs) */
   private readonly entries: OnlineEntryOption[];
   private source: OnlineEntrySource;
-  /** the remembered entry was sent once this player had a seat */
+  /** the remembered entry and seat were sent once this player had one */
   private entrySent = false;
   /** refused entry picks chosen again in a row */
   private retries = 0;
@@ -233,7 +225,9 @@ export class LobbyScreen extends Screen {
     super(host, { layout: 'panel', className: 'nvm-lobby' });
     this.assists = { ...loadProfile().assists };
     this.entries = onlineEntryOptions(loadCareer(), loadMyTeam());
-    const remembered = onlineHooks()?.prefs().entry ?? 'roster';
+    const prefs = onlineHooks()?.prefs();
+    this.lapsChoice = prefs?.laps ?? 'l5';
+    const remembered = prefs?.entry ?? 'roster';
     this.source = this.entries.some((e) => e.source === remembered) ? remembered : 'roster';
     this.playersEl = h('div', { class: 'nvm-stack' });
     this.settingsEl = h('div', { class: 'nvm-stack' });
@@ -321,7 +315,11 @@ export class LobbyScreen extends Screen {
     if (!lobby) return;
     const s = lobby.state.settings;
     const layouts = listLayouts();
-    const set = (patch: Partial<LobbySettings>): void => lobby.setSettings(patch);
+    // the next room starts with the same settings
+    const set = (patch: Partial<LobbySettings>): void => {
+      lobby.setSettings(patch);
+      onlineHooks()?.savePrefs({ room: s, laps: this.lapsChoice });
+    };
     const lapsOptions = (): { value: LapsChoice; label: string }[] => {
       const layout = findLayout(s.layoutId);
       return LAPS_CHOICES.map((c) => ({ value: c, label: lapsLabel(c, layout ? layout.fullLaps : null) }));
@@ -443,10 +441,11 @@ export class LobbyScreen extends Screen {
       ),
       h('p', { class: 'nvm-note', text: `${state.players.length}/4 名玩家・把房間代碼傳給朋友即可加入` }),
     );
-    // the remembered entry, once this player has a seat
+    // the remembered entry and seat, once this player has one
     if (me && !this.entrySent) {
       this.entrySent = true;
-      if (this.source !== 'roster') this.chooseSource(this.source, state, me);
+      const last = onlineHooks()?.prefs().seat;
+      if (this.source !== 'roster' || (last && last !== me.driverId)) this.chooseSource(this.source, state, me, last);
     }
     // a guest's picks all handled but its entry not taken (another player got the seat first): choose again from the
     // lobby as it is now; after a few refusals show what the host has
@@ -533,7 +532,7 @@ export class LobbyScreen extends Screen {
         ...(note ? [h('p', { class: 'nvm-note', text: note })] : []),
         h('p', {
           class: 'nvm-note',
-          text: `賽車設定是線上專用的（依賽道保存，不會改到單機模式；還沒在線上調過的賽道先沿用單機設定），和輔助一樣只影響你自己的賽車；${
+          text: `賽車設定是線上專用的（依賽道保存，不會改到單機模式；還沒在線上調過的賽道先沿用單機設定或上次線上用的），和輔助一樣只影響你自己的賽車；${
             room.role === 'host' ? '週末的每一節開始前，簡報裡也能調整。' : '週末的節次之間回到大廳也能再調整，每一節開始時採用你最新的設定。'
           }`,
         }),
@@ -615,30 +614,36 @@ export class LobbyScreen extends Screen {
     this.host.push(
       new CarSetupScreen(this.host, player, layoutId, 'race', 'clear', findLayout(layoutId)?.displayName ?? '', {
         online: true,
-        startCompound: false,
         ...(guest ? { onSave: () => guest.syncCar(true) } : {}),
       }),
     );
   }
 
   private pick(driverId: string): void {
-    const d = this.lobbyState()?.roster.drivers.find((x) => x.id === driverId);
-    if (d) this.send(d.teamId, d.id);
+    this.takeSeat(this.lobbyState()?.roster.drivers.find((x) => x.id === driverId));
   }
 
   /** My Team entry: take over a team (its first roster driver is the seat the lobby keeps). */
   private pickTeam(teamId: string): void {
-    const d = this.lobbyState()?.roster.drivers.find((x) => x.teamId === teamId);
-    if (d) this.send(d.teamId, d.id);
+    this.takeSeat(this.lobbyState()?.roster.drivers.find((x) => x.teamId === teamId));
   }
 
-  /** Race as another entry: in my seat when it fits the entry (a whole free team for My Team), else the first that does. */
-  private chooseSource(source: OnlineEntrySource, state = this.lobbyState(), me = this.lobbyMe()): void {
+  /** A seat the player chose: also asked for in the next room. */
+  private takeSeat(d: { id: string; teamId: string } | undefined): void {
+    if (!d) return;
+    onlineHooks()?.savePrefs({ seat: d.id });
+    this.send(d.teamId, d.id);
+  }
+
+  /** Race as another entry: in the seat of `last` or mine when it fits the entry (a whole free team for My Team), else the first that does. */
+  private chooseSource(source: OnlineEntrySource, state = this.lobbyState(), me = this.lobbyMe(), last = ''): void {
     const option = this.entries.find((e) => e.source === source);
     if (!option || !state || !me) return;
     const wholeTeam = option.entry.kind === 'team';
     const fits = (teamId: string, driverId: string): boolean => seatFree(state.players, me.playerIndex, teamId, driverId, wholeTeam);
-    const seat = fits(me.teamId, me.driverId) ? { teamId: me.teamId, id: me.driverId } : state.roster.drivers.find((d) => fits(d.teamId, d.id));
+    const seat =
+      state.roster.drivers.find((d) => d.id === last && fits(d.teamId, d.id)) ??
+      (fits(me.teamId, me.driverId) ? { teamId: me.teamId, id: me.driverId } : state.roster.drivers.find((d) => fits(d.teamId, d.id)));
     if (!seat) {
       this.host.sound('error');
       this.host.toast('沒有可以整支頂替的車隊（每支車隊都有其他玩家）', 'bad');
@@ -647,9 +652,9 @@ export class LobbyScreen extends Screen {
       this.render();
       return;
     }
+    // (the same one again is no choice: it can stand in for a remembered one that is not there now)
+    if (source !== this.source) onlineHooks()?.savePrefs({ entry: source });
     this.source = source;
-    const hooks = onlineHooks();
-    hooks?.savePrefs({ ...hooks.prefs(), entry: source });
     this.send(seat.teamId, seat.id);
     // the host's pick is taken (or not) at once; a guest's shows in a later lobby state (see render)
     if (this.room?.hostLobby) {
@@ -718,24 +723,32 @@ export class LobbyScreen extends Screen {
   }
 }
 
-/** Default lobby settings for a new room. */
+/** Lobby settings for a new room. */
 export function defaultLobbySettings(): LobbySettings {
-  const layout = findLayout(FILM_ROUNDS[0].id) ?? listLayouts()[0];
+  return lobbySettings(undefined, 'l5');
+}
+
+/** The settings of the last room, for the next one: whatever is missing or unknown by now is the default. */
+export function lobbySettings(saved: unknown, laps: LapsChoice): LobbySettings {
+  const r = asRecord(saved);
+  const rules = asRecord(r.rules);
+  const layout = findLayout(String(r.layoutId)) ?? findLayout(FILM_ROUNDS[0].id) ?? listLayouts()[0];
+  const known = (v: unknown, values: readonly number[], fallback: number): number => values.find((x) => x === v) ?? fallback;
   return {
     layoutId: layout?.id ?? 'monza',
-    laps: resolveLaps('l5', layout?.fullLaps ?? 50),
-    weather: 'clear',
-    aiCount: 10,
-    aiDifficulty: 80,
-    format: 'raceOnly',
-    raceFormat: 'standard',
-    eliminationInterval: DEFAULT_ELIMINATION_INTERVAL,
-    enduranceDuration: DEFAULT_ENDURANCE_DURATION,
+    laps: resolveLaps(laps, layout?.fullLaps ?? 50),
+    weather: oneOf(r.weather, WEATHER_CHOICES, 'clear'),
+    aiCount: int(r.aiCount, 0, MAX_SPLIT_AI, 10),
+    aiDifficulty: int(r.aiDifficulty, AI_DIFFICULTY_MIN, AI_DIFFICULTY_MAX, 80),
+    format: oneOf(r.format, FORMATS, 'raceOnly'),
+    raceFormat: oneOf(r.raceFormat, RACE_FORMATS, 'standard'),
+    eliminationInterval: known(r.eliminationInterval, ELIMINATION_INTERVALS, DEFAULT_ELIMINATION_INTERVAL),
+    enduranceDuration: known(r.enduranceDuration, ENDURANCE_DURATIONS, DEFAULT_ENDURANCE_DURATION),
     rules: {
-      safetyCar: DEFAULT_RULES.safetyCar ?? 'standard',
-      redFlags: DEFAULT_RULES.redFlags ?? true,
-      formationLap: DEFAULT_RULES.formationLap ?? false,
-      aeroWake: DEFAULT_RULES.aeroWake ?? true,
+      safetyCar: oneOf(rules.safetyCar, SAFETY_CAR_SETTINGS, DEFAULT_RULES.safetyCar ?? 'standard'),
+      redFlags: bool(rules.redFlags, DEFAULT_RULES.redFlags ?? true),
+      formationLap: bool(rules.formationLap, DEFAULT_RULES.formationLap ?? false),
+      aeroWake: bool(rules.aeroWake, DEFAULT_RULES.aeroWake ?? true),
     },
   };
 }

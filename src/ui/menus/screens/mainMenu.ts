@@ -6,7 +6,7 @@ import { ACHIEVEMENTS } from '../../../meta/achievements';
 import type { MenuHome } from '../../../meta/context';
 import { quickRacePlan } from '../../../meta/quickRace';
 import { standardRoster } from '../../../meta/roster';
-import { loadAchievements, loadProfile, loadSetup } from '../../../meta/save';
+import { loadAchievements, loadProfile, loadSetup, recallStartTyres } from '../../../meta/save';
 import { buildSessionConfig, validateSessionConfig } from '../../../meta/sessionBuilder';
 import { h, setText } from '../dom';
 import { entryScreen } from '../hubs';
@@ -116,6 +116,7 @@ export class MainMenuScreen extends Screen {
       this.host.toast(text, 'bad');
     };
     if (!plan) return fail('沒有可用的賽道或車隊，請先到大獎賽選擇');
+    recallStartTyres(plan.request, false);
     let config;
     try {
       config = buildSessionConfig(plan.request);

@@ -2,11 +2,11 @@
  * Player profile & per-mode preferences (pure logic): assists, statistics and the last options used in
  * Grand Prix, Time Trial and split-screen, with defaults and sanitizers.
  */
-import type { Assists, CarSetup, SessionRules } from '../core/types';
-import { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP } from '../core/defaults';
+import type { Assists, SessionKind, SessionRules, TireCompound, WeatherKind } from '../core/types';
+import { ASSIST_PRESETS, DRY_COMPOUNDS, DEFAULT_ASSISTS, DEFAULT_RULES } from '../core/defaults';
 import { emptyStats, sanitizeStats, type ProfileStats } from './achievements';
 import { FILM_ROUNDS } from '../data/filmSeason';
-import { asRecord, bool, int, oneOf, sanitizeAssists, sanitizeRules, sanitizeSetup, str } from './guards';
+import { asRecord, bool, int, oneOf, sanitizeAssists, sanitizeRules, str } from './guards';
 import {
   AI_DIFFICULTY_MAX,
   AI_DIFFICULTY_MIN,
@@ -179,13 +179,20 @@ export function sanitizeProfile(v: unknown): ProfileSave {
   };
 }
 
-/** layoutId → saved car setup */
-export type SetupBook = Record<string, CarSetup>;
+/** Whose car: the player's, split-screen player 2's, or the player's in online rooms. */
+export type CarOwner = 'p1' | 'p2' | 'online';
 
-export function sanitizeSetupBook(v: unknown): SetupBook {
-  const out: SetupBook = {};
-  for (const [key, raw] of Object.entries(asRecord(v))) {
-    if (/^[a-z0-9-]{1,64}$/.test(key)) out[key] = sanitizeSetup(raw, DEFAULT_SETUP);
-  }
-  return out;
+/** A start tyre as chosen: 'auto' = the one for the weather. */
+export type StartTyre = TireCompound | 'auto';
+
+/** The sessions a start tyre is remembered for, by kind and grid: `race:dry`, `sprint:lightRain`. */
+export type TyreSlot = `${SessionKind | 'sprint'}:${'dry' | 'lightRain' | 'heavyRain'}`;
+
+export function tyreSlot(kind: SessionKind, sprint: boolean | undefined, weather: WeatherKind): TyreSlot {
+  return `${sprint ? 'sprint' : kind}:${weather === 'lightRain' || weather === 'heavyRain' ? weather : 'dry'}`;
+}
+
+/** Slicks belong on a dry grid, rain tyres on a wet one: anything else is a gamble for one session and is not remembered. */
+export function suitsGrid(slot: TyreSlot, tyre: StartTyre): boolean {
+  return tyre === 'auto' || DRY_COMPOUNDS.includes(tyre) === slot.endsWith(':dry');
 }

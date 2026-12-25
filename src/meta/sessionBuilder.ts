@@ -257,7 +257,7 @@ export function autoCompound(weather: WeatherKind, kind: SessionKind): TireCompo
 }
 
 /** Dry sprint qualifying runs on medium, medium and soft respectively. */
-export function sprintQualifyingTyre(req: SessionRequest): TireCompound | null {
+export function sprintQualifyingTyre(req: Pick<SessionRequest, 'weather' | 'step'>): TireCompound | null {
   if (req.weather === 'lightRain' || req.weather === 'heavyRain') return null;
   if (req.step === 'sq1' || req.step === 'sq2') return 'medium';
   return req.step === 'sq3' ? 'soft' : null;

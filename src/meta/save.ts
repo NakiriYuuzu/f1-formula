@@ -2,16 +2,17 @@
  * Persistence (owner: menus agent). localStorage, every key prefixed with STORAGE_PREFIX, JSON, versioned,
  * corrupt/missing data falls back to defaults (never throws). In-memory fallback when localStorage is unavailable.
  */
-import type { CameraMode, CarSetup, GhostData, KeyAction, PlayerIndex, Settings } from '../core/types';
-import { DEFAULT_KEY_BINDINGS, DEFAULT_SETTINGS, DEFAULT_SETUP } from '../core/defaults';
+import type { CameraMode, CarSetup, GhostData, KeyAction, PlayerIndex, SessionConfig, Settings, TireCompound } from '../core/types';
+import { COMPOUNDS, DEFAULT_KEY_BINDINGS, DEFAULT_SETTINGS, DEFAULT_SETUP, SETUP_RANGES } from '../core/defaults';
 import { PRESETS, readGraphics } from '../core/graphics';
 import { sanitizeAchievements, type AchievementSave } from './achievements';
 import { sanitizeCareer, type CareerSave } from './career';
 import { asRecord, bool, isRecord, num, oneOf, sanitizeGhost, sanitizeSetup, stringArray } from './guards';
 import { sanitizeMyTeam, type MyTeamSave } from './myTeam';
-import { listLayouts } from './options';
-import { defaultProfile, sanitizeProfile, sanitizeSetupBook, type ProfileSave } from './prefs';
+import { listLayouts, resolveWeather } from './options';
+import { defaultProfile, sanitizeProfile, suitsGrid, tyreSlot, type CarOwner, type ProfileSave, type StartTyre, type TyreSlot } from './prefs';
 import { rosterSaveSuffix } from './rosterPack';
+import type { SessionRequest } from './sessionBuilder';
 import { readRecord, removeRecord, writeRecord } from './storage';
 import { emptyStoryProgress, sanitizeStoryProgress, type StoryProgress } from './story';
 import { compactGhost, sanitizeTimeTrialRecords, type TimeTrialRecords } from './timeTrial';
@@ -128,7 +129,7 @@ export function saveSettings(settings: Settings): void {
   writeRecord('settings', sanitizeSettings(settings));
 }
 
-// ───────────────────────────── profile & setups ─────────────────────────────
+// ───────────────────────────── profile ─────────────────────────────
 
 export function loadProfile(): ProfileSave {
   const raw = readRecord('profile');
@@ -139,35 +140,156 @@ export function saveProfile(profile: ProfileSave): void {
   writeRecord('profile', sanitizeProfile(profile));
 }
 
-/** Setup-book key: player 1 per layout; split-screen player 2 keeps a separate entry (online rooms: loadOnlineSetup). */
-function setupKey(layoutId: string, playerIndex: PlayerIndex): string {
-  return playerIndex === 1 ? `${layoutId}--p2` : layoutId;
+// ───────────────────────────── what is on the car: setups & start tyres ─────────────────────────────
+
+/**
+ * By circuit, player 2's under `<layoutId>--p2`, and beside them what each car had last. Online rooms have records of their
+ * own: nothing chosen there touches the single-player ones.
+ *
+ * The version before has the same two setup records. Whenever it saves one it keeps the keys in lower case, makes a setup of
+ * whatever is under them and drops the rest. So the mark of a setup the player chose is a key that gets through: a default
+ * without it is only what that version's setup screen showed, nobody's choice. And `lastUsed` is a key that does not get
+ * through: once that version has saved, nobody knows any more which setup was used last.
+ */
+const P2 = '--p2';
+const CHOSEN = '--chosen';
+const LAST = 'lastUsed';
+
+/** Where a car's setup (and start tyre) on a circuit come from: the first of these that exists. */
+const SEARCH: Record<CarOwner, readonly (readonly [CarOwner, 'here' | 'last'])[]> = {
+  p1: [['p1', 'here'], ['p1', 'last']],
+  p2: [['p2', 'here'], ['p2', 'last'], ['p1', 'here'], ['p1', 'last']],
+  online: [['online', 'here'], ['p1', 'here'], ['online', 'last'], ['p1', 'last']],
+};
+
+const setupRecord = (owner: CarOwner): string => (owner === 'online' ? 'onlineSetups' : 'setups');
+const tyreRecord = (owner: CarOwner): string => (owner === 'online' ? 'onlineStartTyres' : 'startTyres');
+
+export function carOwner(playerIndex: PlayerIndex, online: boolean): CarOwner {
+  return online ? 'online' : playerIndex === 1 ? 'p2' : 'p1';
 }
 
-/** Last car setup used on a layout (player 2 falls back to player 1's; default setup if none). */
+/** `name`: a layout or `lastUsed`. */
+function carKey(name: string, owner: CarOwner): string {
+  return owner === 'p2' ? name + P2 : name;
+}
+
+/** Onto the record as it is by now: another tab may have added to it. */
+function addTo(record: string, entries: Record<string, unknown>): void {
+  writeRecord(record, { ...asRecord(readRecord(record)), ...entries });
+}
+
+/** A setup, whose it is and of which circuit; `last`: known to be the last used one. */
+interface FoundSetup {
+  setup: CarSetup;
+  layoutId: string;
+  owner: CarOwner;
+  last: boolean;
+}
+
+function findSetup(layoutId: string, owner: CarOwner): FoundSetup | null {
+  for (const [whose, where] of SEARCH[owner]) {
+    const book = asRecord(readRecord(setupRecord(whose)));
+    const last = asRecord(book[carKey(LAST, whose)]);
+    if (where === 'last' && typeof last.layoutId === 'string') return { setup: sanitizeSetup(last), layoutId: last.layoutId, owner: whose, last: true };
+    const chosen = (key: string): boolean => {
+      const setup = sanitizeSetup(book[key]);
+      return key + CHOSEN in book || SETUP_RANGES.some((r) => setup[r.key] !== DEFAULT_SETUP[r.key]);
+    };
+    // no last used one on record: the newest in the book, which may be another
+    const key = where === 'here' ? carKey(layoutId, whose) : Object.keys(book).findLast((k) => k.endsWith(P2) === (whose === 'p2') && !k.endsWith(CHOSEN) && chosen(k));
+    if (key !== undefined && chosen(key)) return { setup: sanitizeSetup(book[key]), layoutId: key.replace(P2, ''), owner: whose, last: false };
+  }
+  return null;
+}
+
+function setupFor(layoutId: string, owner: CarOwner): CarSetup {
+  return findSetup(layoutId, owner)?.setup ?? { ...DEFAULT_SETUP };
+}
+
+function storeSetup(layoutId: string, owner: CarOwner, setup: CarSetup): void {
+  const key = carKey(layoutId, owner);
+  const own = sanitizeSetup(setup);
+  addTo(setupRecord(owner), { [key]: own, [key + CHOSEN]: true, [carKey(LAST, owner)]: { ...own, layoutId } });
+}
+
+/** Car setup for a layout: its own, else the last used one (player 2 goes on with player 1's); the default setup if none. */
 export function loadSetup(layoutId: string, playerIndex: PlayerIndex = 0): CarSetup {
-  const book = sanitizeSetupBook(readRecord('setups'));
-  const found = book[setupKey(layoutId, playerIndex)] ?? book[layoutId];
-  return found ? { ...found } : { ...DEFAULT_SETUP };
+  return setupFor(layoutId, carOwner(playerIndex, false));
 }
 
 export function saveSetup(layoutId: string, setup: CarSetup, playerIndex: PlayerIndex = 0): void {
-  const book = sanitizeSetupBook(readRecord('setups'));
-  book[setupKey(layoutId, playerIndex)] = sanitizeSetup(setup);
-  writeRecord('setups', book);
+  storeSetup(layoutId, carOwner(playerIndex, false), setup);
 }
 
-/** Car setup for online rooms on a layout: its own book, a layout not set up online yet starts from the single-player one. */
+/** Car setup for online rooms: a layout not set up online yet starts from its single-player one, else from the last used one. */
 export function loadOnlineSetup(layoutId: string): CarSetup {
-  const found = sanitizeSetupBook(readRecord('onlineSetups'))[layoutId];
-  return found ? { ...found } : loadSetup(layoutId);
+  return setupFor(layoutId, 'online');
 }
 
 /** Online setups never touch the single-player book. */
 export function saveOnlineSetup(layoutId: string, setup: CarSetup): void {
-  const book = sanitizeSetupBook(readRecord('onlineSetups'));
-  book[layoutId] = sanitizeSetup(setup);
-  writeRecord('onlineSetups', book);
+  storeSetup(layoutId, 'online', setup);
+}
+
+/** Whose setup of which layout a car goes on with where it has none of its own; null = its own, or the default one. */
+export function setupCarriedFrom(layoutId: string, owner: CarOwner): FoundSetup | null {
+  const found = findSetup(layoutId, owner);
+  return found && (found.layoutId !== layoutId || found.owner !== owner) ? found : null;
+}
+
+function tyreBook(slot: TyreSlot, owner: CarOwner): Record<string, unknown> {
+  return asRecord(asRecord(readRecord(tyreRecord(owner)))[slot]);
+}
+
+/** As chosen for such a session, here or on the last circuit; null = nothing was. Player 2 never gets player 1's: it chose none. */
+function findStartTyre(layoutId: string, slot: TyreSlot, owner: CarOwner): StartTyre | null {
+  for (const [whose, where] of SEARCH[owner]) {
+    if (owner === 'p2' && whose === 'p1') break;
+    const tyre = tyreBook(slot, whose)[carKey(where === 'here' ? layoutId : LAST, whose)];
+    const known = (['auto', ...COMPOUNDS] as const).find((t) => t === tyre);
+    if (known && suitsGrid(slot, known)) return known;
+  }
+  return null;
+}
+
+/** The start tyre for such a session; null = automatic. */
+export function loadStartTyre(layoutId: string, slot: TyreSlot, owner: CarOwner): TireCompound | null {
+  const tyre = findStartTyre(layoutId, slot, owner);
+  return tyre === 'auto' ? null : tyre;
+}
+
+export function saveStartTyre(layoutId: string, slot: TyreSlot, owner: CarOwner, tyre: TireCompound | null): void {
+  const chosen: StartTyre = tyre ?? 'auto';
+  addTo(tyreRecord(owner), { [slot]: { ...tyreBook(slot, owner), [carKey(layoutId, owner)]: chosen, [carKey(LAST, owner)]: chosen } });
+}
+
+/** The sessions this one's start tyres are remembered for. */
+export function requestTyreSlot(request: SessionRequest): TyreSlot {
+  return tyreSlot(request.kind, request.sprint, resolveWeather(request.weather).weather);
+}
+
+/** The remembered start tyres onto the cars of this computer's players (in an online room the host's only). */
+export function recallStartTyres(request: SessionRequest, online: boolean): void {
+  for (const p of request.players) {
+    if (!online || p.playerIndex === 0) p.startCompound = loadStartTyre(request.layoutId, requestTyreSlot(request), carOwner(p.playerIndex, online));
+  }
+}
+
+/**
+ * A session starts here: what this computer's cars have from the save, wherever that is from, is their last used one from now
+ * on; the start tyre only when it was the player's to choose.
+ */
+export function carsStart(config: SessionConfig, online: boolean, tyreChosen: boolean): void {
+  const slot = tyreSlot(config.kind, config.sprint, config.weather);
+  for (const owner of online ? (['online'] as const) : config.players.map((p) => carOwner(p.playerIndex, false))) {
+    const last = carKey(LAST, owner);
+    const found = findSetup(config.layoutId, owner);
+    // (player 2 follows player 1 until it has a setup of its own)
+    if (found && (owner !== 'p2' || found.owner === 'p2')) addTo(setupRecord(owner), { [last]: { ...found.setup, layoutId: found.layoutId } });
+    const tyre = tyreChosen ? findStartTyre(config.layoutId, slot, owner) : null;
+    if (tyre) addTo(tyreRecord(owner), { [slot]: { ...tyreBook(slot, owner), [last]: tyre } });
+  }
 }
 
 // ───────────────────────────── time trial ─────────────────────────────

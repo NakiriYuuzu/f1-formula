@@ -69,7 +69,12 @@ export function loadChampionship(): Championship {
 }
 
 export function saveChampionship(save: Championship): boolean { return writeRecord(KEY, save); }
-export function resetChampionship() { removeRecord(KEY); }
+/** Back to the first round. The driver and the AI difficulty stay as chosen. */
+export function resetChampionship() {
+  const { driverId, aiDifficulty } = loadChampionship();
+  removeRecord(KEY);
+  saveChampionship({ ...loadChampionship(), driverId, aiDifficulty });
+}
 
 // ───────────────────────────── the season's events ─────────────────────────────
 

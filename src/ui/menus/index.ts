@@ -15,11 +15,11 @@ import { extractGhost, simulateLapTimes } from '../../race';
 import type { MenuHome, SessionContext } from '../../meta/context';
 import type { ProgressOutcome } from '../../meta/progression';
 import { applyWeekendProgress } from './flow';
-import { loadCareer, loadMyTeam, loadProfile, saveSettings, cloneSettings } from '../../meta/save';
+import { carsStart, loadCareer, loadMyTeam, loadProfile, saveSettings, cloneSettings } from '../../meta/save';
 import { careerRoster } from '../../meta/career';
 import { myTeamDef } from '../../meta/myTeam';
 import { isSegment } from '../../meta/options';
-import { afterQualifying, classifyQualifying, type QualifyingEntry } from '../../meta/sessionBuilder';
+import { afterQualifying, classifyQualifying, sprintQualifyingTyre, type QualifyingEntry } from '../../meta/sessionBuilder';
 import { achievementDef } from '../../meta/achievements';
 import { pickTip } from '../../meta/tips';
 import type { PadMenuInput } from '../../input/index';
@@ -372,6 +372,7 @@ export class MenuSystem implements Host {
   }
 
   startSession(config: SessionConfig, ctx: SessionContext): void {
+    carsStart(config, ctx.returnTo === 'online', !sprintQualifyingTyre({ weather: config.weather, step: ctx.step }));
     this.showLoading('載入賽道與賽車中…');
     this.later(() => {
       try {

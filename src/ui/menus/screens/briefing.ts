@@ -14,6 +14,7 @@ import { formatLapTime } from '../../../core/math';
 import { championshipSession, loadChampionship, roundNews } from '../../../meta/championship';
 import type { SessionContext } from '../../../meta/context';
 import { detectAssistPreset, findLayout, type WeekendStep } from '../../../meta/options';
+import { loadOnlineSetup, loadSetup, recallStartTyres, requestTyreSlot } from '../../../meta/save';
 import { buildSessionConfig, sprintQualifyingTyre, validateSessionConfig, weekendRequest, type PlayerChoice, type SessionRequest } from '../../../meta/sessionBuilder';
 import { goalText, seatButtons } from '../components/paddock';
 import { h } from '../dom';
@@ -109,12 +110,13 @@ export class BriefingScreen extends Screen {
     const online = ctx.returnTo === 'online';
     const editable = online ? this.request.players.filter((p) => p.playerIndex === 0) : this.request.players;
     this.editable = editable;
+    recallStartTyres(this.request, online);
     const setupButtons = editable.map((p) =>
       button({
         label: editable.length > 1 ? `賽車設定（P${p.playerIndex + 1}）` : '賽車設定',
         onClick: () => {
           const weather = this.preview()?.weather ?? 'clear';
-          this.host.push(new CarSetupScreen(this.host, p, this.request.layoutId, this.request.kind, weather, editable.length > 1 ? `P${p.playerIndex + 1}` : '', { online, startCompound: !sprintQualifyingTyre(this.request) }));
+          this.host.push(new CarSetupScreen(this.host, p, this.request.layoutId, this.request.kind, weather, editable.length > 1 ? `P${p.playerIndex + 1}` : '', { online, ...(sprintQualifyingTyre(this.request) ? {} : { startTyre: requestTyreSlot(this.request) }) }));
         },
       }),
     );
@@ -162,6 +164,9 @@ export class BriefingScreen extends Screen {
   }
 
   override onEnter(): void {
+    // as saved by now: player 2 goes on with player 1's setup, also with one just changed, until it has its own
+    const { layoutId } = this.request;
+    for (const p of this.editable) p.setup = this.ctx.returnTo === 'online' ? loadOnlineSetup(layoutId) : loadSetup(layoutId, p.playerIndex);
     this.renderInfo();
   }
 
@@ -171,12 +176,12 @@ export class BriefingScreen extends Screen {
     return true;
   }
 
-  /** An APXGP seat was handed over: the same page for the new line-up, with the setup chosen so far. */
+  /** An APXGP seat was handed over: the same page for the new line-up. Raced on in another tab: where the season is by now. */
   private newSeats(): void {
-    const ctx = championshipSession(loadChampionship());
-    const request = weekendRequest(ctx.plan, ctx.step);
-    request.players[0].setup = this.request.players[0].setup;
-    this.host.replace(new BriefingScreen(this.host, request, ctx, this.fromResults));
+    const save = loadChampionship();
+    if (save.results.length !== this.ctx.round || save.step !== this.ctx.step) return this.host.goHome('championship');
+    const ctx = championshipSession(save);
+    this.host.replace(new BriefingScreen(this.host, weekendRequest(ctx.plan, ctx.step), ctx, this.fromResults));
   }
 
   private leave(): void {

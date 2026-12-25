@@ -5,7 +5,7 @@
 import { FILM_GRID } from '../../../data/filmGrid';
 import { FILM_ROUNDS } from '../../../data/filmSeason';
 import { RULEBOOK } from '../../../data/rulebook';
-import { championshipRoster, filmCar, handSeat, objectiveState, playerDriver, roundNews, sanctions, saveChampionship, seatChange, spareDriver, type Championship } from '../../../meta/championship';
+import { championshipRoster, filmCar, handSeat, loadChampionship, objectiveState, playerDriver, roundNews, sanctions, saveChampionship, seatChange, spareDriver, type Championship } from '../../../meta/championship';
 import { h } from '../dom';
 import type { Host } from '../screen';
 import { button, infoLine } from '../widgets';
@@ -42,20 +42,28 @@ export function seatChoices(save: Championship): { out: string; label: string }[
   }));
 }
 
-/** The buttons for them, and what a change costs; `changed` runs once it is saved. */
+/** The buttons for them, and what a change costs; `changed` runs once it is saved, or when the season is no longer where it was. */
 export function seatButtons(host: Host, save: Championship, changed: () => void): HTMLElement[] {
+  const price = seatChange(save);
   const buttons = seatChoices(save).map(({ out, label }) =>
     button({
       label,
       onClick: () => {
-        handSeat(save, out);
-        if (saveChampionship(save)) changed();
-        else host.toast('瀏覽器無法儲存，不能換人', 'bad');
+        // onto the save as it is now, which another tab may have raced on with: only what the button says, at the price it says
+        const now = loadChampionship();
+        if (seatChange(now) === price && seatChoices(now).some((c) => c.label === label)) {
+          handSeat(now, out);
+          if (!saveChampionship(now)) {
+            host.toast('瀏覽器無法儲存，不能換人', 'bad');
+            return;
+          }
+        }
+        changed();
       },
     }),
   );
   if (buttons.length === 0) return [];
-  return [h('p', { class: 'nvm-note', text: seatChange(save) === 'late' ? '排位後還能換一位車手，那台車從最後面起跑。' : '排位開始前可以自由換人。' }), ...buttons];
+  return [h('p', { class: 'nvm-note', text: price === 'late' ? '排位後還能換一位車手，那台車從最後面起跑。' : '排位開始前可以自由換人。' }), ...buttons];
 }
 
 /** All of it, for the championship page. */
