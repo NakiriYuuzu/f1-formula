@@ -315,7 +315,7 @@
   幽靈車半透明。
 - 特效：雨滴（跟隨鏡頭）、溼地水霧（車後）、輪胎煙（鎖死/打滑）、碰撞火花、碰撞碎片（重擊噴出碳纖維/塗裝碎片，翼片斷裂掉落大塊殘骸，彈跳後留在路面一段時間）、
   刹車碟發光、溼路面反光（降 roughness）。
-- 鏡頭：chase / chaseFar / tcam / cockpit / nose / tv（電視轉播：沿賽道固定機位自動切換），後視（lookBack），追焦沿賽車線的方向看、速度感 FOV、可選震動、強度可調的速度模糊（只有 WebGL：post chain 徑向模糊，隨跟隨車速增強，0% 關閉，電視鏡頭不套用）。
+- 鏡頭：chase / chaseFar / tcam / cockpit / nose / tv（電視轉播：沿賽道固定機位自動切換），後視（lookBack），追焦在車轉向之後才繞回車後（只跟著車，不跟著路）、速度感 FOV、可選震動、強度可調的速度模糊（只有 WebGL：post chain 徑向模糊，隨跟隨車速增強，0% 關閉，電視鏡頭不套用）。
 - 分割畫面：每個 ViewSpec 各自相機與 viewport（scissor），CSS 座標左上原點。
 - `ShowroomScene`：轉台展示車 + 頒獎台模式，車輛網格與 WebGPU 賽事相同（`showCar.ts`）。
 - 品質：low/medium/high/ultra 影響陰影解析度、物件密度、特效數量；20 台車 high 畫質目標 60 fps（draw call < 500）。
@@ -374,7 +374,7 @@
 - 輸入：鍵盤（可重綁）+ Gamepad 標準映射（RT 油門、LT 煞車、左搖桿轉向、A=DRS、X=ERS、B=回溯、Y=鏡頭、LB/RB 降/升檔、Start=暫停、
   Back=MFD、十字鍵上=Box、R3=後視）；數位轉向平滑（含回正）；one-shot 鎖存；P2 路由；視窗失焦時 reset；文字輸入時暫停擷取。
 - 觸控：`TouchDriver`（`src/input/touch.ts`，不用 DOM）每幀產生一筆 `TouchReading`（拖曳或體感的類比轉向、手指按住的動作、上一幀以來按下的動作），
-  `InputCore.update(dt, pads, touch)` 像手把一樣合併：按下走和按鍵相同的 one-shot 鎖存與佇列，踏板與 ◀ ▶ 走鍵盤的平滑（踏板每秒 8、轉向漸強，每秒 1.75 到 8），
+  `InputCore.update(dt, pads, touch)` 像手把一樣合併：按下走和按鍵相同的 one-shot 鎖存與佇列，踏板與 ◀ ▶ 走鍵盤的平滑（踏板每秒 8、轉向依車速每秒 6 到 2.5、回正每秒 6），
   轉向取鍵盤、手把、觸控三者絕對值最大的一個。觸控只驅動玩家 0；`ControlInput`、物理、連線與重播都沒有改。
 - 體感（`src/input/tilt.ts`，純函式）：重力向量轉到螢幕座標，取螢幕平面內的側傾角；螢幕與地平線平行為直行，不需要校正。
   `InputManager` 是 `devicemotion` 監聽與權限狀態（`TiltStatus`）的唯一擁有者，只在選了體感時監聽；常數與狀態見 6.9。
