@@ -1,29 +1,32 @@
 /**
  * Camera rig driving feel: critically damped springs (no ringing, frame-rate independent), chase distance spring
- * bounded to a few % and only lengthened inside the barrier, a chase view along the road that turns less than a third as
- * far as the car, never leans and takes a blow to the nose without a jerk, in-car head movement fore and aft only
- * (≤ 3 cm / ≤ 1.5°), and a clean snap on teleports.
+ * bounded to a few % and only lengthened inside the barrier, a chase view that swings round behind the car after it has
+ * turned, looks into the corner and rolls ≤ 2°, in-car head movement fore and aft only (≤ 3 cm / ≤ 1.5°), and a clean snap
+ * on teleports.
  */
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { DEFAULT_SETTINGS } from '../src/core/defaults';
-import { G, angleDiff, smoothstep, yawFromDir } from '../src/core/math';
+import { ONLINE_MAX_BACKLOG, ONLINE_MAX_FRAME_DT, ONLINE_MAX_SUBSTEPS, FixedStepClock, clampFrameDt } from '../src/app/clock';
+import { DEFAULT_SETTINGS, SIM_DT } from '../src/core/defaults';
+import { G, angleDiff, clamp, smoothstep, yawFromDir } from '../src/core/math';
 import type { CameraMode, CarRenderState } from '../src/core/types';
 import { getLayout } from '../src/data/tracks/index';
 import { carDims } from '../src/render/car/dims';
 import {
+  CHASE_LOOK_AHEAD_MAX_DEG,
+  CHASE_LOOK_AHEAD_STEER_MIX,
+  CHASE_ROLL_MAX_DEG,
   CHASE_SPRING_MAX,
   CameraRig,
   HEAD_MAX_ANGLE_DEG,
   HEAD_MAX_OFFSET,
+  lookAheadSignal,
   saturate,
   springStep,
   type RigContext,
   type Spring,
 } from '../src/render/cameras';
 import { TrackFrame } from '../src/render/track/trackFrame';
-import { sampleAt } from '../src/track/loop';
-import { poseAt } from '../src/track/project';
 
 const DEG = 180 / Math.PI;
 const dims = carDims();
@@ -156,6 +159,15 @@ describe('springs and shaping', () => {
     expect(saturate(0.001, 0.02, 0.05)).toBeCloseTo(0.00002, 8);
     expect(saturate(Number.NaN, 1, 1)).toBe(0);
   });
+
+  test('look-ahead signal: + when turning right (yaw rate < 0), bounded, silent when stopped', () => {
+    expect(lookAheadSignal(-0.5, 0, 40)).toBeGreaterThan(0);
+    expect(lookAheadSignal(0.5, 0, 40)).toBeLessThan(0);
+    expect(lookAheadSignal(0, 0.1, 40)).toBeGreaterThan(0);
+    expect(Math.abs(lookAheadSignal(-50, 5, 90))).toBeLessThanOrEqual(1);
+    expect(lookAheadSignal(-0.5, 0.3, 0)).toBe(0);
+    expect(lookAheadSignal(Number.NaN, Number.NaN, 40)).toBe(0);
+  });
 });
 
 describe('chase camera', () => {
@@ -258,148 +270,240 @@ describe('chase camera', () => {
     expect(Math.abs(at(30) - at(144))).toBeLessThan(0.002);
   });
 
-  test('the view turns into a bend before the car does', () => {
-    const line = (s: number) => poseAt(track, s, sampleAt(track, track.racingLine, s));
-    let bends = 0;
-    for (let s = 0; s < track.length; s += 10) {
-      const bend = sampleAt(track, track.curvature, s + 30);
-      if (Math.abs(bend) < 0.005) continue;
-      const { x, y, z } = line(s), from = line(s - 1), to = line(s + 1), yaw = yawFromDir(to.x - from.x, to.z - from.z);
-      const rig = new CameraRig();
-      rig.update('chase', false, 0, car({ x, y, z, yaw, speed: 50 }), 16 / 9, 1 / 60, ctx(true));
-      // turning right = yaw decreasing
-      expect(angleDiff(heading(rig), yaw) * Math.sign(bend)).toBeGreaterThan(0);
-      bends++;
-    }
-    expect(bends).toBeGreaterThan(50);
+  test('look-ahead turns the view toward the steered side', () => {
+    const heading = (steer: number): number => {
+      const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+      drive(run, 'chase', 3, 60, (t) => ({ z: 40 * t, speed: 40, steerAngle: steer }));
+      const dir = run.rig.camera.getWorldDirection(new THREE.Vector3());
+      return Math.atan2(dir.x, dir.z) * DEG;
+    };
+    const straight = heading(0);
+    const right = heading(0.3);
+    const left = heading(-0.3);
+    // turning right = yaw decreasing; only the steer share of the look-ahead acts on a straight path
+    const expected = CHASE_LOOK_AHEAD_MAX_DEG * CHASE_LOOK_AHEAD_STEER_MIX;
+    expect(straight - right).toBeGreaterThan(expected * 0.8);
+    expect(straight - right).toBeLessThan(expected * 1.3);
+    expect(left - straight).toBeCloseTo(straight - right, 6);
   });
 
-  /** A car that goes down the main straight with its nose turned by `turn(t)` (rad), some pictures late: how far that turns the world, against a car that goes straight on. */
-  function turned(mode: CameraMode, duration: number, turn: (t: number) => number, each: (t: number, world: number) => void): void {
-    const [there, straightOn] = [0, 1].map((): Run => ({ rig: new CameraRig(), c: ctx(true), state: car({}) }));
-    for (let k = 0, t = 0; t < duration; k++) {
+  test('roll from lateral g leans outward and stays within 2°', () => {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    // violent right-hand rotation at speed (spin-like): the g estimate saturates
+    let maxRoll = 0;
+    drive(run, 'chase', 2, 60, (t) => ({ x: 0, z: 80 * t, yaw: -1.5 * t, speed: 80 }), 0, () => {
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(run.rig.camera.quaternion);
+      maxRoll = Math.max(maxRoll, Math.abs(Math.asin(right.y) * DEG));
+    });
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(run.rig.camera.quaternion);
+    expect(right.y).toBeGreaterThan(0); // right turn: camera's right side up, left side down (outward lean)
+    expect(maxRoll).toBeGreaterThan(1);
+    expect(maxRoll).toBeLessThanOrEqual(CHASE_ROLL_MAX_DEG + 1e-6);
+  });
+
+  /**
+   * A car at 50 m/s that goes where its nose points, turned by `turn(t)` (rad), every seventh picture late: how far the view
+   * has turned in every picture.
+   */
+  function turned(mode: CameraMode, duration: number, turn: (t: number) => number, each: (t: number, nose: number, view: number, dt: number) => void): void {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    for (let k = 0, t = 0, x = 0, z = 0; t < duration; k++) {
       const dt = k % 7 === 6 ? 1 / 30 : 1 / 60;
-      t += dt;
-      for (const run of [there, straightOn]) {
-        run.c.time = t;
-        run.rig.update(mode, false, 0, car({ ...along(50 * t, 50), yaw: straightYaw + (run === there ? turn(t) : 0) }), 16 / 9, dt, run.c);
-        expect(lean(run.rig)).toBeLessThan(1e-6);
+      for (let i = 0; i < 20; i++) {
+        t += dt / 20;
+        x += (Math.sin(turn(t)) * 50 * dt) / 20;
+        z += (Math.cos(turn(t)) * 50 * dt) / 20;
       }
-      each(t, angleDiff(heading(straightOn.rig), heading(there.rig)));
+      run.c.time = t;
+      run.rig.update(mode, false, 0, car({ x, z, yaw: turn(t), speed: 50 }), 16 / 9, dt, run.c);
+      each(t, turn(t), heading(run.rig), dt);
     }
   }
 
-  for (const mode of ['chase', 'chaseFar'] as const) {
-    test(`${mode}: left, right, left, right turns the world less than a third as far as the car, in the same picture, and stops with it`, () => {
-      turned(mode, 3, (t) => (t < 2 ? 0.05 * Math.sin(3 * Math.PI * t) : 0), (t, world) => {
-        const nose = t < 2 ? 0.05 * Math.sin(3 * Math.PI * t) : 0;
-        expect(Math.abs(world - 0.3 * nose)).toBeLessThan(0.0005);
+  for (const [mode, behind] of [['chase', 0.5], ['chaseFar', 0.7]] as const) {
+    test(`${mode}: a key shows at once as the car turning in the picture, and the view comes round behind it`, () => {
+      // 6 degrees in a fifth of a second
+      turned(mode, 2, (t) => 0.5 * clamp(t - 0.5, 0, 0.2), (t, nose, view) => {
+        if (t > 0.5 && t < 0.6) expect(view).toBeLessThan(0.6 * nose);
+        if (t > 0.5 + behind) expect(view).toBeGreaterThan(0.95 * nose);
+        expect(view).toBeLessThan(nose + 0.005);
       });
     });
   }
 
-  test('a slide shows at once: the car turns in the picture with its first degree', () => {
-    turned('chase', 0.3, (t) => 0.5 * t, (t, world) => {
-      expect(0.5 * t - world).toBeGreaterThan(0.65 * 0.5 * t);
-    });
+  test('in a steady bend the camera is as far behind the turning as in the original game', () => {
+    for (const [mode, rate] of [['chase', 6.5], ['chaseFar', 5]] as const) {
+      const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+      // (a circle of 100 m)
+      drive(run, mode, 3, 60, (t) => ({ x: 100 - 100 * Math.cos(0.5 * t), z: 100 * Math.sin(0.5 * t), yaw: 0.5 * t, speed: 50 }));
+      const { x, z } = run.rig.camera.position;
+      expect(angleDiff(yawFromDir(run.state.x - x, run.state.z - z), run.state.yaw)).toBeCloseTo(0.5 / rate, 3);
+    }
   });
 
-  test('in a spin the view goes round with the car: never far behind it, never much faster', () => {
-    const run: Run = { rig: new CameraRig(), c: ctx(true), state: car({}) };
-    let before: number | undefined;
-    drive(run, 'chase', 2, 60, (t) => ({ ...along(30 * t, 30), yaw: straightYaw - 5 * t }), 0, () => {
-      expect(Math.abs(angleDiff(heading(run.rig), run.state.yaw)) * DEG).toBeLessThan(15);
-      if (before !== undefined) expect(Math.abs(angleDiff(before, heading(run.rig))) * 60).toBeLessThan(1.25 * 5);
-      before = heading(run.rig);
-    });
+  test('the car stands in the picture where it stood in the original game', () => {
+    // measured in the original game, 120 pictures a second: m behind the car, to its right and above it, then degrees that the
+    // view is turned from the nose, that it looks up and that the horizon leans
+    const original = {
+      chase: { 1.5: [7.12, -0.36, 2.2, 1.4, -7.3, 0.74], 2.5: [7.29, -0.35, 1.83, 1, -6.7, 1.06], 3: [7.38, 0.25, 1.81, -1.4, -6.8, -0.53], 4.5: [7.53, 0.28, 2.2, -1, -8.6, -1.05] },
+      chaseFar: { 1.5: [11.11, -0.7, 3.6, 2, -9.5, 0.73], 2.5: [11.28, -0.72, 3.23, 1.7, -9.2, 1.06], 3: [11.38, 0.45, 3.21, -1.7, -9.3, -0.52], 4.5: [11.52, 0.56, 3.6, -1.5, -10.5, -1.05] },
+    };
+    for (const mode of ['chase', 'chaseFar'] as const) {
+      const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+      let x = 0, y = 0, z = 0, yaw = 0.5;
+      // faster and faster through a left-hand and a right-hand bend, up a slope of 6 % from 2 to 3 s
+      const pose = (t: number): Partial<CarRenderState> => {
+        const speed = 30 + 12 * Math.min(t, 4), rate = t <= 1 ? 0 : t < 2.5 ? -0.35 : 0.25;
+        yaw += rate / 120;
+        x += (Math.sin(yaw) * speed) / 120;
+        z += (Math.cos(yaw) * speed) / 120;
+        if (t > 2 && t < 3) y += (0.06 * speed) / 120;
+        return { x, y, z, yaw, speed, steerAngle: (-rate * 3.4) / speed };
+      };
+      run.rig.update(mode, false, 0, car({ yaw, speed: 30 }), 16 / 9, 0, run.c);
+      drive(run, mode, 4.6, 120, pose, 0, (t) => {
+        const known = Object.entries(original[mode]).find(([at]) => Math.abs(Number(at) - t) < 0.004)?.[1];
+        if (!known) return;
+        const { camera } = run.rig, dx = camera.position.x - x, dz = camera.position.z - z;
+        const seen = [
+          -(dx * Math.sin(yaw) + dz * Math.cos(yaw)), dx * Math.cos(yaw) - dz * Math.sin(yaw), camera.position.y - y, angleDiff(yaw, heading(run.rig)) * DEG,
+          Math.asin(camera.getWorldDirection(new THREE.Vector3()).y) * DEG, Math.asin(new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).y) * DEG,
+        ];
+        seen.forEach((value, i) => expect({ mode, t, i, off: Math.abs(value - known[i]!) < (i < 3 ? 0.03 : 0.4) }).toEqual({ mode, t, i, off: true }));
+      });
+    }
   });
 
-  /** Evenly 30, 60 and 120 pictures a second, and 60 with every seventh late. */
-  const rhythms = [() => 1 / 30, () => 1 / 60, () => 1 / 120, (k: number) => (k % 7 === 6 ? 1 / 30 : 1 / 60)];
-  /**
-   * A car goes down the main straight at `speed`, and at 1 s something turns its nose by `turn(t)` (rad, `t` seconds after it), in every rhythm.
-   * The picture never changes how fast it turns by more than 45 degrees a second from one picture to the next; the car
-   * is seen turned at once; and the view comes round to where a camera that cuts there has it, is there after `quiet` seconds, and never past it.
-   */
-  function knocked(speed: number, turn: (t: number) => number, quiet: number): void {
-    for (const rhythm of rhythms) {
-      const c = ctx(true), rig = new CameraRig(), seen: { t: number; nose: number; view: number; there: number }[] = [];
-      let before = straightYaw, rate = 0, jerk = 0;
-      for (let k = 0, t = 0; t < 2.5; k++) {
-        const dt = rhythm(k), cut = new CameraRig();
-        c.time = t += dt;
-        const nose = t < 1 ? 0 : turn(t - 1);
-        for (const r of [rig, cut]) r.update('chase', false, 0, car({ ...along(speed * t, speed), yaw: straightYaw + nose }), 16 / 9, dt, c);
-        const now = angleDiff(before, heading(rig)) / dt;
-        if (k > 1) jerk = Math.max(jerk, Math.abs(now - rate) * DEG);
-        rate = now;
-        before = heading(rig);
-        seen.push({ t: t - 1, nose, view: angleDiff(straightYaw, before), there: angleDiff(straightYaw, heading(cut)) });
-      }
-      expect(jerk).toBeLessThan(45);
-      for (const { t, nose, view, there } of seen) {
-        if (t > 0.001 && t < 0.05) expect(nose - view).toBeGreaterThan(0.6 * nose);
-        expect(there - view).toBeGreaterThan(-0.0005);
-        if (t > quiet) expect(there - view).toBeLessThan(0.002);
+  test('an online session that makes up for a stall takes the car far in one picture: the view stands still behind it', () => {
+    for (const hz of [60, 120]) {
+      for (const stall of [0.1, 0.2, 0.35]) {
+        for (const mode of ['chase', 'chaseFar', 'tv'] as const) {
+          const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+          const clock = new FixedStepClock(SIM_DT, ONLINE_MAX_SUBSTEPS, { maxFrameDt: ONLINE_MAX_FRAME_DT, maxBacklog: ONLINE_MAX_BACKLOG });
+          const dir = new THREE.Vector3(), rest = new THREE.Vector3();
+          for (let k = 0, steps = 0; k < 3 * hz; k++) {
+            const raw = k === 2 * hz ? stall : 1 / hz;
+            steps += clock.advance(raw);
+            run.c.time = steps * SIM_DT + clock.pending;
+            run.rig.update(mode, false, 0, car({ z: 80 * run.c.time, y: 8 * run.c.time, speed: 80 }), 16 / 9, clampFrameDt(raw), run.c);
+            run.rig.camera.getWorldDirection(dir);
+            if (k < 2 * hz) rest.copy(dir);
+            else expect(dir.angleTo(rest) * DEG, `${mode} ${hz} Hz ${stall} s`).toBeLessThan(0.05);
+          }
+        }
       }
     }
-  }
+  });
 
-  for (const [pace, speed] of [['at speed', 40], ['at walking pace', 2]] as const) {
-    test(`a blow to the nose ${pace}: the car turns in the picture, the view after it without a jerk and never past`, () => {
-      knocked(speed, (t) => 0.5 * (1 - Math.exp(-8 * t)), 0.5);
+  test('a replay shows what the race did, in slow motion and at four times the speed', () => {
+    const seen = (times: number): THREE.Vector3 => {
+      const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+      const pose = (t: number): Partial<CarRenderState> => ({ x: 100 - 100 * Math.cos(0.5 * t), z: 100 * Math.sin(0.5 * t), yaw: 0.5 * t, speed: 50 });
+      for (let t = 0; t < 3; ) {
+        t += times / 60;
+        run.c.time = t;
+        run.state = car(pose(t));
+        run.rig.update('chase', false, 0, run.state, 16 / 9, 1 / 60, run.c);
+      }
+      // where the camera hangs, seen from the car
+      return run.rig.camera.position.clone().sub(new THREE.Vector3(run.state.x, 0, run.state.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -run.state.yaw);
+    };
+    const race = seen(1);
+    for (const times of [0.25, 4]) expect(seen(times).distanceTo(race)).toBeLessThan(0.02);
+  });
+
+  test('the own car of a guest goes at its own time while that of the picture runs now slower, now faster: the view goes with the car', () => {
+    const seen = (rate: (t: number) => number): THREE.Vector3[] => {
+      const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) }, out: THREE.Vector3[] = [];
+      for (let k = 0; k < 360; k++) {
+        const t = k / 120;
+        run.c.time += rate(t) / 120;
+        run.rig.update('chase', false, 0, car({ z: 60 * t, y: 5 * t, speed: 60 }), 16 / 9, 1 / 120, run.c);
+        out.push(run.rig.camera.getWorldDirection(new THREE.Vector3()));
+      }
+      return out;
+    };
+    const even = seen(() => 1), other = seen((t) => (t > 1 ? 1 + 0.4 * Math.sin(3 * t) : 1));
+    for (let k = 0; k < even.length; k++) expect(even[k]!.angleTo(other[k]!) * DEG).toBeLessThan(0.01);
+  });
+
+  test('a car that a wall takes the speed of in a bend does not pull the view round in one picture', () => {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    for (let k = 0, x = 0, z = 0, yaw = 0, before = 0; k < 360; k++) {
+      const speed = k < 240 ? 60 : 6;
+      // (what it went since the last picture it went before it was hit)
+      const went = (k <= 240 ? 60 : 6) / 120;
+      if (k > 0 && k <= 240) yaw += 0.8 / 120;
+      x += went * Math.sin(yaw);
+      z += went * Math.cos(yaw);
+      run.c.time = k / 120;
+      run.rig.update('chase', false, 0, car({ x, z, yaw, speed }), 16 / 9, 1 / 120, run.c);
+      const view = heading(run.rig);
+      if (k > 0) expect(angleDiff(before, view)).toBeLessThan(0.02);
+      before = view;
+    }
+  });
+
+  test('late pictures do not jolt a view that turns: in a bend it goes round as evenly as the car', () => {
+    let before = 0;
+    turned('chase', 4, (t) => 0.5 * t, (t, _, view, dt) => {
+      if (t > 3) expect(angleDiff(before, view) / dt).toBeWithin(0.495, 0.505);
+      before = view;
     });
-  }
-
-  test('a correction from the host stands the car round in one picture: the view comes after it without a jerk and never past', () => {
-    knocked(40, () => 0.3, 0.3);
   });
 
-  test('while time stands the view goes with a car that is put somewhere else', () => {
-    const run: Run = { rig: new CameraRig(), c: ctx(true), state: car({}) };
-    drive(run, 'chase', 0.5, 60, (t) => along(30 * t, 30));
-    const cut = new CameraRig();
-    for (const rig of [run.rig, cut]) rig.update('chase', false, 0, car({ ...along(20, 30), yaw: straightYaw + 0.3 }), 16 / 9, 0, run.c);
-    expect(Math.abs(angleDiff(heading(cut), heading(run.rig)))).toBeLessThan(1e-9);
-  });
-
-  test('across the infield of a hairpin the nearest road is suddenly the other leg: the view turns to it and does not jump', () => {
-    const run: Run = { rig: new CameraRig(), c: ctx(true), state: car({}) };
-    const from = poseAt(track, 580, 0), to = poseAt(track, 670, 0), way = yawFromDir(to.x - from.x, to.z - from.z), far = Math.hypot(to.x - from.x, to.z - from.z);
-    let before: number | undefined, most = 0;
-    drive(run, 'chase', far / 20, 60, (t) => ({ x: from.x + Math.sin(way) * 20 * t, y: from.y, z: from.z + Math.cos(way) * 20 * t, yaw: way, speed: 20 }), 0, () => {
-      if (before !== undefined) most = Math.max(most, Math.abs(angleDiff(before, heading(run.rig))) * 60);
-      before = heading(run.rig);
+  test('in a spin the view goes round after the car, a tenth of a turn behind it and never faster', () => {
+    let before = 0;
+    turned('chase', 2, (t) => -5 * t, (t, nose, view, dt) => {
+      const behind = angleDiff(nose, view);
+      expect(behind).toBeWithin(-0.001, 0.65);
+      if (t > 1) expect(behind).toBeGreaterThan(0.5);
+      expect(angleDiff(view, before)).toBeLessThan(5.05 * dt);
+      before = view;
     });
-    expect(most).toBeGreaterThan(1);
-    expect(most).toBeLessThan(2.001);
   });
 
-  test('a car off its wheels is watched from where the view was; back on them the view turns behind it without a jump', () => {
+  test('a car off its wheels is watched from where the view was; back on them the view comes round behind it, and never past', () => {
     const run: Run = { rig: new CameraRig(), c: ctx(true), state: car({}) };
     drive(run, 'chase', 0.5, 60, (t) => along(30 * t, 30));
     const kept = heading(run.rig);
     drive(run, 'chase', 1, 60, (t) => ({ ...along(30 * t, 30), y: track.py[0] + 1, yaw: straightYaw + 3 * (t - 0.5), lift: 1 }), 0.5);
-    expect(Math.abs(angleDiff(kept, heading(run.rig)))).toBeLessThan(1e-6);
-    let before = kept;
-    drive(run, 'chase', 2, 60, () => ({ ...along(45, 0), yaw: straightYaw + 3 }), 1.5, () => {
-      expect(Math.abs(angleDiff(before, heading(run.rig)))).toBeLessThan(2 / 60 + 1e-6);
-      before = heading(run.rig);
+    expect(Math.abs(angleDiff(kept, heading(run.rig)))).toBeLessThan(0.03);
+    let left = 3, fastest = 0;
+    drive(run, 'chase', 1.5, 60, () => ({ ...along(45, 0), yaw: straightYaw + 3 }), 1.5, () => {
+      const now = angleDiff(heading(run.rig), straightYaw + 3);
+      expect(now).toBeGreaterThan(-0.001);
+      expect(now).toBeLessThan(left + 0.001);
+      fastest = Math.max(fastest, (left - now) * 60);
+      left = now;
     });
-    expect(Math.abs(angleDiff(before, straightYaw + 3))).toBeLessThan(1e-6);
+    // it comes down turned right round: the view takes that up by degrees, as fast as it goes round after a spin (rad/s)
+    expect(fastest).toBeLessThan(7);
+    expect(left).toBeLessThan(0.02);
+  });
+
+  test('taken back to before a flight, the view is that of a race without one', () => {
+    const [flown, fresh] = [0, 1].map((): Run => ({ rig: new CameraRig(), c: ctx(true), state: car({}) }));
+    drive(flown, 'chase', 0.5, 60, (t) => ({ ...along(30 * t, 30), y: track.py[0] + 1, yaw: straightYaw + 3 * t, lift: 1 }));
+    flown.rig.reset();
+    for (const run of [flown, fresh]) drive(run, 'chase', 0.3, 60, (t) => ({ ...along(30 * t, 30), yaw: straightYaw + 0.5 * (t - 0.5) }), 0.5);
+    expect(flown.rig.camera.position.distanceTo(fresh.rig.camera.position)).toBeLessThan(1e-6);
+    expect(flown.rig.camera.quaternion.angleTo(fresh.rig.camera.quaternion)).toBeLessThan(1e-6);
+  });
+
+  test('a car that lifts off at speed stays in the middle of the picture', () => {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    drive(run, 'chase', 1, 60, (t) => ({ z: 80 * t, speed: 80 }));
+    drive(run, 'chase', 2, 60, (t) => ({ z: 80 + kin(80, -8, t - 1).s, speed: kin(80, -8, t - 1).v, yaw: 6 * (t - 1), y: 1, lift: 1 }), 1, () => {
+      const { x, y } = new THREE.Vector3(run.state.x, 1.5, run.state.z).project(run.rig.camera);
+      expect(Math.hypot(x, y)).toBeLessThan(0.15);
+    });
   });
 
   test('a car that stands is seen straight from behind, however it stands to the road', () => {
     const run: Run = { rig: new CameraRig(), c: ctx(true), state: car({}) };
     drive(run, 'chase', 0.5, 60, () => ({ ...along(0, 0), yaw: straightYaw + 0.6 }));
     expect(Math.abs(angleDiff(heading(run.rig), straightYaw + 0.6))).toBeLessThan(1e-6);
-  });
-
-  test('the horizon stays level however hard the car turns', () => {
-    const run: Run = { rig: new CameraRig(), c: ctx(true), state: car({}) };
-    drive(run, 'chase', 2, 60, (t) => ({ ...along(80 * t, 80), yaw: straightYaw - 1.5 * t, roll: 0.03 }), 0, () => {
-      expect(lean(run.rig)).toBeLessThan(1e-6);
-    });
   });
 
   test('a late picture does not jolt the view: straight on at a steady speed it stands still', () => {
@@ -480,6 +584,19 @@ describe('in-car cameras', () => {
     drive(run, 'nose', 1, 60, (t) => ({ speed: Math.max(0, 50 - 5 * G * (t - 0.5)) }), 0.5);
     expect(run.rig.camera.position.distanceTo(rest)).toBeLessThan(1e-9);
   });
+});
+
+test('with less motion the view neither leans nor looks into a bend', () => {
+  const bend = (reduceMotion: boolean) => {
+    const run: Run = { rig: new CameraRig(), c: ctx(false), state: car({}) };
+    run.c.settings = { ...DEFAULT_SETTINGS, cameraShake: false, reduceMotion };
+    drive(run, 'chase', 3, 60, (t) => ({ x: 100 - 100 * Math.cos(0.5 * t), z: 100 * Math.sin(0.5 * t), yaw: 0.5 * t, speed: 50, steerAngle: -0.05 }));
+    return { lean: lean(run.rig), into: heading(run.rig) };
+  };
+  const full = bend(false), calm = bend(true);
+  expect(full.lean).toBeGreaterThan(0.5);
+  expect(calm.lean).toBeLessThan(1e-6);
+  expect(angleDiff(calm.into, full.into) * DEG).toBeGreaterThan(1);
 });
 
 test('with less motion the view neither shakes nor goes forward and back nor widens', () => {
