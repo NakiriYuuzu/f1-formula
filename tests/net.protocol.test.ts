@@ -376,6 +376,17 @@ describe('snapshots', () => {
     const unsafe = { ...structuredClone(phys), ['__proto__.polluted' as string]: 1 } as never;
     expect(decodeOwnState(encodeOwnState({ seq: 1, ack: 1, carId: 1, time: 1, phys: unsafe }))).toBeNull();
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    // the same key deeper down, in the value of a path that is not
+    const withRest = (json: string): ArrayBuffer => {
+      const rest = new TextEncoder().encode(json);
+      const out = new Uint8Array(buf.byteLength + rest.length);
+      out.set(new Uint8Array(buf));
+      out.set(rest, buf.byteLength);
+      new DataView(out.buffer).setUint16(buf.byteLength - 2, rest.length);
+      return out.buffer;
+    };
+    expect(decodeOwnState(withRest('{"tire":{"later":1}}'))!.phys.tire).toMatchObject({ later: 1 });
+    expect(decodeOwnState(withRest('{"tire":{"__proto__":{"polluted":1}}}'))).toBeNull();
   });
 });
 
@@ -415,6 +426,23 @@ describe('reliable messages', () => {
       expect(decodeMessage(bad)).toBeNull();
     }
     expect(decodeMessage(new ArrayBuffer(4))).toBeNull();
+  });
+
+  test('a message that reaches for the prototype of all objects is dropped, however deep and however it is spelt', () => {
+    const mirror = (patch: string): string => `{"t":"mirror","session":1,"seq":1,"patch":${patch}}`;
+    expect(decodeMessage(mirror('{"a":{"b":1}}'))).not.toBeNull();
+    for (const patch of [
+      '{"__proto__":{"polluted":1}}',
+      '{"a":{"b":[{"__proto__":{"polluted":1}}]}}',
+      '{"a":{"\\u005f_proto__":{"polluted":1}}}',
+      '{"constructor":{"prototype":{"polluted":1}}}',
+    ]) {
+      const m = decodeMessage(mirror(patch));
+      if (m?.t === 'mirror') applyMirrorPatch({ a: {} }, m.patch);
+      const polluted = 'polluted' in {};
+      delete (Object.prototype as Record<string, unknown>).polluted;
+      expect({ patch, polluted, dropped: m === null }).toEqual({ patch, polluted: false, dropped: true });
+    }
   });
 });
 

@@ -560,6 +560,14 @@ function binaryLeaf(path: string, val: unknown, kind: LeafKind): boolean {
 
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
+/** JSON from the other side of a race, which is copied key by key into this one's objects: throws at a key that would lead
+ * out of them to what all objects share. */
+const parseJson = (text: string): unknown =>
+  JSON.parse(text, (key, value) => {
+    if (UNSAFE_KEYS.has(key)) throw new SyntaxError(`unsafe key ${key}`);
+    return value;
+  });
+
 function setPath(obj: Record<string, unknown>, path: string, val: unknown): boolean {
   const keys = path.split('.');
   if (keys.some((k) => k === '' || UNSAFE_KEYS.has(k))) return false;
@@ -712,7 +720,7 @@ export function decodeOwnState(data: unknown): OwnState | null {
   if (extraLength > 0) {
     let rest: unknown;
     try {
-      rest = JSON.parse(fromUtf8.decode(new Uint8Array(data, o, extraLength)));
+      rest = parseJson(fromUtf8.decode(new Uint8Array(data, o, extraLength)));
     } catch {
       return null;
     }
@@ -836,7 +844,7 @@ export function decodeMessage(data: unknown): NetMessage | null {
   if (typeof data !== 'string' || data.length > 4_000_000) return null;
   let v: unknown;
   try {
-    v = JSON.parse(data);
+    v = parseJson(data);
   } catch {
     return null;
   }
