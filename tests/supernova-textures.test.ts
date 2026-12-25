@@ -11,7 +11,7 @@ import { createRoadInputs } from '../src/supernova/render/roadInputs';
 /** What every WebGPU device grants, and all that this renderer asks for. */
 const LIMIT = 16;
 /** What the shared bind groups leave of them, as render/layer.ts tells whoever writes a layer. */
-const FREE: Record<Stage, number> = { probe: 16, shadow: 16, mirror: 16, opaque: 10, road: 10, cutout: 10, sky: 10, transparent: 10, occlusion: 15, air: 9 };
+const FREE: Record<Stage, number> = { probe: 16, shadow: 16, mirror: 16, opaque: 10, road: 10, cutout: 10, sky: 10, transparent: 10, occlusion: 15, air: 9, near: 9 };
 
 const globals = globalThis as unknown as Record<string, unknown>, names = ['GPUBufferUsage', 'GPUTextureUsage', 'fetch', 'createImageBitmap', 'OffscreenCanvas'];
 const before = names.map(name => globals[name]);

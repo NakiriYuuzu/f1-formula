@@ -1,5 +1,5 @@
 import { lodAt } from '../../car';
-import { EXCHANGE } from '../../car/pieces';
+import { EXCHANGE, PIECE } from '../../car/pieces';
 import { finishes, VERTEX_FLOATS, type Mesh, type Models } from '../../mesh';
 import type { DrawCar } from '../../pose';
 import { meshPool, type MeshPool } from '../buffers';
@@ -18,6 +18,8 @@ type CarPart = typeof CAR_PARTS[number];
 const WINGS: number[] = [finishes.flap, finishes.frontWing, finishes.rearWing];
 const isGhost = (car: DrawCar) => 'ghost' in car && car.ghost;
 const isHidden = (car: DrawCar) => 'visible' in car && !car.visible;
+/** The car from whose driver's eyes the picture comes. */
+const drivenIn = (view: FrameView['view']) => 'target' in view && view.from === 'head' ? view.target.carId : undefined;
 
 /** Which of the CAR_PARTS draws a vertex. */
 function partOf(vertices: Float32Array, vertex: number) {
@@ -47,9 +49,16 @@ function addCar(pool: MeshPool, car: Mesh) {
   const { mesh, starts } = byPart(car), whole = pool.add(mesh), { vertices } = mesh;
   const some = (keep: (vertex: number) => boolean) => { const taken = whole.part(keep, starts); return partly(taken, taken.starts); };
   const pieces = (mask: number) => some(v => vertices[v + 12] === 1 && (mask >> vertices[v + 13] & 1) === 1);
+  // The pillar of the halo is one part, so one stretch of the painted triangles.
+  const isPillar = (vertex: number) => Math.floor(vertices[vertex * VERTEX_FLOATS + 13]) === PIECE.pillar;
+  const pillar = Math.max(0, mesh.indices.findIndex(isPillar)), after = mesh.indices.findLastIndex(isPillar) + 1;
   /** What is drawn when it is not on the car. */
   const loose = () => ({ wheels: some(v => vertices[v + 12] >= 2 && vertices[v + 12] <= 5), nose: pieces(EXCHANGE.nose), tail: pieces(EXCHANGE.tail) });
-  return Object.assign(partly(whole, starts), { loose });
+  return Object.assign(partly(whole, starts), { loose,
+    pillar(pass: GPURenderPassEncoder, first: number) { whole(pass, 1, first, pillar, after); },
+    /** The rest of what `carPaint` draws. */
+    paint(pass: GPURenderPassEncoder, first: number) { whole(pass, 1, first, starts[0], pillar); whole(pass, 1, first, after, starts[1]); },
+  });
 }
 type DrawWhole = ReturnType<typeof addCar>;
 type Loose = ReturnType<DrawWhole['loose']>;
@@ -100,6 +109,7 @@ export function createCars(device: GPUDevice, models: Models) {
       if (!('target' in view)) { drawTeams(pass, cars, view.team, sees, decals, part); return; }
       // The two cars of a team follow each other and are the same mesh: one draw.
       let run: { draw: DrawWhole; first: number; many: number } | undefined;
+      const driven = part === 'carPaint' ? drivenIn(view) : undefined;
       cars.forEach((car, i) => {
         if (!('carId' in car) || isHidden(car) || isGhost(car)) return;
         const entry = entries.get(car.carId);
@@ -107,6 +117,7 @@ export function createCars(device: GPUDevice, models: Models) {
         const { position: eye, fov } = view.camera;
         let lod = lodAt(Math.hypot(car.x - eye.x, car.y - eye.y, car.z - eye.z), fov);
         if (texel > .15) lod = 'far'; else if (texel > .02 && lod === 'full') lod = 'mid';
+        if (car.carId === driven) { entry[lod].paint(pass, i); return; }
         if (run?.draw === entry[lod] && run.first + run.many === i) run.many++;
         else { run?.draw(pass, run.many, run.first, part); run = { draw: entry[lod], first: i, many: 1 }; }
         if (decals && lod !== 'far' && (!part || part === 'carBody')) entry.decals?.(pass, 1, i);
@@ -134,6 +145,13 @@ export function createCars(device: GPUDevice, models: Models) {
         pool.bind(pass);
         entries.get(car.carId)?.full(pass, 1, i);
       });
+    },
+    /** The pillar of the halo right before the eyes that the picture comes from: `part: 'carPaint'` leaves it out. */
+    drawPillar(pass: GPURenderPassEncoder, { cars, view }: FrameView) {
+      const driven = drivenIn(view), i = cars.findIndex(car => 'carId' in car && car.carId === driven && !isHidden(car));
+      if (driven === undefined || i < 0) return;
+      pool.bind(pass);
+      entries.get(driven)?.full.pillar(pass, i);
     },
     /** Quads under every solid car. `first`: the pose of the first one's shade. */
     drawContact(pass: GPURenderPassEncoder, { cars }: FrameView, sees: Sees, first: number, quads = 1) {

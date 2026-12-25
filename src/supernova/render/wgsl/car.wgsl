@@ -927,3 +927,10 @@ fn carLight(in: Fragment, parts: u32) -> vec4f {
 @fragment fn carTyre(in: Fragment) -> @location(0) vec4f { return carLight(in, TYRES); }
 @fragment fn carWheel(in: Fragment) -> @location(0) vec4f { return carLight(in, WHEELS); }
 @fragment fn carBody(in: Fragment) -> @location(0) vec4f { return carLight(in, OTHER); }
+// The pillar of the halo, seen by its own driver. Each of his eyes has it in another place and sees what it hides from the other. A picture
+// comes from one eye, so here what is behind it shows. Out of focus for eyes that look far ahead, it fades towards its edges.
+const PILLAR = .35;
+@fragment fn pillar(in: Fragment) -> @location(0) vec4f {
+  let share = PILLAR * unhidden(in.clip) * smoothstep(0, .2, dot(normalize(in.normal), normalize(f.eye - in.p)));
+  return vec4f(carLight(in, PAINTED).rgb * share, share);
+}

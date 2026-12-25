@@ -9,7 +9,8 @@ import { cut, type Field } from './geometry';
 /** What can come off a car, by its bit in the mask of what is gone. The left of a pair is even, the right one more; wheels are in the order FL, FR, RL, RR. */
 export const PIECE = { tip: 2, wing: 4, floorEdge: 6, mirror: 8, wheel: 10, endplate: 14, rearWing: 16,
   /** the bar on the roll hoop, and the driver's head: never break off, but the picture filmed from there does not show them */ camera: 17, head: 18,
-  /** the rest of a nose with its wing: only the crew takes it off */ nose: 19 } as const;
+  /** the rest of a nose with its wing: only the crew takes it off */ nose: 19,
+  /** of the halo: never breaks off, but its driver sees past it */ pillar: 20 } as const;
 /** Every piece that can break off. */
 export const PIECES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 export const isWheel = (piece: number) => piece >= PIECE.wheel && piece < PIECE.wheel + 4;

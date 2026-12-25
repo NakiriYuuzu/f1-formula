@@ -30,6 +30,7 @@
  *                         full-screen effects. Lose light with (0, 0, 0, share), add it with (colour, 0). The haze comes first
  *                         (layers/index.ts): what stands in front of something compares its depth with sceneDepth and mixes in
  *                         skylight.horizon by hazeOver(distance) itself, like `fence` in barriers.wgsl
+ *   draw.near             as draw.air, and after that of every layer: what is so close to the eye that haze and spray are behind it
  *
  * Then post.ts makes the glow, the exposure and the canvas. Every colour before that is linear light, unbounded: 1 is
  * white paper in the sun, lamps are 5 to 10. Do not tone-map, do not add fog: the atmosphere layer does it once for all.
@@ -44,7 +45,7 @@
  * Textures. A shader stage may read 16, on every device, and all of a pipeline's groups count, used or not. Group 1 takes 6 in the main
  * pass, 7 in the air stage and 1 in the occlusion stage. That leaves the groups 2 and 3 of a layer together
  *   10  opaque, road, cutout, sky, transparent
- *    9  air: also for a layer that shares one table of materials between the air stage and others
+ *    9  air, near: also for a layer that shares one table of materials between the air stage and others
  *   15  occlusion
  *   16  probe, shadow and compute
  * tests/supernova-textures.test.ts counts them for every pipeline. Maps of one size and format go into one array texture.
@@ -106,7 +107,7 @@ import type { PeopleSource } from './layers/people';
 import type { RenderTier } from './quality';
 import type { RoadInputs } from './roadInputs';
 
-export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'road' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air';
+export type Stage = 'probe' | 'shadow' | 'mirror' | 'opaque' | 'road' | 'cutout' | 'sky' | 'transparent' | 'occlusion' | 'air' | 'near';
 /** Does a sphere (world metres) touch what this stage of this view shows? */
 export type Sees = (center: { x: number; y: number; z: number }, radius: number) => boolean;
 

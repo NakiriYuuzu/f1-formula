@@ -165,7 +165,7 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
     gpu.mist.view = undefined;
     for (const layer of layers) layer.after?.(encoder, current, targets.depth, targets.air);
     if (view.wet) reflections.find(encoder, targets.wet);
-    pass(targets.air, sees, ['air'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] },
+    pass(targets.air, sees, ['air', 'near'], { label: 'air', colorAttachments: [{ view: targets.scene, loadOp: 'load', storeOp: 'store' }] },
       view.wet ? pass => reflections.lay(pass, targets.wet) : undefined);
 
     const last = race?.last ?? true;

@@ -109,6 +109,12 @@ fn wire(off: f32, width: f32, footprint: f32) -> f32 {
   let part = saturate((min(off + half, width * .5) - max(off - half, -width * .5)) / footprint);
   return mix(part, width, smoothstep(.45, 1., footprint));
 }
+// The air stage has no depth test. What share of the pixel is not hidden?
+fn unhidden(clip: vec4f) -> f32 {
+  var seen = 0.;
+  for (var i = 0; i < SAMPLES; i++) { seen += step(textureLoad(sceneDepth, vec2i(clip.xy), i), clip.z) / f32(SAMPLES); }
+  return seen;
+}
 // Diamonds of 70 mm of 4 mm wire. A picture of thin wires is mostly what is behind them, so they are blended over it, not cut out.
 // They write no depth, by which the haze could know how near they are. So they are drawn after it, with their own.
 @fragment fn fence(in: Fragment) -> @location(0) vec4f {
@@ -121,9 +127,7 @@ fn wire(off: f32, width: f32, footprint: f32) -> f32 {
   let share = vec2f(wire(off.x, .057, size.x), wire(off.y, .057, size.y));
   var cover = 1 - (1 - share.x) * (1 - share.y);
   if (cover < .004) { discard; }
-  // The air stage has no depth test. What share of the pixel is not hidden?
-  var seen = 0.;
-  for (var i = 0; i < SAMPLES; i++) { seen += step(textureLoad(sceneDepth, vec2i(in.clip.xy), i), in.clip.z) / f32(SAMPLES); }
+  let seen = unhidden(in.clip);
   if (seen == 0) { discard; }
   cover *= seen;
   // Round wires: which side of one is this?

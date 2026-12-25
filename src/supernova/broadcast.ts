@@ -14,9 +14,9 @@ export function onboard({ cgToFront, cgToRear, wheelbase }: ReturnType<typeof ax
   return {
     // In the middle of the bar on the roll hoop, with the halo, both mirrors and two fifths of the picture above the horizon.
     tcam: { at: on(0, 1.115, -.07), to: on(0, -.1, 14), fov: 54 },
-    // Behind the visor, beside the eyes, where it looks past the pillar of the halo as drivers do with two. Any higher, and the
-    // front of the halo would hide the start lights from the second place on the grid.
-    cockpit: { at: on(.045, .74, .215), to: on(.045, .55, 12), fov: 74 },
+    // Behind the visor, between the eyes. The pillar of the halo stands right before it: render/layers/cars.ts draws it so that what is
+    // behind shows. Any higher, and the front of the halo would hide the start lights from the second place on the grid.
+    cockpit: { at: on(0, .74, .215), to: on(0, .55, 12), fov: 74 },
     // Before the left one of the two pods on the nose, over the flaps of the front wing.
     nose: { at: on(.25, .51, 2.17), to: on(.16, 0, 14), fov: 58 },
   };

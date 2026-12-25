@@ -67,6 +67,7 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     transparent: { ...main, targets: [...blended, dry], depthStencil: { ...visible, depthWriteEnabled: false } },
     occlusion: { inputs: occlusion.layout, targets: [{ format: OPENNESS, blend: { color: darker, alpha: darker } }] },
     air: { inputs: air.layout, targets: blended },
+    near: { inputs: air.layout, targets: blended },
   };
   const layout = (label: string, ...groups: GPUBindGroupLayout[]) =>
     device.createPipelineLayout({ label, bindGroupLayouts: [shared.layout, ...groups] });

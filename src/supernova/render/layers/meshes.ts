@@ -51,7 +51,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     gpu.litPipelines(stage, { label: fragment, module, vertex: 'scene', fragment, buffers: [MESH_VERTEX], groups, water, constants: { ON_ROAD: +water } });
   /** The stage that darkens the road under the cars. Without shadows of the sun its light has to go too. */
   const under = gpu.tier.occlusionSlices && gpu.tier.shadowSize ? 'occlusion' : 'transparent';
-  const [probed, probedCars, shaded, mirrored, mirroredCar, mirroredRoad, solid, tarred, grounded, bodies, fenced, ghost, contactShade, lampShade] = await Promise.all([
+  const [probed, probedCars, shaded, mirrored, mirroredCar, mirroredRoad, solid, tarred, grounded, bodies, fenced, ghost, pillar, contactShade, lampShade] = await Promise.all([
     pipeline('probe', 'probeScene', 'probeLight'),
     pipeline('probe', 'probeCar', 'probeLight'),
     pipeline('shadow', 'shadow'),
@@ -64,6 +64,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     Promise.all(CAR_PARTS.map(async part => ({ part, pipes: await litPipelines('opaque', part) }))),
     litPipelines('air', 'fence'),
     litPipelines('cutout', 'ghost', true),
+    gpu.litPipelines('near', { label: 'pillar', module, vertex: 'scene', fragment: 'pillar', buffers: [MESH_VERTEX], groups, primitive: { cullMode: 'back' } }),
     pipeline(under, 'chassisShadow', under === 'occlusion' ? 'contactOcclusion' : 'contactShade', { buffers: [] }),
     pipeline('transparent', 'lampCast', 'lampShade', { buffers: [] }),
     uploadImage(device, surfaceDetail, 'surface.webp'),
@@ -168,6 +169,10 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
       air(pass, view, sees) {
         begin(pass, fenced[+view.floodlit]);
         circuit.draw(pass, sees, 'fence');
+      },
+      near(pass, view) {
+        begin(pass, pillar[+view.floodlit]);
+        cars.drawPillar(pass, view);
       },
     },
     dispose() {
