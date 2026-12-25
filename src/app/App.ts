@@ -311,6 +311,8 @@ export class App {
   private readonly loop = (t: number): void => {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    const running = this.state === 'session' ? this.session : this.state === 'replay' ? this.replay : null;
+    if (running && !running.due(t)) return;
     const raw = this.lastFrameAt === null ? 0 : (t - this.lastFrameAt) / 1000;
     this.lastFrameAt = t;
     this.fps.tick(raw);

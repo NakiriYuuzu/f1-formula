@@ -51,7 +51,8 @@ import { Stands } from './people/motion/stands';
 import { kitOf, type Gather, type Person } from './people/person';
 import { SAFETY_CAR, RACE_CAPACITY, type DrawCar } from './pose';
 import { createRenderer } from './renderer';
-import { DynamicResolution, LIVE, renderTier, type RenderTier } from './render/quality';
+import { Pace } from './render/pace';
+import { LIVE, renderTier, type RenderTier } from './render/quality';
 
 function safetyCar(): Mesh {
   const g = buildSafetyCarGeometry();
@@ -218,7 +219,7 @@ const RECOVERED = 80;
  */
 export async function createRaceScene(device: GPUDevice, canvas: HTMLCanvasElement, track: BuiltTrack, opts: RaceSceneOptions,
   { dynamicResolution = true, hour }: { dynamicResolution?: boolean; hour?: number } = {}):
-Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & Required<Pick<RaceView, 'remember' | 'dash' | 'stats' | 'getCamera'>>> {
+Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & Required<Pick<RaceView, 'due' | 'remember' | 'dash' | 'stats' | 'getCamera'>>> {
   const context = canvas.getContext('webgpu');
   if (!context || !('configure' in context)) throw Error('無法取得 WebGPU 畫布。');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -231,7 +232,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   const away = new Set<number>();
   people.gather.push(() => running);
   let draw = await createRenderer(device, format, models, tier, tools, people);
-  const resolution = new DynamicResolution(tier);
+  const pace = new Pace(tier);
   try { context.configure({ device, format, alphaMode: 'opaque' }); }
   catch (error) { draw.dispose(); throw error; }
   const rigs: CameraRig[] = [], motions: CameraMotion[] = [], shutters: Shutter[] = [], directors: Director[] = [];
@@ -253,7 +254,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
     const next = renderTier(opts.settings);
     const changed = (Object.keys(next) as (keyof RenderTier)[]).filter(knob => String(next[knob]) !== String(tier[knob]));
     if (!changed.length) return;
-    resolution.follow(next);
+    pace.follow(next);
     if (changed.every(knob => LIVE.has(knob))) { Object.assign(tier, next); return; }
     building = true;
     tier = next;
@@ -277,16 +278,17 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
   return {
     /** A replay can tell what happened before the moment it jumps to: the spray in the air and the marks on the road. */
     remember(frames) { past = frames; },
+    due: at => pace.due(at),
     dash(read) { readDash = read; },
     render(frame, views, dt) {
       if (disposed || !frame.cars.length || !views.length) return;
       void followSettings();
       const now = performance.now(), gpuTime = draw.gpuTime();
       if (draw.timed && gpuTime !== undefined) {
-        resolution.timed(gpuTime);
+        pace.timed(gpuTime);
         gpuMs = gpuMs === undefined ? gpuTime : gpuMs + .1 * (gpuTime - gpuMs);
       }
-      if (!draw.timed) resolution.untimed((now - lastDrawn) / 1000);
+      if (!draw.timed) pace.untimed((now - lastDrawn) / 1000);
       lastDrawn = now;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch) {
@@ -361,12 +363,13 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
           target: car, axles, camera: camera.camera, rides: view.camera !== 'tv', from, glass: view.lookBack ? 'lens' : GLASS[view.camera], rect, calm: opts.settings.reduceMotion,
           exposure: shutter.expose(camera.camera, sky, car, { mounted, long: view.camera === 'tv', strength: opts.settings.reduceMotion ? 0 : 2 * tier.motionBlur }),
           slot: index, first: i === 0,
-          scale: tier.scale * (dynamicResolution ? resolution.scale : 1), last: i === list.length - 1, seek,
+          scale: tier.scale * (dynamicResolution ? pace.scale : 1), last: i === list.length - 1, seek,
           line: lines[index] ?? defaultLine, lit: frame.startLights.out ? 0 : frame.startLights.lit,
           sky, wet, rain, time: frame.time, control: frame.raceControl, trucks, away, sets: lane.sets, history, recall, dash: from === 'head' ? readDash?.(car.carId) : undefined,
           dt: !seek && elapsed > 0 && dt > 0 ? Math.min(.1, elapsed) : 0,
         });
       });
+      pace.handed(performance.now());
     },
     getCameraPosition(index) {
       const p = (rigs[index] ?? rigs[0])?.camera.position;
@@ -374,7 +377,7 @@ Promise<Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'disp
     },
     getCamera: (index) => rigs[index]?.camera ?? null,
     stats() {
-      const scale = tier.scale * (dynamicResolution ? resolution.scale : 1);
+      const scale = tier.scale * (dynamicResolution ? pace.scale : 1);
       return { gpuMs, width: Math.round(canvas.width * scale), height: Math.round(canvas.height * scale), building };
     },
     setRacingLine(mode, index) {

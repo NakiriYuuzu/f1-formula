@@ -1,6 +1,5 @@
 import { knobsOf, percentLevels, type GraphicsTable, type Made } from '../../core/graphics';
 import type { Settings } from '../../core/types';
-import { AdaptiveResolution } from '../../render/core/post';
 
 /** What the graphics settings buy in the WebGPU renderer. A layer reads its knobs once, when it is built; LIVE names those that are read in every frame. */
 export interface RenderTier {
@@ -11,7 +10,7 @@ export interface RenderTier {
   minScale: number;
   /** share of the width and height of the canvas that the scene is drawn at */
   scale: number;
-  /** frames per second that dynamic resolution holds. 0: always the full size */
+  /** pictures a second that dynamic resolution holds. Infinity: one for every refresh of the screen. 0: always the full size */
   frameRate: number;
   /** MSAA samples of the main pass: 4, or 1 without antialiasing */
   samples: 1 | 4;
@@ -91,9 +90,9 @@ export const WEBGPU_GRAPHICS = {
     levels: percentLevels(50, 5, scale => ({ scale })),
   },
   frameRate: {
-    group: 'image', label: '動態解析度', note: '顯示卡跟不上這個幀率時，暫時降低解析度', cost: 'light',
-    presets: ['60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS'],
-    levels: { off: { frameRate: 0 }, '30 FPS': { frameRate: 30 }, '60 FPS': { frameRate: 60 }, '120 FPS': { frameRate: 120 } },
+    group: 'image', label: '動態解析度', note: '顯示卡跟不上這個幀率時，暫時降低解析度；跟隨螢幕時，螢幕每更新一次就要有新畫面', cost: 'light',
+    presets: ['screen', 'screen', 'screen', 'screen', 'screen'],
+    levels: { off: { frameRate: 0 }, '30 FPS': { frameRate: 30 }, '60 FPS': { frameRate: 60 }, '120 FPS': { frameRate: 120 }, screen: { frameRate: Infinity } },
   },
   antialias: {
     group: 'image', label: '反鋸齒', note: '讓車身、圍欄與電線的邊緣平順', cost: 'medium',
@@ -251,58 +250,3 @@ export const LIVE: ReadonlySet<string> = new Set<keyof RenderTier>(['maxPixels',
 
 export const renderTier = (settings: Pick<Settings, 'quality' | 'graphics'>): RenderTier =>
   knobsOf<Made<RenderTier, typeof WEBGPU_GRAPHICS>>(WEBGPU_GRAPHICS, settings);
-
-/** Share of the time between two frames that the GPU may take, with room for the browser: 13.5 ms at 60 frames per second. */
-const BUDGET = .81;
-/** After a step up the frame must still be this far inside the budget, or the next sample would undo it. */
-const HEADROOM = .85;
-const STEP = .05;
-/** Frames averaged before each decision, and discarded after a change. */
-const WINDOW = 45, SETTLE = 6;
-
-/**
- * The share of the full width and height the scene is drawn at. GPU time is proportional to pixels, so the next size can
- * be predicted instead of tried. Without a GPU timer, frame intervals drive the controller of the WebGL edition.
- */
-export class DynamicResolution {
-  scale = 1;
-  private min = 1;
-  /** GPU time that a frame may take (ms). Infinity: whatever it takes */
-  private budget = Infinity;
-  private readonly intervals = new AdaptiveResolution();
-  private sum = 0;
-  private count = -SETTLE;
-
-  constructor(limits: Pick<RenderTier, 'minScale' | 'frameRate'>) { this.follow(limits); }
-
-  /** Changed settings. */
-  follow({ minScale, frameRate }: Pick<RenderTier, 'minScale' | 'frameRate'>) {
-    this.min = frameRate ? minScale : 1;
-    this.budget = frameRate ? BUDGET * 1000 / frameRate : Infinity;
-    this.scale = Math.max(this.min, this.scale);
-    this.intervals.minScale = this.min;
-    // A display of 60 Hz looks like a GPU that cannot do more.
-    this.intervals.frameRate = Math.min(60, frameRate || 60);
-  }
-
-  /** GPU time of one frame (ms). */
-  timed(ms: number) {
-    if (++this.count <= 0) return;
-    this.sum += ms;
-    if (this.count < WINDOW) return;
-    const average = this.sum / this.count, { budget } = this;
-    this.sum = this.count = 0;
-    let next = this.scale;
-    if (average > budget) next = Math.min(this.scale - STEP, this.scale * Math.sqrt(HEADROOM * budget / average));
-    else if (average * ((this.scale + STEP) / this.scale) ** 2 < HEADROOM * budget) next = this.scale + STEP;
-    next = Math.min(1, Math.max(this.min, Math.floor(next / STEP + 1e-6) * STEP));
-    if (Math.abs(next - this.scale) < STEP / 2) return;
-    this.scale = next;
-    this.count = -SETTLE;
-  }
-
-  /** Time since the last frame (s), for devices that cannot time the GPU. */
-  untimed(seconds: number) {
-    if (this.intervals.sample(seconds)) this.scale = Math.max(this.min, this.intervals.scale);
-  }
-}

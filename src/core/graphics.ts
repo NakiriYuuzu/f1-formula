@@ -31,7 +31,7 @@ export interface GraphicsItem<Knobs = object> {
 export type GraphicsTable<Tier = object> = { readonly [I in GraphicsItemId]?: GraphicsItem<Partial<Tier>> };
 
 const LEVEL_LABEL: Readonly<Record<string, string>> = {
-  off: '關閉', on: '開啟', low: '低', medium: '中', high: '高', ultra: '極高', extreme: '極致', heat: '只有熱浪', full: '完整',
+  off: '關閉', on: '開啟', low: '低', medium: '中', high: '高', ultra: '極高', extreme: '極致', heat: '只有熱浪', full: '完整', screen: '跟隨螢幕',
 };
 /** Name of a level on the panel: 1080p, 75% and the like speak for themselves. */
 export const levelLabel = (level: string): string => LEVEL_LABEL[level] ?? level;

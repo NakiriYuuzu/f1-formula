@@ -99,6 +99,11 @@ export class ReplayRuntime {
     return { time: this.t, duration: this.duration, playing: this.playing, speed: this.speed };
   }
 
+  /** As SessionRuntime.due. */
+  due(at: number): boolean {
+    return this.scene.due?.(at) ?? true;
+  }
+
   /** `menuInputs` = gamepad presses: A play/pause, D-pad left/right seek, up/down speed (the replay bar's own actions). */
   frame(dt: number, fps: number, actions: readonly InputAction[], menuInputs: readonly PadMenuInput[] = []): void {
     if (this.disposed) return;

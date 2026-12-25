@@ -31,6 +31,8 @@ export interface DashReading {
 
 export type RaceView = Pick<RaceScene, 'render' | 'getCameraPosition' | 'setRacingLine' | 'dispose'> & {
   applySettings?(settings: Settings): void;
+  /** Whether the refresh of the screen at `at` (ms) gets a picture. Asked once a refresh; a view without this wants all of them. */
+  due?(at: number): boolean;
   /** Lets the effects look back from a moment the clock jumped to. */
   remember?(past: (time: number) => RenderFrame | null): void;
   /** Where a view from the cockpit looks up its display, once a frame. */

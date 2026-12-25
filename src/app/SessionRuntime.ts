@@ -405,6 +405,11 @@ export class SessionRuntime {
     this.scene.applySettings?.(settings);
   }
 
+  /** Whether the refresh of the screen at `at` (ms) gets a picture. One without gets no frame at all, the next one takes its time. */
+  due(at: number): boolean {
+    return this.fastForward || (this.scene.due?.(at) ?? true);
+  }
+
   /** How the race view keeps up, where it can tell. */
   viewStats(): RaceViewStats | undefined {
     return this.scene.stats?.();
