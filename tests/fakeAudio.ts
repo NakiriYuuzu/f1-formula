@@ -113,6 +113,7 @@ export class FakeOscillator extends FakeSource {
 export class FakeBufferSource extends FakeSource {
   buffer: unknown = null;
   loop = false;
+  playbackRate = new FakeParam(1, -3.4e38, 3.4e38, 'playbackRate');
   override start(when = 0, offset = 0): void {
     if (!Number.isFinite(offset) || offset < 0) throw new RangeError('bad offset');
     super.start(when);
@@ -146,6 +147,10 @@ export class FakeDelay extends FakeNode {
   delayTime = new FakeParam(0, 0, 180, 'delayTime');
 }
 
+export class FakeConvolver extends FakeNode {
+  buffer: unknown = null;
+}
+
 export class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
   currentTime = 0;
@@ -177,6 +182,9 @@ export class FakeAudioContext {
   }
   createDelay(): FakeDelay {
     return new FakeDelay();
+  }
+  createConvolver(): FakeConvolver {
+    return new FakeConvolver();
   }
   createStereoPanner(): FakePanner {
     return new FakePanner();

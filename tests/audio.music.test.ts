@@ -1,10 +1,10 @@
 /**
- * Background-music tests: the original scores (pure: race, menu and podium themes), the look-ahead sequencer, the
- * settings sanitizer, the music bus policy in AudioEngine (scene / duck / hidden tab / YouTube), voice lifetime against
- * the strict fake WebAudio, scene switching, the user-file (decodeAudioData) path, the local playlist, YouTube links
- * and the IndexedDB store's guard rails.
+ * Background-music tests: the original scores (pure: race, menu and podium themes), the look-ahead sequencer, a piece
+ * that follows the race, the settings sanitizer, the music bus policy in AudioEngine (scene / duck / hidden tab /
+ * YouTube), voice lifetime against the strict fake WebAudio, scene switching, the pieces of a scene taking turns, the
+ * user-file (decodeAudioData) path, the local playlist, YouTube links and the IndexedDB store's guard rails.
  */
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { AudioEngine } from '../src/audio/index';
 import { createSharedAudio } from '../src/audio/context';
 import {
@@ -16,7 +16,9 @@ import {
   tracksForScene,
   type BundledChoice,
 } from '../src/audio/bundledMusic';
-import { MusicPlayer, musicSceneFactor, musicSceneOf, type BundledSource } from '../src/audio/music';
+import { MusicPlayer, musicSceneFactor, musicSceneOf, type BundledSource, type MusicPlayerOptions } from '../src/audio/music';
+import { INSTRUMENTS } from '../src/audio/musicInstruments';
+import { raceMood } from '../src/audio/musicRace';
 import {
   BPM,
   eventsAtStep,
@@ -28,21 +30,41 @@ import {
   TOTAL_BARS,
   TOTAL_STEPS,
   type MusicEvent,
+  type RaceMood,
   type Score,
 } from '../src/audio/musicScore';
+import { SLIPSTREAM } from '../src/audio/musicSlipstream';
 import { CHAMPAGNE, LIGHTS_OUT, SCENE_SCORES } from '../src/audio/musicThemes';
 import { parseYouTubeUrl, youtubeLinks, youtubeLinksPatch } from '../src/audio/youtube';
 import { getMusicError, loadMusicFile, MAX_MUSIC_BYTES, reportMusicError, saveMusicFile, type StoredMusic } from '../src/audio/musicStore';
 import { DEFAULT_SETTINGS } from '../src/core/defaults';
-import type { Settings } from '../src/core/types';
+import type { Settings, WorldState } from '../src/core/types';
 import { cloneSettings, MAX_YOUTUBE_LINKS, sanitizeSettings } from '../src/meta/save';
 import { FakeAudioContext, FakeBufferSource, FakeGain, FakeSource, fireEnded, resetFakeAudio, stats } from './fakeAudio';
+
+// the player begins with any piece of a scene; here always with the first one, so that every run hears the same
+const { random } = Math;
+beforeAll(() => { Math.random = () => 0; });
+afterAll(() => { Math.random = random; });
 
 const g = globalThis as Record<string, unknown>;
 afterEach(() => {
   delete g.AudioContext;
   FakeAudioContext.instances = [];
   reportMusicError(null);
+});
+
+const MOODS: readonly RaceMood[] = ['alone', 'fight', 'neutral', 'lastLaps', 'finish'];
+/** `bars` bars at 120 BPM (a bar lasts two seconds) with one kick on every bar line */
+const plain = (title: string, bars: number, more: Partial<Score> = {}): Score => ({
+  scene: 'menu',
+  title,
+  bpm: 120,
+  stepSeconds: 0.125,
+  totalSteps: bars * STEPS_PER_BAR,
+  layout: [{ name: 'all', startBar: 0, bars }],
+  at: (step) => (step % STEPS_PER_BAR === 0 ? [{ voice: 'kick', notes: [], dur: 1, vel: 1 }] : []),
+  ...more,
 });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -109,8 +131,30 @@ describe('score', () => {
 describe('broadcast themes', () => {
   const themes: readonly Score[] = [LIGHTS_OUT, CHAMPAGNE];
 
-  test('one piece per scene; tempo, loop length and section layout', () => {
-    expect(SCENE_SCORES).toEqual({ menu: LIGHTS_OUT, race: POLE_POSITION, results: CHAMPAGNE });
+  test('every scene has its pieces; what any piece must be', () => {
+    expect(SCENE_SCORES.menu).toContain(LIGHTS_OUT);
+    expect(SCENE_SCORES.race).toContain(POLE_POSITION);
+    expect(SCENE_SCORES.results).toContain(CHAMPAGNE);
+    const pieces = [...Object.values(SCENE_SCORES).flat(), SLIPSTREAM];
+    for (const scene of ['menu', 'race', 'results'] as const) for (const score of SCENE_SCORES[scene]) expect(score.scene).toBe(scene);
+    for (const score of new Set(pieces)) {
+      expect(score.stepSeconds).toBeCloseTo(60 / score.bpm / 4, 9);
+      expect(score.layout.reduce((n, s) => n + s.bars, 0) * STEPS_PER_BAR).toBe(score.totalSteps);
+      expect((score.loopBar ?? 0) * STEPS_PER_BAR).toBeLessThan(score.totalSteps);
+      for (const mood of score.follows ? [undefined, ...MOODS] : [undefined]) {
+        for (let step = 0; step < score.totalSteps; step++) {
+          for (const e of score.at(step, mood, Math.floor(step / STEPS_PER_BAR))) {
+            const known = score.instruments?.[e.voice] ?? INSTRUMENTS[e.voice];
+            if (!known || !(e.dur > 0) || !(e.vel > 0 && e.vel <= 1) || !e.notes.every((n) => Number.isInteger(n) && n >= 24 && n <= 108)) {
+              throw new Error(`${score.title}, step ${step}, ${mood}: ${JSON.stringify(e)}`);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('tempo, loop length and section layout', () => {
     for (const score of themes) {
       expect(score.stepSeconds).toBeCloseTo(60 / score.bpm / 4, 9);
       expect(score.totalSteps % STEPS_PER_BAR).toBe(0);
@@ -178,12 +222,9 @@ describe('broadcast themes', () => {
 });
 
 describe('sequencer', () => {
-  test('a new score starts from its first bar at its own tempo', () => {
-    const seq = new MusicSequencer();
-    expect(seq.score).toBe(POLE_POSITION);
-    seq.start(0);
-    seq.advance(0, STEP_SECONDS * 20.5, () => undefined);
-    seq.setScore(CHAMPAGNE);
+  test('a score starts from its first bar at its own tempo', () => {
+    expect(new MusicSequencer().score).toBe(POLE_POSITION);
+    const seq = new MusicSequencer(CHAMPAGNE);
     expect(seq.position).toBe(0);
     seq.start(10);
     const times: number[] = [];
@@ -239,6 +280,101 @@ describe('sequencer', () => {
     expect(seq.position).toBe(6);
     seq.start(10);
     expect(seq.position).toBe(STEPS_PER_BAR);
+  });
+
+  test('an introduction is played once: the loop goes back to loopBar', () => {
+    const bars: number[] = [];
+    const at = (step: number): MusicEvent[] => (step % STEPS_PER_BAR === 0 && bars.push(step / STEPS_PER_BAR), []);
+    const seq = new MusicSequencer(plain('with an introduction', 4, { loopBar: 1, at }));
+    seq.start(0);
+    seq.advance(0, 2 * 9, () => undefined);
+    expect(bars).toEqual([0, 1, 2, 3, 1, 2, 3, 1, 2]);
+  });
+
+  test('a piece whose turn is over stops at the bar line after its last bar, and nowhere else', () => {
+    const seq = new MusicSequencer(plain('four bars', 4));
+    seq.start(1);
+    const over: number[] = [];
+    for (let now = 0; over.length === 0 && now < 60; now += 0.05) {
+      const line = seq.advance(now, 0.18, () => undefined, undefined, 20);
+      if (line !== null) over.push(line);
+    }
+    // eight seconds a pass: 20 s are full in the third
+    expect(over[0]).toBeCloseTo(1 + 24, 9);
+  });
+});
+
+describe('a piece that follows the race', () => {
+  /** plays `says` (the mood of the race, by bar and a fraction of it) and returns what each bar was asked for */
+  function follow(bars: number, says: (bar: number) => RaceMood | undefined): string[] {
+    const asked: string[] = [];
+    let within: string | undefined;
+    const at: Score['at'] = (step, mood, since) => {
+      const now = `${mood} ${since}`;
+      if (step % STEPS_PER_BAR === 0) asked.push(`${step / STEPS_PER_BAR} ${(within = now)}`);
+      expect(now).toBe(within as string); // never within a bar
+      return [];
+    };
+    const seq = new MusicSequencer(plain('follows', 8, { follows: true, at }));
+    seq.start(0);
+    for (let step = 0; step < bars * STEPS_PER_BAR; step++) seq.advance(step * 0.125, 0.125, () => undefined, says(step / STEPS_PER_BAR));
+    return asked;
+  }
+
+  test('parts change at the next bar line', () => {
+    expect(follow(5, (bar) => (bar < 1.3 ? 'alone' : bar < 3.9 ? 'neutral' : 'lastLaps'))).toEqual(['0 alone 0', '1 alone 1', '2 neutral 0', '3 neutral 1', '4 lastLaps 0']);
+  });
+
+  test('a fight that is over plays its phrase to the end, but not into a safety car', () => {
+    expect(follow(6, (bar) => (bar < 1.5 ? 'fight' : 'alone'))).toEqual(['0 fight 0', '1 fight 1', '2 fight 2', '3 fight 3', '4 alone 0', '5 alone 1']);
+    expect(follow(3, (bar) => (bar < 0.5 ? 'fight' : 'neutral'))).toEqual(['0 fight 0', '1 neutral 0', '2 neutral 1']);
+  });
+
+  test('the finish has its own first bar', () => {
+    expect(follow(5, (bar) => (bar < 2.5 ? 'lastLaps' : 'finish')).slice(2)).toEqual(['2 lastLaps 2', '0 finish 0', '1 finish 1']);
+  });
+
+  test('outside a race it is a plain loop, and other pieces are never asked for a mood', () => {
+    expect(follow(9, () => undefined).slice(7)).toEqual(['7 undefined 8', '0 undefined 9']);
+    const moods = new Set<unknown>();
+    const seq = new MusicSequencer(plain('does not follow', 2, { at: (_step, mood) => (moods.add(mood), []) }));
+    seq.start(0);
+    seq.advance(0, 8, () => undefined, 'fight');
+    expect([...moods]).toStrictEqual([undefined]);
+  });
+
+  test('how the race stands for a car', () => {
+    // three cars in line, two seconds apart, on the second of twenty laps; each case says what is different
+    interface Case { kind?: string; phase?: string; mode?: string; leaderLap?: number; totalLaps?: number; status?: string; pit?: string; ahead?: number; behind?: number; other?: string }
+    const mood = (c: Case, was?: RaceMood): RaceMood | undefined => {
+      const car = (position: number, interval: number, status = 'running', phase = 'none') => ({ status, pit: { phase }, timing: { position, interval } });
+      const world = {
+        session: { kind: c.kind ?? 'race', phase: c.phase ?? 'running', control: { mode: c.mode ?? 'green' }, leaderLap: c.leaderLap ?? 2, totalLaps: c.totalLaps ?? 20 },
+        cars: [car(2, c.ahead ?? 2, c.status, c.pit), car(1, 0, c.other), car(3, c.behind ?? 2, c.other)],
+      };
+      return raceMood(world as unknown as WorldState, 0, was);
+    };
+    expect(mood({})).toBe('alone');
+    expect(mood({ ahead: 0.45 })).toBe('fight');
+    expect(mood({ behind: 0.45 })).toBe('fight');
+    // it lasts until the gap is a good deal larger
+    expect(mood({ ahead: 0.7 })).toBe('alone');
+    expect(mood({ ahead: 0.7 }, 'fight')).toBe('fight');
+    expect(mood({ ahead: 0.8 }, 'fight')).toBe('alone');
+    // no fight with a car that is out, nor from the pit lane
+    expect(mood({ ahead: 0.3, behind: 0.3, other: 'retired' })).toBe('alone');
+    expect(mood({ ahead: 0.3, pit: 'lane' })).toBe('alone');
+    for (const mode of ['formation', 'vsc', 'vscEnding', 'sc', 'scEnding', 'red']) expect(mood({ mode, ahead: 0.3, leaderLap: 19 })).toBe('neutral');
+    expect(mood({ phase: 'lights' })).toBe('neutral');
+    expect(mood({ status: 'retired' })).toBe('neutral');
+    // the last three laps, of a short race the last fifth
+    expect(mood({ leaderLap: 17 })).toBe('alone');
+    expect(mood({ leaderLap: 18 })).toBe('lastLaps');
+    expect(mood({ leaderLap: 4, totalLaps: 5 })).toBe('alone');
+    expect(mood({ leaderLap: 5, totalLaps: 5 })).toBe('lastLaps');
+    expect(mood({ leaderLap: 20, phase: 'chequered' })).toBe('lastLaps');
+    expect(mood({ leaderLap: 20, phase: 'chequered', status: 'finished' })).toBe('finish');
+    expect(mood({ kind: 'qualifying' })).toBeUndefined();
   });
 });
 
@@ -414,6 +550,7 @@ describe('MusicPlayer', () => {
   function setup(
     load?: () => Promise<StoredMusic | null>,
     bundled?: BundledSource,
+    scores?: MusicPlayerOptions['scores'],
   ): { ctx: FakeAudioContext; out: FakeGain; player: MusicPlayer; base: number } {
     resetFakeAudio();
     const ctx = new FakeAudioContext();
@@ -422,7 +559,7 @@ describe('MusicPlayer', () => {
     const out = new FakeGain();
     out.connect(ctx.destination);
     const base = stats.live.size;
-    const player = new MusicPlayer(shared, out as unknown as AudioNode, { load, bundled });
+    const player = new MusicPlayer(shared, out as unknown as AudioNode, { load, bundled, scores });
     return { ctx, out, player, base };
   }
 
@@ -460,7 +597,7 @@ describe('MusicPlayer', () => {
     let t = 0.05;
     for (const scene of ['menu', 'race', 'results'] as const) {
       player.setScene(scene);
-      expect(player.score()).toBe(SCENE_SCORES[scene]);
+      expect(SCENE_SCORES[scene]).toContain(player.score());
       let peak = 0;
       const end = t + player.score().totalSteps * 2 * player.score().stepSeconds;
       for (; t < end; t += 0.05) {
@@ -493,7 +630,7 @@ describe('MusicPlayer', () => {
   });
 
   test('a scene change while playing dips the mix and starts the new piece on its first bar', () => {
-    const { ctx, player } = setup();
+    const { ctx, player } = setup(undefined, undefined, { menu: [LIGHTS_OUT], race: [POLE_POSITION], results: [CHAMPAGNE] });
     expect(player.score()).toBe(LIGHTS_OUT);
     player.setActive(true);
     ctx.currentTime = 2;
@@ -516,6 +653,109 @@ describe('MusicPlayer', () => {
     player.setScene('menu');
     expect(player.score()).toBe(LIGHTS_OUT);
     player.dispose();
+  });
+
+  test('the pieces of a scene take turns: after their last bar, the next one on the beat, the old one fading under it', () => {
+    const pieces = [plain('A', 2), plain('B', 3), plain('C', 4)];
+    const { ctx, player, base } = setup(undefined, undefined, { menu: pieces, race: [plain('D', 2)], results: [plain('E', 2)] });
+    const beats: { at: number; title: string }[] = [];
+    const original = FakeSource.prototype.start;
+    FakeSource.prototype.start = function (this: FakeSource, when = 0): void {
+      beats.push({ at: when, title: player.score().title });
+      original.call(this, when);
+    };
+    try {
+      player.setActive(true);
+      const turns: { title: string; from: number }[] = [];
+      for (let t = 0.05; t < 500; t += 0.05) {
+        ctx.currentTime = t;
+        player.tick();
+        fireEnded(t);
+        expect(player.voiceCount()).toBeLessThanOrEqual(2);
+        const title = player.score().title;
+        if (turns.at(-1)?.title !== title) turns.push({ title, from: beats.at(-1)?.at as number });
+      }
+      // each piece plays whole passes until 90 s are full: 92 s of A (4 s a pass), 90 s of B, 96 s of C
+      expect(turns.length).toBeGreaterThanOrEqual(5);
+      const first = 'ABC'.indexOf((turns[0] as { title: string }).title);
+      turns.forEach(({ title }, i) => expect(title).toBe('ABC'.charAt((first + i) % 3)));
+      for (let i = 1; i < turns.length; i++) {
+        const { title, from } = turns[i - 1] as { title: string; from: number };
+        expect((turns[i] as { from: number }).from - from).toBeCloseTo({ A: 92, B: 90, C: 96 }[title] as number, 6);
+      }
+      // the beat goes on through every change: a kick on each bar line, two seconds apart
+      for (let i = 1; i < beats.length; i++) expect((beats[i] as { at: number }).at - (beats[i - 1] as { at: number }).at).toBeCloseTo(2, 6);
+      // coming back to the scene is the next one's turn, too
+      const last = player.score().title;
+      player.setScene('race');
+      expect(player.score().title).toBe('D');
+      player.setScene('menu');
+      expect(player.score().title).toBe('ABC'.charAt(('ABC'.indexOf(last) + 1) % 3));
+    } finally {
+      FakeSource.prototype.start = original;
+      player.dispose();
+    }
+    expect(stats.live.size).toBe(base);
+    expect(stats.rangeWarnings).toEqual([]);
+  });
+
+  test('a scene with one piece keeps it: its introduction does not come back', () => {
+    let introductions = 0;
+    const at = (step: number): MusicEvent[] => ((introductions += step === 0 ? 1 : 0), []);
+    const { ctx, player } = setup(undefined, undefined, { menu: [plain('A', 3, { loopBar: 1, at })], race: [plain('D', 2)], results: [plain('E', 2)] });
+    player.setActive(true);
+    for (let t = 0.05; t < 300; t += 0.05) {
+      ctx.currentTime = t;
+      player.tick();
+    }
+    expect(introductions).toBe(1);
+    player.dispose();
+  });
+
+  test('a piece that follows the race hears of it, and all its instruments play cleanly', () => {
+    const { ctx, player, base } = setup(undefined, undefined, { menu: [SLIPSTREAM], race: [SLIPSTREAM], results: [SLIPSTREAM] });
+    const asked = new Set<RaceMood | undefined>();
+    const { at } = SLIPSTREAM;
+    SLIPSTREAM.at = (step, mood, since) => (asked.add(mood), at(step, mood, since));
+    try {
+      player.setActive(true);
+      player.setScene('race');
+      asked.clear();
+      const world = {
+        session: { kind: 'race', phase: 'running', control: { mode: 'green' }, leaderLap: 2, totalLaps: 5 },
+        cars: [{ status: 'running', pit: { phase: 'none' }, timing: { position: 1, interval: 0 } }],
+      };
+      let t = 0.05;
+      const drive = (seconds: number): void => {
+        for (const end = t + seconds; t < end; t += 0.05) {
+          ctx.currentTime = t;
+          player.followRace(world as unknown as WorldState, 0);
+          player.tick();
+          fireEnded(t);
+          expect(player.voiceCount()).toBeLessThanOrEqual(56);
+        }
+      };
+      drive(20);
+      world.session.control.mode = 'sc';
+      drive(20);
+      world.session.control.mode = 'green';
+      world.session.leaderLap = 5;
+      drive(60);
+      world.session.phase = 'finished';
+      drive(20);
+      expect([...asked]).toEqual(['alone', 'neutral', 'lastLaps', 'finish']);
+      // the results screen: no race any more
+      asked.clear();
+      player.setScene('results');
+      ctx.currentTime = t + 0.2;
+      player.tick();
+      expect([...asked]).toStrictEqual([undefined]);
+    } finally {
+      SLIPSTREAM.at = at;
+      player.dispose();
+    }
+    expect(stats.live.size).toBe(base);
+    expect(stats.rangeWarnings).toEqual([]);
   });
 
   test('a stuck voice (no ended event) is reclaimed by the sweep', () => {

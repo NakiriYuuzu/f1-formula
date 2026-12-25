@@ -9,7 +9,7 @@
  * The AudioContext is created lazily inside resume() (user gesture); until it runs, every method is a no-op.
  */
 import { clamp, clamp01, damp, yawFromDir } from '../core/math';
-import type { CameraMode, CarRenderState, GameEvent, RenderFrame, Settings } from '../core/types';
+import type { CameraMode, CarRenderState, GameEvent, RenderFrame, Settings, WorldState } from '../core/types';
 import { ListenerAmbience } from './ambience';
 import { CarVoice } from './carVoice';
 import { createAudioContext, createSharedAudio, glide, releaseNodes, snap, type SharedAudio } from './context';
@@ -206,6 +206,11 @@ export class AudioEngine {
   setMusicHidden(hidden: boolean): void {
     this.musicHidden = hidden;
     this.syncMusic(MUSIC_FADE_TAU);
+  }
+
+  /** The race as it stands for the car being watched: music that follows it (Score.follows) goes by this. */
+  followRace(world: WorldState, carId: number): void {
+    this.music?.followRace(world, carId);
   }
 
   /** Music bus level currently requested (0 while hidden / silent scene / no context); for tests and diagnostics. */

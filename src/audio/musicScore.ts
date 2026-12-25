@@ -10,11 +10,14 @@
  * Everything is a deterministic function of the step number (16th notes): `eventsAtStep(step)`.
  */
 
+import type { Instrument } from './musicInstruments';
+
 export const BPM = 132;
 export const STEPS_PER_BAR = 16;
 /** seconds per 16th note */
 export const STEP_SECONDS = 60 / BPM / 4;
 
+/** The voices every piece may use (musicInstruments.ts). */
 export type MusicVoice =
   | 'kick'
   | 'snare'
@@ -34,22 +37,28 @@ export type MusicVoice =
   | 'crash';
 
 export interface MusicEvent {
-  voice: MusicVoice;
+  /** a MusicVoice, or the name of an instrument the piece brings along */
+  voice: string;
   /** MIDI notes (one for bass / lead / arp, the triad for stab / pad, empty for drums) */
   notes: readonly number[];
   /** length in steps (may be fractional) */
   dur: number;
   /** 0..1 */
   vel: number;
+  /** part of a step (0..1) that it starts after the step: swing, triplets, a hand that is no machine */
+  late?: number;
 }
 
 /** Where music plays: menus (and loading), sessions / replays, the results screen. */
 export type MusicScene = 'menu' | 'race' | 'results';
 
-/** A looping piece: `at(step)` = the events starting on that step (any integer, wraps every `totalSteps`). */
+/** How the race stands for the car the player watches (musicRace.ts). */
+export type RaceMood = 'alone' | 'fight' | 'neutral' | 'lastLaps' | 'finish';
+
+/** A looping piece: `at(step)` = the events starting on that step, from 0 to `totalSteps` - 1. */
 export interface Score {
   /** the scene it is written for */
-  id: MusicScene;
+  scene: MusicScene;
   /** shown to the player */
   title: string;
   bpm: number;
@@ -57,7 +66,16 @@ export interface Score {
   stepSeconds: number;
   totalSteps: number;
   layout: readonly { name: string; startBar: number; bars: number }[];
-  at(step: number): readonly MusicEvent[];
+  /** `mood` and the bars it has lasted: for a piece that follows the race */
+  at(step: number, mood?: RaceMood, since?: number): readonly MusicEvent[];
+  /** the bar it goes back to after its last one (default 0): what comes before is played once */
+  loopBar?: number;
+  /** loudness of the piece against the others (default 1) */
+  level?: number;
+  /** instruments the piece brings along, by voice name; they go before the shared ones */
+  instruments?: Readonly<Record<string, Instrument>>;
+  /** its parts come and go with the race: `at` is asked with the mood (none outside a race: the piece as a plain loop) */
+  follows?: true;
 }
 
 export type SectionName = 'intro' | 'verse' | 'chorus' | 'break' | 'verse2' | 'chorus2';
@@ -260,7 +278,7 @@ export const eventsAtStep = loopEvents(TOTAL_STEPS, buildEvents);
 
 /** The race track (plays during sessions / replays when 比賽中播放 is on). */
 export const POLE_POSITION: Score = {
-  id: 'race',
+  scene: 'race',
   title: 'Pole Position Anthem',
   bpm: BPM,
   stepSeconds: STEP_SECONDS,
@@ -269,6 +287,9 @@ export const POLE_POSITION: Score = {
   at: eventsAtStep,
 };
 
+/** a phrase is four bars long */
+const STEPS_PER_PHRASE = 4 * STEPS_PER_BAR;
+
 /**
  * Look-ahead sequencer: `advance(now, lookahead, emit)` emits every step that starts in [now, now + lookahead)
  * exactly once, in order, with its start time. Falling behind (throttled timers) skips ahead instead of bursting.
@@ -276,23 +297,17 @@ export const POLE_POSITION: Score = {
 export class MusicSequencer {
   private step = 0;
   private nextTime = 0;
+  /** steps emitted so far */
+  private played = 0;
+  /** the mood of the bar being played and the bars it has lasted, for a piece that follows the race */
+  private mood: RaceMood | undefined;
+  private since = 0;
 
-  constructor(private current: Score = POLE_POSITION) {}
-
-  get score(): Score {
-    return this.current;
-  }
-
-  /** Switch pieces: the next start() begins the new one from its first bar. */
-  setScore(score: Score): void {
-    if (score === this.current) return;
-    this.current = score;
-    this.step = 0;
-  }
+  constructor(readonly score: Score = POLE_POSITION) {}
 
   /** Begin (or resume) at the next bar line at or after the stored position, first step at `time`. */
   start(time: number): void {
-    this.step = (Math.ceil(this.step / STEPS_PER_BAR) * STEPS_PER_BAR) % this.current.totalSteps;
+    this.step = Math.ceil(this.step / STEPS_PER_BAR) * STEPS_PER_BAR;
     this.nextTime = time;
   }
 
@@ -300,13 +315,33 @@ export class MusicSequencer {
     return this.step;
   }
 
-  advance(now: number, lookahead: number, emit: (event: MusicEvent, time: number) => void): void {
-    const score = this.current;
+  /**
+   * `mood` = how the race stands now. A piece that has played for `turn` seconds stops after its last bar: returns the
+   * time of that bar line, else null.
+   */
+  advance(now: number, lookahead: number, emit: (event: MusicEvent, time: number) => void, mood?: RaceMood, turn = Infinity): number | null {
+    const score = this.score;
     if (this.nextTime < now) this.nextTime = now;
     while (this.nextTime < now + lookahead) {
-      for (const e of score.at(this.step)) emit(e, this.nextTime);
-      this.step = (this.step + 1) % score.totalSteps;
+      if (this.step === score.totalSteps) {
+        if (this.played * score.stepSeconds >= turn) return this.nextTime;
+        this.step = (score.loopBar ?? 0) * STEPS_PER_BAR;
+      }
+      if (score.follows && this.step % STEPS_PER_BAR === 0) this.follow(mood);
+      for (const e of score.at(this.step, this.mood, this.since)) emit(e, this.nextTime);
+      this.step += 1;
+      this.played += 1;
       this.nextTime += score.stepSeconds;
     }
+    return null;
+  }
+
+  /** At a bar line: parts enter at once, those of a fight stay to the end of their phrase, the finish has its own first bar. */
+  private follow(mood: RaceMood | undefined): void {
+    this.since += 1;
+    if (mood === this.mood || (this.mood === 'fight' && mood === 'alone' && this.step % STEPS_PER_PHRASE !== 0)) return;
+    if (mood === 'finish') this.step = 0;
+    this.mood = mood;
+    this.since = 0;
   }
 }

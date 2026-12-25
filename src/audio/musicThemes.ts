@@ -12,6 +12,10 @@
  *
  * Composed for this game: the progressions and melodies quote no existing song or broadcast theme.
  */
+import { CLOSING_SPEED } from './musicClosingSpeed';
+import { CURFEW } from './musicCurfew';
+import { OUT_LAP } from './musicOutLap';
+import { PURPLE_SECTOR } from './musicPurpleSector';
 import {
   chord,
   loopEvents,
@@ -26,6 +30,8 @@ import {
   type Phrase,
   type Score,
 } from './musicScore';
+import { UNDERCUT } from './musicUndercut';
+import { VISOR_UP } from './musicVisorUp';
 
 /** bar index inside its section, step in bar, the bar's chord → events */
 type Layer = (b: number, k: number, c: Chord, out: MusicEvent[]) => void;
@@ -256,7 +262,7 @@ const LIGHTS_OUT_DATA = buildTheme([
 ]);
 
 export const LIGHTS_OUT: Score = {
-  id: 'menu',
+  scene: 'menu',
   title: 'Lights Out',
   bpm: 126,
   stepSeconds: 60 / 126 / 4,
@@ -360,16 +366,16 @@ const CHAMPAGNE_DATA = buildTheme([
 ]);
 
 export const CHAMPAGNE: Score = {
-  id: 'results',
+  scene: 'results',
   title: 'Champagne',
   bpm: 100,
   stepSeconds: 60 / 100 / 4,
   ...CHAMPAGNE_DATA,
 };
 
-/** Which original piece each music scene plays. */
-export const SCENE_SCORES: Readonly<Record<MusicScene, Score>> = {
-  menu: LIGHTS_OUT,
-  race: POLE_POSITION,
-  results: CHAMPAGNE,
+/** The original pieces of each music scene. Several take turns (music.ts); one alone goes round and round. */
+export const SCENE_SCORES: Readonly<Record<MusicScene, readonly Score[]>> = {
+  menu: [LIGHTS_OUT, CURFEW, OUT_LAP],
+  race: [POLE_POSITION, UNDERCUT, CLOSING_SPEED, PURPLE_SECTOR],
+  results: [CHAMPAGNE, VISOR_UP],
 };
