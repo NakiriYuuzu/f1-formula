@@ -1,9 +1,11 @@
 import { FLAGS, WALL_WORDS, type Cell } from '../../city';
 import { STYLES } from '../../city/regions';
 import { MATERIALS, paint, Solid, VERTEX_WORDS } from '../../city/solid';
+import type { Models } from '../../mesh';
 import { bindings } from '../bindings';
 import type { FrameView, LayerFactory, Sees, Stage } from '../layer';
 import { CASTING, LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import facadeSource from '../wgsl/facade.wgsl?raw';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
 import lampsSource from '../wgsl/street-lamps.wgsl?raw';
@@ -37,21 +39,28 @@ function postMesh() {
   return { vertices: solid.take(), indices: Uint32Array.from(solid.into) };
 }
 
-/** Buildings, bridges and street lamps around the lap, from ../../city. */
-export const town: LayerFactory = async (gpu, { models, lap }) => {
-  const built = models.land?.town;
-  if (!built) return { draw: {}, dispose() {} };
-  const { device, tier } = gpu, held: GPUBuffer[] = [];
+/** The walls and roofs of a town and the lamps of its streets. */
+const createStreets = shared((device: GPUDevice, { land }: Models) => {
+  const { walls, vertices, indices, lamps } = land!.town!, post = postMesh(), { VERTEX, INDEX } = GPUBufferUsage, held: GPUBuffer[] = [];
   const upload = (label: string, data: Uint32Array<ArrayBuffer> | Float32Array<ArrayBuffer>, usage: number) => {
     const buffer = device.createBuffer({ label, size: Math.max(16, data.byteLength), usage: usage | GPUBufferUsage.COPY_DST });
     if (data.byteLength) device.queue.writeBuffer(buffer, 0, data);
     held.push(buffer);
     return buffer;
   };
-  const { VERTEX, INDEX } = GPUBufferUsage, { cells, lamps } = built, post = postMesh();
-  const walls = upload('town walls', built.walls, VERTEX), vertices = upload('town roofs', built.vertices, VERTEX), indices = upload('town roofs', built.indices, INDEX);
-  const near = upload('street lamps', lamps.near, VERTEX), far = upload('street lamps', lamps.far, VERTEX);
-  const postVertices = upload('lamp post', post.vertices, VERTEX), postIndices = upload('lamp post', post.indices, INDEX);
+  return {
+    walls: upload('town walls', walls, VERTEX), vertices: upload('town roofs', vertices, VERTEX), indices: upload('town roofs', indices, INDEX),
+    near: upload('street lamps', lamps.near, VERTEX), far: upload('street lamps', lamps.far, VERTEX),
+    post: { vertices: upload('lamp post', post.vertices, VERTEX), indices: upload('lamp post', post.indices, INDEX), count: post.indices.length },
+    dispose() { for (const buffer of held) buffer.destroy(); },
+  };
+});
+
+/** Buildings, bridges and street lamps around the lap, from ../../city. */
+export const town: LayerFactory = async (gpu, { models, lap }) => {
+  const built = models.land?.town;
+  if (!built) return { draw: {}, dispose() {} };
+  const { device, tier } = gpu, { cells, lamps } = built, { walls, vertices, indices, near, far, post, dispose } = createStreets(device, models);
 
   const lit = gpu.module('town', gpu.lighting.wgsl, LIGHTING, TABLES, wallsSource, solidsSource, facadeSource, townSource, lampsSource);
   // The probe, the mirror and the shadow maps have no light in group 1, and need no more than colours.
@@ -113,10 +122,10 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
         draw(pass, view, sees, facades[+view.floodlit], roofs[+view.floodlit], Infinity, detail);
         if (!lamps.near.length) return;
         pass.setPipeline(posts[+view.floodlit]);
-        pass.setVertexBuffer(0, postVertices);
+        pass.setVertexBuffer(0, post.vertices);
         pass.setVertexBuffer(1, near);
-        pass.setIndexBuffer(postIndices, 'uint32');
-        pass.drawIndexed(post.indices.length, lamps.near.length / 4);
+        pass.setIndexBuffer(post.indices, 'uint32');
+        pass.drawIndexed(post.count, lamps.near.length / 4);
       },
       transparent(pass, { sky }) {
         if (sky.night < .02) return;
@@ -127,6 +136,6 @@ export const town: LayerFactory = async (gpu, { models, lap }) => {
         }
       },
     },
-    dispose() { for (const buffer of held) buffer.destroy(); },
+    dispose,
   };
 };

@@ -4,6 +4,7 @@ import { mirrored } from '../src/supernova/render/behind';
 import { bindings } from '../src/supernova/render/bindings';
 import { CASCADES, FRAME, FRAME_FLOATS, FRAME_WGSL, LAMP_MAPS, setFrame } from '../src/supernova/render/frame';
 import { perSize } from '../src/supernova/render/perSize';
+import { shared } from '../src/supernova/render/shared';
 import { LAYERS } from '../src/supernova/render/layers';
 import { byPart, CAR_PARTS } from '../src/supernova/render/layers/cars';
 import { atmosphere } from '../src/supernova/render/layers/atmosphere';
@@ -141,6 +142,20 @@ test('a view size is kept while a frame uses it, and freed one frame later', () 
   expect(freed).toEqual(['8x4']);
   sized.dispose();
   expect(freed).toEqual(['8x4', '4x4']);
+});
+
+test('what the graphics settings do not change is made once for the renderer that draws and the one that follows it, and freed with the last', () => {
+  const said: string[] = [], device = {} as GPUDevice, circuit = { name: 'spa' };
+  const create = shared((_, { name }: { name: string }) => { said.push(`make ${name}`); return { draw: () => name, dispose() { said.push(`free ${name}`); } }; });
+  const first = create(device, circuit), second = create(device, circuit), other = create(device, { name: 'monza' });
+  first.dispose();
+  expect([second.draw(), other.draw()]).toEqual(['spa', 'monza']);
+  expect(said).toEqual(['make spa', 'make monza']);
+  second.dispose();
+  expect(said).toEqual(['make spa', 'make monza', 'free spa']);
+  // The next race on the same models begins anew.
+  create(device, circuit);
+  expect(said.at(-1)).toBe('make spa');
 });
 
 test('the haze is drawn before the layers that bring their own: over the wire fence it would count a second time', () => {

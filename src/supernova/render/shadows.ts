@@ -1,11 +1,12 @@
 import { Frustum, Matrix4, Sphere, Vector3, WebGPUCoordinateSystem } from 'three';
-import { lampClip, LAMP_REACH } from '../lamps';
+import { lampClip, LAMP_REACH, type Floodlights } from '../lamps';
 import type { SceneData } from '../pose';
 import { bindings } from './bindings';
 import { boxClip, SunCascades } from './cascades';
 import { CASCADES, FRAME, LAMP_MAPS, setFrame } from './frame';
 import type { FrameView, SceneGpu, Sees, ShadowMap } from './layer';
 import type { RenderTier } from './quality';
+import { shared } from './shared';
 import { uniformStruct } from './uniform';
 import reduceSource from './wgsl/reduce.wgsl?raw';
 
@@ -40,6 +41,13 @@ const LAMP_MAPS = ${lampShadows}u;
 const LAMP_BLOCKS = vec2f(${lampShadowSize / whole}, ${lampShadowSize / 2 / whole});`;
 }
 
+/** All floodlights of the lap with the squares of ground that each of them lights, for lamps.wgsl. */
+const lampTable = shared((device: GPUDevice, floodlights: Floodlights) => {
+  const packed = floodlights.pack(), buffer = device.createBuffer({ label: 'floodlights', size: packed.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(buffer, 0, packed);
+  return { buffer, dispose: () => buffer.destroy() };
+});
+
 /** One shadow pass: the map with what it shows. */
 export interface ShadowPass { map: ShadowMap; sees: Sees; target: GPUTextureView; inputs: GPUBindGroup }
 
@@ -71,9 +79,7 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
     }) };
   };
   const sun = maps('shadow sun', size, size, size ? levels : 0, 0), lamps = maps('shadow lamp', lampShadowSize, lampShadowSize / 2, lampShadows, levels);
-  const packed = data.floodlights.pack();
-  const floodlights = device.createBuffer({ label: 'floodlights', size: packed.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  device.queue.writeBuffer(floodlights, 0, packed);
+  const floodlights = lampTable(device, data.floodlights);
   const cascades = new SunCascades(shadowReach, Math.max(1, size));
   /** What each of them held when it last was a shelter map: for which view, its middle and its top. */
   let roofs: { slot: number; x: number; z: number; top: number }[] = [];
@@ -88,7 +94,7 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
   const all = (texture: GPUTexture) => texture.createView({ dimension: '2d-array' });
   return {
     /** what group 1 of the main pass reads */
-    inputs: { shadowMap: all(sun.whole), lampShadow: all(lamps.whole), shadowBlocks: all(blocks), floodlights: { buffer: floodlights } },
+    inputs: { shadowMap: all(sun.whole), lampShadow: all(lamps.whole), shadowBlocks: all(blocks), floodlights: { buffer: floodlights.buffer } },
     /** Places the maps of a view, writes them to the frame uniform and returns the passes that fill them. */
     place({ slot, first, cut, focus, sky, floodlit, view }: Pick<FrameView, 'slot' | 'first' | 'cut' | 'focus' | 'sky' | 'floodlit' | 'view'>): ShadowPass[] {
       const { frame } = data, passes: ShadowPass[] = [];
@@ -152,7 +158,8 @@ export async function createShadows(gpu: SceneGpu, data: SceneData) {
       }
     },
     dispose() {
-      for (const resource of [floodlights, blocks]) resource.destroy();
+      floodlights.dispose();
+      blocks.destroy();
       for (const { whole, layers } of [sun, lamps]) for (const resource of [whole, ...layers.map(l => l.caster)]) resource.destroy();
     },
   };

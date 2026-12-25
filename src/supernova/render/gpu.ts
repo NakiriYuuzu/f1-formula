@@ -1,3 +1,4 @@
+import { nextTask } from '../../app/tasks';
 import { bindings } from './bindings';
 import { groundTiles } from './images';
 import type { PipelineOptions, SceneGpu, ScreenOptions, Stage } from './layer';
@@ -83,12 +84,14 @@ export function createSceneGpu(device: GPUDevice, tier: RenderTier, uniforms: GP
     shadowSampler: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
   });
   const frame = bindFrame({ buffer: uniforms }), none = empty.bind({});
+  let last = Promise.resolve();
   const behind = device.createTexture({ label: 'behind', size: [Math.max(1, Math.round(MIRROR_WIDTH * tier.mirrorScale)), Math.max(1, Math.round(MIRROR_WIDTH * tier.mirrorScale / 4)), 8], format: HDR,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const horizon = device.createTexture({ label: 'hills', size: [HORIZON, HORIZON, 2], format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const tiles = groundTiles(device, 'rgba8unorm-srgb'), tileRelief = groundTiles(device, 'rgba8unorm');
   const gpu: SceneGpu = {
     device, tier, depthType, lighting, air, casting, occlusion, poses, skylight, surroundings, behind, horizon, tiles, tileRelief, lens: {}, mist: {},
+    turn: () => last = last.then(nextTask),
     module: (label, ...sources) => device.createShaderModule({ label,
       code: [DECLARATIONS, `const SAMPLES = ${samples};\n${shadowConstants(tier)}\nconst OCCLUSION = ${tier.occlusionSlices > 0};\nconst FINE = ${tier.fineSurfaces};\nconst MIRROR_SCALE = ${tier.mirrorScale};\nconst BLUR_TAPS = ${tier.blurTaps}u;`, shared.wgsl, COMMON, ...sources].join('\n') }),
     pipeline(stage: Stage, { label, module, vertex, fragment, buffers, groups = [], constants, primitive, solid, water, blend }: PipelineOptions) {

@@ -35,8 +35,10 @@ export function signs(): { width: number; height: number; data: Uint8Array<Array
   }
   return { width: WIDTH, height: HEIGHT, data };
 }
+/** The same in every race. */
+let picture: ReturnType<typeof signs> | undefined;
 export function printTexture(device: GPUDevice) {
-  const { width, height, data } = signs();
+  const { width, height, data } = picture ??= signs();
   const texture = device.createTexture({ label: 'print', size: [width, height], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
   device.queue.writeTexture({ texture }, data, { bytesPerRow: width }, [width, height]);
   return texture;

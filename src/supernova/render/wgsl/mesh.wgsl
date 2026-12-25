@@ -135,7 +135,10 @@ fn emission(in: Fragment) -> vec3f {
     case RAIN_LIGHT: { return RAIN_LIGHT_COLOUR * (RAIN_LIGHT_LUMINANCE * f.candela * lampNow(in.signals.x)); }
     case LINE: { return in.color * 1.5; }
     case START: { return vec3f(9, .015, .001) * step(-in.material.w, f.startLights); }
-    case POD_LEFT, POD_RIGHT: { return vec3f(8, 2.1, .01) * select(0., 1., u32(in.signals.z) == in.kind - 11u); }
+    case POD_LEFT, POD_RIGHT: {
+      let lit = u32(in.signals.z); // 1, 2: left and right in orange; 3, 4: in green, for the cars it lets by
+      return select(vec3f(8, 2.1, .01), vec3f(.05, 8, .9), lit > 2) * select(0., 1., select(lit, lit - 2, lit > 2) == in.kind - 11u);
+    }
     case CENTRE: { return in.color * step(.5, in.signals.z); }
     case HEADLIGHT: { return in.color * 2.; }
     default: { return vec3f(0); }

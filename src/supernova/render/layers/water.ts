@@ -1,10 +1,12 @@
 import { DEEPEST, FASTEST, FETCHES, tonesOf, WIND } from '../../circuit/waterMaps';
 import { RING } from '../../circuit/landMaps';
 import { BODIES, SHORE_REACH } from '../../circuit/water';
+import type { Models } from '../../mesh';
 import { norm } from '../../people/motion/math';
 import { bindings } from '../bindings';
 import type { FrameView, LayerFactory, Sees } from '../layer';
 import { LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import { uniformStruct } from '../uniform';
 import { BANDS, createWaves, ROWS, slopeTable } from '../waves';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
@@ -27,11 +29,9 @@ const LEAST = .015;
 /** Rain that leaves nothing of it but the sky (0..1). */
 const DROWNED = .4;
 
-/** Seas, harbours, lakes, rivers and pools, from ../../circuit/waterMaps.ts. */
-export const water: LayerFactory = async (gpu, { models, lap }) => {
-  if (!models.land || !models.layout || !models.land.water.pieces.length) return { draw: {}, dispose() {} };
-  const { device, tier } = gpu, { data: { corridor, near, far }, water: maps } = models.land, { def } = models.layout;
-  const held: { destroy(): void }[] = [];
+/** The sheets of water of a circuit and the maps of their shores. */
+const createSheets = shared((device: GPUDevice, { land }: Models) => {
+  const maps = land!.water, held: { destroy(): void }[] = [];
   const buffer = (label: string, data: Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer>, usage: number) => {
     const made = device.createBuffer({ label, size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(made, 0, data);
@@ -46,8 +46,28 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
     held.push(made);
     return made;
   };
-  const vertices = buffer('water', maps.vertices, GPUBufferUsage.VERTEX), indices = buffer('water', maps.indices, GPUBufferUsage.INDEX);
-  const beside = texture('shores beside the lap', [maps.beside]), rings = texture('shores', maps.rings), waves = await createWaves(gpu);
+  return {
+    vertices: buffer('water', maps.vertices, GPUBufferUsage.VERTEX), indices: buffer('water', maps.indices, GPUBufferUsage.INDEX),
+    beside: texture('shores beside the lap', [maps.beside]), rings: texture('shores', maps.rings),
+    /** Square metres of water in each piece: a brook is narrow, however long. */
+    areas: maps.pieces.map(({ first, count }) => {
+      const { indices: index, vertices: at } = maps;
+      let area = 0;
+      for (let k = first; k < first + count; k += 3) {
+        const a = 3 * index[k], b = 3 * index[k + 1], c = 3 * index[k + 2];
+        area += Math.abs((at[b] - at[a]) * (at[c + 2] - at[a + 2]) - (at[c] - at[a]) * (at[b + 2] - at[a + 2])) / 2;
+      }
+      return area;
+    }),
+    dispose() { for (const resource of held) resource.destroy(); },
+  };
+});
+
+/** Seas, harbours, lakes, rivers and pools, from ../../circuit/waterMaps.ts. */
+export const water: LayerFactory = async (gpu, { models, lap }) => {
+  if (!models.land || !models.layout || !models.land.water.pieces.length) return { draw: {}, dispose() {} };
+  const { device, tier } = gpu, { data: { corridor, near, far }, water: maps } = models.land, { def } = models.layout;
+  const sheets = createSheets(device, models), { vertices, indices, beside, rings, areas } = sheets, waves = await createWaves(gpu);
 
   const own = bindings(device, 2, 'water', { sea: 'uniform Sea', besideShore: 'texture_2d<f32>', rings: 'texture_2d_array<f32>', waves: 'texture_2d_array<f32>', mapSampler: 'sampler' });
   const module = gpu.module('water', gpu.lighting.wgsl, SEA.wgsl, own.wgsl, lap.wgsl,
@@ -61,16 +81,10 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
     bands: [...BANDS, { tile: BANDS[2].tile * 1.37, turn: BANDS[2].turn - 1.3 }, { tile: 1.7, turn: -.2 }].flatMap(({ tile, turn }) => [Math.cos(turn), Math.sin(turn), 1 / tile, 0]), wind: [...WIND, 0, 0], flows: +(models.land.data.shores.near.body.includes(BODIES.river) || models.land.data.streams.length > 0),
     loss: [.35, .06, .035, 0, ...BROOK.loss, 0, ...fresh.loss, 0, ...salt.loss, 0], deep: [.02, .11, .15, 0, ...BROOK.deep, 0, ...fresh.deep, 0, ...salt.deep, 0],
   });
-  const uniform = buffer('water', values, GPUBufferUsage.UNIFORM);
+  const uniform = device.createBuffer({ label: 'water', size: values.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(uniform, 0, values);
   const group = own.bind({ sea: { buffer: uniform }, besideShore: beside.createView({ dimension: '2d' }), rings: rings.createView({ dimension: '2d-array' }), waves: waves.view,
     mapSampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }) });
-  /** Square metres of water in each piece: a brook is narrow, however long. */
-  const areas = maps.pieces.map(({ first, count }) => {
-    const { indices: index, vertices: at } = maps, corner = (k: number) => [at[3 * index[k]], at[3 * index[k] + 2]];
-    let area = 0;
-    for (let k = first; k < first + count; k += 3) { const [[ax, az], [bx, bz], [cx, cz]] = [corner(k), corner(k + 1), corner(k + 2)]; area += Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2; }
-    return area;
-  });
   let blowing = NaN;
   return {
     before(encoder, { first, view, sky }) {
@@ -106,6 +120,6 @@ export const water: LayerFactory = async (gpu, { models, lap }) => {
         for (const piece of maps.pieces) if (sees(piece, piece.radius)) pass.drawIndexed(piece.count, 1, piece.first);
       },
     },
-    dispose() { waves.dispose(); for (const resource of held) resource.destroy(); },
+    dispose() { waves.dispose(); sheets.dispose(); uniform.destroy(); },
   };
 };

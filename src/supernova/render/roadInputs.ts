@@ -1,7 +1,6 @@
 import { bindings } from './bindings';
 import { imageTexture, uploadImage } from './images';
 import type { SceneGpu } from './layer';
-import { lapMap } from './lapMap';
 import { ROAD_MAP_WGSL, type RoadMap } from './roadMap';
 import { uniformStruct } from './uniform';
 import paveSource from './wgsl/pave.wgsl?raw';
@@ -36,7 +35,7 @@ export async function createRoadInputs(gpu: SceneGpu, map: RoadMap) {
   const roads = device.createTexture({ label: 'road map', size: [width, depth], format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
   device.queue.writeTexture({ texture: roads }, map.roads, { bytesPerRow: width * 16 }, [width, depth]);
 
-  const lap = map.layout ? lapMap(map.layout) : { width: 1, height: 1, data: new Uint8Array(4) }, lapLevels = Math.log2(lap.width) + 1;
+  const { lap } = map, lapLevels = Math.log2(lap.width) + 1;
   const written = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING;
   const unrolled = device.createTexture({ label: 'unrolled lap', size: [lap.width, lap.height], format: 'rgba8unorm', mipLevelCount: lapLevels, usage: written | GPUTextureUsage.COPY_DST });
   device.queue.writeTexture({ texture: unrolled }, lap.data, { bytesPerRow: 4 * lap.width }, [lap.width, lap.height]);

@@ -17,6 +17,7 @@ import { bindings } from '../bindings';
 import { MESH_VERTEX, uploadMesh, type DrawMesh } from '../buffers';
 import type { FrameView, SceneGpu, SceneLayer, Sees } from '../layer';
 import { CASTING, FINISHES, LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import propSource from '../wgsl/props.wgsl?raw';
 
 /** Floats of a Prop in wgsl/props.wgsl. */
@@ -32,6 +33,8 @@ const STARTER: Kit = { suit: new Color(.03, .035, .05), second: new Color(.03, .
 /** The soft blocks stand in groups of two colours. */
 const BLOCKS: readonly Colour[] = [[.42, .035, .03], [.56, .57, .56]];
 
+/** The same in every race. */
+let things: ReturnType<typeof propMeshes> | undefined;
 const apart = new WeakMap<Mesh, Map<number, Loose>>();
 /** The pieces of the cars as meshes of their own. Those of every team are taken out here: the frame of a crash has no time for it. */
 export function loosePieces(models: Models) {
@@ -43,6 +46,19 @@ export function loosePieces(models: Models) {
   }));
   return Object.assign((id: number, piece: number) => pieces.get(id)?.get(piece), { all: () => [...new Set(pieces.values())].flatMap(car => [...car.values()]) });
 }
+
+/** The meshes of what stands or lies beside the track, and of every piece that a car can lose. */
+const createShapes = shared((device: GPUDevice, loose: ReturnType<typeof loosePieces>) => {
+  const uploaded = new Map<Mesh, DrawMesh>();
+  const upload = (mesh: Mesh) => {
+    const draw = uploaded.get(mesh) ?? uploadMesh(device, mesh);
+    uploaded.set(mesh, draw);
+    return draw;
+  };
+  const shapes = new Map([...things ??= propMeshes()].map(([name, mesh]) => [name, upload(mesh)] as const));
+  for (const { mesh } of loose.all()) upload(mesh);
+  return { upload, shapes, dispose() { for (const mesh of uploaded.values()) mesh.destroy(); } };
+});
 
 /** A place on the ground with a turn about the vertical. */
 const standing = ({ x, y, z }: { x: number; y: number; z: number }, yaw: number) => new Matrix4().makeRotationY(yaw).setPosition(x, y, z);
@@ -57,20 +73,12 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
   const seen = bindings(device, 2, 'props', { props: 'read array<Prop>' });
   const module = gpu.module('props', gpu.lighting.wgsl, gpu.casting.wgsl, seen.wgsl, FINISHES, LIGHTING, CASTING, propSource);
   // A sheet of cloth is seen from both sides, a plate of carbon as well.
-  const shared = { module, buffers: [MESH_VERTEX], groups: [seen.layout] };
+  const both = { module, buffers: [MESH_VERTEX], groups: [seen.layout] };
   const [shaded, solid] = await Promise.all([
-    gpu.pipeline('shadow', { ...shared, label: 'prop shadows', vertex: 'thingShadow' }),
-    gpu.litPipelines('opaque', { ...shared, label: 'props', vertex: 'thing', fragment: 'standing' }),
+    gpu.pipeline('shadow', { ...both, label: 'prop shadows', vertex: 'thingShadow' }),
+    gpu.litPipelines('opaque', { ...both, label: 'props', vertex: 'thing', fragment: 'standing' }),
   ]);
-  const group = seen.bind({ props: { buffer: storage } });
-  const uploaded = new Map<Mesh, DrawMesh>();
-  const upload = (mesh: Mesh) => {
-    const draw = uploaded.get(mesh) ?? uploadMesh(device, mesh);
-    uploaded.set(mesh, draw);
-    return draw;
-  };
-  const shapes = new Map([...propMeshes()].map(([name, mesh]) => [name, upload(mesh)] as const));
-  for (const { mesh } of loose.all()) upload(mesh);
+  const group = seen.bind({ props: { buffer: storage } }), { upload, shapes, dispose } = createShapes(device, loose);
 
   // The blocks stand first in the buffer and are written again only when one moves.
   const rows: { first: number; count: number; x: number; y: number; z: number; radius: number }[] = [];
@@ -247,6 +255,6 @@ export async function createProps(gpu: SceneGpu, { furniture, wreck, signals, lo
       shadow(pass, _, sees, { texel }) { draw(pass, shaded, (center, radius) => radius > 2 * texel && sees(center, radius)); },
       opaque(pass, view, sees) { draw(pass, solid[+view.floodlit], sees); },
     },
-    dispose() { storage.destroy(); for (const mesh of uploaded.values()) mesh.destroy(); },
+    dispose() { storage.destroy(); dispose(); },
   };
 }

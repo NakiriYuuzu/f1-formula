@@ -1,10 +1,12 @@
 import { MIRROR } from '../../car/cockpit';
+import type { Models } from '../../mesh';
 import { POSE_FLOATS } from '../../pose';
 import { MESH_VERTEX, uploadMesh } from '../buffers';
 import { bindings } from '../bindings';
 import { imageTexture, signTexture, uploadImage } from '../images';
 import type { FrameView, LayerFactory, PipelineOptions, Sees, Stage } from '../layer';
 import { CASTING, FINISHES, GROUND_TILES, LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import { phrase, printTexture, SIGNS_WGSL } from '../signs';
 import barriers from '../wgsl/barriers.wgsl?raw';
 import car from '../wgsl/car.wgsl?raw';
@@ -33,11 +35,17 @@ const GLASS = `const MIRROR = vec4f(${[...MIRROR.at.slice(0, 2), ...MIRROR.size]
 /** What is written on a car, for car.wgsl. The size of its tyres, front and rear: width and height in millimetres, inches of the rim. Then the display. */
 const PHRASES = Object.entries({ FRONT_SIZE: '305/720-18', REAR_SIZE: '405/720-18', KMH: 'KM/H', DELTA: 'DELTA', LAP: 'LAP', DRS: 'DRS' }).map(([name, text]) => `const ${name} = ${phrase(text)};`).join('\n');
 
+/** What is written on the hoardings, with its smaller sizes. */
+const createSigns = shared((device: GPUDevice, { signs }: Models) => {
+  const texture = signTexture(device, signs ?? { width: 1, height: 1, data: new Uint8Array(2) });
+  return { texture, dispose: () => texture.destroy() };
+});
+
 /** Everything in the shared vertex format: the circuit, the racing line, the pit crew and the cars. */
 export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => {
   const { device } = gpu;
   const surfaceDetail = imageTexture(device, 1024, 11, 1024, 'rgba8unorm'), lettering = printTexture(device);
-  const signs = signTexture(device, models.signs ?? { width: 1, height: 1, data: new Uint8Array(2) });
+  const signs = createSigns(device, models);
   const materials = bindings(device, 2, 'materials', {
     surfaceDetail: 'texture_2d<f32>', tiles: 'texture_2d_array<f32>', tileRelief: 'texture_2d_array<f32>', signs: 'texture_2d<f32>', lettering: 'texture_2d<f32>', behind: 'texture_2d_array<f32>',
   });
@@ -69,7 +77,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     pipeline('transparent', 'lampCast', 'lampShade', { buffers: [] }),
     uploadImage(device, surfaceDetail, 'surface.webp'),
   ]);
-  const bound = (behind: GPUTexture) => materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView(), signs: signs.createView(), lettering: lettering.createView(), behind: behind.createView() });
+  const bound = (behind: GPUTexture) => materials.bind({ surfaceDetail: surfaceDetail.createView(), tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView(), signs: signs.texture.createView(), lettering: lettering.createView(), behind: behind.createView() });
   // A pass cannot read the picture it draws: any other stands in for it there.
   const group = bound(gpu.behind), unseen = bound(gpu.surroundings);
   function begin(pass: GPURenderPassEncoder, pipe: GPURenderPipeline, materials = group) {
@@ -177,7 +185,7 @@ export const meshes: LayerFactory = async (gpu, { models, data, crew, lap }) => 
     },
     dispose() {
       surfaceDetail.destroy();
-      signs.destroy();
+      signs.dispose();
       lettering.destroy();
       circuit.dispose();
       cars.dispose();

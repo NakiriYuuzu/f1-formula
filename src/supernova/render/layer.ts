@@ -96,6 +96,8 @@
  *     size of a view in perSize().
  *   - The same input must give the same picture: use view.time, never a clock or Math.random().
  *   - Label every pass. The render checks report GPU time by label.
+ *   - What the circuit or the cars alone decide goes through shared() (shared.ts): the renderer that follows takes it over, where
+ *     making or uploading it anew would hold up the race.
  *   - Free every buffer and texture in dispose(). The render checks fail on what is left.
  */
 import type { Sky } from '../daylight';
@@ -232,6 +234,11 @@ export interface SceneGpu {
   /** Photographed ground, one layer per kind, for wgsl/tiles.wgsl. layers/terrain.ts fills both. */
   readonly tiles: GPUTexture;
   readonly tileRelief: GPUTexture;
+  /**
+   * Resolves in a task of its own for each call. When the graphics settings change in a race, the old renderer draws on while the new one is
+   * built: whatever takes milliseconds waits here before it begins, so that a frame has its turn between two such pieces.
+   */
+  turn(): Promise<void>;
   module(label: string, ...sources: string[]): GPUShaderModule;
   /** Group 0 and the given ones: for pipelines that no function here makes. */
   layout(label: string, ...groups: GPUBindGroupLayout[]): GPUPipelineLayout;

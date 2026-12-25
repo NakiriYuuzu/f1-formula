@@ -4,6 +4,7 @@ import { finishes, VERTEX_FLOATS, type Mesh, type Models } from '../../mesh';
 import type { DrawCar } from '../../pose';
 import { meshPool, type MeshPool } from '../buffers';
 import type { FrameView, Sees } from '../layer';
+import { shared } from '../shared';
 
 /** Radius of a sphere around a car, wings and all. */
 export const CAR_RADIUS = 3.2;
@@ -64,7 +65,7 @@ type DrawWhole = ReturnType<typeof addCar>;
 type Loose = ReturnType<DrawWhole['loose']>;
 
 /** Instance i of a car mesh takes the poses of cars[i]. */
-export function createCars(device: GPUDevice, models: Models) {
+export const createCars = shared((device: GPUDevice, models: Models) => {
   const pool = meshPool(device);
   const teams = models.teams.map(({ car, numbers }) => ({ car: addCar(pool, car), numbers: numbers.map(pool.add) }));
   const entries = new Map<number, { full: DrawWhole; mid: DrawWhole; far: DrawWhole; decals?: ReturnType<MeshPool['add']>; loose: Record<'full' | 'mid', Loose> }>();
@@ -159,4 +160,4 @@ export function createCars(device: GPUDevice, models: Models) {
     },
     dispose() { pool.destroy(); },
   };
-}
+});

@@ -1,3 +1,4 @@
+import { nextTask } from '../../app/tasks';
 import type { SignSheet } from '../circuit/signs';
 
 /** Fetches a picture of public/supernova into a texture and draws its mip levels. A tall picture fills an array from top to bottom. */
@@ -8,12 +9,15 @@ export async function uploadImage(device: GPUDevice, texture: GPUTexture, path: 
   try {
     const { width, height, depthOrArrayLayers: layers } = texture, canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext('2d')!;
-    for (let layer = 0; layer < layers; layer++) for (let mipLevel = 0; mipLevel < texture.mipLevelCount; mipLevel++) {
-      const size = width >> mipLevel;
-      if (mipLevel) ctx.drawImage(canvas, 0, 0, size * 2, size * 2, 0, 0, size, size);
-      else if (layers > 1) ctx.drawImage(image, 0, layer * height, width, height, 0, 0, width, height);
-      else ctx.drawImage(image, 0, 0, size, height);
-      device.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel, origin: [0, 0, layer] }, [size, height >> mipLevel]);
+    for (let layer = 0; layer < layers; layer++) {
+      if (layer) await nextTask();
+      for (let mipLevel = 0; mipLevel < texture.mipLevelCount; mipLevel++) {
+        const size = width >> mipLevel;
+        if (mipLevel) ctx.drawImage(canvas, 0, 0, size * 2, size * 2, 0, 0, size, size);
+        else if (layers > 1) ctx.drawImage(image, 0, layer * height, width, height, 0, 0, width, height);
+        else ctx.drawImage(image, 0, 0, size, height);
+        device.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel, origin: [0, 0, layer] }, [size, height >> mipLevel]);
+      }
     }
   } finally { image.close(); }
 }

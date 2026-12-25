@@ -90,6 +90,42 @@ frustum decide what is submitted from the bench's chase camera. For the low tier
 it does to a frame time: confirm a counter cut with the page (`tune=`, `ab=1`) before shipping it. `tune=` overrides tier-table fields
 like the page's own `tune=`.
 
+## The dearest moments of a race
+
+`moments.ts` runs whole sessions in Node (V8, as in Chromium) the way the App does: the simulation of 22 cars, the HUD, the sound, the link to
+the other player and, if asked, the real race view. It prints what the main thread works in a frame, part by part (median to most), the
+pauses of the garbage collector, and the hundred dearest moments with what happened in them.
+
+```sh
+bun run tools/bench/render/run.ts moments /tmp/m monza:dry:1                       # one race, three runs
+bun run tools/bench/render/run.ts moments /tmp/m spa:turning:2:host spa:wet:3      # as the host of an online race, and heavy rain
+bun run tools/bench/render/run.ts moments /tmp/m monza --draw=calls --profile      # with the race view, and which functions it was
+bun run tools/bench/render/run.ts moments /tmp/m monza spa --runs=0 --top=20       # only the table of the runs in /tmp/m
+```
+
+A race is `circuit[:dry|wet|turning[:seed[:alone|host|guest]]]`; `turning` is a race in which rain comes and goes. The programme makes sure
+that every race has crashes, a safety car, a virtual one and a red flag; stops at the pits come by themselves.
+
+| option | default | meaning |
+| --- | --- | --- |
+| `--draw=calls` | | the race view on a device that takes every call and draws nothing: what the main thread of a browser does itself |
+| `--draw=dawn` | | the same on Dawn, with the time of every call over 1 ms. Dawn works in this process, a browser hands its part to another one |
+| `--laps`, `--minutes` | `8`, `60` | length of the race, and where the measurement ends at the latest |
+| `--runs`, `--run=k` | `3` | runs of each race, or only run k without the table |
+| `--programme` | see `PROGRAMME` | `"crash@40 sc@110 red@230 camera@60 mfd@60 tier=medium@90 scale=80%@100 stall=300@120 hang=474@150"`: what happens at which second. `tier` and `scale` change the graphics settings, `stall` holds up the link and `hang` the page for so many ms |
+| `--profile` | | also writes `<race>.functions.txt`, the functions behind the 60 dearest moments, and a `.cpuprofile` for the browser's DevTools. On a busy machine the sampler falls behind and the profile ends early |
+| `--pace` | | in real time. Else the frames follow each other without a pause, and garbage is collected more often than in the game |
+| `--quality`, `--size`, `--time` | `high`, `960x540`, the circuit's | of the race view |
+
+- Work is the time this thread was on a processor, so other programs hardly show in it. Of several runs the least counts for each frame. The
+  slower cores of a laptop still make a difference of three times: compare two versions in turns, on a quiet machine.
+- What runs between two frames (a race view being built, a promise) is listed from the first run: it does not fall between the same frames every time.
+- The result of a race is printed as a digest of all cars in every second. Two versions of the game that print the same one ran the same race.
+- To measure an older revision, copy `moments.ts`, `page.ts` and `render/run.ts` into its checkout. One without `src/app/rehearsal.ts` also needs the
+  call of `rehearse()` taken out of `moments.ts`.
+- Not seen here: layout, style and paint of the HUD, the compositor, the browser's GPU process (it compiles the shaders), decoding of sound and
+  pictures, extensions. A recording in the Performance panel of the browser shows these.
+
 ## Supernova native WebGPU
 
 `supernova-gpu.ts` and the race view run in Node on Dawn, see [render/README.md](../render/README.md):

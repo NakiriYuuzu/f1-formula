@@ -3,6 +3,7 @@ import { STREET_LIGHT } from '../../city/streets';
 import { HEIGHT_STEP } from '../../flora/planting';
 import { PLANT_VERTEX, UV_REACH } from '../../flora/shapes';
 import { seasonOf, speciesOf, SPRAY_COUNT, SPRAYS, type Colour } from '../../flora/species';
+import type { Models } from '../../mesh';
 import { norm } from '../../people/motion/math';
 import { bindings } from '../bindings';
 import { FRAME } from '../frame';
@@ -10,6 +11,7 @@ import { imageTexture } from '../images';
 import type { FrameView, LayerFactory, PipelineOptions, SceneGpu, Stage } from '../layer';
 import { halver } from '../mips';
 import { CASTING, LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import { uniformStruct } from '../uniform';
 import bakeSource from '../wgsl/plantBake.wgsl?raw';
 import cullSource from '../wgsl/forestCull.wgsl?raw';
@@ -50,6 +52,31 @@ async function stack(device: GPUDevice, texture: GPUTexture, path: string) {
   source.close();
 }
 
+/** What grows around a circuit: the meshes of its plants, one after the other, and where each of them stands. */
+const createWoods = shared((device: GPUDevice, { land }: Models) => {
+  const { woods: { trees, chunks }, plants: shapes } = land!, buffer = (label: string, size: number, usage: number) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
+  const firstVertex: number[] = [], firstIndex: number[] = [];
+  let vertexBytes = 0, indexCount = 0;
+  for (const { vertices, indices } of shapes) {
+    firstVertex.push(vertexBytes / PLANT_VERTEX);
+    firstIndex.push(indexCount);
+    vertexBytes += vertices.length;
+    indexCount += indices.length + indices.length % 2;
+  }
+  const vertices = buffer('plants', vertexBytes, GPUBufferUsage.VERTEX), indices = buffer('plants', indexCount * 2, GPUBufferUsage.INDEX), planted = buffer('trees', trees.byteLength, GPUBufferUsage.STORAGE);
+  shapes.forEach((shape, i) => {
+    device.queue.writeBuffer(vertices, firstVertex[i] * PLANT_VERTEX, shape.vertices);
+    device.queue.writeBuffer(indices, firstIndex[i] * 2, shape.indices.length % 2 ? Uint16Array.from([...shape.indices, 0]) : shape.indices);
+  });
+  device.queue.writeBuffer(planted, 0, trees);
+  return {
+    firstVertex, firstIndex, vertices, indices, planted,
+    /** The kinds of plants in each square of land, a bit each. */
+    mixed: Uint32Array.from({ length: chunks.length / 6 }, (_, i) => { let mask = 0; for (let n = chunks[6 * i], end = n + chunks[6 * i + 1]; n < end; n++) mask |= 1 << (trees[4 * n + 3] >>> 19 & 31); return mask; }),
+    dispose() { for (const made of [vertices, indices, planted]) made.destroy(); },
+  };
+});
+
 /** Every tree and bush around the lap: planted by ../../flora, sorted on the GPU, drawn as meshes, as pictures and into the shadows. */
 export const forest: LayerFactory = async (gpu, { models, data, lap }) => {
   const { land, layout } = models, { device, tier } = gpu;
@@ -61,21 +88,7 @@ export const forest: LayerFactory = async (gpu, { models, data, lap }) => {
     held.push(made);
     return made;
   };
-
-  // Meshes, one after the other.
-  const firstVertex: number[] = [], firstIndex: number[] = [];
-  let vertexBytes = 0, indexCount = 0;
-  for (const { vertices, indices } of shapes) {
-    firstVertex.push(vertexBytes / PLANT_VERTEX);
-    firstIndex.push(indexCount);
-    vertexBytes += vertices.length;
-    indexCount += indices.length + indices.length % 2;
-  }
-  const vertices = buffer('plants', GPUBufferUsage.VERTEX, vertexBytes), indices = buffer('plants', GPUBufferUsage.INDEX, indexCount * 2);
-  shapes.forEach((shape, i) => {
-    device.queue.writeBuffer(vertices, firstVertex[i] * PLANT_VERTEX, shape.vertices);
-    device.queue.writeBuffer(indices, firstIndex[i] * 2, shape.indices.length % 2 ? Uint16Array.from([...shape.indices, 0]) : shape.indices);
-  });
+  const grown = createWoods(device, models), { firstVertex, firstIndex, vertices, indices, planted, mixed } = grown;
 
   // What a species looks like on the day of the race.
   const season = seasonOf(layout.def.id, layout.def.biome);
@@ -105,7 +118,7 @@ export const forest: LayerFactory = async (gpu, { models, data, lap }) => {
     return [mesh.count, 0, firstIndex[kind] + mesh.first, firstVertex[kind], 0];
   })));
   const counts = buffer('plants in view', GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT, lists.length * 20);
-  const trees = buffer('trees', GPUBufferUsage.STORAGE, woods.trees), groups = new Uint32Array(Math.ceil(woods.trees.length / 4 / 64) + woods.chunks.length / 6);
+  const groups = new Uint32Array(Math.ceil(woods.trees.length / 4 / 64) + woods.chunks.length / 6);
   const jobs = buffer('trees', GPUBufferUsage.STORAGE, groups.byteLength), tally = buffer('trees', GPUBufferUsage.STORAGE, groups.byteLength * lists.length);
 
   const CULL = uniformStruct('Cull', {
@@ -165,13 +178,11 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
     stack(device, foliage, 'foliage.webp'), stack(device, relief, 'foliage-relief.webp'),
   ]);
   await takePictures(gpu, { foliage, relief, pictures, vertices, indices, frames, plain, coloured, count: shapes.map(({ meshes: [near] }, i) => [near.count, firstIndex[i] + near.first, firstVertex[i]]) });
-  const sorted = sorting.bind({ cull: { buffer: cull }, jobs: { buffer: jobs }, trees: { buffer: trees }, lists: { buffer: places }, tally: { buffer: tally }, counts: { buffer: counts }, drawn: { buffer: drawn } });
+  const sorted = sorting.bind({ cull: { buffer: cull }, jobs: { buffer: jobs }, trees: { buffer: planted }, lists: { buffer: places }, tally: { buffer: tally }, counts: { buffer: counts }, drawn: { buffer: drawn } });
   const group = own.bind({ forest: { buffer: looksBuffer }, foliage: foliage.createView(), foliageRelief: relief.createView(), pictures: pictures.createView(),
     leafSampler: device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: Math.min(4, tier.anisotropy) }) });
 
   const frustum = new Frustum(), matrix = new Matrix4(), { chunks } = woods, distances = new Float32Array(chunks.length / 6);
-  /** The kinds of plants in each square of land, a bit each. */
-  const mixed = Uint32Array.from(distances, (_, i) => { let mask = 0; for (let n = chunks[6 * i], end = n + chunks[6 * i + 1]; n < end; n++) mask |= 1 << (woods.trees[4 * n + 3] >>> 19 & 31); return mask; });
   /** The kinds that this view may draw whole, simple, and into the smallest boxes of the sun. The others take no draw. */
   let shown = { whole: 0, simple: 0, casts: 0 };
   /** Squares of land that any of the lists may take plants from, the near ones first. */
@@ -253,7 +264,7 @@ const STREET_LIGHT = vec3f(${STREET_LIGHT});`;
       },
       transparent(pass) { drawCards(pass, cast, shadeList); drawCards(pass, root, rootList); },
     },
-    dispose() { for (const resource of held) resource.destroy(); },
+    dispose() { grown.dispose(); for (const resource of held) resource.destroy(); },
   };
 };
 

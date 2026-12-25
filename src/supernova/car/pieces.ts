@@ -39,7 +39,7 @@ export function harmOf({ damage: { frontWing, rearWing, floor = 0, suspension = 
   const left = (damage: number, done: number, on: number) => damage * (damage >= EXCHANGED ? +(done < on) : 1 - smoothstep(.3, .65, done));
   return {
     frontWing: left(frontWing, front, ON.nose / NOSE), rearWing: left(rearWing, rear, ON.tail / TAIL), floor,
-    suspension: suspension - Math.max(0, suspension - .25) * aligned, corner, ...((lift !== undefined || torn) && { tethered: true }),
+    suspension: suspension - Math.max(0, suspension - .25) * aligned, corner, tethered: lift !== undefined || !!torn,
   };
 }
 

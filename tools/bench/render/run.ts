@@ -11,6 +11,7 @@ const COMMANDS: Record<string, { entry: string; paths: number }> = {
   look: { entry: 'look.ts', paths: Infinity },
   check: { entry: '../perf/supernova-gpu.ts', paths: 1 },
   furnace: { entry: 'furnace.ts', paths: 1 },
+  moments: { entry: '../perf/moments.ts', paths: 1 },
 };
 const HERE = import.meta.dir;
 // The bundler follows links such as /tmp: by another name every module would be there twice, and the cameras of race-view.ts would go to the wrong one.
@@ -19,7 +20,7 @@ const ROOT = process.env.BENCH_ROOT ? realpathSync(process.env.BENCH_ROOT) : res
 const [name, ...args] = process.argv.slice(2);
 const command = COMMANDS[name];
 if (!command || !args.length) {
-  console.error('Usage: bun run tools/bench/render/run.ts race <outDir> <job>... | compare <a> <b> [outDir] | look <dir>... | check <outDir> | furnace <outDir>');
+  console.error('Usage: bun run tools/bench/render/run.ts race <outDir> <job>... | compare <a> <b> [outDir] | look <dir>... | check <outDir> | furnace <outDir> | moments <outDir> <race>...');
   process.exit(2);
 }
 
@@ -48,6 +49,7 @@ const built = await Bun.build({
     // Vite's ?raw, and BENCH_ROOT: the tools come from here, the game from the other checkout.
     build.onResolve({ filter: /\?raw$/ }, ({ path, importer }) => ({ path: resolve(importer, '..', path.slice(0, -4)), namespace: 'raw' }));
     build.onLoad({ filter: /.*/, namespace: 'raw' }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: 'text' }));
+    build.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
     build.onResolve({ filter: /^(\.\.\/)+src\// }, ({ path, importer }) => {
       if (!importer.startsWith(resolve(HERE, '..'))) return undefined;
       const wanted = join(ROOT, path.replace(/^(\.\.\/)+/, ''));

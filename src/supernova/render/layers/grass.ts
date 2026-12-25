@@ -1,10 +1,12 @@
 import { TrackFrame } from '../../../render/track/trackFrame';
 import { climateOf, TILES } from '../../circuit/landMaps';
 import { besideTrack, cutEdges } from '../../circuit/verge';
+import type { Models } from '../../mesh';
 import { bindings } from '../bindings';
 import { FRAME } from '../frame';
 import type { FrameView, LayerFactory, Sees } from '../layer';
 import { GROUND_TILES, LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import grassSource from '../wgsl/grass.wgsl?raw';
 
 /** The farthest blade (m). */
@@ -18,12 +20,9 @@ const MOST_BLADES = 220;
 /** 1 over the tangent of half the angle of a view (50 degrees) that these distances hold for. */
 const NEARER = 2.14;
 
-/** Real grass beside the track, on the verges the followed car passes. */
-export const grass: LayerFactory = async (gpu, { models, data }) => {
-  const { device, tier } = gpu, { layout: track, race } = models, climate = track && climateOf(track.def);
-  const none = { draw: {}, dispose() {} };
-  if (!track || !models.land || !tier.grassBlades || climate?.tiles[0] !== TILES.turf) return none;
-  const frame = new TrackFrame(track), cut = cutEdges(track), values: number[] = [], centres: { x: number; y: number; z: number; radius: number; width: number }[] = [];
+/** Where grass can stand on a circuit: a piece of verge on each side of every sample that has one. */
+const createVerges = shared((device: GPUDevice, { layout, race }: Models) => {
+  const track = layout!, frame = new TrackFrame(track), cut = cutEdges(track), values: number[] = [], centres: { x: number; y: number; z: number; radius: number; width: number }[] = [];
   for (let i = 0; i < track.count; i++) for (const side of [-1, 1]) if (besideTrack(track, frame, i, side, !!race) === 'verge') {
     const j = (i + 1) % track.count, ends = [i, j].map(k => {
       const inner = track.halfWidth[k] + (side > 0 ? track.kerbRight : track.kerbLeft)[k], barrier = (side > 0 ? frame.barrierR : frame.barrierL)[k];
@@ -34,10 +33,19 @@ export const grass: LayerFactory = async (gpu, { models, data }) => {
     values.push(a.x, a.y, a.z, a.width, b.x, b.y, b.z, b.width, ...a.out, ...b.out, track.s[i], track.spacing, ...[i, j].map(k => (side > 0 ? cut.right : cut.left)[k]));
     centres.push({ x: a.x + a.out[0] * width / 2, y: a.y, z: a.z + a.out[1] * width / 2, radius: Math.hypot(width / 2, track.spacing), width });
   }
-  if (!centres.length) return none;
+  if (!centres.length) return { dispose() {} };
+  const buffer = device.createBuffer({ label: 'verges', size: values.length * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(buffer, 0, new Float32Array(values));
+  return { values, centres, buffer, dispose: () => buffer.destroy() };
+});
 
-  const verges = device.createBuffer({ label: 'verges', size: values.length * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  device.queue.writeBuffer(verges, 0, new Float32Array(values));
+/** Real grass beside the track, on the verges the followed car passes. */
+export const grass: LayerFactory = async (gpu, { models, data }) => {
+  const { device, tier } = gpu, { layout: track } = models, climate = track && climateOf(track.def);
+  if (!track || !models.land || !tier.grassBlades || climate?.tiles[0] !== TILES.turf) return { draw: {}, dispose() {} };
+  const verges = createVerges(device, models), { values, centres } = verges;
+  if (!centres) return { draw: {}, dispose: verges.dispose };
+
   const field = device.createBuffer({ label: 'verges', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(field, 0, new Float32Array([...climate.verge, 1]));
   const cells = device.createBuffer({ label: 'verges', size: MOST * 8, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
@@ -46,7 +54,7 @@ export const grass: LayerFactory = async (gpu, { models, data }) => {
     `const BLADES = ${tier.grassBlades};\nconst REACH = ${REACH}.;\nconst DENSEST = ${GROUPS[0][1]};\nconst NEARER = ${NEARER};`, LIGHTING, GROUND_TILES, grassSource);
   const pipelines = await gpu.litPipelines('opaque', { label: 'blade', module, vertex: 'grass', fragment: 'blade', groups: [own.layout],
     buffers: [{ arrayStride: 8, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'uint32x2' }] }] });
-  const group = own.bind({ verges: { buffer: verges }, field: { buffer: field }, tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
+  const group = own.bind({ verges: { buffer: verges.buffer }, field: { buffer: field }, tiles: gpu.tiles.createView(), tileRelief: gpu.tileRelief.createView() });
   const list = new Uint32Array(MOST * 2);
 
   return {
@@ -79,6 +87,6 @@ export const grass: LayerFactory = async (gpu, { models, data }) => {
         device.queue.writeBuffer(field, 12, new Float32Array([share]));
       },
     },
-    dispose() { for (const buffer of [verges, field, cells]) buffer.destroy(); },
+    dispose() { verges.dispose(); for (const buffer of [field, cells]) buffer.destroy(); },
   };
 };

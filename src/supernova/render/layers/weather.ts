@@ -1,6 +1,6 @@
 import { carTop, TOP } from '../../effects/carTop';
 import { DROPS, DROP_FLOATS, PANES, WetGlass, type Glass } from '../../effects/glass';
-import type { Models } from '../../mesh';
+import type { Mesh, Models } from '../../mesh';
 import { bindings } from '../bindings';
 import { HDR } from '../gpu';
 import type { FrameView, SceneGpu } from '../layer';
@@ -59,11 +59,15 @@ const TOP_SIZE = vec2f(${TOP.width}, ${TOP.length});
 const TOP_MIDDLE = f32(${TOP.middle});`;
 export const lensSize = ({ width, height }: Pick<FrameView, 'width' | 'height'>): [number, number] => [Math.ceil(width / 2), Math.ceil(height / 2)];
 
+/** The same car for every renderer of a race. */
+const seenFromAbove = new WeakMap<Mesh, ReturnType<typeof carTop>>();
+
 /** Rain in the air and where it lands, drops on the lens and the visor, and the shimmer behind exhausts. */
 export async function createWeather(gpu: SceneGpu, fx: EffectsUniform, { race }: Models, lap: RoadInputs) {
   const { device, tier } = gpu;
   const storage = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  const car = race?.cars.values().next().value, top = car ? carTop(car.mid ?? car.car) : new Float32Array(1);
+  const car = race?.cars.values().next().value, mesh = car?.mid ?? car?.car, top = mesh ? seenFromAbove.get(mesh) ?? carTop(mesh) : new Float32Array(1);
+  if (mesh) seenFromAbove.set(mesh, top);
   const tops = storage('car from above', top.byteLength), glassDrops = storage('drops on the glass', DROPS * DROP_FLOATS * 4);
   device.queue.writeBuffer(tops, 0, top);
   const plumes = device.createBuffer({ label: 'plumes', size: PLUMES * PLUME_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });

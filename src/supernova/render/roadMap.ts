@@ -1,6 +1,6 @@
 import type { BuiltTrack } from '../../core/types';
 import { GRADE_CLEARANCE } from '../../track/crossings';
-import { asphaltOf } from './lapMap';
+import { asphaltOf, lapMap } from './lapMap';
 import { uniformStruct } from './uniform';
 
 /** Metres between two texels, and how far from the tarmac the map knows more than the nearest height. */
@@ -37,6 +37,7 @@ export class RoadMap {
   /** Height of the road and metres from its edge (negative outside), first as seen from beneath a bridge and then from on top. */
   readonly roads: Float32Array<ArrayBuffer>;
   readonly place = new Float32Array(PLACE.floats);
+  private unrolled?: ReturnType<typeof lapMap>;
   private readonly left: number;
   private readonly top: number;
 
@@ -55,6 +56,9 @@ export class RoadMap {
     if (levels) this.fill(layout, 2, levels.beneath);
     else for (let i = 0; i < this.roads.length; i += 4) this.roads.copyWithin(i + 2, i, i + 2);
   }
+
+  /** The lap by itself, from edge to edge and once around. */
+  get lap() { return this.unrolled ??= this.layout ? lapMap(this.layout) : { width: 1, height: 1, data: new Uint8Array(4) }; }
 
   /** `at`: which pair of `roads`. `hidden`: samples that are not seen from there. */
   private fill(t: BuiltTrack, at: number, hidden: Uint8Array) {

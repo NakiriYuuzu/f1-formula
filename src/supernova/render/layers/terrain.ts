@@ -2,11 +2,13 @@ import { CANOPY_FROM } from '../../circuit/ground';
 import { climateOf, LEVELS, PATCH, RING, ROADS, TINT, type Picture } from '../../circuit/landMaps';
 import { SHORE_REACH } from '../../circuit/water';
 import { STREET_LIGHT } from '../../city/streets';
+import type { Models } from '../../mesh';
 import { bindings } from '../bindings';
 import { uploadImage } from '../images';
 import { setFrame } from '../frame';
 import type { FrameView, LayerFactory, Sees } from '../layer';
 import { GROUND_TILES, LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import { uniformStruct } from '../uniform';
 import heightsSource from '../wgsl/heights.wgsl?raw';
 import hillsSource from '../wgsl/hills.wgsl?raw';
@@ -30,13 +32,10 @@ const DRIFT = .006, SLICES = 32;
 /** Pieces of ground one stage of one view may draw. */
 const MOST = 3000;
 
-/** The land around the lap from ../../circuit/ground.ts, in a quadtree of square pieces that all have ${PATCH} x ${PATCH} cells. */
-export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
-  const photographs = Promise.all([uploadImage(gpu.device, gpu.tiles, 'ground.webp'), uploadImage(gpu.device, gpu.tileRelief, 'ground-relief.webp')]);
-  if (!models.land || !models.layout) { await photographs; return { draw: {}, dispose() {} }; }
-  const { device, tier } = gpu, { data: ground, maps } = models.land;
+/** The maps of the land around a circuit. */
+const createMaps = shared((device: GPUDevice, { land }: Models) => {
+  const { maps } = land!, { heights } = maps, held: GPUTexture[] = [];
   const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
-  const held: { destroy(): void }[] = [];
   const texture = (label: string, format: GPUTextureFormat, [width, height, layers]: number[], mipLevelCount: number, bytes: number, at: (mipLevel: number, layer: number) => ArrayBufferView<ArrayBuffer>) => {
     const made = device.createTexture({ label, size: [width, height, layers], format, mipLevelCount, usage });
     held.push(made);
@@ -47,11 +46,21 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
   };
   const pictures = (label: string, list: Picture[], format: GPUTextureFormat = 'rgba8unorm', bytes = 4) =>
     texture(label, format, [list[0].width, list[0].height, list.length], list[0].mips.length, bytes, (mip, layer) => list[layer].mips[mip]);
-  const { heights } = maps, array = { dimension: '2d-array' } as const;
-  const besideHeights = texture('ground beside the lap', 'r16uint', [heights[0].width, heights[0].height, 1], 2, 2, mip => heights[mip].data);
-  const ringHeights = texture('ground', 'r16uint', [RING, RING, 2], 3, 2, (mip, layer) => heights[2 + 3 * layer + mip].data);
-  const beside = pictures('slopes beside the lap', [maps.beside]), roads = pictures('local roads', [maps.roads], 'r8unorm', 1);
-  const relief = pictures('slopes', maps.relief), cover = pictures('land', maps.cover), tint = pictures('land colour', maps.tint);
+  return {
+    besideHeights: texture('ground beside the lap', 'r16uint', [heights[0].width, heights[0].height, 1], 2, 2, mip => heights[mip].data),
+    ringHeights: texture('ground', 'r16uint', [RING, RING, 2], 3, 2, (mip, layer) => heights[2 + 3 * layer + mip].data),
+    beside: pictures('slopes beside the lap', [maps.beside]), roads: pictures('local roads', [maps.roads], 'r8unorm', 1),
+    relief: pictures('slopes', maps.relief), cover: pictures('land', maps.cover), tint: pictures('land colour', maps.tint),
+    dispose() { for (const map of held) map.destroy(); },
+  };
+});
+
+/** The land around the lap from ../../circuit/ground.ts, in a quadtree of square pieces that all have ${PATCH} x ${PATCH} cells. */
+export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
+  const photographs = Promise.all([uploadImage(gpu.device, gpu.tiles, 'ground.webp'), uploadImage(gpu.device, gpu.tileRelief, 'ground-relief.webp')]);
+  if (!models.land || !models.layout) { await photographs; return { draw: {}, dispose() {} }; }
+  const { device, tier } = gpu, { data: ground, maps } = models.land, { heights } = maps, array = { dimension: '2d-array' } as const;
+  const textures = createMaps(device, models), { besideHeights, ringHeights, beside, roads, relief, cover, tint } = textures;
 
   const materials = bindings(device, 2, 'land', {
     land: 'uniform Land', besideHeights: 'texture_2d<u32>', ringHeights: 'texture_2d_array<u32>', beside: 'texture_2d<f32>', relief: 'texture_2d_array<f32>',
@@ -126,7 +135,6 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
   const index = device.createBuffer({ label: 'land', size: triangles.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(index, 0, triangles);
   const stages = ['mirror', 'behind', 'road'], pieces = device.createBuffer({ label: 'land pieces', size: stages.length * MOST * 16, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-  held.push(uniform, sweep, index, pieces);
   const list = new Float32Array(MOST * 4);
 
   /** The pieces a stage sees, the near ones first. */
@@ -174,6 +182,6 @@ export const terrain: LayerFactory = async (gpu, { models, data, lap }) => {
       road: (pass, view, sees) => draw(pass, view, sees, 'road', solid[+view.floodlit]),
     },
     behind: (pass, view, sees) => draw(pass, view, sees, 'behind', mirrored),
-    dispose() { for (const resource of held) resource.destroy(); },
+    dispose() { textures.dispose(); for (const buffer of [uniform, sweep, index, pieces]) buffer.destroy(); },
   };
 };

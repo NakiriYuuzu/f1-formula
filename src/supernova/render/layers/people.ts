@@ -89,11 +89,38 @@ const WINDOW = vec2f(${WINDOW.join(', ')}); const WINDOW_MIDDLE = ${MIDDLE_AT}; 
 const BOXES = array<vec3f, ${boxes.length}>(${boxes.map(vec).join(', ')});
 const LIVELY_FROM = ${lively[0]}u; const LIVELY_TO = ${lively[lively.length - 1] + 1}u;`;
 
+/** How the seats of a circuit are taken, and by whom, in blocks that are culled as one. */
+function arrange(all: readonly Seat[], circuit?: string) {
+  const flags = flagsOf(all);
+  // Nobody sits quite in line.
+  const seats = all.map(({ x, y, z, yaw, seed }) => { const roll = dice(seed + .71), a = .1 * (roll() - .5), b = .16 * (roll() - .5), c = Math.cos(yaw), s = Math.sin(yaw); return { x: x + a * c + b * s, y, z: z - a * s + b * c, yaw: yaw + .5 * (roll() - .5), seed }; });
+  const packed = new ArrayBuffer(Math.max(1, seats.length + flags.length) * 16), places = new Float32Array(packed), bits = new Uint32Array(packed), TURN = 2 * Math.PI;
+  const before: number[] = [];
+  [...seats, ...flags].forEach(({ x, y, z, yaw, seed }, i) => {
+    const look = lookOf(seed, before);
+    before.push(look);
+    if (before.length > 24) before.shift();
+    places.set([x, y, z], i * 4);
+    bits[i * 4 + 3] = Math.round((yaw % TURN + TURN) % TURN / TURN * 65535) | look << 16 | Math.floor(seed * 977.3 % 1 * 255.99) << 24;
+  });
+  const blocks = Array.from({ length: Math.ceil(seats.length / BLOCK) }, (_, n) => {
+    const some = seats.slice(n * BLOCK, (n + 1) * BLOCK), middle = (key: 'x' | 'y' | 'z') => (Math.min(...some.map(s => s[key])) + Math.max(...some.map(s => s[key]))) / 2;
+    const centre = { x: middle('x'), y: middle('y') + 1, z: middle('z') };
+    return { first: n * BLOCK, count: some.length, ...centre, radius: Math.max(...some.map(s => Math.hypot(s.x - centre.x, s.y + 1 - centre.y, s.z - centre.z))) + 1.4 };
+  });
+  return { flags, seats, packed, bits, blocks, audience: spectators(styleOf(circuit)) };
+}
+/** The seats stay taken when the graphics settings change. */
+const arranged = new WeakMap<readonly Seat[], ReturnType<typeof arrange>>();
+/** So do the names on the suits, by the size of their picture. */
+const sewn = new WeakMap<PeopleSource['kits'], Map<number, ReturnType<typeof letters>>>();
+
 interface Body { look: Look; record: number; x: number; y: number; z: number; radius: number; pixels: number; driver: boolean }
 
 /** Mechanics, marshals, engineers, drivers and spectators: bodies from people/, near ones in full, the far rows of the stands as pictures of them. */
 export const people: LayerFactory = async (gpu, { data, lap, people: source = { gather: [], beside: [], seats: [], kits: new Map() } }) => {
-  const style = styleOf(source.circuit), flags = flagsOf(source.seats);
+  const style = styleOf(source.circuit), taken = arranged.get(source.seats) ?? arrange(source.seats, source.circuit), { flags, seats, bits, blocks, audience } = taken;
+  arranged.set(source.seats, taken);
   const { device, tier } = gpu, share = tier.people, sheetSize = share < 1 ? 512 : 1024, cell = share < .75 ? [64, 96] : [72, 104];
   const response = await fetch('./supernova/people/people.bin');
   if (!response.ok) throw Error('無法載入人物模型');
@@ -158,8 +185,8 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
     whole[o + 43] = look.parts.includes('umbrella') ? 2 : look.parts.includes('cap') ? 1 : 0;
     return o;
   }
+  await gpu.turn();
   // The looks of the crowd stand first and do not change.
-  const audience = spectators(style);
   audience.forEach((look, i) => record(i, look, 0, look.scale, look.cast));
 
   let used = 0;
@@ -217,6 +244,7 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
 
   // Take the pictures of the crowd once.
   if (source.seats.length) {
+    await gpu.turn();
     const cameras = HEIGHTS.flatMap(height => Array.from({ length: SIDES }, (_, side) => {
       const turned = side / SIDES * 2 * Math.PI, to = [Math.sin(turned) * Math.cos(height), Math.sin(height), Math.cos(turned) * Math.cos(height)], right = [Math.cos(turned), 0, -Math.sin(turned)];
       return { to, right, up: [to[1] * right[2] - to[2] * right[1], to[2] * right[0] - to[0] * right[2], to[0] * right[1] - to[1] * right[0]] };
@@ -259,39 +287,26 @@ export const people: LayerFactory = async (gpu, { data, lap, people: source = { 
 
   const mood: Mood = { stir: 0, turn: 0 };
 
-  // The seats, in blocks that are culled as one.
-  // Nobody sits quite in line.
-  const seats = source.seats.map(({ x, y, z, yaw, seed }) => { const roll = dice(seed + .71), a = .1 * (roll() - .5), b = .16 * (roll() - .5), c = Math.cos(yaw), s = Math.sin(yaw); return { x: x + a * c + b * s, y, z: z - a * s + b * c, yaw: yaw + .5 * (roll() - .5), seed }; });
-  const packed = new ArrayBuffer(Math.max(1, seats.length + flags.length) * 16), places = new Float32Array(packed), bits = new Uint32Array(packed), TURN = 2 * Math.PI;
-  const before: number[] = [];
-  [...seats, ...flags].forEach(({ x, y, z, yaw, seed }, i) => {
-    const look = lookOf(seed, before);
-    before.push(look);
-    if (before.length > 24) before.shift();
-    places.set([x, y, z], i * 4);
-    bits[i * 4 + 3] = Math.round((yaw % TURN + TURN) % TURN / TURN * 65535) | look << 16 | Math.floor(seed * 977.3 % 1 * 255.99) << 24;
-  });
   /** A picture and its body change places a little earlier for some than for others, as wgsl/people.wgsl does: no line runs through the stand. */
   const early = (chance: number) => .82 + .18 * chance / 255;
   /** The same clothes, washed more or less often. */
   const faded = (chance: number) => .72 + .5 * (chance * 7.31 / 255 % 1);
-  device.queue.writeBuffer(buffers.seats, 0, packed);
+  device.queue.writeBuffer(buffers.seats, 0, taken.packed);
   const favourite = new Color(style.colour), uniform = new ArrayBuffer(32);
   new Uint32Array(uniform)[2] = LOOKS;
   new Float32Array(uniform).set([...favourite, .5 + style.share], 4);
   device.queue.writeBuffer(buffers.crowd, 0, uniform);
-  const blocks = Array.from({ length: Math.ceil(seats.length / BLOCK) }, (_, n) => {
-    const some = seats.slice(n * BLOCK, (n + 1) * BLOCK), middle = (key: 'x' | 'y' | 'z') => (Math.min(...some.map(s => s[key])) + Math.max(...some.map(s => s[key]))) / 2;
-    const centre = { x: middle('x'), y: middle('y') + 1, z: middle('z') };
-    return { first: n * BLOCK, count: some.length, ...centre, radius: Math.max(...some.map(s => Math.hypot(s.x - centre.x, s.y + 1 - centre.y, s.z - centre.z))) + 1.4 };
-  });
 
   // The names on the suits: one cell for each kit, smaller by halves.
   const named = [...new Set([...source.kits.values(), ...source.teams ?? []])].filter(({ name }) => name).slice(0, CELLS * CELLS);
+  const names = sewn.get(source.kits) ?? new Map<number, ReturnType<typeof letters>>();
+  sewn.set(source.kits, names);
   for (let level = 0; level < levels; level++) {
-    const size = sheetSize >> level, drawn = letters(named, size), rgba = new Uint8Array(size * size * 4);
-    drawn.forEach((x, i) => { rgba[4 * i] = x; });
-    device.queue.writeTexture({ texture: sheets, mipLevel: level, origin: [0, 0, SHEETS.length] }, rgba, { bytesPerRow: size * 4 }, [size, size]);
+    await gpu.turn();
+    const size = sheetSize >> level, drawn = names.get(size) ?? letters(named, size);
+    names.set(size, drawn);
+    // Four bytes a texel, of which the first counts.
+    device.queue.writeTexture({ texture: sheets, mipLevel: level, origin: [0, 0, SHEETS.length] }, new Uint32Array(drawn), { bytesPerRow: size * 4 }, [size, size]);
   }
   const looks = new Map<number, Look>(), kits = new Map<Kit | undefined, number>(), sorts = [...OUTFITS, 'driver'];
   function lookFor(outfit: Person['outfit'] | 'driver', seed: number, kit?: Kit) {

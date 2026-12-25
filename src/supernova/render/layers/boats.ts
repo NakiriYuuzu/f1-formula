@@ -1,8 +1,10 @@
 import { boatsOf, type Boat } from '../../circuit/boats';
 import { HULL_FLOATS, HULLS } from '../../circuit/hulls';
+import type { Models } from '../../mesh';
 import type { FrameView, LayerFactory, Sees } from '../layer';
 import { bindings } from '../bindings';
 import { LIGHTING } from '../shaders';
+import { shared } from '../shared';
 import boatsSource from '../wgsl/boats.wgsl?raw';
 import roadMap from '../wgsl/roadMap.wgsl?raw';
 
@@ -10,25 +12,16 @@ import roadMap from '../wgsl/roadMap.wgsl?raw';
 const CELL = 90, SIMPLE = 260, GONE = 3500;
 const INSTANCE = 8;
 
-/** Yachts and small boats in the harbours of ../../circuit/boats.ts. */
-export const boats: LayerFactory = async (gpu, { models, lap }) => {
-  const fleet = models.land && models.layout ? boatsOf(models.layout.def.id, models.land.data) : [];
-  if (!fleet.length) return { draw: {}, dispose() {} };
-  const { device } = gpu, held: GPUBuffer[] = [];
+/** The fleet of a harbour. To find where its boats can lie takes longer than a frame. */
+const createFleet = shared((device: GPUDevice, { layout, land }: Models) => {
+  const fleet = land && layout ? boatsOf(layout.def.id, land.data) : [], held: GPUBuffer[] = [];
+  if (!fleet.length) return { draw: undefined, dispose() {} };
   const buffer = (data: Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer>, usage: number) => {
     const made = device.createBuffer({ label: 'boats', size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(made, 0, data);
     held.push(made);
     return made;
   };
-  const module = gpu.module('boats', gpu.lighting.wgsl, lap.wgsl, LIGHTING, roadMap, boatsSource), at = (shaderLocation: number, floats: number, offset: number): GPUVertexAttribute => ({ shaderLocation, offset: 4 * offset, format: `float32x${floats}` as GPUVertexFormat });
-  const buffers: GPUVertexBufferLayout[] = [{ arrayStride: 4 * HULL_FLOATS, attributes: [at(0, 3, 0), at(1, 3, 3), at(2, 4, 6)] }, { arrayStride: 4 * INSTANCE, stepMode: 'instance', attributes: [at(3, 4, 0), at(4, 4, 4)] }];
-  const nothing = bindings(device, 2, 'boats', {}), none = nothing.bind({});
-  const [solid, mirrored] = await Promise.all([
-    gpu.litPipelines('opaque', { label: 'boats', module, vertex: 'boat', fragment: 'boats', buffers }),
-    gpu.pipeline('mirror', { label: 'mirrored boats', module, vertex: 'mirroredBoat', fragment: 'reflectedBoat', buffers, groups: [nothing.layout, lap.layout] }),
-  ]);
-
   const cells = new Map<string, Boat[]>();
   for (const boat of fleet) {
     const key = [boat.kind, Math.floor(boat.x / CELL), Math.floor(boat.z / CELL)].join();
@@ -47,18 +40,34 @@ export const boats: LayerFactory = async (gpu, { models, lap }) => {
   });
   const places = buffer(Float32Array.from([...cells.values()].flat().flatMap(({ kind, x, y, z, yaw, scale, seed }) => [x, y, z, yaw, scale, seed, meshes.get(kind)![0].length * scale, 0])), GPUBufferUsage.VERTEX);
 
-  function draw(pass: GPURenderPassEncoder, { eye }: FrameView, sees: Sees, pipeline: GPURenderPipeline, simple: number) {
-    pass.setPipeline(pipeline);
-    pass.setVertexBuffer(1, places);
-    let bound: unknown;
-    for (const { kind, first, count, middle, radius } of groups) {
-      const distance = Math.hypot(middle.x - eye.x, middle.z - eye.z) - radius;
-      if (distance > GONE || !sees(middle, radius)) continue;
-      const mesh = meshes.get(kind)![+(distance > simple)];
-      if (mesh !== bound) { pass.setVertexBuffer(0, mesh.vertices); pass.setIndexBuffer(mesh.indices, 'uint32'); bound = mesh; }
-      pass.drawIndexed(mesh.count, count, 0, 0, first);
-    }
-  }
+  return {
+    draw(pass: GPURenderPassEncoder, { eye }: FrameView, sees: Sees, pipeline: GPURenderPipeline, simple: number) {
+      pass.setPipeline(pipeline);
+      pass.setVertexBuffer(1, places);
+      let bound: unknown;
+      for (const { kind, first, count, middle, radius } of groups) {
+        const distance = Math.hypot(middle.x - eye.x, middle.z - eye.z) - radius;
+        if (distance > GONE || !sees(middle, radius)) continue;
+        const mesh = meshes.get(kind)![+(distance > simple)];
+        if (mesh !== bound) { pass.setVertexBuffer(0, mesh.vertices); pass.setIndexBuffer(mesh.indices, 'uint32'); bound = mesh; }
+        pass.drawIndexed(mesh.count, count, 0, 0, first);
+      }
+    },
+    dispose() { for (const resource of held) resource.destroy(); },
+  };
+});
+
+/** Yachts and small boats in the harbours of ../../circuit/boats.ts. */
+export const boats: LayerFactory = async (gpu, { models, lap }) => {
+  const { device } = gpu, { draw, dispose } = createFleet(device, models);
+  if (!draw) return { draw: {}, dispose };
+  const module = gpu.module('boats', gpu.lighting.wgsl, lap.wgsl, LIGHTING, roadMap, boatsSource), at = (shaderLocation: number, floats: number, offset: number): GPUVertexAttribute => ({ shaderLocation, offset: 4 * offset, format: `float32x${floats}` as GPUVertexFormat });
+  const buffers: GPUVertexBufferLayout[] = [{ arrayStride: 4 * HULL_FLOATS, attributes: [at(0, 3, 0), at(1, 3, 3), at(2, 4, 6)] }, { arrayStride: 4 * INSTANCE, stepMode: 'instance', attributes: [at(3, 4, 0), at(4, 4, 4)] }];
+  const nothing = bindings(device, 2, 'boats', {}), none = nothing.bind({});
+  const [solid, mirrored] = await Promise.all([
+    gpu.litPipelines('opaque', { label: 'boats', module, vertex: 'boat', fragment: 'boats', buffers }),
+    gpu.pipeline('mirror', { label: 'mirrored boats', module, vertex: 'mirroredBoat', fragment: 'reflectedBoat', buffers, groups: [nothing.layout, lap.layout] }),
+  ]);
   return {
     draw: {
       mirror(pass, view, sees) {
@@ -68,6 +77,6 @@ export const boats: LayerFactory = async (gpu, { models, lap }) => {
       },
       opaque: (pass, view, sees) => draw(pass, view, sees, solid[+view.floodlit], SIMPLE),
     },
-    dispose() { for (const resource of held) resource.destroy(); },
+    dispose,
   };
 };
