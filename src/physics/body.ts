@@ -195,13 +195,14 @@ export function moveCar(motion: Motion, r: Ride, spec: CarSpec, d: Demand, hold:
       // (ABS lets part of the braking go: what turned the wheel is what the disc took)
       if (disc > 0) work.braked[i] += (h * clamp(motor + coupling - fx + heavy * (tread - next), 0, braking) * (disc / braking) * Math.abs(tread + next)) / 2;
 
-      // rolling resistance, and what the wheel ploughs through
+      // rolling resistance, and what the wheel ploughs through: it slows the car without turning it, as in the original game
+      // (two wheels on the grass drew the nose there, by an angle of the front wheels that no key gives)
       const plough = load * spec.rollingResistance + ((mass * load) / normal) * hold.loose[i] * clamp(speed / 20, 0.15, 1);
       const pull = fx - (plough * along) / (speed + GENTLE);
       const forceU = front ? pull * cos - fy * sin : pull, forceV = front ? pull * sin + fy * cos : fy;
       ahead += forceU;
       aside += forceV;
-      moment += z * forceV + x * forceU;
+      moment += z * forceV + x * (front ? fx * cos - fy * sin : fx);
     }
 
     // the air, the plank on the road, a corner that drags

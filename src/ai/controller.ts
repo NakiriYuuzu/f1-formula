@@ -8,7 +8,7 @@
 import type { AIState, BuiltTrack, CarEntry, ControlInput, WorldState } from '../core/types';
 import type { AIMistake } from './types';
 import { angleDiff, clamp, clamp01, moveToward, nextRandom, worldToLocal } from '../core/math';
-import { MID_STOP, brakeBite, dampGrip, filmUnder, isCarHeld, demandFor, rubberGrip, tyrePressure } from '../physics/index';
+import { MID_STOP, brakeBite, dampGrip, filmUnder, isCarHeld, rubberGrip, steerFor, tyrePressure } from '../physics/index';
 import { forwardDistance, inRangeS, pitLaneOffsetAt, pitRampLength, pitZoneLength, poseAt, sampleAt } from '../track/track';
 import { PACE_MODE_FACTOR, difficulty01, highSpeedMargin, limitShare, wetBrakeFactor, wetMistakeFactor, wetPaceFactor, wetTechnique } from './pace';
 import { PIT_LINE_UP, REJOIN_RATE, brakingDecel, brakingLimit, capability, lateralLimit, scaleAero, kerbLineAt, kerbReachAt, lineCurvatureAt, rejoinSpeed, targetSpeedAt, wakeSpec, type SpeedProbe } from './profile';
@@ -197,9 +197,9 @@ export function steerToward(car: CarEntry, track: BuiltTrack, lateral: number, l
   return pursuitAngle(car, target.x, target.z);
 }
 
-/** The input that turns the front wheels to `angle` (rad): outright in an AI car, as a demand in a player's (physics/steering.ts). */
-export function steerTo(car: CarEntry, angle: number, grip = 1): Pick<ControlInput, 'steer' | 'wheel'> {
-  return isHuman(car) ? { steer: demandFor(car.phys, car.spec, angle, grip) } : { steer: 0, wheel: angle };
+/** The input that turns the front wheels to `angle` (rad): outright in an AI car, as a share of the lock in a player's (physics/steering.ts). */
+export function steerTo(car: CarEntry, angle: number): Pick<ControlInput, 'steer' | 'wheel'> {
+  return isHuman(car) ? { steer: steerFor(car.phys.speed, angle) } : { steer: 0, wheel: angle };
 }
 
 /** Racing within CHASE_GAP of the car ahead (from lap 2; not while neutralised or in the pit lane). */
@@ -651,7 +651,7 @@ export function driveAI(world: WorldState, car: CarEntry, track: BuiltTrack, dt:
   }
   // catch a sliding rear: opposite lock in the slide direction (+ = right)
   angle += Math.sign(slideR) * Math.min(0.12, CATCH_GAIN * Math.max(0, Math.abs(slideR) - CATCH_SLIP));
-  Object.assign(input, steerTo(car, angle, grip));
+  Object.assign(input, steerTo(car, angle));
 
   // pedals: brake feed-forward from the planned deceleration + P, throttle PI with anti-windup
   const err = target - v;

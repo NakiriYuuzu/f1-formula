@@ -41,7 +41,7 @@ import type { Wheel } from '../supernova/contract';
 import { cornerHeight, GRAIN } from '../physics/suspension';
 
 /** Bump whenever the messages, the simulation or the rules change: peers must predict the same race. */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 // ───────────────────────────── sequence numbers ─────────────────────────────
 

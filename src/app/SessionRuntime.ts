@@ -598,11 +598,10 @@ export class SessionRuntime {
       if (!this.humans.includes(v.carId)) continue;
       const pi = v.playerIndex;
       const raw = this.deps.input.getControl(pi);
-      if (raw.ersCycle) {
-        // the ERS assist picks the mode itself, so the key does nothing: tell the player
-        const car = this.client ? this.client.car : this.world.cars[getPlayerCarId(this.world, pi)];
-        if (car?.assists.ersAssist) this.hud.notifyErsAssist(pi);
-      }
+      const car = this.client ? this.client.car : this.world.cars[getPlayerCarId(this.world, pi)];
+      this.deps.input.setVehicleSpeed(pi, car?.phys.speed ?? null);
+      // the ERS assist picks the mode itself, so the key does nothing: tell the player
+      if (raw.ersCycle && car?.assists.ersAssist) this.hud.notifyErsAssist(pi);
       out[pi] = withPendingOneShots(raw, this.pending[pi] ?? null);
     }
     return out;

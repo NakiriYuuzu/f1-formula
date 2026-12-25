@@ -488,7 +488,7 @@ export interface ControlInput {
   throttle: number;
   /** 0..1 */
   brake: number;
-  /** how hard to turn: -1..1 of what the car can do at this speed (physics/steering.ts), + = right */
+  /** how far the wheel is turned: -1..1 of the lock at this speed (physics/steering.ts), + = right */
   steer: number;
   /** angle of the front wheels (rad, + = right) an AI car asks for in place of `steer` */
   wheel?: number;

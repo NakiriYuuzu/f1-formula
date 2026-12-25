@@ -40,7 +40,18 @@ export {
   type PadMenuInput,
   type PadReading,
 } from './gamepad';
-export { digitalSteerTarget, stepKeySteer, stepPedal } from './smoothing';
+export {
+  STEER_RAMP_RATE,
+  STEER_RAMP_RATE_HIGH,
+  STEER_RAMP_RATE_LOW,
+  STEER_RAMP_SPEED_HIGH,
+  STEER_RAMP_SPEED_LOW,
+  STEER_RETURN_RATE,
+  digitalSteerTarget,
+  stepDigitalSteer,
+  stepPedal,
+  steerRampRate,
+} from './smoothing';
 
 /** What the HUD needs to know about input, per frame (HudFrameInfo.input). */
 export interface HudInput {
@@ -284,6 +295,11 @@ export class InputManager {
   /** What a player's hands do now, before the ramps getControl reads. */
   hands(playerIndex: 0 | 1): Hands {
     return this.core.hands(playerIndex);
+  }
+
+  /** Speed (m/s) of a player's car, once per frame: how fast the steering keys turn the wheel depends on it. */
+  setVehicleSpeed(playerIndex: 0 | 1, speed: number | null): void {
+    this.core.setVehicleSpeed(playerIndex, speed);
   }
 
   /** Non-driving actions pressed since the last call (pause, camera, flashback, mfd, pitRequest, fullscreen, hud, ...). */

@@ -13,15 +13,18 @@ export interface SlipHold {
   floor: number;
 }
 
-/** The rear keeps some of its cornering grip under braking. */
+/**
+ * The rear keeps some of its cornering grip under braking, and under power more than its share of it, as in the original game:
+ * with a key held and the foot flat its tyres stay short of their peak aside.
+ */
 export const ABS: { front: SlipHold; rear: SlipHold } = {
   front: { hold: 0.88, bias: 1, floor: 0.25 },
   rear: { hold: 0.65, bias: 1, floor: 0.05 },
 };
 export const TRACTION: Record<TractionControl, SlipHold | null> = {
   off: null,
-  medium: { hold: 0.95, bias: 1, floor: 0.05 },
-  full: { hold: 0.85, bias: 1, floor: 0.05 },
+  medium: { hold: 0.95, bias: 1.5, floor: 0.05 },
+  full: { hold: 0.85, bias: 1.5, floor: 0.05 },
 };
 
 /** Time (s) the control takes to bring a wheel to its target slip. */

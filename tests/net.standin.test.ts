@@ -68,12 +68,11 @@ const damage = (world: WorldState, id: number): number => {
   return d.frontWing + d.rearWing + d.floor + d.suspension;
 };
 
-/** A player at his keyboard: the keys that bring what he gives nearer to what a driver would, looked at every twentieth of a second. */
+/** A player at his keyboard: the keys that bring what he gives nearer to what a driver would, looked at in every picture. */
 class Player {
   readonly input = new InputCore(DEFAULT_SETTINGS);
   /** s until he acts on what he sees */
   blind = 0;
-  private frames = 0;
   /** (a mind of his own: the one in the car is the game's driver's) */
   private readonly ai: CarEntry['ai'];
 
@@ -92,10 +91,9 @@ class Player {
       this.blind -= FRAME;
       return;
     }
-    if (this.frames++ % 3 > 0) return;
     const { ai } = car;
     car.ai = this.ai;
-    const { steer: turn, throttle, brake } = computeAIInput(world, car, track, 3 * FRAME);
+    const { steer: turn, throttle, brake } = computeAIInput(world, car, track, FRAME);
     car.ai = ai;
     const { steer } = this.input.getControl(0);
     this.key('KeyD', steer < (turn > 0.04 ? turn : turn - 0.3));
@@ -113,7 +111,10 @@ function hostPage(layoutId: string, cars = 6) {
   const car = world.cars[getPlayerCarId(world, 0)]!;
   const player = new Player(car);
   const scene = { render: () => undefined, getCameraPosition: () => ({ x: 0, y: 0, z: 0 }), setRacingLine: () => undefined, dispose: () => undefined } as unknown as RaceView;
-  const page: Record<string | symbol, unknown> = { consumePadSteps: () => [], getControl: () => player.input.getControl(0), hands: () => player.input.hands(0), isHeld: () => false };
+  const page: Record<string | symbol, unknown> = {
+    consumePadSteps: () => [], getControl: () => player.input.getControl(0), hands: () => player.input.hands(0), isHeld: () => false,
+    setVehicleSpeed: (_: number, speed: number | null) => player.input.setVehicleSpeed(0, speed),
+  };
   const deps = { uiRoot: anything, audio: anything, settings: () => DEFAULT_SETTINGS, input: new Proxy(page, { get: (t, k) => t[k] ?? anything }) } as unknown as SessionDeps;
   const runtime = new SessionRuntime(deps, world, { returnTo: 'online', weekendQueue: [], round: null, storyId: null } as SessionContext, track, scene, {
     role: 'host', session: 1, players: [{ playerIndex: 1, name: 'Ann', transport: far }],

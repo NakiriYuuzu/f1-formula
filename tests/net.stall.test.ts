@@ -45,8 +45,9 @@ describe('a host that stands still', () => {
   }, 240_000);
 
   test('carried on along the road meanwhile, the cars of a pack do not drive into one another', () => {
-    // eight races, five stops of a second in each: 28 pictures of a pair (each car carried on for itself: 378)
-    const seen = [1, 2, 3, 4, 5, 6, 7, 8].reduce((n, seed) => n + inOneAnother(simulate('host-s1000', 'now', seed)), 0);
-    expect(seen).toBeLessThan(60);
-  }, 240_000);
+    // sixteen races, five stops of a second in each: 82 pictures of a pair, 63 of them of three cars that change sides meanwhile
+    // in one race (each car carried on for itself: 561)
+    const seen = Array.from({ length: 16 }, (_, i) => i + 1).reduce((n, seed) => n + inOneAnother(simulate('host-s1000', 'now', seed)), 0);
+    expect(seen).toBeLessThan(120);
+  }, 480_000);
 });

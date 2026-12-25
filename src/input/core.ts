@@ -6,7 +6,7 @@ import { clamp } from '../core/math';
 import type { ControlInput, KeyAction, Settings } from '../core/types';
 import { buildBindingTable, resolveKey, type BindingTable, type InputAction } from './bindings';
 import { PAD_MENU_BUTTONS, buttonPressed, padsForPlayer, readPad, readPadSteps, type GamepadLike, type PadMenuInput } from './gamepad';
-import { digitalSteerTarget, keysAtRest, stepKeySteer, stepPedal, type KeySteer } from './smoothing';
+import { digitalSteerTarget, stepDigitalSteer, stepPedal, steerRampRate } from './smoothing';
 import type { TouchReading } from './touch';
 
 /** The last deliberate input: picks glyphs and wording everywhere. Mouse use counts as keyboard. */
@@ -83,11 +83,11 @@ function analogHeld(pad: { throttle: number; brake: number; steer: number }, act
 }
 
 interface PlayerState {
-  steerKb: KeySteer;
-  /** the steering key or button that went down last (-1 left, +1 right) */
-  steerLast: number;
+  steerKb: number;
   throttleKb: number;
   brakeKb: number;
+  /** speed (m/s) of the car for the ramp of the steering keys; null = unknown */
+  speed: number | null;
   pad: PadState;
   latches: Record<LatchFlag, boolean>;
 }
@@ -101,7 +101,7 @@ function emptyPad(): PadState {
 }
 
 function createPlayer(): PlayerState {
-  return { steerKb: keysAtRest(), steerLast: 0, throttleKb: 0, brakeKb: 0, pad: emptyPad(), latches: emptyLatches() };
+  return { steerKb: 0, throttleKb: 0, brakeKb: 0, speed: null, pad: emptyPad(), latches: emptyLatches() };
 }
 
 export type InputCoreSettings = Pick<Settings, 'keyBindings' | 'keyBindingsP2' | 'deadzone' | 'steeringSensitivity'>;
@@ -210,17 +210,24 @@ export class InputCore {
     for (const action of touch?.presses ?? []) this.press(action, 0);
     for (const playerIndex of [0, 1] as const) {
       const p = this.players[playerIndex];
-      const target = digitalSteerTarget(this.isDigitalHeld('steerLeft', playerIndex), this.isDigitalHeld('steerRight', playerIndex), p.steerLast);
-      stepKeySteer(p.steerKb, target, step, this.sensitivity);
+      p.steerKb = stepDigitalSteer(p.steerKb, this.steerKey(playerIndex), step, this.sensitivity, steerRampRate(p.speed));
       p.throttleKb = stepPedal(p.throttleKb, this.isDigitalHeld('throttle', playerIndex), step);
       p.brakeKb = stepPedal(p.brakeKb, this.isDigitalHeld('brake', playerIndex), step);
     }
   }
 
-  /** The keys and fingers that are down as of the last update, the stick and the triggers. */
+  /**
+   * Speed (m/s) of a player's car: the steering keys turn the wheel out faster in a slow car and slower in a fast one
+   * (steerRampRate). null / not finite = unknown (STEER_RAMP_RATE). Kept across reset().
+   */
+  setVehicleSpeed(playerIndex: 0 | 1, speed: number | null): void {
+    this.players[playerIndex].speed = speed !== null && Number.isFinite(speed) ? Math.abs(speed) : null;
+  }
+
+  /** The keys and fingers that are down, the stick and the triggers as of the last update. */
   hands(playerIndex: 0 | 1): Hands {
     const held = (action: KeyAction): number => (this.isDigitalHeld(action, playerIndex) ? 1 : 0);
-    return this.withAnalog(playerIndex, { steer: this.players[playerIndex].steerKb.key, throttle: held('throttle'), brake: held('brake') });
+    return this.withAnalog(playerIndex, { steer: this.steerKey(playerIndex), throttle: held('throttle'), brake: held('brake') });
   }
 
   /** What the keys give, or the stick, a trigger or the steering finger where that is more. */
@@ -240,7 +247,7 @@ export class InputCore {
     const p = this.players[playerIndex];
     const latches = p.latches;
     const control: ControlInput = {
-      ...this.withAnalog(playerIndex, { steer: p.steerKb.demand, throttle: p.throttleKb, brake: p.brakeKb }),
+      ...this.withAnalog(playerIndex, { steer: p.steerKb, throttle: p.throttleKb, brake: p.brakeKb }),
       shiftUp: latches.shiftUp,
       shiftDown: latches.shiftDown,
       drsPressed: latches.drsPressed,
@@ -302,7 +309,7 @@ export class InputCore {
     this.touchSteer = 0;
     this.touchHeld = NO_FINGERS;
     for (const p of this.players) {
-      p.steerKb = keysAtRest();
+      p.steerKb = 0;
       p.throttleKb = 0;
       p.brakeKb = 0;
       p.pad = emptyPad();
@@ -327,9 +334,12 @@ export class InputCore {
     return this.isKeyHeld(action, playerIndex) || (playerIndex === 0 && this.touchHeld.has(action));
   }
 
+  /** The steering key that is down: -1 left, +1 right, 0 none or both. */
+  private steerKey(playerIndex: 0 | 1): number {
+    return digitalSteerTarget(this.isDigitalHeld('steerLeft', playerIndex), this.isDigitalHeld('steerRight', playerIndex));
+  }
+
   private press(action: KeyAction, playerIndex: 0 | 1): void {
-    if (action === 'steerLeft') this.players[playerIndex].steerLast = -1;
-    if (action === 'steerRight') this.players[playerIndex].steerLast = 1;
     const latch = LATCH_FOR_ACTION[action];
     if (latch) {
       this.players[playerIndex].latches[latch] = true;

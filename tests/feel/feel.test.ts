@@ -2,7 +2,9 @@
  * Is the car good to drive? The few numbers of tools/bench/feel that tell a car the player liked from one he did not:
  * the original game (b0c1758) keeps every limit here; ef4fa75 ("it slides too easily, turning left and right stutters")
  * breaks those on slides and stutter; 8f25506 ("numb; after full lock it sways left and right") those on answer and sway;
- * 42651c0 ("left, right, left, right makes the whole car sway and harder to control") those on left and right in turn.
+ * 42651c0 ("left, right, left, right makes the whole car sway and harder to control") those on left and right in turn;
+ * 5a22dda ("left and right were best in the first game") the one on what a tap of a key does. Those in the rain no player has
+ * judged: they hold what the original game's steering lost on today's tyres before the front wheels gave way with the rear ones.
  * All of it on the keys through the game's own input code at 60 pictures a second, unless a line says otherwise.
  *
  * FEEL_ROOT=<checkout or archive> judges another tree. Its numbers beside the judged ones: bun tools/bench/feel/score.ts <root>.
@@ -64,15 +66,15 @@ describe('left, right, left, right on the keys', () => {
     expect(tooMuch('wander4')).toEqual([]);
   });
 
-  test('a bend held by tapping, by 24 people: the car sways no more than the original game', () => {
-    // b0c1758 3.3 to 4.5 deg/s, ef4fa75 8.1 to 8.5, 42651c0 4.9 to 5.3
+  test('a bend held by tapping, by 24 people: the car sways little more than in the original game', () => {
+    // b0c1758 3.3 to 4.5 deg/s, its steering on today's car 3.4 to 5.1, ef4fa75 8.1 to 8.5, 42651c0 4.9 to 5.3
     expect(tooMuch('held')).toEqual([]);
   }, 20_000);
 
-  test('a lane change, by 24 people: no more to and fro and no further from the line than the original game', () => {
-    // at 80, 150 and 220 km/h: b0c1758 6.4, 4.7 and 2.8 deg/s, ef4fa75 10.2, 10.7 and 6.8, 42651c0 6.0, 4.3 and 3.3
+  test('a lane change, by 24 people: little more to and fro and no further from the line than in the original game', () => {
+    // at 80, 150 and 220 km/h: b0c1758 6.4, 4.7 and 2.8 deg/s, its steering on today's car 6.6, 4.9 and 3.0, ef4fa75 10.2, 10.7 and 6.8
     expect(tooMuch('laneFast')).toEqual([]);
-    // b0c1758 .22 to .33 m, ef4fa75 .37 to .40, 8f25506 .31 to .40, 42651c0 .20 to .30
+    // b0c1758 .22 to .33 m, its steering on today's car .25 to .34, ef4fa75 .37 to .40, 8f25506 .31 to .40
     expect(tooMuch('laneOff')).toEqual([]);
   }, 20_000);
 
@@ -105,6 +107,11 @@ describe('through the gears', () => {
 });
 
 describe('it answers', () => {
+  test('a key tapped for a tenth of a second turns the car as far as in the original game', () => {
+    // 4.3, 3.5, 2.3 and 1.4 degrees there; 5a22dda 3.0, 2.3, 2.1 and 2.1, 42651c0 5.0, 3.6, 3.3 and 3.2
+    expect(tooMuch('tap')).toEqual([]);
+  });
+
   test('half a stick: the car turns within a sixth of a second', () => {
     // b0c1758 .08 to .12 s, 8f25506 .23 to .77 s
     for (const v of FAST) expect(step(tree, 'intermediate', skill, v, 'half').yaw.t90).toBeLessThan(0.16);
@@ -140,6 +147,19 @@ describe('out of full lock', () => {
   });
 });
 
+describe('in the rain with the foot flat', () => {
+  test('a key let go: the car straightens by itself, after a tap as after full lock', () => {
+    // b0c1758 .15 to 1.3 s, 5a22dda .13 to .43, 8f25506 .7 s to never
+    expect(tooMuch('rainTap')).toEqual([]);
+    expect(tooMuch('rainGo')).toEqual([]);
+  });
+
+  test('a key held: the rear tyres stay short of their peak', () => {
+    // b0c1758 55 to 57 %, 5a22dda 85, ef4fa75 up to 113
+    expect(tooMuch('rainRear')).toEqual([]);
+  });
+});
+
 describe('it stays on the road', () => {
   test('pedals, kerbs and puddles in a bend do not turn it round, assists on', async () => {
     const run = await upsets(tree);
@@ -149,11 +169,12 @@ describe('it stays on the road', () => {
     }
   }, 20_000);
 
-  test('laps at 95 % of the pace: no spins, and the nose does not shake', () => {
-    // spins per 100 km: b0c1758 0, ef4fa75 90. The nose swings back 2 times a bend on the pad in b0c1758, 24 in 128abd9
-    const laps = (device: 'keys' | 'pad') => tally(['silverstone', 'monaco', 'hungaroring'].map((id) => drive(tree, { id, device, share: 0.95, condition: 'dry', preset: 'intermediate', fps: 60 })));
-    expect(laps('keys').spins).toBe(0);
-    const pad = laps('pad');
+  test('laps at 95 % of the pace, dry and in the rain: no spins, hardly a wheel off the road, and the nose does not shake', () => {
+    // b0c1758 and 5a22dda never spin nor leave the road; ef4fa75 spins 74 times in 100 km, 8f25506 is off the road for 15 s a lap in the rain
+    expect(tooMuch('laps')).toEqual([]);
+    expect(tooMuch('rainLaps')).toEqual([]);
+    // the nose swings back 2 times a bend on the pad in b0c1758, 24 in 128abd9
+    const pad = tally(['silverstone', 'monaco', 'hungaroring'].map((id) => drive(tree, { id, device: 'pad', share: 0.95, condition: 'dry', preset: 'intermediate', fps: 60 })));
     expect(pad.spins).toBe(0);
     expect(pad.wobbles).toBeLessThan(10);
   }, 20_000);

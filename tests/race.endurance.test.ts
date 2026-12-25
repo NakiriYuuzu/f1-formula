@@ -257,6 +257,8 @@ describe('refuelling', () => {
   test('the fill is limited by the tank; the stop lasts the longer of the tyre change and the fill', () => {
     const r = start({ cars: 4, minutes: 8 });
     const w = r.world;
+    // (a touch at the start would put a repair on top of either)
+    w.config.rules.damage = 'off';
     const tank = (id: number): number => fuelTank(w.cars[id]!.spec, r.track);
     // on lap 2: car 0 asks for more than the tank holds, car 1 for no fuel, car 2 for a top-up shorter than any tyre change
     const before = new Map<number, number>();

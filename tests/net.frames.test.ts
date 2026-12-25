@@ -16,7 +16,8 @@ import { HostSession } from '../src/net/host';
 import { ClientSession } from '../src/net/client';
 import { FixedStepClock, ONLINE_MAX_BACKLOG, ONLINE_MAX_FRAME_DT, ONLINE_MAX_SUBSTEPS } from '../src/app/clock';
 import { LoopbackNetwork } from '../src/net/loopback';
-import { SessionRuntime, type SessionDeps } from '../src/app/SessionRuntime';
+import { ReplayRuntime, type ReplayDeps } from '../src/app/ReplayRuntime';
+import { SessionRuntime, type ReplayPackage, type SessionDeps } from '../src/app/SessionRuntime';
 import type { RaceView } from '../src/app/sceneCars';
 import type { SessionContext } from '../src/meta/context';
 
@@ -158,6 +159,25 @@ describe('the frames a guest sees', () => {
     expect(stood).toBe(0);
     expect(worst).toBeLessThan(0.15);
   });
+});
+
+test('the view says which refreshes of the screen get a frame, but the rest of a race that is over for the player is worked out in all of them', () => {
+  const track = getLayout('monza');
+  const cfg = { ...config(), mode: 'grandPrix' as const, players: config().players.slice(0, 1), grid: config().grid.map((e, i) => ({ ...e, playerIndex: i === 0 ? 0 : -1 })) };
+  const world = createWorld(cfg, track);
+  const scene = { render: () => undefined, getCameraPosition: () => ({ x: 0, y: 0, z: 0 }), setRacingLine: () => undefined, dispose: () => undefined, due: (at: number) => at % 2 === 0 } as unknown as RaceView;
+  const input = new Proxy({ consumePadSteps: () => [], getControl: () => ({ ...COAST_INPUT }), isHeld: () => false } as Record<string | symbol, unknown>, { get: (t, k) => t[k] ?? anything });
+  const deps = { uiRoot: anything, audio: anything, settings: () => DEFAULT_SETTINGS, input, fastForwardStarted: () => undefined } as unknown as SessionDeps;
+  const race = new SessionRuntime(deps, world, { returnTo: 'main', weekendQueue: [], round: null, storyId: null } as SessionContext, track, scene);
+  (race as unknown as { hud: unknown }).hud = anything;
+  expect([race.due(1), race.due(2)]).toEqual([false, true]);
+  world.cars[getPlayerCarId(world, 0)]!.status = 'retired';
+  for (let i = 0; i < 60 * 30 && !race.fastForwarding; i++) race.frame(1 / 60, 60, []);
+  expect(race.fastForwarding).toBe(true);
+  expect([race.due(1), race.due(2)]).toEqual([true, true]);
+  race.dispose();
+  const replay = new ReplayRuntime(deps as unknown as ReplayDeps, { clip: { times: [], frames: [] }, track, focusCarId: 0 } as unknown as ReplayPackage, world, scene, () => undefined);
+  expect([replay.due(1), replay.due(2)]).toEqual([false, true]);
 });
 
 describe('the safety car between two steps', () => {

@@ -34,7 +34,7 @@ export class Driver {
     const s = p.s + 8 + 0.42 * p.speed, aim = tracks.poseAt(track, s, at(track.racingLine, s));
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), ahead = (aim.x - p.x) * sin + (aim.z - p.z) * cos, right = (aim.z - p.z) * sin - (aim.x - p.x) * cos;
     const bend = (2 * right) / Math.max(1, ahead * ahead + right * right);
-    let want = math.clamp((bend * p.speed) / physics.turnLimit(car.spec, p.speed), -1, 1);
+    let want = physics.steerFor(p.speed, Math.atan(bend * car.spec.wheelbase));
     if (this.weave > 0) want = Math.floor(t / this.weave) % 2 ? 1 : -1;
     // the ramp of the keys as he feels it
     this.steer += math.clamp((this.held('right') ? 1 : this.held('left') ? -1 : 0) - this.steer, -5 * dt, 5 * dt);

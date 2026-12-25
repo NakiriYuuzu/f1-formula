@@ -152,7 +152,8 @@ function requestWithdrawn() {
 /**
  * Two guests come in on the same lap, take their foot off the throttle in the box and press it again WAIT s after the stop. For each:
  * the seconds without its light meanwhile, and with another one than on the host; from its foot on the throttle to the car
- * moving on the host, and from there to it moving in its own picture; and the drawn car's worst frame.
+ * moving on the host (but for the time its light is red then: the other one drives past), and from there to it moving in its
+ * own picture; and the drawn car's worst frame.
  */
 const WAIT = 4;
 function waitInBox(pitAssist: boolean) {
@@ -166,7 +167,7 @@ function waitInBox(pitAssist: boolean) {
     const guest = new ClientSession(cfg, track, 1, seat, c);
     return {
       guest, car: world.cars[guest.carId]!, servedAt: Infinity, movedAt: Infinity, seenAt: Infinity, outAt: Infinity,
-      dark: 0, wrong: 0, worst: 0, last: null as { x: number; z: number; speed: number } | null,
+      dark: 0, wrong: 0, red: 0, worst: 0, last: null as { x: number; z: number; speed: number } | null,
     };
   });
   let asked = false;
@@ -198,6 +199,7 @@ function waitInBox(pitAssist: boolean) {
       const [light, there] = [boxRelease(guest.world, track, guest.car!), boxRelease(world, track, car)];
       if (waiting && !light) x.dark += SIM_DT;
       if (waiting && light !== there) x.wrong += SIM_DT;
+      if (world.time >= x.servedAt + WAIT && there === 'red') x.red += SIM_DT;
       if (steps % 2 !== 0) return;
       const own = guest.renderFrame(2 * SIM_DT).cars.find((c) => c.carId === guest.carId)!;
       if (x.servedAt < Infinity && x.seenAt === Infinity && own.speed > 0.05) x.seenAt = world.time;
@@ -206,7 +208,7 @@ function waitInBox(pitAssist: boolean) {
     });
     net.advance(SIM_DT * 1000);
   }
-  return seats.map((x) => ({ out: x.outAt < Infinity, dark: x.dark, wrong: x.wrong, host: x.movedAt - x.servedAt - WAIT, seen: x.seenAt - x.movedAt, worst: x.worst }));
+  return seats.map((x) => ({ out: x.outAt < Infinity, dark: x.dark, wrong: x.wrong, host: x.movedAt - x.servedAt - WAIT - x.red, seen: x.seenAt - x.movedAt, worst: x.worst }));
 }
 
 /** A guest comes in and his page falls silent as the car stops, the line still open. Seconds from there to his car moving, and to it being out of the pits. */

@@ -68,7 +68,7 @@ export function replay(game: Game, recording: Recording, window = 0): Replay {
     here: { steer: column(), wheel: column(), yawRate: column(), slip: column(), speed: column(), x: column(), z: column(), yaw: column() },
   };
   const f4 = Math.fround;
-  let k = 0, from = 0, asked = 0, strayed = false;
+  let k = 0, first = 0, picture = 0, from = 0, asked = 0, strayed = false;
 
   const getControl = play.input.getControl.bind(play.input);
   play.input.getControl = (player: number) => {
@@ -131,26 +131,29 @@ export function replay(game: Game, recording: Recording, window = 0): Replay {
       }
       case 'mark': out.marks.push(note); break;
       case 'state': {
-        const { phys } = play.car;
+        const { phys } = play.car, same = JSON.stringify(phys) === JSON.stringify(note.phys);
         out.states++;
-        if (JSON.stringify(phys) === JSON.stringify(note.phys)) out.same++;
+        if (same) out.same++;
         if (window > 0 && (strayed || (note.s - from) * game.step >= window - 1e-6)) {
           if (strayed) from = note.s;
           else close(note.s);
           strayed = false;
           put(phys, note.phys as Record<string, unknown>, fresh, unknown);
+          // how fast a steering key turns the wheel goes by the speed of the car: where another one has brought it goes too
+          const keys = play.input.core.players[0];
+          if (!same && typeof keys.steerKb === 'number') Object.assign(keys, { steerKb: step.steer[note.s - 1] ?? 0, speed: step.speed[picture - 1] ?? 0 });
         }
         break;
       }
     }
   }
 
-  let next = 0, first = 0;
+  let next = 0;
   for (let f = 0; f < frame.n; f++) {
     // keys and orders before this picture; what the keys made of it in the middle comes after it: nothing there steps the car
     while (next < notes.length && notes[next]!.f <= f && !(notes[next]!.in && notes[next]!.f === f)) again(notes[next++]!);
     clock.now = frame.at[f]!;
-    k = first;
+    k = picture = first;
     play.frame(frame.sim[f]!, []);
     first += frame.steps[f]!;
     if (k !== first) out.otherSteps++;

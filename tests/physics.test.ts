@@ -19,7 +19,6 @@ import {
   setCarHeld,
   speedForRpm,
   stepCarPhysics,
-  demandFor,
   tyreGrip,
   warmTyres,
 } from '../src/physics/index';
@@ -606,7 +605,7 @@ describe('tyres', () => {
     const env = makeEnv();
     for (let i = 0; i < 30 / SIM_DT; i++) {
       const throttle = Math.min(1, Math.max(0, (60 - car.speed) * 0.5));
-      stepCarPhysics(car, spec, makeInput({ throttle, wheel: Math.sin(i * SIM_DT) * 0.03 }), env, SIM_DT);
+      stepCarPhysics(car, spec, makeInput({ throttle, wheel: Math.sin(i * SIM_DT) * 0.035 }), env, SIM_DT);
     }
     const tread = (): number => car.tire.tread.reduce((a, t) => a + t / 4, 0);
     const hot = tread();

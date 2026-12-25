@@ -4,11 +4,12 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_SETTINGS } from '../src/core/defaults';
+import { kmhToMs } from '../src/core/math';
 import type { KeyAction, Settings, TouchSteering } from '../src/core/types';
 import { InputCore } from '../src/input/core';
 import { stickToSteer, type GamepadLike } from '../src/input/gamepad';
 import { InputManager } from '../src/input/index';
-import { PEDAL_RAMP_RATE, keysAtRest, stepKeySteer } from '../src/input/smoothing';
+import { PEDAL_RAMP_RATE, STEER_RAMP_RATE_HIGH } from '../src/input/smoothing';
 import {
   NO_TOUCH,
   STEER_CONTROL,
@@ -119,15 +120,16 @@ describe('InputCore with touch', () => {
     expect(byFinger.getControl(0).throttle).toBe(0);
   });
 
-  test('◀ held steers as the key does', () => {
+  test('◀ held follows the speed-sensitive steering ramp', () => {
     const core = new InputCore(settings());
+    core.setVehicleSpeed(0, kmhToMs(300));
     const touch = driver('buttons');
     touch.down(1, button('steerLeft', 'steerLeft', true));
     core.update(0.1, [], touch.read(0.1));
-    expect(core.getControl(0).steer).toBe(stepKeySteer(keysAtRest(), -1, 0.1));
+    expect(core.getControl(0).steer).toBeCloseTo(-STEER_RAMP_RATE_HIGH * 0.1, 9);
   });
 
-  test('▶ taken by one thumb before the other is off ◀ steers right, also after a flashback', () => {
+  test('▶ taken by one thumb while the other is still on ◀: straight ahead until one is off, as with the keys', () => {
     const core = new InputCore(settings());
     const touch = driver('buttons');
     const run = (frames: number): number => {
@@ -137,11 +139,9 @@ describe('InputCore with touch', () => {
     touch.down(1, button('steerLeft', 'steerLeft', true));
     expect(run(30)).toBe(-1);
     touch.down(2, button('steerRight', 'steerRight', true));
+    expect(run(30)).toBe(0);
+    touch.up(1);
     expect(run(30)).toBe(1);
-    core.reset();
-    expect(run(30)).toBe(1);
-    touch.up(2);
-    expect(run(30)).toBe(-1);
   });
 
   test('steer is the largest magnitude of pad, keyboard and touch', () => {
@@ -157,7 +157,7 @@ describe('InputCore with touch', () => {
     const keyWins = new InputCore(settings());
     keyWins.keyDown('KeyA');
     keyWins.update(0.1, [], reading({ steer: 0.1 }));
-    expect(keyWins.getControl(0).steer).toBe(stepKeySteer(keysAtRest(), -1, 0.1));
+    expect(keyWins.getControl(0).steer).toBeCloseTo(-0.4, 9);
   });
 
   test('a non-finite or out-of-range touch steer is clamped, never passed on', () => {

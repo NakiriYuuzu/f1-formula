@@ -133,9 +133,9 @@ export function createCarSpec(team: Pick<TeamDef, 'rating' | 'dirtyAir' | 'drag'
     fuelCapacity: BASE.fuelCapacity,
     maxSteer: 0.42,
     cgHeight: 0.3,
-    yawInertia: nominalMass * cgToFront * cgToRear * 0.385, // 1050 kg·m²: the engine and tanks sit at the middle
+    yawInertia: nominalMass * cgToFront * cgToRear * 0.9, // 2450 kg·m², the original game's: with 1050 the car swayed when a key was tapped
     baseMu: 2.0 * trim.grip * (1 - 0.15 * (1 - chassis)) * (1 + 0.004 * g('suspension')),
-    rearGrip: 1.1,
+    rearGrip: 1.159, // the original game's: a car driven too hard pushes wide; with 1.1 it turned round on the keys
     diffLock: clamp01((diff - 10) / 90),
     brakeBias: bias / 100,
     maxBrakeForce: 42_000 * (1 + 0.006 * g('brakes')),

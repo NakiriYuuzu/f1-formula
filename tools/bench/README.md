@@ -141,7 +141,7 @@ bun tools/bench/record/cost.ts                                   # what recordin
 bun tools/bench/feel/score.ts <root> [--judge <name>]
 ```
 
-The 26 numbers that decide how a source tree feels on the keys, beside those of the builds the player has judged (`feel/judged.json`), each with its verdict. About five seconds. `--judge <name>` stores the numbers of a build: do that whenever the player has judged a new one.
+The 31 numbers that decide how a source tree feels on the keys, beside those of the builds the player has judged (`feel/judged.json`), each with its verdict. About five seconds. `--judge <name>` stores the numbers of a build: do that whenever the player has judged a new one.
 
 ## Music: what the game plays, without a browser
 

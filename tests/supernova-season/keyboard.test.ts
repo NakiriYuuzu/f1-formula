@@ -17,8 +17,8 @@ afterAll(() => {
 
 const { FILM_GRID } = await import('../../src/data/filmGrid');
 const { ASSIST_PRESETS, DEFAULT_ASSISTS, DEFAULT_RULES, DEFAULT_SETUP, SIM_DT } = await import('../../src/core/defaults');
-const { keysAtRest, stepKeySteer, stepPedal } = await import('../../src/input/smoothing');
-const { turnLimit } = await import('../../src/physics');
+const { steerRampRate, stepDigitalSteer, stepPedal } = await import('../../src/input/smoothing');
+const { steerFor } = await import('../../src/physics');
 const { createWorld, stepWorld } = await import('../../src/race');
 const { poseAt, sampleAt } = await import('../../src/track/track');
 
@@ -40,7 +40,6 @@ function keyLaps(layoutId: string, share: number) {
   );
   const car = world.cars[0]!;
   const p = car.phys;
-  const keys = keysAtRest();
   let steer = 0, key = 0, throttle = 0, brake = 0, go = true, stop = false;
   let laps = 0, spins = 0, hits = 0;
   for (let i = 0; laps < 2 && world.time < track.referenceLapTime * 3; i++) {
@@ -51,13 +50,13 @@ function keyLaps(layoutId: string, share: number) {
       const ahead = (aim.x - p.x) * Math.sin(p.yaw) + (aim.z - p.z) * Math.cos(p.yaw);
       const right = (aim.z - p.z) * Math.sin(p.yaw) - (aim.x - p.x) * Math.cos(p.yaw);
       const arc = (2 * right) / (ahead * ahead + right * right);
-      const wanted = Math.max(-1, Math.min(1, (arc * p.speed) / turnLimit(car.spec, p.speed, 1, p.fuelKg) + arc * p.speed + p.yawRate));
+      const wanted = Math.max(-1, Math.min(1, steerFor(p.speed, Math.atan(arc * car.spec.wheelbase)) + arc * p.speed + p.yawRate));
       key = steer * wanted < 0 || Math.abs(wanted) > Math.abs(steer) + 0.08 ? Math.sign(wanted) : 0;
       const target = share * Math.min(...[0, 0.05, 0.1, 0.15].map((dt) => sampleAt(track, track.speedProfile, p.s + p.speed * dt)));
       stop = p.speed > target + 0.7;
       go = p.speed < target - 0.3;
     }
-    steer = stepKeySteer(keys, key, SIM_DT);
+    steer = stepDigitalSteer(steer, key, SIM_DT, 1, steerRampRate(p.speed));
     throttle = stepPedal(throttle, go, SIM_DT);
     brake = stepPedal(brake, stop, SIM_DT);
     const input = { throttle, brake, steer, shiftUp: false, shiftDown: false, drsPressed: false, ersCycle: false, limiterToggle: false, overtakeHeld: false };

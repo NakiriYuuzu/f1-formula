@@ -179,6 +179,15 @@ export function release(tree: Tree, preset: Preset, kmh: number, hold: number, t
   return { ...sway(log, Math.max(peak, 0.05), DT), slip: maxAbs(log.map((x) => x.beta)) * DEG, runs: log.at(-1)!.yaw - yaw };
 }
 
+/** Foot flat in the rain, a key down for `hold` seconds, then let go: how long (s) the car goes on turning, how far its rear tyres slide aside at most (share of their peak), and when it has turned round. */
+export function flatOut(tree: Tree, preset: Preset, kmh: number, hold: number, condition: Condition = 'rain') {
+  const pad = new tree.Pad(preset, kmh, condition), { DT } = tree, log: Reading[] = [];
+  for (let i = 0; i < 0.5 / DT; i++) pad.step(control(1, 0, 0));
+  const cockpit = new Cockpit(tree, 'keys', dice(7));
+  while (cockpit.t < hold + 3) cockpit.frame(1 / 60, pad.phys.speed, { steer: cockpit.t < hold - 1e-6 ? 1 : 0, throttle: 0, brake: 0 }, (input) => log.push(pad.step(control(1, 0, input.steer))));
+  return { runs: Math.max(0, (log.findLastIndex((x) => Math.abs(x.r) > 0.02) + 1) * DT - hold), rear: maxAbs(log.map((x) => x.rear)) / tree.peak(pad.spec), spin: spinAt(log) };
+}
+
 /**
  * How he does it: closes the gap at this rate (1/s), leaves alone what is smaller than this (rad), looks this far ahead
  * (s). Tuned once on the original game, whose cars its players held straight: there he is straight after 0.5 to 0.8 s

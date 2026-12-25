@@ -1,19 +1,22 @@
 /**
  * Digital (keyboard) axis smoothing (pure). Keys are on/off; these ramps turn them into progressive inputs.
- * Steering: a key that goes down or comes up is a tap at first and moves the demand little; the longer it stays so, the
- * faster the demand follows. The same law holds both ways, so that a key tapped evenly keeps the turn it has. Only the
- * other key is an order from its first moment: it takes the demand back to the centre at once.
+ * Steering: ramps toward ±1 at ~4/s (speed-dependent when the vehicle speed is known: ~6/s at low speed down to
+ * ~2.5/s near 300 km/h), returns to centre faster (~6/s at any speed), and snaps through zero on reversal.
  * Pedals: ramp toward 0/1 at ~8/s.
  */
-import { clamp, clamp01, moveToward } from '../core/math';
+import { clamp, clamp01, invLerp, lerp, moveToward } from '../core/math';
 
-/** How fast (1/s) the demand moves when a key has just gone down or come up, how much faster (1/s²) the longer it stays so, and at most. */
-export const KEY_STEER_RATE = 1.75;
-export const KEY_STEER_GAIN = 35;
-export const KEY_STEER_TOP = 8;
-/** How fast (1/s) the other key takes it back to the centre. */
-export const KEY_CROSS_RATE = 10.4;
+/** Steering ramp-out rate (1/s) when the vehicle speed is unknown. */
+export const STEER_RAMP_RATE = 4;
+export const STEER_RETURN_RATE = 6;
 export const PEDAL_RAMP_RATE = 8;
+/** Speed-dependent ramp-out: STEER_RAMP_RATE_LOW up to STEER_RAMP_SPEED_LOW, linear down to STEER_RAMP_RATE_HIGH at STEER_RAMP_SPEED_HIGH. */
+export const STEER_RAMP_RATE_LOW = 6;
+export const STEER_RAMP_RATE_HIGH = 2.5;
+/** m/s (40 km/h) */
+export const STEER_RAMP_SPEED_LOW = 40 / 3.6;
+/** m/s (300 km/h) */
+export const STEER_RAMP_SPEED_HIGH = 300 / 3.6;
 
 function safeSensitivity(sensitivity: number): number {
   return Number.isFinite(sensitivity) && sensitivity > 0 ? clamp(sensitivity, 0.25, 3) : 1;
@@ -23,47 +26,35 @@ function safeDt(dt: number): number {
   return Number.isFinite(dt) && dt > 0 ? dt : 0;
 }
 
+/** Target steer from held keys: -1 left, +1 right, 0 none / both. */
+export function digitalSteerTarget(left: boolean, right: boolean): number {
+  return (right ? 1 : 0) - (left ? 1 : 0);
+}
+
+/** Ramp-out rate (1/s) for a vehicle speed (m/s); STEER_RAMP_RATE when the speed is unknown (null / not finite). */
+export function steerRampRate(speedMs: number | null): number {
+  if (speedMs === null || !Number.isFinite(speedMs)) return STEER_RAMP_RATE;
+  const t = clamp01(invLerp(STEER_RAMP_SPEED_LOW, STEER_RAMP_SPEED_HIGH, Math.abs(speedMs)));
+  return lerp(STEER_RAMP_RATE_LOW, STEER_RAMP_RATE_HIGH, t);
+}
+
 /**
- * Target steer from held keys: -1 left, +1 right, 0 none. While both are down the one that went down last (`last`, -1 or +1)
- * counts: a hand that changes sides puts the second key down before it lets the first go.
+ * Advance a smoothed digital steering value toward `target` (-1, 0 or +1).
+ * `sensitivity` (Settings.steeringSensitivity) scales both rates; `rampRate` (see steerRampRate) replaces the
+ * ramp-out rate only — returning toward centre always uses STEER_RETURN_RATE.
  */
-export function digitalSteerTarget(left: boolean, right: boolean, last: number): number {
-  return left && right ? last : (right ? 1 : 0) - (left ? 1 : 0);
-}
-
-/** A player's steering keys: the demand for turning (-1 to 1) they have come to, and for how long (s) which of them is down (-1, 0 or +1). */
-export interface KeySteer {
-  demand: number;
-  key: number;
-  since: number;
-}
-
-export const keysAtRest = (): KeySteer => ({ demand: 0, key: 0, since: 0 });
-
-/** How far the demand has moved `t` seconds after a key went down or came up. */
-function travel(t: number): number {
-  const rising = Math.min(t, (KEY_STEER_TOP - KEY_STEER_RATE) / KEY_STEER_GAIN);
-  return (KEY_STEER_RATE + (KEY_STEER_GAIN / 2) * rising) * rising + KEY_STEER_TOP * (t - rising);
-}
-
-/** Advance the demand toward the held keys (`target` -1, 0 or +1) and return it. `sensitivity` (Settings.steeringSensitivity) scales the rates. */
-export function stepKeySteer(keys: KeySteer, target: number, dt: number, sensitivity = 1): number {
-  const scale = safeSensitivity(sensitivity);
-  let left = safeDt(dt);
-  if (!Number.isFinite(keys.demand)) keys.demand = 0;
-  if (target !== keys.key) {
-    keys.key = target;
-    keys.since = 0;
-  }
-  if (keys.demand * target < 0) {
-    const back = Math.min(left, Math.abs(keys.demand) / (KEY_CROSS_RATE * scale));
-    keys.demand = moveToward(keys.demand, 0, KEY_CROSS_RATE * scale * back);
-    keys.since += back;
-    left -= back;
-  }
-  keys.demand = moveToward(keys.demand, target, scale * (travel(keys.since + left) - travel(keys.since)));
-  keys.since += left;
-  return keys.demand;
+export function stepDigitalSteer(current: number, target: number, dt: number, sensitivity = 1, rampRate = STEER_RAMP_RATE): number {
+  const cur = Number.isFinite(current) ? clamp(current, -1, 1) : 0;
+  const tgt = Number.isFinite(target) ? clamp(target, -1, 1) : 0;
+  const step = safeDt(dt);
+  const s = safeSensitivity(sensitivity);
+  if (tgt === 0) return moveToward(cur, 0, STEER_RETURN_RATE * s * step);
+  // Reversal help: crossing over starts from centre instead of unwinding the old lock first.
+  const start = cur !== 0 && Math.sign(cur) !== Math.sign(tgt) ? 0 : cur;
+  // Moving back toward centre while still on the same side (e.g. target 0.5 from 1) uses the return rate.
+  const ramp = Number.isFinite(rampRate) && rampRate > 0 ? rampRate : STEER_RAMP_RATE;
+  const rate = Math.abs(tgt) < Math.abs(start) ? STEER_RETURN_RATE : ramp;
+  return clamp(moveToward(start, tgt, rate * s * step), -1, 1);
 }
 
 /** Advance a smoothed pedal (0..1) toward pressed (1) / released (0). */

@@ -77,20 +77,21 @@ function stop(wing: number, from: number, to: number): { metres: number; seconds
   return { metres: car.z, seconds: steps * SIM_DT, peakG };
 }
 
-/** Most lateral g held at `kmh` while the steering creeps up, over a tenth of a second. */
-function lateralG(wing: number, kmh: number): number {
+/** Most lateral g held at `kmh` while the front wheels turn slowly to beyond what they grip at, or a player winds on his full steer, over a tenth of a second. */
+function lateralG(wing: number, kmh: number, player = false): number {
   const { spec, car } = carAt(wing, kmh);
   const e = env({ traction: 'medium', ersAssist: true });
   const v = kmh / 3.6;
   const seconds = 8;
+  const end = (1.2 * spec.wheelbase * maxLateralAccel(spec, v, 1, FUEL)) / (v * v) + 1.6 * spec.peakSlipAngle;
   let best = 0;
   let mean = 0;
   let trim = 0;
   for (let i = 0; i < seconds / SIM_DT; i++) {
     const err = v - car.speed;
     trim = Math.max(-1, Math.min(1, trim + err * 0.02));
-    const steer = Math.min(1, 0.05 + (i * SIM_DT) / (seconds * 0.9));
-    stepCarPhysics(car, spec, input({ throttle: Math.max(0, Math.min(1, err * 0.8 + trim)), steer }), e, SIM_DT);
+    const wound = (i * SIM_DT) / seconds;
+    stepCarPhysics(car, spec, input({ throttle: Math.max(0, Math.min(1, err * 0.8 + trim)), ...(player ? { steer: Math.min(1, 1.1 * wound) } : { wheel: end * wound }) }), e, SIM_DT);
     warmTyres(car.tire, TEMP);
     mean += (Math.abs(car.gLat) - mean) * (1 - Math.exp(-SIM_DT / 0.1));
     if (i > 60 && Math.abs(err) < 1.5) best = Math.max(best, mean);
@@ -145,6 +146,13 @@ for (const [name, rows] of [['straight line', STRAIGHT], ['braking', BRAKING], [
 }
 
 describe('one set of limits', () => {
+  test('a player who holds the key all the way corners at what the tyres give, at high speed at nine tenths of it', () => {
+    // (the lock of the original game leaves the rest from 250 km/h; the wheels of the one before gave all of it there)
+    for (const [kmh, share] of [[80, 0.98], [150, 0.98], [200, 0.97], [250, 0.93], [300, 0.9]] as const) {
+      expect(lateralG(MEDIUM, kmh, true) / lateralG(MEDIUM, kmh), `${kmh} km/h`).toBeWithin(share, 1.01);
+    }
+  });
+
   test('the lateral limit planned with is the one the wheels reach, at any speed and wing', () => {
     for (const wing of [LOW, MEDIUM, HIGH]) {
       for (const kmh of [60, 100, 150, 200, 250]) {

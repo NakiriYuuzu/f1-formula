@@ -92,7 +92,7 @@ function holdStep(car: CarPhysicsState, spec: CarSpec, input: ControlInput, env:
   car.brake = inp.brake;
   car.drs.open = false;
   car.ers.overtakeActive = false;
-  steer(car, spec, input, 1, dt);
+  steer(car, spec, input, dt);
   car.rpm = computeDrive(car, spec, inp.throttle, 0, false, 1, spec.mass, dt).rpm;
   car.pitch = damp(num(car.pitch), 0, 6, dt);
   car.roll = damp(num(car.roll), 0, 6, dt);
@@ -147,14 +147,6 @@ function whatHolds(car: CarPhysicsState, spec: CarSpec, env: Pick<PhysicsEnv, 'w
   };
 }
 
-/** Share of the car's dry grip that its tyres have here, over the four wheels. */
-function gripUnder(car: CarPhysicsState, spec: CarSpec, { mu, lift }: Hold): number {
-  const wheels = car.internal.suspension?.wheels;
-  let sum = 0;
-  for (let i = 0; i < 4; i++) sum += mu[i] * (wheels ? contactShare(wheels[i].load, lift[i]) : 1);
-  return sum / (4 * spec.baseMu * spec.tyreGripScale);
-}
-
 /**
  * Advance one car by dt (SIM_DT). Applies assists, gearbox, ERS, DRS open/close (given car.drs.available set by the
  * runtime), aero, tyre forces, wear/temperature, fuel burn; updates pose/velocity and all derived fields.
@@ -204,12 +196,11 @@ export function stepCarPhysics(car: CarPhysicsState, spec: CarSpec, input: Contr
   const brake = inp.brake * spec.maxBrakeForce;
   const harvest = harvestPower(car, spec, { throttle: inp.throttle, brake: inp.brake, brakeForce: brake, u });
 
-  // the wheels turn, by the grip they stand on
-  const holds = whatHolds(car, spec, env, u, performance, wakeDrag);
   const steered = car.steerAngle;
-  steer(car, spec, input, gripUnder(car, spec, holds), h);
+  steer(car, spec, input, h);
 
   // the car moves
+  const holds = whatHolds(car, spec, env, u, performance, wakeDrag);
   const rode = startRide(car, spec, env.wheelRoad, u, h);
   const redline = speedForRpm(spec, car.gear, spec.maxRpm);
   const work = moveCar(motion, rode, spec, {

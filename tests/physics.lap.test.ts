@@ -128,8 +128,9 @@ function driveLaps(compound: TireCompound, laps: number): LapResult {
       const lookahead = Math.max(8, Math.min(40, 0.35 * car.speed + 6));
       const li = Math.min(n - 1, idx + Math.round(lookahead));
       const loc = worldToLocal(car.yaw, (path.x[li] ?? 0) - car.x, (path.z[li] ?? 0) - car.z);
-      const alpha = Math.atan2(loc.right, loc.forward);
-      const wheel = Math.atan((2 * spec.wheelbase * Math.sin(alpha)) / lookahead);
+      const bend = (2 * Math.sin(Math.atan2(loc.right, loc.forward))) / lookahead;
+      // (and more of it while the car turns less than that: hard driven it pushes wide)
+      const wheel = Math.atan(bend * spec.wheelbase) + 0.1 * (bend * car.speed + car.yawRate);
       const target = path.target[Math.min(n - 1, idx + Math.round(car.speed * 0.15))] ?? 50;
       const brake = car.speed > target + 0.3 ? Math.min(1, (car.speed - target) * 0.5) : 0;
       const throttle = brake > 0 ? 0 : Math.max(0, Math.min(1, (target - car.speed) * 0.8 + 0.2));
