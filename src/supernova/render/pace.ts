@@ -13,10 +13,12 @@ const HEADROOM = .85;
  */
 const FIXED = .75;
 const STEP = .05;
+/** For so long (ms) there must have been room for a larger size, or a load that comes and goes would take the size with it. */
+const CALM = 6000;
 /** Pictures looked at before each decision, and passed over after a change. */
 const WINDOW = 45, SETTLE = 6;
-/** Refreshes of the screen that tell how often it has one. */
-const WATCHED = 60;
+/** Refreshes of the screen that tell how often it has one, and those left without a picture to see it when the GPU is behind. */
+const WATCHED = 60, LOOKS = 6;
 /**
  * The pace does not hold when more than this share of the pictures comes late, or the GPU is full, in so many windows on end. When
  * the GPU has time to spare it is the rest of the game that is late, or the machine is busy with something else. That passes, so it
@@ -49,6 +51,9 @@ export class Pace {
   private refresh = 1000 / 60;
   private refreshedAt = NaN;
   private readonly gaps: number[] = [];
+  /** refreshes still to be left without a picture, and whether that has been done (it is seen: once is enough) */
+  private looking = 0;
+  private looked = false;
   /** one refresh in so many gets a picture, and the most that still are as many as the player wants */
   private every = 1;
   private enough = 1;
@@ -62,6 +67,8 @@ export class Pace {
   private gpu = 0;
   private timings = 0;
   private uneven = 0;
+  /** when there was last no room for a larger size */
+  private tight = -Infinity;
   private again = 0;
   private hold = AGAIN;
   /** Without a GPU timer frame intervals drive the controller of the WebGL edition, which holds 60 a second at most. */
@@ -82,6 +89,10 @@ export class Pace {
   /** Asked once a refresh: does the one at `at` (ms) get a picture? */
   due(at: number): boolean {
     this.watch(at);
+    if (this.looking) {
+      if (!--this.looking) this.look();
+      return false;
+    }
     const { every, refresh } = this, since = at - this.shownAt;
     if (every > 1 && since < (every - .5) * refresh) return false;
     this.shownAt = at;
@@ -112,6 +123,7 @@ export class Pace {
     this.enough = Math.max(1, Math.floor(1000 / this.refresh / this.rate + .1));
     this.again = 0;
     this.hold = AGAIN;
+    this.looked = false;
     this.settle();
   }
 
@@ -135,6 +147,18 @@ export class Pace {
     this.begin();
   }
 
+  /**
+   * With pictures waiting in line for the GPU the browser passes refreshes over, all of them alike when a picture takes nearly two:
+   * a screen of 120 Hz looks like one of 60. Once the line is empty the refreshes come as the screen has them.
+   */
+  private look() {
+    const refresh = this.gaps.sort((a, b) => a - b)[1];
+    this.gaps.length = 0;
+    if (!(refresh < .92 * this.refresh)) return;
+    this.refresh = refresh;
+    this.begin();
+  }
+
   /** GPU time (ms) that a picture may take when one refresh in `every` gets one. */
   private budget(every: number) { return BUDGET * this.refresh * every; }
 
@@ -148,11 +172,18 @@ export class Pace {
     this.pictures = this.late = this.gpu = this.timings = 0;
     this.uneven = full || late ? this.uneven + 1 : 0;
     if (full && every < enough) { this.change(every + 1, NaN, at); return; }
-    const next = slow && every >= enough ? Math.min(scale - STEP, fits) : fits >= scale + STEP ? scale + STEP : scale;
+    if (!(fits >= scale + STEP)) this.tight = at;
+    const next = slow && every >= enough ? Math.min(scale - STEP, fits) : at - this.tight >= CALM ? scale + STEP : scale;
     const fewer = every < enough || 1000 / (refresh * (every + 1)) >= LEAST_RATE;
     // (in the end no smaller size is looked at when the smallest is too much as well)
     const lost = fewer && this.uneven >= UNEVEN && whole * (FIXED + this.min ** 2) / (FIXED + 1) > FULL * refresh * every;
     if (!lost && next !== scale && this.resize(next)) { this.settle(); return; }
+    if (slow && !fewer && every === 1 && !this.looked) {
+      this.looked = true;
+      this.looking = LOOKS;
+      this.gaps.length = 0;
+      return;
+    }
     if (this.uneven) {
       if (fewer && this.uneven >= (full ? UNEVEN : LASTING)) this.change(every + 1, whole, at);
     } else if (at < this.again) return;

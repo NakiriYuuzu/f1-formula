@@ -173,6 +173,35 @@ test('after a heavy spell the pictures grow again, though most of the GPU time d
   expect(pace.scale).toBeGreaterThan(.7);
 });
 
+test('a load that comes and goes within seconds does not take the size with it', () => {
+  for (const seconds of [1, 2.5, 5]) {
+    const { pace, run } = screen(120, FOLLOWS);
+    const swing = () => { run(seconds, 5.6, 3.4); return run(seconds, 4.1, 2.6).resized; };
+    for (let i = 0; i < 4; i++) swing();
+    const { scale } = pace;
+    for (let i = 0; i < 10; i++) expect(swing()).toBe(0);
+    expect(pace.scale).toBe(scale);
+    // but when it has gone they are larger within ten
+    run(10, 4.1, 2.6);
+    expect(pace.scale).toBeGreaterThan(scale + .1);
+  }
+});
+
+test('a GPU that needs nearly two refreshes from the first picture on does not pass for a slower screen', () => {
+  // (no smaller size allowed, or none that would help)
+  for (const [hz, minScale] of [[120, 1], [120, .6], [144, 1]] as const) {
+    for (const share of [1.81, 1.86, 1.92, 1.96]) {
+      const { run } = screen(hz, { minScale, frameRate: Infinity }), pixels = .1, fixed = share * 1000 / hz - pixels;
+      run(5, fixed, pixels);
+      const { gaps, waited } = run(10, fixed, pixels);
+      expect({ hz, minScale, share, gaps, waited }).toEqual({ hz, minScale, share, gaps: [2], waited: 0 });
+    }
+  }
+  // on a screen that really is slower it is looked at once
+  const { run } = screen(60, { minScale: 1, frameRate: Infinity });
+  expect(run(60, 1, 15).pictures).toBeWithin(60 * 60 - 8, 60 * 60);
+});
+
 test('a GPU that turns slower while it draws every second refresh does not keep it at that', () => {
   const { run } = screen(120, FOLLOWS), slack = 2;
   run(5, 4.4, 2.7, 0, { slack });
