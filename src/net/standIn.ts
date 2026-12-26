@@ -8,8 +8,10 @@
 import type { BuiltTrack, CarEntry, ControlInput, WorldState } from '../core/types';
 import { computeAIInput, kerbLineAt, lookaheadDistance } from '../ai/index';
 import { SIM_DT } from '../core/defaults';
-import { lerp } from '../core/math';
+import { clamp01, lerp } from '../core/math';
 import type { Hands } from '../input/core';
+import { PEAK_SLIP_RATIO } from '../physics/carcass';
+import { TRACTION, allowedSlip } from '../physics/slipControl';
 import { sampleAt } from '../track/track';
 
 /** A frame longer than this (s) is one the player saw nothing in. */
@@ -25,6 +27,10 @@ const ACTS = 0.2;
 const SLOW = 5;
 /** A road that bends less than this (1/m) is a straight. */
 const STRAIGHT = 1 / 1000;
+/** Share of the throttle he takes back or gives in a step, per share of the rear tyres' peak slip there is too much or to spare. */
+const FOOT = 0.4;
+/** … and what he gives at least (of 1), to get from none to some. */
+const TOUCH = 0.01;
 
 const paceShare = ({ phys }: CarEntry, track: BuiltTrack): number => Math.min(1, phys.speed / sampleAt(track, track.speedProfile, phys.s));
 
@@ -39,6 +45,12 @@ export function ready(car: CarEntry, track: BuiltTrack): number {
   return car.phys.speed < SLOW ? 0 : paceShare(car, track);
 }
 
+/** The most throttle his foot gives a car without traction control: he is used to one that has it, and spun its wheels off the road. */
+function footOf({ phys, spec }: CarEntry): number {
+  const spare = allowedSlip(TRACTION.full!, phys.slipAngleRear / spec.peakSlipAngle) - phys.slipRatio / PEAK_SLIP_RATIO;
+  return clamp01(phys.throttle * (1 + FOOT * spare) + TOUCH);
+}
+
 /** The game's driver at the pedals and the wheel of a car that was `ready` with `share`; the rest as in `held`. */
 export function standIn(world: WorldState, car: CarEntry, track: BuiltTrack, held: ControlInput, share: number): ControlInput {
   // (one that stands is not driven off: in its box it waits for his throttle)
@@ -47,7 +59,8 @@ export function standIn(world: WorldState, car: CarEntry, track: BuiltTrack, hel
   // (the line crosses the road on a straight: he goes straight on, but for the last second before a bend, which he has to meet on it)
   if ([0, 0.5, 1].every((t) => Math.abs(sampleAt(track, track.curvature, s + t * speed)) < STRAIGHT)) keepBeside(car, track, s + lookaheadDistance(speed));
   const { steer, throttle, brake } = computeAIInput(world, car, track, SIM_DT);
-  return { ...held, steer, brake, throttle: paceShare(car, track) < share ? throttle : Math.min(throttle, held.throttle) };
+  const most = Math.min(throttle, car.assists.traction === 'off' ? footOf(car) : 1);
+  return { ...held, steer, brake, throttle: paceShare(car, track) < share ? most : Math.min(most, held.throttle) };
 }
 
 /** The player at this computer. */

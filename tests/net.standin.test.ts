@@ -14,7 +14,7 @@ import { InputCore } from '../src/input/core';
 import { LoopbackNetwork } from '../src/net/loopback';
 import { ClientSession } from '../src/net/client';
 import { HostSession, REWIND_STEPS } from '../src/net/host';
-import { standIn, Unseen } from '../src/net/standIn';
+import { ready, standIn, Unseen } from '../src/net/standIn';
 import { FixedStepClock, MAX_FRAME_DT, ONLINE_MAX_BACKLOG, ONLINE_MAX_FRAME_DT, ONLINE_MAX_SUBSTEPS } from '../src/app/clock';
 import { SessionRuntime, type SessionDeps } from '../src/app/SessionRuntime';
 import type { RaceView } from '../src/app/sceneCars';
@@ -286,6 +286,31 @@ describe('the car of a player whose page stood still', () => {
       }
     }
     expect(places).toBeGreaterThan(10);
+  }, 240_000);
+
+  test('without traction control the wheels do not spin it off the road', () => {
+    // bends out of which full throttle did, in the dry and in heavy rain
+    for (const [layoutId, weather] of [['cota', 'clear'], ['monaco', 'clear'], ['spa', 'heavyRain'], ['singapore', 'heavyRain']] as const) {
+      const track = getLayout(layoutId);
+      const cfg = config(layoutId, 2);
+      const world = createWorld({ ...cfg, weather, grid: cfg.grid.map((g) => ({ ...g, startCompound: weather === 'clear' ? 'soft' : 'wet' })) }, track);
+      const car = world.cars[getPlayerCarId(world, 0)]!;
+      const held: ControlInput = { ...COAST_INPUT, throttle: 1 };
+      let share = 0, off = -Infinity, way = 0, blind = 0;
+      // he drives (as the game's driver would, with traction control) for 3.25 s of every 5
+      for (let i = 0; i < 100 / SIM_DT; i++) {
+        const k = i % 600, stands = world.time > 10 && k < 210;
+        if (k === 0) share = ready(car, track);
+        car.assists.traction = stands ? 'off' : 'medium';
+        stepWorld(world, track, [stands ? standIn(world, car, track, held, share) : computeAIInput(world, car, track, SIM_DT), null, null, null], SIM_DT);
+        world.events.length = 0;
+        if (world.time > 10) off = Math.max(off, beyond(world, car.id, track));
+        if (stands) [way, blind] = [way + car.phys.speed * SIM_DT, blind + SIM_DT];
+      }
+      expect({ layoutId, off: off < 0 }).toEqual({ layoutId, off: true });
+      // and he gets on
+      expect(way / blind).toBeGreaterThan(weather === 'clear' ? 40 : 36);
+    }
   }, 240_000);
 
   test('a car that stands, as in its box after a stop, is not driven off for him', () => {
